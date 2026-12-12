@@ -35,6 +35,7 @@ fn configuration_reload_has_a_separate_closed_management_contract() {
             ManagementOperation::DiagnoseExtension,
             ManagementOperation::ListEndpoints,
             ManagementOperation::DiagnoseEndpoint,
+            ManagementOperation::ListChannels,
             ManagementOperation::DiagnoseChannel,
             ManagementOperation::DiagnoseRuntime,
             ManagementOperation::TestCall,
@@ -203,6 +204,7 @@ fn runtime_diagnosis_requires_authentication_and_defines_all_counters() {
 fn endpoint_reports_distinguish_fixed_destinations_and_current_registrations() {
     let document = openapi();
     for path in [
+        "/rusterisk/diagnostics/channels",
         "/rusterisk/diagnostics/endpoints",
         "/rusterisk/diagnostics/endpoints/{resource}",
     ] {
