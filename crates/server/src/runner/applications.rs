@@ -43,6 +43,21 @@ impl Applications {
     }
 
     pub(super) fn finish_calls(&mut self, control: &crate::Control) -> Result<(), ControlError> {
+        let mut changed = Vec::new();
+        for ((app, _), call) in &mut self.active {
+            if call.snapshot.state == CallState::Calling
+                && control
+                    .channel(&call.root.id)
+                    .is_ok_and(|channel| channel.state == rusterisk_api::ChannelState::Up)
+            {
+                call.snapshot.state = CallState::Ringing;
+                call.snapshot.destination = Some(call.snapshot.number.clone());
+                changed.push((app.clone(), call.snapshot.clone()));
+            }
+        }
+        for (app, call) in changed {
+            self.send(&app, CallEvent::Updated { call });
+        }
         let ended = self
             .active
             .iter()
@@ -227,19 +242,25 @@ impl Runner {
         let app = routes.app(&id.0).ok_or(ControlError::Forbidden)?;
         if !app.originate_from.contains(&request.from)
             || !app.destinations.contains(&request.number)
-            || !routes
-                .lookup(&request.from, &request.number)
-                .is_some_and(|route| route.delegation.is_none())
         {
             return Err(ControlError::Forbidden);
         }
         if self.admissions_paused() || self.effect_room() == 0 {
             return Err(ControlError::Capacity);
         }
+        let destination = routes
+            .lookup(&request.from, &request.number)
+            .filter(|route| route.delegation.is_none())
+            .ok_or(ControlError::Forbidden)?
+            .destination;
         let origin = routes.ring(&request.from).ok_or(ControlError::Forbidden)?;
-        let (root, mut outcome) =
-            self.control
-                .call_origin(&request, origin.timeout, now, &super::timestamp())?;
+        let (root, mut outcome) = self.control.call_origin(
+            &request,
+            destination,
+            origin.timeout,
+            now,
+            &super::timestamp(),
+        )?;
         let snapshot = CallSnapshot {
             id: id.1.clone(),
             from: request.from.clone(),

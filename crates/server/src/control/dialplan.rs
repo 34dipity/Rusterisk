@@ -12,6 +12,7 @@ pub(super) struct DialplanFrame {
     machine: Option<DialplanMachine>,
     answer: Option<AnswerProgress>,
     pub(super) dial: Option<super::dial::DialBranches>,
+    pub(super) after_pickup: Option<rusterisk_config::Destination>,
     playback: Option<PlaybackWait>,
     pace: Pace,
 }
@@ -70,6 +71,7 @@ impl DialplanFrame {
             machine: None,
             answer: None,
             dial: None,
+            after_pickup: None,
             playback: None,
             pace: Pace::default(),
         }

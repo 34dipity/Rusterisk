@@ -9,6 +9,7 @@ impl Control {
     pub(crate) fn call_origin(
         &mut self,
         request: &CallRequest,
+        destination: rusterisk_config::Destination,
         timeout: u16,
         now: u64,
         timestamp: &str,
@@ -47,6 +48,8 @@ impl Control {
             language: "en".into(),
             channelvars: None,
         };
+        let mut routing = DialplanFrame::dormant();
+        routing.after_pickup = Some(destination);
         self.channels.insert(
             id,
             ChannelEntry {
@@ -58,7 +61,7 @@ impl Control {
                 deadline: Some(deadline),
                 variables: BTreeMap::new(),
                 dtmf: None,
-                dialplan: Some(DialplanFrame::dormant()),
+                dialplan: Some(routing),
                 media_tasks: MediaTasks::new(generation),
                 music: None,
                 settings: self.settings.retain(profile)?,

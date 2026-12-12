@@ -2392,8 +2392,27 @@ impl Control {
                 }
                 if milestone == Milestone::Ringing {
                     outcome.append(self.ring_dial_branch(&key)?);
-                }
-                if milestone == Milestone::Answered {
+                } else if milestone == Milestone::Answered {
+                    if let Some(destination) = entry
+                        .dialplan
+                        .as_mut()
+                        .and_then(|frame| frame.after_pickup.take())
+                    {
+                        if entry
+                            .deadline
+                            .take()
+                            .is_some_and(|deadline| now >= deadline)
+                        {
+                            return self.end_at(&key.id, timestamp, 19, now);
+                        }
+                        match self.ring_number(&key, destination, now, timestamp) {
+                            Ok(started) => outcome.append(started),
+                            Err(ControlError::Capacity) => {
+                                return self.end_at(&key.id, timestamp, 34, now)
+                            }
+                            Err(error) => return Err(error),
+                        }
+                    }
                     if let Some(branch) = self.dial_branch(&key) {
                         outcome.append(self.answered_dial_branch(branch, now, timestamp)?);
                     }

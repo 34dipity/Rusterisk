@@ -56,6 +56,60 @@ fn offline_and_ordinary_calls_ring_immediately() -> Result<(), ControlError> {
     Ok(())
 }
 
+fn originate(
+    runner: &mut Runner,
+) -> Result<(rusterisk_api::calls::CallId, crate::CallKey), ControlError> {
+    let id = rusterisk_api::calls::CallId::try_from("order-1".to_owned())?;
+    let request = rusterisk_api::calls::CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    runner.app_call(
+        &desk()?,
+        id.clone(),
+        super::CallCommand::Originate(request),
+        0,
+    )?;
+    let origin = starts(runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing first phone"))?
+        .0;
+    Ok((id, origin))
+}
+
+fn answer(runner: &mut Runner, key: &crate::CallKey, now: u64) -> Result<(), ControlError> {
+    runner.apply_signal(
+        crate::Signal::Milestone {
+            key: key.clone(),
+            milestone: crate::Milestone::Answered,
+        },
+        now,
+    )
+}
+
+#[test]
+fn only_the_first_pickup_dials_the_requested_number_and_renews_the_timer(
+) -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let (id, origin) = originate(&mut runner)?;
+    assert_eq!(runner.wake()?, Wake::At(15_000));
+    answer(&mut runner, &origin, 99)?;
+    let invitations = starts(&mut runner);
+    assert_eq!(invitations.len(), 1);
+    assert!(invitations[0].1.ends_with("102"));
+    assert_eq!(runner.wake()?, Wake::At(15_099));
+    let current = runner.app_call(&desk()?, id, super::CallCommand::Get, 100)?;
+    assert_eq!(current.state, CallState::Ringing);
+    assert_eq!(current.destination.as_deref(), Some("102"));
+    answer(&mut runner, &origin, 101)?;
+    assert!(starts(&mut runner).is_empty());
+    answer(&mut runner, &invitations[0].0, 102)?;
+    assert_eq!(runner.wake()?, Wake::Idle);
+    runner.settle(16_000)?;
+    assert_eq!(runner.control.call_slots().active, 2);
+    Ok(())
+}
+
 #[test]
 fn reconnecting_sees_only_current_calls_with_the_same_id() -> Result<(), ControlError> {
     let mut runner = office()?;
