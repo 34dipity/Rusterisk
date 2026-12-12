@@ -1437,7 +1437,7 @@ fn a_destination_decision_absorbs_every_later_event() {
         DestinationEvent::Choice | DestinationEvent::Disconnected => DestinationAction::Fallback,
         DestinationEvent::Cancelled | DestinationEvent::Tick => DestinationAction::Ignore,
     };
-    assert_eq!(action, expected);
+    assert!(action == expected);
     assert_eq!(waiting.wake(), Wake::Idle);
     for next in [
         DestinationEvent::Tick,
@@ -1445,10 +1445,7 @@ fn a_destination_decision_absorbs_every_later_event() {
         DestinationEvent::Disconnected,
         DestinationEvent::Cancelled,
     ] {
-        assert_eq!(
-            waiting.observe(kani::any(), next),
-            DestinationAction::Ignore
-        );
+        assert!(waiting.observe(kani::any(), next) == DestinationAction::Ignore);
         assert_eq!(waiting.wake(), Wake::Idle);
     }
     kani::cover!(action == DestinationAction::Accept);
