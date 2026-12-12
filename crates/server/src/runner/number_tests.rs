@@ -120,6 +120,38 @@ fn a_local_call_bridges_the_answer_and_releases_both_legs() -> Result<(), Contro
 }
 
 #[test]
+fn forwarding_uses_the_starting_number_and_phone_profile_after_reload() -> Result<(), ControlError>
+{
+    let mut runner = office()?;
+    let initial = runner.configuration_generation();
+    runner.incoming_call(call("gateway", "5550101")?, 0)??;
+    let invitations = starts(&mut runner);
+    assert_eq!(invitations.len(), 2);
+    let changed = OFFICE.replace("no_answer = \"103\"", "no_answer = \"102\"");
+    let replacement = Config::from_toml(&changed).map_err(ControlError::Configuration)?;
+    let settings = crate::control::CallSettings::configured(&replacement);
+    let candidate = runner
+        .control
+        .prepare_configuration(replacement, settings)?;
+    runner.config = runner.control.commit_configuration(candidate)?;
+    assert_ne!(runner.configuration_generation(), initial);
+    runner.settle(15_000)?;
+    let mut requests = Vec::new();
+    while let Some(effect) = runner.take_effect() {
+        if let Effect::Start {
+            settings, endpoint, ..
+        } = effect
+        {
+            requests.push((settings, endpoint));
+        }
+    }
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].1.ends_with("103"));
+    assert_eq!(requests[0].0, initial);
+    Ok(())
+}
+
+#[test]
 fn an_answer_at_expiry_never_steals_the_forwarded_call() -> Result<(), ControlError> {
     let mut runner = office()?;
     runner.incoming_call(call("gateway", "5550101")?, 0)??;

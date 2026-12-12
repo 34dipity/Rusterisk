@@ -634,7 +634,7 @@ impl Control {
             .by_handle(parent.handle())
             .ok_or(ControlError::NotFound("Channel not found"))?;
         let snapshot = parent_entry.snapshot.clone();
-        let settings_generation = self.settings.current();
+        let settings_generation = parent_entry.settings.generation();
         let mut children = Vec::with_capacity(destinations.len());
         let mut planned = Vec::with_capacity(destinations.len());
         let mut reserved = 0;
