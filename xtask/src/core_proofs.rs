@@ -773,12 +773,33 @@ struct HarnessBody {
     forbidden: bool,
 }
 
-fn cover_condition(value: &syn::Macro) -> Option<syn::Expr> {
+fn macro_arguments(
+    value: &syn::Macro,
+) -> Option<syn::punctuated::Punctuated<syn::Expr, syn::Token![,]>> {
     use syn::parse::Parser;
+    syn::punctuated::Punctuated::parse_terminated
+        .parse2(value.tokens.clone())
+        .ok()
+}
 
-    let arguments = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
-    let arguments = arguments.parse2(value.tokens.clone()).ok()?;
-    Some(ungrouped(arguments.first()?).clone())
+fn cover_condition(value: &syn::Macro) -> Option<syn::Expr> {
+    Some(ungrouped(macro_arguments(value)?.first()?).clone())
+}
+
+fn checks_a_value(value: &syn::Macro) -> bool {
+    let operands = if value.path.is_ident("assert") {
+        1
+    } else if value.path.is_ident("assert_eq") || value.path.is_ident("assert_ne") {
+        2
+    } else {
+        return false;
+    };
+    macro_arguments(value).is_some_and(|arguments| {
+        arguments.len() >= operands
+            && arguments.iter().take(operands).any(|operand| {
+                !matches!(ungrouped(operand), syn::Expr::Lit(_)) && !boolean_literal(operand)
+            })
+    })
 }
 
 fn ungrouped(mut condition: &syn::Expr) -> &syn::Expr {
@@ -836,10 +857,7 @@ impl<'ast> syn::visit::Visit<'ast> for HarnessBody {
     }
 
     fn visit_macro(&mut self, value: &'ast syn::Macro) {
-        if value.path.is_ident("assert")
-            || value.path.is_ident("assert_eq")
-            || value.path.is_ident("assert_ne")
-        {
+        if checks_a_value(value) {
             self.assertions += 1;
         }
         if value.path.segments.len() == 2

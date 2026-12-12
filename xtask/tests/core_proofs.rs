@@ -62,6 +62,31 @@ fn requires(contracts: &[&str]) -> Result<(), ProofError> {
 }
 
 #[test]
+fn constant_assertions_do_not_check_the_property_between_reachable_cases() -> Result<(), ProofError>
+{
+    let source = include_str!("../../crates/core/src/proofs.rs");
+    let (head, rest) = source
+        .split_once("fn connection_claims_are_exclusive() {")
+        .ok_or(ProofError::Harnesses)?;
+    let (_, tail) = rest
+        .split_once("kani::cover!(answered);")
+        .ok_or(ProofError::Harnesses)?;
+    for replacement in [
+        "assert!(true);",
+        "assert!((!false), \"always\");",
+        "assert_eq!(1, 1);",
+        "assert_ne!(true, false);",
+    ] {
+        let changed = format!("{head}fn connection_claims_are_exclusive() {{ let answered: bool = kani::any(); {replacement} kani::cover!(answered);{tail}");
+        assert!(
+            matches!(validate_harnesses(&changed), Err(ProofError::Harnesses)),
+            "{replacement}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn native_proofs_check_call_reservations_before_dialing() -> Result<(), ProofError> {
     requires(&["proofs::origination::only_fresh_or_matching_deferred_requests_can_dial"])
 }
