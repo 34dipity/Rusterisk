@@ -377,13 +377,12 @@ fn answering_a_call_does_not_claim_two_way_media() -> Result<(), ControlError> {
     assert!(legs[0].bridge_id.is_some());
     assert_eq!(legs[0].bridge_id, legs[1].bridge_id);
     for (key, expected) in [(origin, CallState::Answered), (other, CallState::Connected)] {
-        runner.apply_signal(
-            crate::Signal::Milestone {
-                key,
-                milestone: crate::Milestone::MediaConnected,
-            },
-            3,
-        )?;
+        let connected = crate::Signal::Milestone {
+            key,
+            milestone: crate::Milestone::MediaConnected,
+        };
+        runner.apply_signal(connected.clone(), 3)?;
+        runner.apply_signal(connected, 3)?;
         assert_eq!(
             runner
                 .app_call(&desk()?, id.clone(), super::CallCommand::Get, 3)?
