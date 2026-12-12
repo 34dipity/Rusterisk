@@ -3,7 +3,11 @@ use super::{number, ConfigError, Deserialize, PhoneRoutes, Settings, Source, Spa
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Destination {
     Local(String),
-    Trunk { trunk: String, send: String },
+    Trunk {
+        dialed: String,
+        trunk: String,
+        send: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,7 +76,7 @@ impl PhoneRoutes {
                 }
                 match &route.destination {
                     Destination::Local(target) => writeln!(output, " -> {target}")?,
-                    Destination::Trunk { trunk, send } => {
+                    Destination::Trunk { trunk, send, .. } => {
                         writeln!(output, " -> {trunk} -> {send}")?
                     }
                 }
@@ -189,6 +193,7 @@ impl PhoneRoutes {
                     if settings.trunks.contains_key(line.get_ref()) && dialable(send.get_ref()) =>
                 {
                     Destination::Trunk {
+                        dialed: dialed.clone(),
                         trunk: line.get_ref().clone(),
                         send: send.get_ref().clone(),
                     }

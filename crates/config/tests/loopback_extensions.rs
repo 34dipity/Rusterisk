@@ -51,7 +51,7 @@ fn test_line_rings_two_desks_and_offers_a_third_phone_and_an_outbound_number() -
     assert_eq!(group.no_answer.as_deref(), Some("103"));
     assert!(matches!(
         routes.lookup("101","901").map(|route|route.destination),
-        Some(Destination::Trunk {trunk, send}) if trunk == "gateway" && send == "5551200"
+        Some(Destination::Trunk {dialed, trunk, send}) if dialed == "901" && trunk == "gateway" && send == "5551200"
     ));
     assert!(routes.lookup("102", "901").is_none());
     for account in ["alice", "bob", "charlie", "gateway"] {

@@ -284,6 +284,24 @@ fn only_explicit_routes_can_request_an_app_destination() -> io::Result<()> {
 }
 
 #[test]
+fn two_numbers_for_one_trunk_keep_distinct_destinations() -> io::Result<()> {
+    let other = r#"
+[[routes]]
+from = ["101"]
+number = "902"
+trunk = "gateway"
+send = "5551200"
+"#;
+    let config = read(&format!("{PHONES}{TRUNK}{LINES}{other}"))?.map_err(io::Error::other)?;
+    let routes = config.phone_routes();
+    let first = routes.lookup("101", "901");
+    let second = routes.lookup("101", "902");
+    assert!(first.is_some() && second.is_some());
+    assert_ne!(first, second);
+    Ok(())
+}
+
+#[test]
 fn external_dialing_needs_an_exact_source_and_number_match() -> io::Result<()> {
     use rusterisk_config::Destination;
     let config = read(&format!("{PHONES}{TRUNK}{LINES}"))?.map_err(io::Error::other)?;
@@ -295,6 +313,7 @@ fn external_dialing_needs_an_exact_source_and_number_match() -> io::Result<()> {
             "101",
             "901",
             Some(Destination::Trunk {
+                dialed: "901".into(),
                 trunk: "gateway".into(),
                 send: "5551200".into(),
             }),

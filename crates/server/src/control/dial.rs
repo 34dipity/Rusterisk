@@ -424,7 +424,9 @@ impl Control {
                     .ok_or(ControlError::NotFound("Number not found"))?;
                 (ring.members.clone(), Some(ring.timeout))
             }
-            Destination::Trunk { trunk, send } => (Vec::from([format!("{send}@{trunk}")]), None),
+            Destination::Trunk { trunk, send, .. } => {
+                (Vec::from([format!("{send}@{trunk}")]), None)
+            }
         };
         let (dial, outcome) =
             self.begin_dial(parent, &destinations, destination, timeout, now, timestamp)?;
