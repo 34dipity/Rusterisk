@@ -5,7 +5,7 @@ use std::time::Duration;
 pub enum Doctor {
     Storage,
     Runtime,
-    Extension { context: String, extension: String },
+    Extension { from: String, number: String },
     Channel(String),
 }
 
@@ -44,16 +44,6 @@ struct Activity {
     drops: u64,
 }
 
-#[derive(Deserialize)]
-struct Channel {
-    id: String,
-    dialplan: Option<Location>,
-}
-#[derive(Deserialize)]
-struct Location {
-    context: String,
-    exten: String,
-}
 #[derive(Deserialize)]
 struct Signaling {
     id: String,
@@ -113,13 +103,6 @@ struct Report {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Step {
-    context: String,
-    pattern: String,
-    priority: u16,
-    operation: String,
-}
-#[derive(Serialize, Deserialize)]
 struct Destination {
     endpoint: Option<String>,
     static_contact: Option<bool>,
@@ -128,9 +111,8 @@ struct Destination {
 }
 #[derive(Serialize, Deserialize)]
 struct Route {
-    context: String,
-    extension: String,
-    steps: Vec<Step>,
+    from: String,
+    number: String,
     disposition: String,
     application: Option<String>,
     destinations: Vec<Destination>,
@@ -157,44 +139,18 @@ fn encode(value: &impl Serialize) -> Result<String, Error> {
     serde_json::to_string(value).map_err(|_| Error::Response("Could not encode the diagnosis"))
 }
 
-async fn route(remote: &Remote<'_>, context: &str, extension: &str) -> Result<RouteReport, Error> {
-    let resolved: Option<Route> = optional(
-        remote,
-        &["rusterisk", "diagnostics", "extensions", context, extension],
-    )
-    .await?;
-    let route = match resolved {
-        Some(route) if route.context == context && route.extension == extension => route,
-        Some(_) => {
-            return Err(Error::Response(
-                "Dialplan location differs from the request",
-            ))
-        }
-        None => {
-            let channels: Vec<Channel> = remote.get(&["ari", "channels"]).await?;
-            let channels = channels
-                .into_iter()
-                .filter(|leg| {
-                    leg.dialplan.as_ref().is_some_and(|location| {
-                        location.context == context && location.exten == extension
-                    })
-                })
-                .map(|leg| leg.id)
-                .collect();
-            Route {
-                context: context.into(),
-                extension: extension.into(),
-                steps: Vec::new(),
-                disposition: "unavailable".into(),
-                application: None,
-                destinations: Vec::new(),
-                channels,
-            }
-        }
-    };
+async fn route(remote: &Remote<'_>, from: &str, number: &str) -> Result<RouteReport, Error> {
+    let route: Route = remote
+        .get(&["rusterisk", "diagnostics", "extensions", from, number])
+        .await?;
+    if route.from != from || route.number != number {
+        return Err(Error::Response("Route differs from the request"));
+    }
     let next_check = match route.disposition.as_str() {
-        "stasis" => "Check the application's event connection and the destination it selected.",
-        "missing" => "Check the extension or pattern at priority 1 in this context.",
+        "missing" => "Check the source's permission to dial the number.",
+        "dial" if route.application.is_some() => {
+            "Check the app's event connection and destination choice."
+        }
         "dial"
             if route
                 .destinations
@@ -204,12 +160,7 @@ async fn route(remote: &Remote<'_>, context: &str, extension: &str) -> Result<Ro
             "Check the unavailable endpoint's configured contact or current registration."
         }
         "dial" => "Check the destination's SIP response to the invitation.",
-        "loop" | "limit" => {
-            "Inspect the sequence of priorities and Goto targets in the reported route."
-        }
-        "unavailable" => "Inspect the server dialplan for this context and extension.",
-        "dynamic" => "Inspect the call variables used to select the next destination.",
-        _ => "Inspect the final application and following dialplan priority.",
+        _ => return Err(Error::Response("Unknown route disposition")),
     };
     Ok(RouteReport { route, next_check })
 }
@@ -394,28 +345,19 @@ impl Doctor {
                 text.push_str(&format!("\nNext check  {}", report.next_check));
                 Ok(text)
             }
-            Self::Extension { context, extension } => {
-                let report = route(remote, context, extension).await?;
+            Self::Extension { from, number } => {
+                let report = route(remote, from, number).await?;
                 if json {
                     return encode(&report);
                 }
                 let r = &report.route;
                 let mut lines = Vec::new();
                 lines.push(format!(
-                    "Dialplan {}/{}  {}",
-                    r.context.escape_debug(),
-                    r.extension.escape_debug(),
+                    "From {} to {}  {}",
+                    r.from.escape_debug(),
+                    r.number.escape_debug(),
                     r.disposition.escape_debug()
                 ));
-                for step in &r.steps {
-                    lines.push(format!(
-                        "  {}/{},{}  {}",
-                        step.context.escape_debug(),
-                        step.pattern.escape_debug(),
-                        step.priority,
-                        step.operation.escape_debug()
-                    ));
-                }
                 if let Some(app) = &r.application {
                     lines.push(format!("Application  {}", app.escape_debug()));
                 }

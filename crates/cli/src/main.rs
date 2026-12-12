@@ -15,7 +15,7 @@ const HELP: &str = concat!(
     "  history [--limit N] [--cursor CURSOR]  Read a page of call history.\n",
     "  recordings archive NAME --output-dir DIR  Verify and release a recorded publication.\n",
     "  doctor storage          Show recording capacity and failures.\n",
-    "  doctor extension CONTEXT NUMBER  Diagnose a dialplan route.\n",
+    "  doctor extension FROM NUMBER  Check a phone route.\n",
     "  doctor runtime          Show processing turns, late deadlines, and drops.\n",
     "  doctor channel ID       Diagnose signaling and sample packet traffic.\n",
     "  watch channel ID        Follow one call leg until it ends.\n",
@@ -196,20 +196,10 @@ fn execute(arguments: impl Iterator<Item = OsString>) -> Result<(), UsageError> 
                     }
                     Command::Diagnose(Doctor::Channel(channel))
                 }
-                "extension" => {
-                    let first = target(&mut arguments)?;
-                    if !segment(&first) {
-                        return Err((2, "Invalid diagnosis target".to_owned()));
-                    }
-                    let extension = target(&mut arguments)?;
-                    if !segment(&extension) {
-                        return Err((2, "Invalid extension".to_owned()));
-                    }
-                    Command::Diagnose(Doctor::Extension {
-                        context: first,
-                        extension,
-                    })
-                }
+                "extension" => Command::Diagnose(Doctor::Extension {
+                    from: identifier(&mut arguments)?,
+                    number: identifier(&mut arguments)?,
+                }),
                 _ => {
                     return Err((
                         2,
