@@ -94,13 +94,43 @@ fn completed(event: Option<CallEvent>, id: &CallId) -> Result<bool, ControlError
     };
     check(call.id == *id, "Call identity changed during cancellation")?;
     match call.state {
-        CallState::Calling | CallState::Ringing => Ok(false),
+        CallState::Calling => Ok(false),
         CallState::Ended => Ok(true),
         CallState::AwaitingDestination
+        | CallState::Routing
+        | CallState::Ringing
         | CallState::Answered
         | CallState::Connected
-        | CallState::Interrupted => Err(ControlError::Invalid("An unanswered call connected")),
+        | CallState::Interrupted => Err(ControlError::Invalid(
+            "The cancelled source advanced to another call state",
+        )),
     }
+}
+
+#[test]
+fn cancelling_before_pickup_forbids_any_attempt_to_reach_the_destination(
+) -> Result<(), ControlError> {
+    let id = CallId::try_from("no-pickup".to_owned())?;
+    for state in [
+        CallState::Routing,
+        CallState::Ringing,
+        CallState::Answered,
+        CallState::Connected,
+    ] {
+        let call = rusterisk_api::calls::CallSnapshot {
+            id: id.clone(),
+            from: "101".into(),
+            caller: "101".into(),
+            number: "102".into(),
+            state,
+            destination: Some("102".into()),
+        };
+        assert!(
+            completed(Some(CallEvent::Updated { call }), &id).is_err(),
+            "{state:?}"
+        );
+    }
+    Ok(())
 }
 
 async fn exchange(
