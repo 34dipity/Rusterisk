@@ -14,6 +14,25 @@ enum Phase {
     Ending(RecordingEnd),
 }
 
+/// Completion consumes the session so a duplicate signal has no result to send.
+///
+/// ```compile_fail,E0382
+/// use rusterisk_core::{CallHandle, RecordingSession};
+///
+/// fn finish_twice(session: RecordingSession) -> [Option<CallHandle>; 2] {
+///     [session.finish(), session.finish()]
+/// }
+/// ```
+///
+/// A pending recording has no duplicate session.
+///
+/// ```compile_fail,E0599
+/// use rusterisk_core::RecordingSession;
+///
+/// fn duplicate(session: RecordingSession) -> RecordingSession {
+///     session.clone()
+/// }
+/// ```
 pub struct RecordingSession {
     recipient: CallHandle,
     phase: Phase,
