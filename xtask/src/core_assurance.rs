@@ -40,6 +40,7 @@ pub const MUTATION_FILTER: &str = concat!(
     "|DtmfOutbox::(admit|finish|cancel)",
     "|DtmfSequence::(new|supported_by|advance|cancel)",
     "|OriginRecord.*::decide",
+    "|CallBinding.*::handoff",
     "|CallBinding.*::media_permitted",
     "|ForwardWait::(new|required|wake|decide)",
     "|DialFork::(answer|failed|tick|cancel)",

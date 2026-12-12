@@ -16,6 +16,7 @@ enum Invariant {
     Tone,
     ToneSchedule,
     Origination,
+    AppHandoff,
     AppMedia,
     Forwarding,
     Ringing,
@@ -27,7 +28,7 @@ enum Invariant {
 }
 
 impl Invariant {
-    const ALL: [Self; 20] = [
+    const ALL: [Self; 21] = [
         Self::Terminal,
         Self::Connection,
         Self::Destination,
@@ -40,6 +41,7 @@ impl Invariant {
         Self::Tone,
         Self::ToneSchedule,
         Self::Origination,
+        Self::AppHandoff,
         Self::AppMedia,
         Self::Forwarding,
         Self::Ringing,
@@ -110,6 +112,7 @@ impl Invariant {
                 | "ForwardWait::decide",
             ) => Some(Self::Forwarding),
             ("src/call_binding.rs", "CallBinding<K>::media_permitted") => Some(Self::AppMedia),
+            ("src/call_binding.rs", "CallBinding<K>::handoff") => Some(Self::AppHandoff),
             ("src/origin_admission.rs", function)
                 if function.starts_with("OriginRecord<") && function.ends_with(">::decide") =>
             {
@@ -181,6 +184,7 @@ impl Invariant {
             Self::Tone => "tone ownership",
             Self::ToneSchedule => "tone scheduling",
             Self::Origination => "call retries",
+            Self::AppHandoff => "app call handoff",
             Self::AppMedia => "app media settings",
             Self::Forwarding => "forwarding admission",
             Self::Ringing => "ringing branches",
