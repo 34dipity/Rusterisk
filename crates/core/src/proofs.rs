@@ -12,6 +12,7 @@ use crate::{
 mod audio;
 mod calls;
 mod digits;
+mod forwarding;
 mod media;
 mod origination;
 mod progress;

@@ -229,6 +229,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::origination::only_fresh_or_matching_deferred_requests_can_dial",
         9,
     ),
+    (
+        "proofs::forwarding::forwarding_waits_only_for_releasing_slots_and_preserves_the_deadline",
+        10,
+    ),
 ];
 
 pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {

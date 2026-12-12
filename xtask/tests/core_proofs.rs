@@ -62,6 +62,13 @@ fn requires(contracts: &[&str]) -> Result<(), ProofError> {
 }
 
 #[test]
+fn native_proofs_check_forwarding_at_full_occupancy() -> Result<(), ProofError> {
+    requires(&[
+        "proofs::forwarding::forwarding_waits_only_for_releasing_slots_and_preserves_the_deadline",
+    ])
+}
+
+#[test]
 fn constant_assertions_do_not_check_the_property_between_reachable_cases() -> Result<(), ProofError>
 {
     let source = include_str!("../../crates/core/src/proofs.rs");
