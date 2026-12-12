@@ -546,8 +546,13 @@ struct SolverVersion {
     version: String,
 }
 #[derive(Deserialize)]
+struct CbmcMetadata {
+    version: String,
+}
+#[derive(Deserialize)]
 struct CbmcHarness {
     harness_id: String,
+    cbmc_metadata: CbmcMetadata,
     configuration: CbmcConfiguration,
 }
 #[derive(Deserialize)]
@@ -680,7 +685,10 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> 
     if export.metadata.version != "1.0"
         || export.metadata.kani_version != "0.68.0"
         || export.tools.kani != "0.68.0"
-        || export.tools.cbmc.split_whitespace().next() != Some("6.11.0")
+        || !matches!(
+            export.tools.cbmc.as_str(),
+            "6.11.0" | "6.11.0 (cbmc-6.11.0)"
+        )
         || !matches!(export.tools.solvers.as_slice(), [solver]
             if solver.name == SOLVER && solver.version == "4.0.1")
         || summary.status != "completed"
@@ -697,7 +705,8 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> 
     }
     let mut seen = std::collections::BTreeSet::new();
     for configured in export.cbmc {
-        if configured.configuration.solver != SOLVER
+        if configured.cbmc_metadata.version != "6.11.0"
+            || configured.configuration.solver != SOLVER
             || !selected.contains(&configured.harness_id.as_str())
             || !seen.insert(configured.harness_id)
         {
