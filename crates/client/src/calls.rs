@@ -31,6 +31,30 @@ impl CallEvents {
 }
 
 impl Client {
+    pub async fn call_api_version(&self) -> Result<String, Error> {
+        #[derive(serde::Deserialize)]
+        struct Document {
+            info: Info,
+        }
+        #[derive(serde::Deserialize)]
+        struct Info {
+            version: String,
+        }
+
+        let mut url = self.base.clone();
+        url.set_path("/openapi.json");
+        let response = self
+            .http
+            .get(url)
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await?;
+        Ok(Self::decode_response::<Document>(response)
+            .await?
+            .info
+            .version)
+    }
+
     pub async fn events(&self) -> Result<CallEvents, Error> {
         tokio::time::timeout(Duration::from_secs(10), self.open_events())
             .await

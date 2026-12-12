@@ -139,3 +139,15 @@ async fn the_client_reads_a_snapshot_and_the_next_incoming_call() -> io::Result<
         Ok(())
     }).await
 }
+
+#[tokio::test]
+async fn a_client_can_check_the_call_contract_version_before_placing_a_call() -> io::Result<()> {
+    with_server(|client, _| async move {
+        assert_eq!(
+            client.call_api_version().await.map_err(io::Error::other)?,
+            env!("CARGO_PKG_VERSION")
+        );
+        Ok(())
+    })
+    .await
+}
