@@ -54,3 +54,28 @@ fn shutdown_releases_every_phone_once() -> Result<(), ControlError> {
     assert!(control.shutdown("again")?.effects.is_empty());
     Ok(())
 }
+
+#[test]
+fn a_stale_hangup_cannot_end_a_replacement_with_the_same_identifier() -> Result<(), ControlError> {
+    let mut control = configured(1)?;
+    let (current, _) = control.call_origin(
+        &rusterisk_api::calls::CallRequest {
+            from: "101".into(),
+            number: "102".into(),
+        },
+        None,
+        30,
+        0,
+        "now",
+    )?;
+    let stale = crate::CallKey {
+        id: current.id.clone(),
+        generation: current.generation + 1,
+    };
+    assert!(control.hangup(&stale, "late", 1)?.effects.is_empty());
+    assert!(control.has_channel(&current));
+    let released = control.hangup(&current, "hangup", 2)?;
+    assert!(matches!(&released.effects[..],[Effect::Release { key }] if *key == current));
+    assert!(!control.has_channel(&current));
+    Ok(())
+}

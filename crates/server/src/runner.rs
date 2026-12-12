@@ -792,16 +792,8 @@ impl Runner {
                     }
                 };
                 if let Err(Ok(key)) = reply.send(result) {
-                    if self
-                        .control
-                        .key(&key.id)
-                        .is_ok_and(|current| current == key)
-                    {
-                        let mut cleanup =
-                            self.control
-                                .apply(Action::Hangup(key.id), &timestamp(), now_ms)?;
-                        self.publish(&mut cleanup)?;
-                    }
+                    let mut cleanup = self.control.hangup(&key, &timestamp(), now_ms)?;
+                    self.publish(&mut cleanup)?;
                 }
             }
             Request::Authorize {
@@ -902,7 +894,7 @@ impl Runner {
             match started {
                 Ok(executed) => outcome.append(executed),
                 Err(error) => {
-                    outcome.append(self.control.apply(Action::Hangup(id), &timestamp, now_ms)?);
+                    outcome.append(self.control.hangup(&key, &timestamp, now_ms)?);
                     self.publish(&mut outcome)?;
                     return Err(error);
                 }

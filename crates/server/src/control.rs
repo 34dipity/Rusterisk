@@ -1883,6 +1883,18 @@ impl Control {
         Ok(outcome)
     }
 
+    pub(crate) fn hangup(
+        &mut self,
+        key: &CallKey,
+        timestamp: &str,
+        now: u64,
+    ) -> Result<Outcome, ControlError> {
+        if !self.has_channel(key) {
+            return Ok(Outcome::empty());
+        }
+        self.end_at(&key.id, timestamp, 16, now)
+    }
+
     fn end(
         &mut self,
         id: &ChannelId,

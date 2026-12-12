@@ -1,5 +1,5 @@
 use super::{calls, timestamp, Runner};
-use crate::{Action, CallKey, ControlError, Milestone, Signal};
+use crate::{CallKey, ControlError, Milestone, Signal};
 use rusterisk_api::calls::CallRequest;
 use tokio::sync::watch;
 
@@ -100,12 +100,11 @@ impl Runner {
             .filter_map(|(key, progress)| progress.is_closed().then_some(key.clone()))
             .collect();
         for key in closed {
-            let action = Action::Hangup(key.id.clone());
-            if self.effect_room() < self.control.effect_budget(&action) {
+            if self.effect_room() < self.control.termination_budget(&key.id) {
                 break;
             }
             self.records.remove(calls::PROBE, &key);
-            let mut outcome = self.control.apply(action, &timestamp(), now)?;
+            let mut outcome = self.control.hangup(&key, &timestamp(), now)?;
             self.publish(&mut outcome)?;
         }
         Ok(())

@@ -1,6 +1,6 @@
 use super::{timestamp, Runner, MAX_PENDING_EFFECTS};
 use crate::runner::calls;
-use crate::{Action, CallKey, ControlError, Outcome, Signal};
+use crate::{CallKey, ControlError, Outcome, Signal};
 use std::net::SocketAddr;
 use tokio::sync::oneshot;
 
@@ -98,9 +98,7 @@ impl Runner {
 
     fn cancel_external_channel(&mut self, key: &CallKey, now: u64) -> Result<(), ControlError> {
         if self.control.has_channel(key) {
-            let mut cleanup =
-                self.control
-                    .apply(Action::Hangup(key.id.clone()), &timestamp(), now)?;
+            let mut cleanup = self.control.hangup(key, &timestamp(), now)?;
             self.publish(&mut cleanup)?;
         }
         Ok(())

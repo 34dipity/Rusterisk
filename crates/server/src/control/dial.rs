@@ -251,7 +251,7 @@ impl Control {
         Ok(outcome)
     }
 
-    pub(super) fn termination_budget(&self, id: &ChannelId) -> usize {
+    pub(crate) fn termination_budget(&self, id: &ChannelId) -> usize {
         let Ok(key) = self.key(id) else {
             return 2;
         };

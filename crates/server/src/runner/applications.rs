@@ -1,5 +1,5 @@
 use super::{ClosureNotice, Controller, Credentials, Request, Runner};
-use crate::{Action, CallKey, ControlError, Outcome};
+use crate::{CallKey, ControlError, Outcome};
 use rusterisk_api::calls::{CallEvent, CallId, CallRequest, CallSnapshot, CallState};
 use rusterisk_config::{AppPermissions, CallRoute, Destination};
 use rusterisk_core::{DestinationAction, DestinationEvent, DestinationWait, Wake};
@@ -274,11 +274,10 @@ impl Runner {
         let Some(call) = self.apps.active.get(&(credentials.username.clone(), id)) else {
             return Ok(());
         };
-        let action = Action::Hangup(call.root.id.clone());
-        if self.effect_room() < self.control.effect_budget(&action) {
+        if self.effect_room() < self.control.termination_budget(&call.root.id) {
             return Err(ControlError::Capacity);
         }
-        let mut outcome = self.control.apply(action, &super::timestamp(), now)?;
+        let mut outcome = self.control.hangup(&call.root, &super::timestamp(), now)?;
         self.publish(&mut outcome)
     }
 
@@ -584,10 +583,7 @@ impl Runner {
                 self.apps.send(&id.0, CallEvent::Updated { call });
                 started
             }
-            Err(ControlError::Capacity) => {
-                self.control
-                    .apply(Action::Hangup(key.id), &timestamp, now)?
-            }
+            Err(ControlError::Capacity) => self.control.hangup(&key, &timestamp, now)?,
             Err(error) => return Err(error),
         };
         self.publish(&mut outcome)
