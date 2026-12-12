@@ -81,19 +81,28 @@ pub(super) async fn digits(
 
 pub(super) fn prepare_sound(directory: &std::path::Path) -> Result<(), ControlError> {
     std::fs::create_dir_all(directory.join("sounds")).map_err(failure)?;
-    let mut recording =
-        rusterisk_storage::Recorder::create(directory, "welcome", 8000).map_err(failure)?;
-    for _ in 0..20 {
-        recording
-            .write(rusterisk_media::Frame::new(&[5000; 160], 8000)?)
-            .map_err(failure)?;
+    for (name, level) in [
+        ("welcome", 5000),
+        ("details", -10000),
+        ("closing", 11000),
+        ("goodbye", -4000),
+    ] {
+        let mut recording =
+            rusterisk_storage::Recorder::create(directory, name, 8000).map_err(failure)?;
+        for _ in 0..20 {
+            recording
+                .write(rusterisk_media::Frame::new(&[level; 160], 8000)?)
+                .map_err(failure)?;
+        }
+        recording.finish().map_err(failure)?;
+        let file = format!("{name}.wav");
+        std::fs::rename(
+            directory.join("recordings").join(&file),
+            directory.join("sounds").join(file),
+        )
+        .map_err(failure)?;
     }
-    recording.finish().map_err(failure)?;
-    std::fs::rename(
-        directory.join("recordings/welcome.wav"),
-        directory.join("sounds/welcome.wav"),
-    )
-    .map_err(failure)
+    Ok(())
 }
 
 pub(super) async fn play(
