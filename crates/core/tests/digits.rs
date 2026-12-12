@@ -8,6 +8,7 @@ fn telephone_event_codes_roundtrip_only_the_sixteen_dtmf_symbols() {
         assert_eq!(digit.is_some(), code < 16);
         if let Some(digit) = digit {
             assert_eq!(digit.event(), code);
+            assert_eq!(digit as u8, code);
             assert_eq!(Some(digit.symbol()), symbols.chars().nth(usize::from(code)));
             assert_eq!(DtmfDigit::from_symbol(digit.symbol()), Some(digit));
         }
