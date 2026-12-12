@@ -1,12 +1,12 @@
 use crate::{
     AnswerProgress, AnswerStatus, AttendedStart, AttendedTransfer, AudioGate, Call, CallEvent,
     CallPairDecision, CallPairError, CallPairState, CallState, ConnectionClaim, CoreError,
-    DialFork, DialForkError, DialForkOutcome, DialplanDispatch, DialplanError, DialplanInstruction,
-    DialplanMachine, DtmfDigit, DtmfError, DtmfSequence, DtmfTiming, MediaConnection, MediaState,
-    MediaTaskError, MediaTaskKind, MediaTaskState, MediaTasks, MuteDirection, OwnedCallPair,
-    PeerMediaDirection, SettingsError, SettingsLifetimes, StasisApplication, StasisMembership,
-    Transfer, TransferDecision, TransferError, TransferOutcome, TransferState, TransferToken,
-    Transition, Wake,
+    DialFork, DialForkError, DialForkOutcome, DialToken, DialplanDispatch, DialplanError,
+    DialplanInstruction, DialplanMachine, DtmfDigit, DtmfError, DtmfSequence, DtmfTiming,
+    MediaConnection, MediaState, MediaTaskError, MediaTaskKind, MediaTaskState, MediaTasks,
+    MuteDirection, OwnedCallPair, PeerMediaDirection, SettingsError, SettingsLifetimes,
+    StasisApplication, StasisMembership, Transfer, TransferDecision, TransferError,
+    TransferOutcome, TransferState, TransferToken, Transition, Wake,
 };
 
 #[derive(Clone, Copy, kani::Arbitrary)]
@@ -1258,18 +1258,9 @@ fn dialplan_waits_change_only_at_their_wake() {
 fn dial_forks_change_only_at_their_wake() {
     let now: u64 = kani::any();
     let probe: u64 = kani::any();
-    let Ok(mut scope) = DialplanMachine::new(kani::any(), 0, 1) else {
-        assert!(false, "dialplan construction failed");
-        return;
-    };
-    let Ok(DialplanDispatch::Execute(execution)) =
-        scope.dispatch(DialplanInstruction::Dial, None, now)
-    else {
-        assert!(false, "dial dispatch failed");
-        return;
-    };
+    let token = DialToken::new(kani::any(), kani::any());
     let timeout: Option<u32> = kani::any();
-    match DialFork::new(execution.token, kani::any(), now, timeout) {
+    match DialFork::new(token, kani::any(), now, timeout) {
         Ok(mut fork) => {
             let dialing = fork;
             match fork.wake() {

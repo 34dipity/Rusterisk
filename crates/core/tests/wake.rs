@@ -1,7 +1,7 @@
 use rusterisk_core::{
-    AnswerProgress, AnswerStatus, CallState, DialFork, DialForkError, DialForkOutcome,
+    AnswerProgress, AnswerStatus, CallState, DialFork, DialForkError, DialForkOutcome, DialToken,
     DialplanContinuation, DialplanDispatch, DialplanError, DialplanInstruction, DialplanMachine,
-    DialplanToken, DtmfDigit, DtmfError, DtmfSequence, DtmfTiming, MediaConnection, Wake,
+    DtmfDigit, DtmfError, DtmfSequence, DtmfTiming, MediaConnection, Wake,
 };
 
 #[test]
@@ -22,7 +22,7 @@ fn dispatched(
     instruction: DialplanInstruction,
     next: Option<u16>,
     now: u64,
-) -> Result<DialplanToken, DialplanError> {
+) -> Result<DialToken, DialplanError> {
     match machine.dispatch(instruction, next, now)? {
         DialplanDispatch::Execute(execution) => Ok(execution.token),
         DialplanDispatch::Suspended | DialplanDispatch::Yield | DialplanDispatch::Ended => {
@@ -65,15 +65,10 @@ fn a_cancelled_dialplan_never_needs_its_owner() -> Result<(), DialplanError> {
     Ok(())
 }
 
-fn scope() -> Result<DialplanToken, DialForkError> {
-    let mut machine = DialplanMachine::new(1, 0, 1).map_err(|_| DialForkError::Stale)?;
-    dispatched(&mut machine, DialplanInstruction::Dial, None, 0).map_err(|_| DialForkError::Stale)
-}
-
 #[test]
 fn a_dial_fork_needs_its_owner_at_its_timeout_while_branches_are_pending(
 ) -> Result<(), DialForkError> {
-    let scope = scope()?;
+    let scope = DialToken::new(1, 1);
     let mut timed = DialFork::new(scope, 2, 100, Some(30_000))?;
     assert_eq!(timed.wake(), Wake::At(30_100));
     let dialing = timed;
