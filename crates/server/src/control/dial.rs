@@ -520,6 +520,40 @@ impl Control {
         Ok(outcome)
     }
 
+    pub(super) fn tick_numbers(
+        &mut self,
+        now: u64,
+        timestamp: &str,
+    ) -> Result<Outcome, ControlError> {
+        let expired = self
+            .channels
+            .iter_mut()
+            .filter_map(|(_, entry)| {
+                let frame = entry.dialplan.as_mut()?;
+                let dial = frame.dial.as_mut()?;
+                let destination = dial.destination.as_mut()?;
+                let decision = dial.fork.tick(now);
+                if decision.outcome != DialForkOutcome::Continue {
+                    return None;
+                }
+                let destination = destination.clone();
+                Some((frame.dial.take()?, destination, decision.release))
+            })
+            .collect::<Vec<_>>();
+        let mut outcome = Outcome::empty();
+        for (dial, destination, release) in expired {
+            outcome.append(self.release_dial(&dial, release, timestamp)?);
+            outcome.append(self.number_failed(
+                &dial.parent,
+                destination,
+                DialFailure::NoAnswer,
+                now,
+                timestamp,
+            )?);
+        }
+        Ok(outcome)
+    }
+
     fn number_failed(
         &mut self,
         parent: &CallKey,
@@ -536,9 +570,8 @@ impl Control {
                     .ok_or(ControlError::NotFound("Number not found"))?;
                 match failure {
                     DialFailure::Busy => ring.busy.clone(),
-                    DialFailure::NoAnswer | DialFailure::Unavailable | DialFailure::Congestion => {
-                        None
-                    }
+                    DialFailure::NoAnswer => ring.no_answer.clone(),
+                    DialFailure::Unavailable | DialFailure::Congestion => None,
                 }
             }
             Destination::Trunk { .. } => None,

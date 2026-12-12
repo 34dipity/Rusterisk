@@ -120,6 +120,29 @@ fn a_local_call_bridges_the_answer_and_releases_both_legs() -> Result<(), Contro
 }
 
 #[test]
+fn the_group_deadline_cancels_every_unanswered_phone_and_forwards_once() -> Result<(), ControlError>
+{
+    let mut runner = office()?;
+    runner.incoming_call(call("gateway", "5550101")?, 23)??;
+    let invitations = starts(&mut runner);
+    assert_eq!(invitations.len(), 2);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(15_023));
+    runner.settle(15_022)?;
+    assert!(runner.take_effect().is_none());
+    runner.settle(15_023)?;
+    for (child, _) in &invitations {
+        assert!(matches!(runner.take_effect(), Some(Effect::Release { key }) if key == *child));
+    }
+    let forwarded = starts(&mut runner);
+    assert_eq!(forwarded.len(), 1);
+    assert!(forwarded[0].1.ends_with("103"));
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(30_023));
+    runner.settle(30_023)?;
+    assert_eq!(runner.control.call_slots().active, 0);
+    Ok(())
+}
+
+#[test]
 fn forward_immediately_when_every_member_is_busy() -> Result<(), ControlError> {
     let mut runner = office()?;
     runner.incoming_call(call("gateway", "5550101")?, 0)??;

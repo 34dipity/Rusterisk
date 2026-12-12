@@ -76,16 +76,16 @@ impl DialplanFrame {
     }
 
     fn wake(&self) -> Wake {
-        let Some(machine) = &self.machine else {
-            return Wake::Idle;
-        };
-        if let Some(resume) = self.pace.resume {
-            return Wake::At(resume);
-        }
         let dial = self
             .dial
             .as_ref()
             .map_or(Wake::Idle, |dial| dial.fork.wake());
+        let Some(machine) = &self.machine else {
+            return dial;
+        };
+        if let Some(resume) = self.pace.resume {
+            return Wake::At(resume);
+        }
         let answer = self
             .answer
             .as_ref()
@@ -401,7 +401,7 @@ impl Control {
                 })
             })
             .collect::<Vec<_>>();
-        let mut outcome = Outcome::empty();
+        let mut outcome = self.tick_numbers(now, timestamp)?;
         for key in keys {
             outcome.append(self.advance_dialplan(&key, now, timestamp)?);
         }
