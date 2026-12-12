@@ -242,7 +242,6 @@ async fn shutdown_keeps_every_transfer_final_and_release_with_a_full_effect_chan
             | Effect::ReferProgress { .. }
             | Effect::RejectRefer { .. }
             | Effect::ControlRecording { .. }
-            | Effect::ReserveWebSocket { .. }
             | Effect::EndRecording { .. }
             | Effect::PlayMedia { .. }
             | Effect::StartMusic { .. }

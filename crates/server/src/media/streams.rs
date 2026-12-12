@@ -15,7 +15,6 @@ pub(super) struct WebSocketAttachment<S> {
     key: CallKey,
     socket: S,
     options: MediaLinkOptions,
-    lease: Option<crate::MediaConnectionLease>,
     reply: tokio::sync::oneshot::Sender<Result<(), MediaError>>,
 }
 
@@ -81,7 +80,6 @@ impl Port {
         notices: LegNotices,
     ) -> Self {
         Self {
-            connection_lease: None,
             answers: None,
             io: Io::Owned,
             digit_support,
@@ -106,11 +104,10 @@ impl MediaHub {
             key,
             socket,
             options,
-            lease,
             reply,
         } = attachment;
         if !reply.is_closed() {
-            let result = self.attach_websocket(key.clone(), socket, options, lease);
+            let result = self.attach_websocket(key.clone(), socket, options);
             let admitted = result.is_ok();
             if reply.send(result).is_err() && admitted {
                 self.remove(&key)?;
@@ -165,14 +162,7 @@ impl MediaHub {
         key: CallKey,
         socket: S,
         options: MediaLinkOptions,
-        lease: Option<crate::MediaConnectionLease>,
     ) -> Result<(), MediaError> {
-        if lease
-            .as_ref()
-            .is_some_and(crate::MediaConnectionLease::is_released)
-        {
-            return Err(MediaError::UnknownStream);
-        }
         let notices = self.reserve_link(&key)?;
         if options.channel_id != key.id {
             return Err(MediaError::InvalidRoute);
@@ -182,7 +172,6 @@ impl MediaHub {
             let mut port = port;
             let (answer, answers) = mpsc::channel(8);
             port.answers = Some(answers);
-            port.connection_lease = lease;
             let link = WebSocketMediaLink::new(socket, channels, options, answer)?;
             self.install_link(key.clone(), port, Gate::Open, rate)?;
             self.stream_releases
@@ -200,7 +189,7 @@ impl super::MediaPort {
         socket: axum::extract::ws::WebSocket,
         options: MediaLinkOptions,
     ) -> Result<(), MediaError> {
-        self.attach_media_socket(&self.websocket, key, socket, options, None)
+        self.attach_media_socket(&self.websocket, key, socket, options)
             .await
     }
 
@@ -210,23 +199,8 @@ impl super::MediaPort {
         socket: ClientSocket,
         options: MediaLinkOptions,
     ) -> Result<(), MediaError> {
-        self.attach_media_socket(&self.client_websocket, key, socket, options, None)
+        self.attach_media_socket(&self.client_websocket, key, socket, options)
             .await
-    }
-
-    pub async fn attach_claimed_websocket(
-        &self,
-        claimed: crate::ClaimedMediaConnection,
-        socket: axum::extract::ws::WebSocket,
-    ) -> Result<(), MediaError> {
-        self.attach_media_socket(
-            &self.websocket,
-            claimed.key,
-            socket,
-            claimed.options,
-            Some(claimed.lease),
-        )
-        .await
     }
 
     async fn attach_media_socket<S: Send>(
@@ -235,7 +209,6 @@ impl super::MediaPort {
         key: CallKey,
         socket: S,
         options: MediaLinkOptions,
-        lease: Option<crate::MediaConnectionLease>,
     ) -> Result<(), MediaError> {
         let (reply, response) = tokio::sync::oneshot::channel();
         sender
@@ -243,7 +216,6 @@ impl super::MediaPort {
                 key,
                 socket,
                 options,
-                lease,
                 reply,
             })
             .map_err(super::notices::service_queue_error)?;

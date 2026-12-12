@@ -1,5 +1,4 @@
 use super::{CallKey, ChannelKind, Control, ControlError, Effect, Outcome};
-use rusterisk_api::ChannelId;
 use std::{collections::BTreeMap, net::SocketAddr};
 
 impl Control {
@@ -18,9 +17,7 @@ impl Control {
             ChannelKind::Sip
             | ChannelKind::ExternalRtpAdmitted
             | ChannelKind::AudioSocketPending
-            | ChannelKind::AudioSocketAdmitted
-            | ChannelKind::WebSocketPending
-            | ChannelKind::WebSocketClaimed => return Ok(Outcome::empty()),
+            | ChannelKind::AudioSocketAdmitted => return Ok(Outcome::empty()),
             ChannelKind::WebSocketClientPending | ChannelKind::WebSocketClientAdmitted => {
                 return Ok(Outcome::empty())
             }
@@ -59,9 +56,7 @@ impl Control {
             ChannelKind::Sip
             | ChannelKind::ExternalRtpPending
             | ChannelKind::ExternalRtpAdmitted
-            | ChannelKind::AudioSocketAdmitted
-            | ChannelKind::WebSocketPending
-            | ChannelKind::WebSocketClaimed => return Ok(Outcome::empty()),
+            | ChannelKind::AudioSocketAdmitted => return Ok(Outcome::empty()),
             ChannelKind::WebSocketClientPending | ChannelKind::WebSocketClientAdmitted => {
                 return Ok(Outcome::empty())
             }
@@ -92,8 +87,6 @@ impl Control {
             | ChannelKind::ExternalRtpAdmitted
             | ChannelKind::AudioSocketPending
             | ChannelKind::AudioSocketAdmitted
-            | ChannelKind::WebSocketPending
-            | ChannelKind::WebSocketClaimed
             | ChannelKind::WebSocketClientAdmitted => return Ok(Outcome::empty()),
         }
         match result {
@@ -102,33 +95,5 @@ impl Control {
         }
         entry.kind = ChannelKind::WebSocketClientAdmitted;
         Outcome::json(&entry.snapshot)
-    }
-
-    pub fn claim_media_connection(
-        &mut self,
-        connection_id: &ChannelId,
-    ) -> Result<(CallKey, crate::media_websocket::MediaLinkOptions), ControlError> {
-        let (key, options) = self
-            .media_connections
-            .get(connection_id)
-            .ok_or(ControlError::NotFound("WebSocket instance not found"))?;
-        let entry = self
-            .channels
-            .by_handle_mut(key.handle())
-            .ok_or(ControlError::NotFound("WebSocket instance not found"))?;
-        match entry.call.connection_claim() {
-            rusterisk_core::ConnectionClaim::Available => {}
-            rusterisk_core::ConnectionClaim::Claimed => {
-                return Err(ControlError::Conflict(
-                    "Another websocket connection exists for this connection id",
-                ))
-            }
-            rusterisk_core::ConnectionClaim::Released => {
-                return Err(ControlError::NotFound("WebSocket instance not found"))
-            }
-        }
-        entry.call = entry.call.claim_connection()?;
-        entry.kind = ChannelKind::WebSocketClaimed;
-        Ok((key.clone(), options.clone()))
     }
 }

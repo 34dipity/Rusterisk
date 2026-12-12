@@ -33,4 +33,4 @@ pub use control::{
 };
 pub(crate) use runner::StoredRecordingOperation;
 pub(crate) use runner::StoredRecordingResponse;
-pub use runner::{ClaimedMediaConnection, Controller, Credentials, MediaConnectionLease, Runner};
+pub use runner::{Controller, Credentials, Runner};

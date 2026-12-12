@@ -176,7 +176,6 @@ fn effect_call(effect: &Effect) -> Option<&CallKey> {
             MediaOwner::Bridge { .. } => None,
         },
         Effect::ConnectWebSocket { key, .. }
-        | Effect::ReserveWebSocket { key }
         | Effect::ConnectAudioSocket { key, .. }
         | Effect::ConnectExternalRtp { key, .. }
         | Effect::StartMusic { key, .. }
@@ -963,14 +962,6 @@ impl Signaling {
                     })
                     .await?;
                 }
-            }
-            Effect::ReserveWebSocket { key } => {
-                self.records.insert(calls::EXTERNAL, key.clone(), ())?;
-                self.notify(Signal::DtmfReady {
-                    key,
-                    events: u16::MAX,
-                })
-                .await?;
             }
             Effect::ConnectAudioSocket { key, target } => {
                 if let Err(error) = self.start_audio_socket(key.clone(), target) {

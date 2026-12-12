@@ -34,7 +34,6 @@ mod input;
 #[cfg(test)]
 mod turn_capacity_tests;
 pub(crate) use input::Flow;
-mod media_connections;
 mod observation;
 pub(crate) use observation::{Filter as WatchFilter, Target as WatchTarget};
 mod native_start;
@@ -53,7 +52,6 @@ mod transfer_tests;
 mod websocket_profiles;
 pub(crate) use call_lifetime::CallLease;
 use history::HistoryRecorder;
-pub use media_connections::{ClaimedMediaConnection, MediaConnectionLease};
 pub(crate) use stored_recordings::failure as stored_recording_error;
 pub(crate) use stored_recordings::Operation as StoredRecordingOperation;
 pub(crate) use stored_recordings::Response as StoredRecordingResponse;
@@ -160,14 +158,6 @@ enum Request {
         key: CallKey,
         lifetime: mpsc::Receiver<()>,
         reply: oneshot::Sender<Result<(), ControlError>>,
-    },
-    ClaimMediaConnection {
-        connection_id: rusterisk_api::ChannelId,
-        origin: Option<String>,
-        lifetime: mpsc::Receiver<()>,
-        reply: oneshot::Sender<
-            Result<(CallKey, crate::media_websocket::MediaLinkOptions), ControlError>,
-        >,
     },
     StoredRecording {
         credentials: Credentials,
@@ -545,7 +535,6 @@ impl Runner {
                     Effect::RejectRefer { .. }
                     | Effect::ReferProgress { .. }
                     | Effect::ControlRecording { .. }
-                    | Effect::ReserveWebSocket { .. }
                     | Effect::EndRecording { .. }
                     | Effect::PlayMedia { .. }
                     | Effect::StartMusic { .. }
@@ -725,12 +714,6 @@ impl Runner {
                 lifetime,
                 reply,
             } => self.claim_call_lifetime(key, lifetime, reply),
-            Request::ClaimMediaConnection {
-                connection_id,
-                origin,
-                lifetime,
-                reply,
-            } => self.claim_media_request(connection_id, origin, lifetime, reply),
             Request::StoredRecording {
                 credentials,
                 origin,
@@ -834,7 +817,6 @@ impl Runner {
         }
         self.expire_recording_admissions(now)?;
         self.expire_external_admissions(now)?;
-        self.expire_media_connections(now)?;
         self.release_probes(now)?;
         Ok(())
     }
@@ -927,7 +909,6 @@ impl Runner {
     }
 
     pub(crate) async fn close(&mut self) -> Result<(), ControlError> {
-        self.records.retain(calls::CONNECTION, |_, _| false);
         self.records.retain(calls::LIFETIME, |_, _| false);
         self.close_recording_admissions();
         self.close_external_admissions();

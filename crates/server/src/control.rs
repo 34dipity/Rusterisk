@@ -224,9 +224,6 @@ pub enum Effect {
         options: rusterisk_api::WebSocketMediaOptions,
         channel_variables: BTreeMap<String, String>,
     },
-    ReserveWebSocket {
-        key: CallKey,
-    },
     ConnectAudioSocket {
         key: CallKey,
         target: rusterisk_api::AudioSocketTarget,
@@ -506,8 +503,6 @@ enum ChannelKind {
     ExternalRtpAdmitted,
     AudioSocketPending,
     AudioSocketAdmitted,
-    WebSocketPending,
-    WebSocketClaimed,
     WebSocketClientPending,
     WebSocketClientAdmitted,
 }
@@ -577,7 +572,6 @@ pub struct Control {
     pending_configuration: Option<reload::PreparedConfiguration>,
     recordings: BTreeMap<ChannelId, recording::RecordingEntry>,
     endpoints: Endpoints,
-    media_connections: BTreeMap<ChannelId, (CallKey, crate::media_websocket::MediaLinkOptions)>,
     transfers: BTreeMap<rusterisk_core::TransferToken, transfer::ActiveTransfer>,
     call_pairs: BTreeMap<u64, call_pairs::ActivePair>,
 }
@@ -697,7 +691,6 @@ impl Control {
             pending_configuration: None,
             recordings: BTreeMap::new(),
             endpoints: Endpoints::default(),
-            media_connections: BTreeMap::new(),
             transfers: BTreeMap::new(),
             call_pairs: BTreeMap::new(),
         }
@@ -849,8 +842,6 @@ impl Control {
                             .take()
                             .ok_or(ControlError::Conflict("Call settings already released"))?,
                     )?;
-                    self.media_connections
-                        .retain(|_, (connection, _)| connection.handle() != key.handle());
                 }
                 TeardownStep::Participants => {
                     self.end_channel_playbacks(
@@ -1152,13 +1143,11 @@ impl Control {
                 match entry.kind {
                     ChannelKind::ExternalRtpPending
                     | ChannelKind::AudioSocketPending
-                    | ChannelKind::WebSocketClientPending
-                    | ChannelKind::WebSocketPending => return Ok(Outcome::empty()),
+                    | ChannelKind::WebSocketClientPending => return Ok(Outcome::empty()),
                     ChannelKind::Sip
                     | ChannelKind::ExternalRtpAdmitted
                     | ChannelKind::AudioSocketAdmitted
-                    | ChannelKind::WebSocketClientAdmitted
-                    | ChannelKind::WebSocketClaimed => {}
+                    | ChannelKind::WebSocketClientAdmitted => {}
                 }
                 let entry = self
                     .channels
