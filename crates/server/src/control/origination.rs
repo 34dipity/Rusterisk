@@ -1,5 +1,5 @@
 use super::{CallKey, ChannelEntry, ChannelSnapshot, Control, ControlError, Effect, Outcome};
-use rusterisk_api::{calls::CallRequest, ChannelId, ChannelState};
+use rusterisk_api::{calls::CallRequest, ChannelState};
 use rusterisk_core::{Call, MediaTasks};
 
 impl Control {
@@ -15,12 +15,9 @@ impl Control {
         let deadline = now
             .checked_add(u64::from(timeout) * 1000)
             .ok_or(ControlError::Capacity)?;
-        let generation = self.call_generation(0)?;
-        let id = ChannelId::try_from(format!("origin-{generation:016x}"))?;
-        let key = CallKey {
-            id: id.clone(),
-            generation,
-        };
+        let key = self.fresh_call_key("origin", 0)?;
+        let generation = key.generation;
+        let id = key.id.clone();
         let endpoint = request.from.clone();
         let profile = self.settings.current();
         let capsule = self.native_capsule(&key, profile, &endpoint)?;

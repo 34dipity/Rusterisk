@@ -558,6 +558,17 @@ impl Control {
         Err(ControlError::Capacity)
     }
 
+    fn fresh_call_key(&mut self, prefix: &str, reserved: u64) -> Result<CallKey, ControlError> {
+        for _ in 0..=self.capacity {
+            let generation = self.call_generation(reserved)?;
+            let id = ChannelId::try_from(format!("{prefix}-{generation:016x}"))?;
+            if !self.channels.contains_key(&id) {
+                return Ok(CallKey { id, generation });
+            }
+        }
+        Err(ControlError::Capacity)
+    }
+
     fn generation(&mut self) -> Result<u64, ControlError> {
         self.generation = self
             .generation

@@ -79,3 +79,45 @@ fn a_stale_hangup_cannot_end_a_replacement_with_the_same_identifier() -> Result<
     assert!(!control.has_channel(&current));
     Ok(())
 }
+
+#[test]
+fn an_incoming_name_cannot_block_an_origin_or_retain_expired_settings() -> Result<(), ControlError>
+{
+    let mut control = configured(2)?;
+    let initial = control.settings.current();
+    let incoming_id = rusterisk_api::ChannelId::try_from("origin-0000000000000002".to_owned())?;
+    control.incoming(
+        crate::IncomingCall {
+            id: incoming_id.clone(),
+            endpoint: "102".into(),
+            caller: "102".into(),
+            extension: "101".into(),
+        },
+        "first",
+    )?;
+    let existing = control.key(&incoming_id)?;
+    let placed = control.call_origin(
+        &rusterisk_api::calls::CallRequest {
+            from: "101".into(),
+            number: "102".into(),
+        },
+        None,
+        30,
+        0,
+        "second",
+    );
+    assert_eq!(control.key(&incoming_id)?, existing);
+    let ended = control.shutdown("stop")?;
+    let candidate = control.settings.prepare(super::CallSettings::empty())?;
+    control.settings.commit(candidate)?;
+    assert!(
+        control.settings.get(initial).is_err(),
+        "The name collision retained the previous configuration"
+    );
+    let (origin, invitation) = placed?;
+    assert_ne!(origin.id, incoming_id);
+    assert_ne!(origin.generation, existing.generation);
+    assert!(matches!(&invitation.effects[..], [Effect::Start { key, .. }] if key == &origin));
+    assert_eq!(ended.effects.len(), 2);
+    Ok(())
+}
