@@ -16,6 +16,20 @@ use std::{
 
 mod usage;
 
+fn recording_settings(root: &Path) -> io::Result<String> {
+    let mut text = String::new();
+    for name in ["config/rusterisk.toml", "tests/recording.toml"] {
+        let file = root.join(name);
+        let metadata = file.symlink_metadata()?;
+        if !metadata.is_file() || metadata.len() > 65_536 {
+            return Err(io::Error::other("invalid browser settings fixture"));
+        }
+        text.push_str(&std::fs::read_to_string(file)?);
+        text.push('\n');
+    }
+    Ok(text)
+}
+
 enum BrowserTarget<'a> {
     Reference,
     MeasuredReference,
@@ -155,12 +169,14 @@ fn with_browser_target<T>(
     let directory = state.join(name);
     std::fs::create_dir(&directory)?;
     let configuration = directory.join("config");
-    copy_configuration(&source.join(example), &configuration)?;
     if package.is_some() {
+        std::fs::create_dir(&configuration)?;
         std::fs::write(
-            configuration.join("ari.conf"),
-            b"[general]\nenabled=yes\nallowed_origins=http://127.0.0.1:3000\n[app]\ntype=user\npassword=test-password\nread_only=no\n",
+            configuration.join("rusterisk.toml"),
+            recording_settings(&source.join("examples/browser"))?,
         )?;
+    } else {
+        copy_configuration(&source.join(example), &configuration)?;
     }
     std::fs::create_dir(configuration.join("sounds"))?;
     let configuration = configuration
@@ -258,6 +274,32 @@ fn with_browser_target<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packaged_browser_tests_add_only_the_recording_route_and_archive_reader() -> io::Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/browser");
+        let text = recording_settings(&root)?;
+        let config = rusterisk_config::Config::from_toml(&text).map_err(io::Error::other)?;
+        let routes = config
+            .phone_routes()
+            .ok_or_else(|| io::Error::other("missing browser settings"))?;
+        let route = routes
+            .lookup("101", "100")
+            .ok_or_else(|| io::Error::other("missing test route"))?;
+        assert_eq!(
+            route.delegation.map(|decision| decision.name).as_deref(),
+            Some("calls")
+        );
+        let app = routes
+            .app("calls")
+            .ok_or_else(|| io::Error::other("missing recording account"))?;
+        assert!(app.media);
+        assert!(app.originate_from.is_empty());
+        assert_eq!(app.destinations, ["102"]);
+        assert!(config.users[0].read_only);
+        assert_eq!(config.users[0].name, "archive");
+        Ok(())
+    }
 
     #[test]
     fn the_packaged_server_keeps_the_reference_limits_and_has_one_read_only_executable(

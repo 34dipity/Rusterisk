@@ -1,0 +1,15 @@
+[management]
+username = "archive"
+password = "archive-pass"
+read_only = true
+
+[applications.calls]
+password = "test-password"
+destinations = ["102"]
+media = true
+
+[[routes]]
+from = ["101"]
+number = "100"
+application = "calls"
+destination = "102"
