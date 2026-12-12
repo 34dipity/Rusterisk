@@ -1,6 +1,5 @@
 use rusterisk_core::{
-    DialFork, DialForkError, DialForkOutcome, DialToken, DialplanContinuation, DialplanDispatch,
-    DialplanError, DialplanInstruction, DialplanMachine, DtmfDigit, DtmfError, DtmfSequence,
+    DialFork, DialForkError, DialForkOutcome, DialToken, DtmfDigit, DtmfError, DtmfSequence,
     DtmfTiming, Wake,
 };
 
@@ -15,54 +14,6 @@ fn the_earliest_wake_prefers_the_current_turn_and_then_the_sooner_instant() {
     assert_eq!(Wake::At(5).earliest(Wake::Idle), Wake::At(5));
     assert_eq!(Wake::Idle.earliest(Wake::At(5)), Wake::At(5));
     assert_eq!(Wake::Idle.earliest(Wake::Idle), Wake::Idle);
-}
-
-fn dispatched(
-    machine: &mut DialplanMachine,
-    instruction: DialplanInstruction,
-    next: Option<u16>,
-    now: u64,
-) -> Result<DialToken, DialplanError> {
-    match machine.dispatch(instruction, next, now)? {
-        DialplanDispatch::Execute(execution) => Ok(execution.token),
-        DialplanDispatch::Suspended | DialplanDispatch::Yield | DialplanDispatch::Ended => {
-            Err(DialplanError::Program)
-        }
-    }
-}
-
-#[test]
-fn a_dialplan_needs_its_owner_now_at_its_wait_instant_or_after_a_completion(
-) -> Result<(), DialplanError> {
-    let mut machine = DialplanMachine::new(1, 0, 3)?;
-    assert_eq!(machine.wake(), Wake::Now);
-    let token = dispatched(&mut machine, DialplanInstruction::Stasis, Some(1), 1000)?;
-    assert_eq!(machine.wake(), Wake::Idle);
-    let awaiting = machine;
-    machine.tick(u64::MAX);
-    assert_eq!(machine, awaiting);
-    assert!(machine.complete(token, DialplanContinuation::Advance));
-    assert_eq!(machine.wake(), Wake::Now);
-    dispatched(&mut machine, DialplanInstruction::Wait(250), Some(2), 1000)?;
-    assert_eq!(machine.wake(), Wake::At(1250));
-    let waiting = machine;
-    machine.tick(1249);
-    assert_eq!(machine, waiting);
-    machine.tick(1250);
-    assert_eq!(machine.wake(), Wake::Now);
-    dispatched(&mut machine, DialplanInstruction::Wait(10), None, 2000)?;
-    machine.tick(2010);
-    assert_eq!(machine.wake(), Wake::Idle);
-    Ok(())
-}
-
-#[test]
-fn a_cancelled_dialplan_never_needs_its_owner() -> Result<(), DialplanError> {
-    let mut machine = DialplanMachine::new(1, 0, 2)?;
-    dispatched(&mut machine, DialplanInstruction::Wait(250), Some(1), 0)?;
-    machine.cancel();
-    assert_eq!(machine.wake(), Wake::Idle);
-    Ok(())
 }
 
 #[test]

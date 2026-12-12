@@ -34,10 +34,6 @@ name = "dial_failures"
 path = "../tests/dial_failures.rs"
 
 [[test]]
-name = "dialplan_execution"
-path = "../tests/dialplan_execution.rs"
-
-[[test]]
 name = "digit_admission"
 path = "../tests/digit_admission.rs"
 

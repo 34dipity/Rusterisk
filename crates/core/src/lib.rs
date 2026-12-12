@@ -7,7 +7,6 @@ pub use call_table::{CallHandle, CallTable, Teardown, TeardownStep};
 pub use destination_wait::{DestinationAction, DestinationEvent, DestinationWait};
 mod dial_failure;
 mod dial_fork;
-mod dialplan;
 mod digit_admission;
 mod digit_sequence;
 mod digits;
@@ -30,10 +29,6 @@ pub use attended_transfer::{AttendedStart, AttendedTransfer};
 pub use dial_failure::DialFailure;
 pub use dial_fork::{
     DialFork, DialForkDecision, DialForkError, DialForkOutcome, DialForkState, DialToken,
-};
-pub use dialplan::{
-    DialplanContinuation, DialplanDispatch, DialplanError, DialplanExecution, DialplanInstruction,
-    DialplanMachine, DialplanState, DialplanToken,
 };
 pub use digit_admission::{DtmfCommand, DtmfOutbox, DtmfToken};
 pub use digit_sequence::{DtmfError, DtmfSequence, DtmfTiming, DtmfTone};
