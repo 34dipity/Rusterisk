@@ -162,7 +162,7 @@ fn state(control: &Control) -> Result<ControlState, ControlError> {
             .get(settings)?
             .native_profiles
             .as_ref()
-            .and_then(|profiles| profiles.phone_routes())
+            .map(|profiles| profiles.phone_routes())
             .ok_or(ControlError::Capacity)?
             .clone(),
     })
@@ -273,7 +273,7 @@ fn control_commit_moves_new_defaults_without_recreating_live_observations(
     assert!(control.phone_routes(&old)?.ring("101").is_some());
     assert!(control.phone_routes(&old)?.ring("102").is_none());
     assert_eq!(
-        Some(control.phone_routes(&new)?),
+        control.phone_routes(&new)?,
         replacement.phone_routes()
     );
     assert_eq!(

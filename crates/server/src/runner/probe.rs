@@ -53,7 +53,7 @@ impl Runner {
         if !self
             .config
             .phone_routes()
-            .and_then(|routes| routes.ring(number))
+            .ring(number)
             .is_some_and(|ring| matches!(&ring.members[..], [phone] if phone == number))
         {
             return Err(ControlError::NotFound("Unknown extension"));

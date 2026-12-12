@@ -261,16 +261,13 @@ enum RegistrationTarget {
 }
 
 impl Config {
-    pub fn phone_routes(&self) -> Option<&PhoneRoutes> {
-        self.numbers.as_ref()
+    pub fn phone_routes(&self) -> &PhoneRoutes {
+        &self.numbers
     }
 
     pub fn http_enabled(&self) -> bool {
         !self.users.is_empty()
-            || self
-                .numbers
-                .as_ref()
-                .is_some_and(|routes| !routes.apps.is_empty())
+            || !self.numbers.apps.is_empty()
             || self
                 .transports
                 .iter()
@@ -388,7 +385,7 @@ impl Config {
                 turn_password: None,
             },
             dialplan: Dialplan { steps: Vec::new() },
-            numbers: Some(PhoneRoutes::compile(&settings, &source)?),
+            numbers: PhoneRoutes::compile(&settings, &source)?,
         };
         if let Some(bind) = settings.http {
             if !bind.get_ref().ip().is_loopback() && config.http.tls.is_none() {

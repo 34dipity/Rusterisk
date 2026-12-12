@@ -226,7 +226,7 @@ pub struct Config {
     pub identify: Vec<Identify>,
     pub rtp: Rtp,
     pub dialplan: Dialplan,
-    numbers: Option<PhoneRoutes>,
+    numbers: PhoneRoutes,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -295,7 +295,6 @@ impl Config {
 
     pub fn reload(&self, replacement: &Self) -> Reload {
         if self.http_enabled() != replacement.http_enabled()
-            || self.numbers.is_some() != replacement.numbers.is_some()
             || self.http.bind != replacement.http.bind
             || self.http.tls.is_some() != replacement.http.tls.is_some()
             || self.transports.len() != replacement.transports.len()

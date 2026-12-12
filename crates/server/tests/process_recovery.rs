@@ -309,7 +309,7 @@ async fn every_load_profile_uses_disjoint_phone_numbers_within_capacity() -> Res
         let root = tempfile::tempdir().map_err(failure)?;
         phones::settings(root.path(), count)?;
         let config = rusterisk_config::Config::load(root.path()).map_err(failure)?;
-        let routes = config.phone_routes().ok_or(ControlError::Capacity)?;
+        let routes = config.phone_routes();
         let app = routes.app("recovery").ok_or(ControlError::Capacity)?;
         assert_eq!(app.originate_from.len(), usize::from(count.max(2) / 2));
         for index in 0..count / 2 {

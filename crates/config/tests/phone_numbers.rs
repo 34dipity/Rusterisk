@@ -139,7 +139,7 @@ fn routing_a_call_grants_no_implicit_access_to_media() -> io::Result<()> {
         let config = read(&text)?.map_err(io::Error::other)?;
         let app = config
             .phone_routes()
-            .and_then(|r| r.app("desk"))
+            .app("desk")
             .ok_or_else(|| io::Error::other("Missing app"))?;
         assert_eq!(app.media, expected);
     }
@@ -162,10 +162,7 @@ fn browser_extensions_share_one_http_listener_and_can_call_desk_phones() -> io::
     assert!(config.endpoints[1].webrtc);
     assert_eq!(config.endpoints[1].codecs, [Codec::Pcmu]);
     assert_eq!(config.endpoints[1].dtmf, Dtmf::Info);
-    assert!(config
-        .phone_routes()
-        .and_then(|routes| routes.lookup("102", "101"))
-        .is_some());
+    assert!(config.phone_routes().lookup("102", "101").is_some());
     let browser_only = read(&text.replace("sample-a\"", "sample-a\"\nwebrtc = true"))?
         .map_err(io::Error::other)?;
     assert_eq!(browser_only.transports.len(), 1);
@@ -210,10 +207,7 @@ fn management_is_an_optional_account_separate_from_call_permissions() -> io::Res
     assert_eq!(config.users[0].name, "operator");
     assert!(!config.users[0].read_only);
     assert!(!format!("{config:?}").contains("control-pass"));
-    assert!(config
-        .phone_routes()
-        .and_then(|routes| routes.app("operator"))
-        .is_none());
+    assert!(config.phone_routes().app("operator").is_none());
     let phones = read(PHONES)?.map_err(io::Error::other)?;
     assert_eq!(config.reload(&phones), Reload::RestartRequired);
     for invalid in [
@@ -236,9 +230,7 @@ fn a_phone_login_can_differ_from_its_number_without_granting_another_line() -> i
     assert_eq!(config.endpoints[0].name, "101");
     assert_eq!(config.endpoints[0].aors, ["alice"]);
     assert_eq!(config.aors[0].name, "alice");
-    let routes = config
-        .phone_routes()
-        .ok_or_else(|| io::Error::other("Missing numbers"))?;
+    let routes = config.phone_routes();
     assert!(routes.lookup("101", "102").is_some());
     assert!(routes.lookup("alice", "102").is_none());
     for invalid in ["", "102", "a b"] {
@@ -295,9 +287,7 @@ fn only_explicit_routes_can_request_an_app_destination() -> io::Result<()> {
 fn external_dialing_needs_an_exact_source_and_number_match() -> io::Result<()> {
     use rusterisk_config::Destination;
     let config = read(&format!("{PHONES}{TRUNK}{LINES}"))?.map_err(io::Error::other)?;
-    let routes = config
-        .phone_routes()
-        .ok_or_else(|| io::Error::other("missing routes"))?;
+    let routes = config.phone_routes();
     for (source, dialed, expected) in [
         ("101", "102", Some(Destination::Local("102".into()))),
         ("gateway", "5550101", Some(Destination::Local("102".into()))),

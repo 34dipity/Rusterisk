@@ -80,7 +80,7 @@ impl Runner {
     fn media_permitted(&self, app: &str, root: &CallKey) -> bool {
         self.config
             .phone_routes()
-            .and_then(|routes| routes.app(app))
+            .app(app)
             .is_some_and(|account| account.media)
             && self
                 .control

@@ -17,8 +17,7 @@ pub(super) fn check(log: &[u8], config: &Config) -> Result<(), ControlError> {
         .chain(
             config
                 .phone_routes()
-                .into_iter()
-                .flat_map(|routes| routes.apps())
+                .apps()
                 .map(|(name, app)| (name, &app.password)),
         );
     for (name, password) in accounts {

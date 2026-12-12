@@ -61,10 +61,8 @@ impl Applications {
         replacement: &rusterisk_config::Config,
     ) {
         self.streams.retain(|name, _| {
-            let prior = current.phone_routes().and_then(|routes| routes.app(name));
-            let next = replacement
-                .phone_routes()
-                .and_then(|routes| routes.app(name));
+            let prior = current.phone_routes().app(name);
+            let next = replacement.phone_routes().app(name);
             next.is_some() && prior == next
         });
     }
@@ -252,7 +250,7 @@ impl Runner {
     fn authorize_app(&self, credentials: &Credentials) -> Result<&AppPermissions, ControlError> {
         self.config
             .phone_routes()
-            .and_then(|routes| routes.app(&credentials.username))
+            .app(&credentials.username)
             .filter(|app| {
                 bool::from(
                     app.password
@@ -334,7 +332,7 @@ impl Runner {
         name: &str,
         request: &CallRequest,
     ) -> Result<(Destination, u16), ControlError> {
-        let routes = self.config.phone_routes().ok_or(ControlError::Forbidden)?;
+        let routes = self.config.phone_routes();
         let app = routes.app(name).ok_or(ControlError::Forbidden)?;
         if !app.originate_from.contains(&request.from)
             || !app.destinations.contains(&request.number)

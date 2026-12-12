@@ -13,11 +13,7 @@ fn browser_example_configuration_keeps_services_local_and_matches_registered_add
     assert_eq!(config.transports[0].protocol, Protocol::Ws);
     assert!(config.transports[0].bind.ip().is_loopback());
     assert!(config.users.is_empty());
-    let routes = config.phone_routes().ok_or(ConfigError {
-        file: "rusterisk.toml".into(),
-        line: 1,
-        reason: "Missing number routes".into(),
-    })?;
+    let routes = config.phone_routes();
     for (number, name) in [("101", "alice"), ("102", "bob")] {
         assert!(config
             .aors

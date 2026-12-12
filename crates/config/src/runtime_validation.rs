@@ -99,9 +99,6 @@ fn access(config: &Config) -> Result<(), ConfigError> {
         required(FILE, "https.certificate", &files.certificate)?;
         required(FILE, "https.private_key", &files.private_key)?;
     }
-    if config.users.is_empty() && config.phone_routes().is_none() {
-        return Err(invalid(FILE, "at least one user is required"));
-    }
     names(
         FILE,
         config.users.iter().map(|user| user.name.as_str()),

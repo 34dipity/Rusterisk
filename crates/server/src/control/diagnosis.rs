@@ -59,7 +59,7 @@ impl Control {
         let routes = settings
             .native_profiles
             .as_ref()
-            .and_then(crate::call_profiles::NativeProfileCatalog::phone_routes)
+            .map(crate::call_profiles::NativeProfileCatalog::phone_routes)
             .ok_or(ControlError::Invalid("Missing phone routes"))?;
         let route = routes.lookup(&from, &number);
         let disposition = if route.is_some() {

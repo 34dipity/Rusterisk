@@ -207,7 +207,7 @@ impl Combined {
             let id = ChannelId::try_from(id)?;
             let route = config
                 .phone_routes()
-                .and_then(|routes| routes.lookup(&endpoint, &extension))
+                .lookup(&endpoint, &extension)
                 .ok_or(ControlError::Invalid("Missing incoming number"))?;
             control.incoming(
                 IncomingCall {

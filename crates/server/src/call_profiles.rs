@@ -167,7 +167,7 @@ impl NativeProfileCatalog {
         }
     }
 
-    pub(crate) fn phone_routes(&self) -> Option<&rusterisk_config::PhoneRoutes> {
+    pub(crate) fn phone_routes(&self) -> &rusterisk_config::PhoneRoutes {
         self.config.phone_routes()
     }
 

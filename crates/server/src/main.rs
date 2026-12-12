@@ -197,11 +197,10 @@ fn execute(command: Command) -> Result<(), AppError> {
                 .map_err(AppError::Control)?;
             println!("Configuration valid.");
             if explain {
-                if let Some(routes) = config.phone_routes() {
-                    routes
-                        .explain(io::stdout().lock())
-                        .map_err(AppError::Runtime)?;
-                }
+                config
+                    .phone_routes()
+                    .explain(io::stdout().lock())
+                    .map_err(AppError::Runtime)?;
             }
             Ok(())
         }

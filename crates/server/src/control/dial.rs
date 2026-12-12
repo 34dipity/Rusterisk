@@ -497,7 +497,7 @@ impl Control {
         self.channel_settings(&parent.id)?
             .native_profiles
             .as_ref()
-            .and_then(crate::call_profiles::NativeProfileCatalog::phone_routes)
+            .map(crate::call_profiles::NativeProfileCatalog::phone_routes)
             .ok_or(ControlError::NotFound("Phone routes not found"))
     }
 

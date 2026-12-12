@@ -728,7 +728,7 @@ impl Runner {
         let route = self
             .config
             .phone_routes()
-            .and_then(|numbers| numbers.lookup(&call.endpoint, &call.extension))
+            .lookup(&call.endpoint, &call.extension)
             .ok_or(ControlError::NotFound("Number not found"))?;
         let id = call.id.clone();
         let source = call.endpoint.clone();

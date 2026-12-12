@@ -6,9 +6,7 @@ fn loopback_extensions_route_to_registered_phones_without_an_app() -> Result<(),
     let config = Config::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config"))?;
     assert!(!config.http_enabled());
     for (source, number) in [("101", "102"), ("102", "101")] {
-        let route = config
-            .phone_routes()
-            .and_then(|routes| routes.lookup(source, number));
+        let route = config.phone_routes().lookup(source, number);
         assert!(
             matches!(route, Some(rusterisk_config::CallRoute { destination: rusterisk_config::Destination::Local(target), delegation: None }) if target == number)
         );
@@ -22,9 +20,7 @@ fn test_line_rings_two_desks_and_offers_a_third_phone_and_an_outbound_number() -
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/office");
     let config = Config::load(&base).map_err(std::io::Error::other)?;
     assert!(!config.http_enabled());
-    let routes = config
-        .phone_routes()
-        .ok_or_else(|| std::io::Error::other("Missing routes"))?;
+    let routes = config.phone_routes();
     for number in ["5550100", "5550101"] {
         let route = routes
             .lookup("gateway", number)

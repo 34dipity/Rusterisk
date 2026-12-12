@@ -361,11 +361,9 @@ async fn phone_route_preparation_does_not_require_a_storage_worker() -> Result<(
             .control_for_test()
             .check_replacement(&replacement)?;
         let prepared = super::prepare(replacement, services).await?;
+        let routes = prepared.config.phone_routes();
         require(
-            prepared
-                .config
-                .phone_routes()
-                .is_some_and(|routes| routes.ring("102").is_some() && routes.ring("101").is_none()),
+            routes.ring("102").is_some() && routes.ring("101").is_none(),
             "The prepared routes do not match the replacement",
         )
     })
