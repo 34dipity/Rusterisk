@@ -371,16 +371,23 @@ fn reconnecting_also_reports_calls_that_arrived_while_offline() -> Result<(), Co
     Ok(())
 }
 
-#[test]
-fn a_failed_transfer_tracks_the_original_pair_under_the_same_id() -> Result<(), ControlError> {
-    let mut runner = office()?;
-    let (id, origin) = originate(&mut runner)?;
-    answer(&mut runner, &origin, 1)?;
-    let other = starts(&mut runner)
+fn local_pair(
+    runner: &mut Runner,
+) -> Result<(rusterisk_api::calls::CallId, crate::CallKey, crate::CallKey), ControlError> {
+    let (id, origin) = originate(runner)?;
+    answer(runner, &origin, 1)?;
+    let other = starts(runner)
         .pop()
         .ok_or(ControlError::Invalid("Missing destination"))?
         .0;
-    answer(&mut runner, &other, 2)?;
+    answer(runner, &other, 2)?;
+    Ok((id, origin, other))
+}
+
+#[test]
+fn a_failed_transfer_tracks_the_original_pair_under_the_same_id() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let (id, origin, _) = local_pair(&mut runner)?;
     super::number_tests::transfer(&mut runner, &origin, "103")?;
     let target = starts(&mut runner)
         .pop()
@@ -405,13 +412,7 @@ fn a_failed_transfer_tracks_the_original_pair_under_the_same_id() -> Result<(), 
 fn an_outside_transfer_reports_the_dialed_number_under_the_original_call_id(
 ) -> Result<(), ControlError> {
     let mut runner = office()?;
-    let (id, origin) = originate(&mut runner)?;
-    answer(&mut runner, &origin, 1)?;
-    let other = starts(&mut runner)
-        .pop()
-        .ok_or(ControlError::Invalid("Missing destination"))?
-        .0;
-    answer(&mut runner, &other, 2)?;
+    let (id, origin, _) = local_pair(&mut runner)?;
     super::number_tests::transfer(&mut runner, &origin, "901")?;
     let mut attempts = starts(&mut runner);
     assert_eq!(attempts.len(), 1);
@@ -437,13 +438,7 @@ fn an_outside_transfer_reports_the_dialed_number_under_the_original_call_id(
 fn transferring_the_origin_keeps_the_call_id_live_after_the_source_leaves(
 ) -> Result<(), ControlError> {
     let mut runner = office()?;
-    let (id, origin) = originate(&mut runner)?;
-    answer(&mut runner, &origin, 1)?;
-    let other = starts(&mut runner)
-        .pop()
-        .ok_or(ControlError::Invalid("Missing destination"))?
-        .0;
-    answer(&mut runner, &other, 2)?;
+    let (id, origin, other) = local_pair(&mut runner)?;
     super::number_tests::transfer(&mut runner, &origin, "103")?;
     let target = starts(&mut runner)
         .pop()
