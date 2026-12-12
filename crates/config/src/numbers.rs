@@ -1,6 +1,6 @@
 use crate::{
-    Aor, Auth, Codec, Config, ConfigError, Dialplan, Dtmf, Endpoint, Http, Protocol, Rtp, Secret,
-    Transport, MAX_FILE,
+    Aor, Auth, Codec, Config, ConfigError, Dtmf, Endpoint, Http, Protocol, Rtp, Secret, Transport,
+    MAX_FILE,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -384,7 +384,6 @@ impl Config {
                 turn_username: None,
                 turn_password: None,
             },
-            dialplan: Dialplan { steps: Vec::new() },
             numbers: PhoneRoutes::compile(&settings, &source)?,
         };
         if let Some(bind) = settings.http {

@@ -3,7 +3,6 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
-mod dialplan;
 mod signaling;
 
 const MAX_VALUE_BYTES: usize = 4096;
@@ -60,14 +59,6 @@ fn list<'a>(file: &str, values: impl Iterator<Item = &'a str>) -> Result<(), Con
 
 pub(super) fn valid_rtp_range(start: u16, end: u16) -> bool {
     start >= 1024 && start.is_multiple_of(2) && end > start
-}
-
-pub(super) fn valid_dial_destinations(destinations: &[String]) -> bool {
-    !destinations.is_empty()
-        && destinations.len() <= 16
-        && destinations
-            .iter()
-            .all(|value| value.starts_with("PJSIP/") && value.len() > 6)
 }
 
 pub(super) fn static_contact(
@@ -140,7 +131,6 @@ impl Config {
     pub fn validate_runtime(&self) -> Result<(), ConfigError> {
         access(self)?;
         signaling::validate(self)?;
-        media(self)?;
-        dialplan::validate(&self.dialplan)
+        media(self)
     }
 }
