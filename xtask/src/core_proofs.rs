@@ -604,8 +604,22 @@ struct Check {
     id: usize,
     status: CheckStatus,
     category: String,
+    description: Option<String>,
     function: Option<String>,
     location: Option<CheckLocation>,
+}
+
+impl Check {
+    fn reports_condition(&self) -> bool {
+        self.category == "assertion"
+            && self.status == CheckStatus::Success
+            && self
+                .description
+                .as_deref()
+                .and_then(|text| text.strip_prefix("assertion failed: "))
+                .and_then(|condition| syn::parse_str::<syn::Expr>(condition).ok())
+                .is_some_and(|condition| nonliteral(&condition))
+    }
 }
 
 #[derive(Deserialize)]
@@ -747,7 +761,7 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> 
                 | CheckStatus::Unsatisfiable
                 | CheckStatus::Uncovered => return Err(ProofError::Results),
             }
-            assertion |= check.category == "assertion" && check.status == CheckStatus::Success;
+            assertion = assertion || check.reports_condition();
             if check.category == "cover" {
                 let source = check.location.ok_or(ProofError::Results)?;
                 if check.function.as_deref() != Some(result.harness_id.as_str())
@@ -804,11 +818,12 @@ fn checks_a_value(value: &syn::Macro) -> bool {
         return false;
     };
     macro_arguments(value).is_some_and(|arguments| {
-        arguments.len() >= operands
-            && arguments.iter().take(operands).any(|operand| {
-                !matches!(ungrouped(operand), syn::Expr::Lit(_)) && !boolean_literal(operand)
-            })
+        arguments.len() >= operands && arguments.iter().take(operands).any(nonliteral)
     })
+}
+
+fn nonliteral(condition: &syn::Expr) -> bool {
+    !matches!(ungrouped(condition), syn::Expr::Lit(_)) && !boolean_literal(condition)
 }
 
 fn ungrouped(mut condition: &syn::Expr) -> &syn::Expr {
