@@ -1,6 +1,6 @@
 use super::{failure, transfer_lifetime::combine};
 use reqwest::{Client, StatusCode, Url};
-use rusterisk_api::{Channel, ChannelId};
+use rusterisk_api::ChannelId;
 use rusterisk_server::ControlError;
 use rusterisk_test_support::Wait;
 use std::{
@@ -13,6 +13,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const SIP_FIXTURE: &str = "pjsip-scenario-fixture.conf";
 const DIALPLAN_FIXTURE: &str = "extensions-scenario-fixture.conf";
+
+#[derive(serde::Deserialize)]
+pub(super) struct ReferenceChannel {
+    pub(super) id: ChannelId,
+}
 
 pub(super) struct Configuration {
     root: PathBuf,
@@ -167,7 +172,7 @@ impl Configuration {
         combine(combine(sip, extensions), self.reload().await)
     }
 
-    pub(super) async fn channels(&self) -> Result<Vec<Channel>, ControlError> {
+    pub(super) async fn channels(&self) -> Result<Vec<ReferenceChannel>, ControlError> {
         let response = self
             .client
             .get(self.address.join("/ari/channels").map_err(failure)?)
@@ -177,7 +182,7 @@ impl Configuration {
             .map_err(failure)?
             .error_for_status()
             .map_err(failure)?;
-        let channels: Vec<Channel> = response.json().await.map_err(failure)?;
+        let channels: Vec<ReferenceChannel> = response.json().await.map_err(failure)?;
         if channels.len() > 16 {
             return Err(ControlError::Capacity);
         }
@@ -249,4 +254,12 @@ impl Configuration {
             .await
             .map_err(failure)?
     }
+}
+
+#[test]
+fn reference_cleanup_only_decodes_valid_channel_ids() -> Result<(), serde_json::Error> {
+    let channel: ReferenceChannel = serde_json::from_str(r#"{"id":"1731.45","state":"Up"}"#)?;
+    assert_eq!(channel.id.as_str(), "1731.45");
+    assert!(serde_json::from_str::<ReferenceChannel>(r#"{"id":"abc/d"}"#).is_err());
+    Ok(())
 }
