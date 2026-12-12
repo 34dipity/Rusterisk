@@ -1880,8 +1880,8 @@ fn branch_failures_have_an_order_independent_outcome() {
     let z = dial_failure(c);
     assert_eq!(x.combine(y), dial_failure(a.max(b)));
     assert_eq!(x.combine(x), x);
-    assert_eq!(x.combine(y), y.combine(x));
-    assert_eq!(x.combine(y).combine(z), x.combine(y.combine(z)));
+    assert!(x.combine(y) == y.combine(x));
+    assert!(x.combine(y).combine(z) == x.combine(y.combine(z)));
     kani::cover!(x == DialFailure::Busy && y == DialFailure::Congestion);
     kani::cover!(x == DialFailure::Busy && z == DialFailure::NoAnswer);
 }
