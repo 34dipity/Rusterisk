@@ -2,7 +2,10 @@ use super::{ClosureNotice, Controller, Credentials, Request, Runner};
 use crate::{CallKey, ControlError, Outcome};
 use rusterisk_api::calls::{CallEvent, CallId, CallRequest, CallSnapshot, CallState};
 use rusterisk_config::{AppPermissions, CallRoute, Destination};
-use rusterisk_core::{DestinationAction, DestinationEvent, DestinationWait, Wake};
+use rusterisk_core::{
+    DestinationAction, DestinationEvent, DestinationWait, OriginAction, OriginRecord,
+    OriginReservation, Wake,
+};
 use std::collections::{BTreeMap, VecDeque};
 use subtle::ConstantTimeEq;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -15,7 +18,7 @@ const REPLAY_LIMIT: usize = 1024;
 pub(super) struct Applications {
     streams: BTreeMap<String, mpsc::Sender<CallEvent>>,
     active: BTreeMap<(String, CallId), LiveCall>,
-    finished: VecDeque<(String, CallSnapshot)>,
+    saved: VecDeque<(String, SavedOrigin)>,
 }
 
 pub(crate) enum CallCommand {
@@ -38,16 +41,67 @@ struct PendingChoice {
     fallback: String,
 }
 
+fn started(call: &CallSnapshot) -> OriginRecord<(&str, &str), &CallSnapshot> {
+    OriginRecord::Started {
+        request: (call.from.as_str(), call.number.as_str()),
+        result: call,
+    }
+}
+
+enum SavedOrigin {
+    Deferred { id: CallId, request: CallRequest },
+    Finished(CallSnapshot),
+}
+
+impl SavedOrigin {
+    fn id(&self) -> &CallId {
+        match self {
+            Self::Deferred { id, .. } => id,
+            Self::Finished(call) => &call.id,
+        }
+    }
+}
+
 impl Applications {
-    fn finished(&self, id: &(String, CallId)) -> Option<&CallSnapshot> {
-        self.finished
+    fn saved(&self, id: &(String, CallId)) -> Option<&SavedOrigin> {
+        self.saved
             .iter()
             .rev()
-            .find_map(|(app, call)| (app == &id.0 && call.id == id.1).then_some(call))
+            .find_map(|(app, record)| (app == &id.0 && record.id() == &id.1).then_some(record))
+    }
+
+    fn remember(&mut self, app: &str, record: SavedOrigin) {
+        if self.saved.len() == REPLAY_LIMIT {
+            self.saved.pop_front();
+        }
+        self.saved.push_back((app.to_owned(), record));
+    }
+
+    fn origin_action(
+        &self,
+        id: &(String, CallId),
+        request: &CallRequest,
+        reservation: OriginReservation,
+    ) -> OriginAction<&CallSnapshot> {
+        let record = match self.active.get(id) {
+            Some(call) if call.request.is_none() => OriginRecord::Incoming,
+            Some(call) => started(&call.snapshot),
+            None => match self.saved(id) {
+                None => OriginRecord::Missing,
+                Some(SavedOrigin::Deferred { request, .. }) => {
+                    OriginRecord::Deferred((request.from.as_str(), request.number.as_str()))
+                }
+                Some(SavedOrigin::Finished(call)) => started(call),
+            },
+        };
+        record.decide(
+            (request.from.as_str(), request.number.as_str()),
+            reservation,
+        )
     }
 
     fn replay_slots_used(&self) -> usize {
-        self.finished.len()
+        self.saved.len()
             + self
                 .active
                 .values()
@@ -125,11 +179,7 @@ impl Applications {
                 }
                 call.snapshot.state = CallState::Ended;
                 if call.request.is_some() {
-                    if self.finished.len() == REPLAY_LIMIT {
-                        self.finished.pop_front();
-                    }
-                    self.finished
-                        .push_back((id.0.clone(), call.snapshot.clone()));
+                    self.remember(&id.0, SavedOrigin::Finished(call.snapshot.clone()));
                 }
                 self.send(
                     &id.0,
@@ -302,7 +352,7 @@ impl Runner {
     ) -> Result<Option<super::StoragePort>, ControlError> {
         self.authorize_app(credentials)?;
         let key = (credentials.username.clone(), id);
-        if !self.apps.active.contains_key(&key) && self.apps.finished(&key).is_none() {
+        if !self.apps.active.contains_key(&key) && self.apps.saved(&key).is_none() {
             self.origin_route(&key.0, request)?;
             self.require_origin_room()?;
             self.control.require_call_slots(2)?;
@@ -319,22 +369,22 @@ impl Runner {
     ) -> Result<CallSnapshot, ControlError> {
         self.authorize_app(credentials)?;
         let id = (credentials.username.clone(), id);
-        let replay = matches!(command, CallCommand::Replay(_));
+        let reservation = if matches!(command, CallCommand::Replay(_)) {
+            OriginReservation::Existing
+        } else {
+            OriginReservation::New
+        };
         match command {
             CallCommand::Get => {}
             CallCommand::Choose(destination) => self.choose_destination(&id, destination, now)?,
             CallCommand::Originate(request) | CallCommand::Replay(request) => {
-                if let Some(call) = self.apps.finished(&id) {
-                    return if call.from == request.from && call.number == request.number {
-                        Ok(call.clone())
-                    } else {
-                        Err(ControlError::Conflict("Call identifier already in use"))
-                    };
+                match self.apps.origin_action(&id, &request, reservation) {
+                    OriginAction::Replay(call) => return Ok(call.clone()),
+                    OriginAction::Conflict => {
+                        return Err(ControlError::Conflict("Call identifier already in use"))
+                    }
+                    OriginAction::Dial => self.originate(&id, request, now)?,
                 }
-                if replay && !self.apps.active.contains_key(&id) {
-                    return Err(ControlError::Conflict("Call identifier already used"));
-                }
-                self.originate(&id, request, now)?;
             }
         }
         self.apps
@@ -371,22 +421,33 @@ impl Runner {
         request: CallRequest,
         now: u64,
     ) -> Result<(), ControlError> {
-        if let Some(call) = self.apps.active.get(id) {
-            return if call.request.as_ref() == Some(&request) {
-                Ok(())
-            } else {
-                Err(ControlError::Conflict("Call identifier already in use"))
-            };
-        }
         let (destination, timeout) = self.origin_route(&id.0, &request)?;
-        self.require_origin_room()?;
-        let (root, mut outcome) = self.control.call_origin(
-            &request,
-            Some(destination),
-            timeout,
-            now,
-            &super::timestamp(),
-        )?;
+        let admission = self.require_origin_room().and_then(|()| {
+            self.control.call_origin(
+                &request,
+                Some(destination),
+                timeout,
+                now,
+                &super::timestamp(),
+            )
+        });
+        if matches!(admission, Err(ControlError::Capacity))
+            && self.storage.is_some()
+            && self.apps.saved(id).is_none()
+        {
+            self.apps.remember(
+                &id.0,
+                SavedOrigin::Deferred {
+                    id: id.1.clone(),
+                    request,
+                },
+            );
+            return Err(ControlError::Capacity);
+        }
+        let (root, mut outcome) = admission?;
+        self.apps
+            .saved
+            .retain(|(app, receipt)| app != &id.0 || receipt.id() != &id.1);
         let snapshot = CallSnapshot {
             id: id.1.clone(),
             from: request.from.clone(),

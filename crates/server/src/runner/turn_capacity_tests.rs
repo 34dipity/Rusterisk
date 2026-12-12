@@ -275,6 +275,80 @@ fn a_decided_destination_stays_a_conflict_even_when_no_invitations_fit() -> Resu
     Ok(())
 }
 
+#[tokio::test]
+async fn a_slot_taken_during_storage_delays_a_reserved_call_without_losing_it(
+) -> Result<(), ControlError> {
+    use super::number_tests::OFFICE;
+    let directory =
+        tempfile::tempdir().map_err(|error| ControlError::Adapter(error.to_string()))?;
+    let (port, worker) = crate::storage::StorageWorker::start(directory.path().to_owned())
+        .await
+        .map_err(|error| ControlError::Adapter(error.to_string()))?;
+    let config =
+        rusterisk_config::Config::from_toml(OFFICE).map_err(ControlError::Configuration)?;
+    let (_controller, runner, _effects) = crate::Controller::new(config, 2);
+    let mut runner = runner.with_storage(port)?.compose();
+    let account = desk()?;
+    let id = CallId::try_from("booked".to_owned())?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    let port = runner
+        .prepare_call(&account, id.clone(), &request)?
+        .ok_or(ControlError::Invalid("Missing call store"))?;
+    let reserve = || port.reserve_call("reception".to_owned(), id.clone());
+    assert!(reserve()
+        .await
+        .map_err(|error| ControlError::Adapter(error.to_string()))?);
+    let incoming = runner.incoming_call(call("101", "102")?, 0)??;
+    let peer = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing ringing peer"))?
+        .0;
+    let place = |runner: &mut Runner, command| runner.app_call(&account, id.clone(), command, 5);
+    assert!(matches!(
+        place(&mut runner, CallCommand::Originate(request.clone())),
+        Err(ControlError::Capacity)
+    ));
+    runner.apply_signal(
+        Signal::Terminated {
+            key: incoming.clone(),
+            cause: 16,
+        },
+        1,
+    )?;
+    runner.apply_signal(Signal::MediaReleased { key: peer }, 2)?;
+    runner.apply_signal(Signal::MediaReleased { key: incoming }, 3)?;
+    assert!(starts(&mut runner).is_empty());
+    assert_eq!(runner.control.call_slots().active, 0);
+    assert_eq!(runner.control.call_slots().awaiting_release, 0);
+    assert!(!reserve()
+        .await
+        .map_err(|error| ControlError::Adapter(error.to_string()))?);
+    let different = CallRequest {
+        number: "103".into(),
+        ..request.clone()
+    };
+    assert!(matches!(
+        place(&mut runner, CallCommand::Replay(different)),
+        Err(ControlError::Conflict(_))
+    ));
+    let first = place(&mut runner, CallCommand::Replay(request.clone()));
+    let second = place(&mut runner, CallCommand::Replay(request));
+    let invitations = starts(&mut runner);
+    runner.close().await?;
+    worker
+        .close()
+        .await
+        .map_err(|error| ControlError::Adapter(error.to_string()))?;
+    let accepted = first?;
+    assert_eq!(accepted.state, CallState::Calling);
+    assert_eq!(accepted, second?);
+    assert_eq!(invitations.len(), 1);
+    Ok(())
+}
+
 #[test]
 fn a_full_turn_refuses_only_new_permitted_requests_before_storage() -> Result<(), ControlError> {
     let mut runner = office()?;
