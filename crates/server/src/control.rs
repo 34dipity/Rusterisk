@@ -2396,7 +2396,7 @@ impl Control {
                     if let Some(branch) = self.dial_branch(&key) {
                         outcome.append(self.answered_dial_branch(branch, now, timestamp)?);
                     }
-                    outcome.append(self.connect_dial(&key)?);
+                    outcome.append(self.connect_dial(&key, now, timestamp)?);
                 }
                 Ok(outcome)
             }

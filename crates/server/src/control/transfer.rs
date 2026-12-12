@@ -312,11 +312,23 @@ impl Control {
         &mut self,
         parent: &CallKey,
         dial: DialplanToken,
-    ) -> Outcome {
-        self.transfer_for_dial(parent, dial)
-            .map_or_else(Outcome::empty, |token| {
-                self.finish_transfer(token, TransferOutcome::Succeeded, ReferProgress::Answered)
-            })
+        now: u64,
+        timestamp: &str,
+    ) -> Result<Outcome, ControlError> {
+        let Some(token) = self.transfer_for_dial(parent, dial) else {
+            return Ok(Outcome::empty());
+        };
+        let source = self
+            .transfers
+            .get(&token)
+            .map(|transfer| transfer.source.clone())
+            .filter(|key| self.channels.by_key(key).is_some());
+        let mut outcome =
+            self.finish_transfer(token, TransferOutcome::Succeeded, ReferProgress::Answered);
+        if let Some(source) = source {
+            outcome.append(self.end_at(&source.id, timestamp, 16, now)?);
+        }
+        Ok(outcome)
     }
 
     pub(super) fn transfer_dial_failed(

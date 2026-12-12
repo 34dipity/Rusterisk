@@ -119,6 +119,57 @@ fn a_local_call_bridges_the_answer_and_releases_both_legs() -> Result<(), Contro
     Ok(())
 }
 
+#[test]
+fn only_the_transfer_target_answer_releases_the_source() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let (source, peer) = answered_pair(&mut runner)?;
+    transfer(&mut runner, &source, "103")?;
+    let target = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing transfer target"))?
+        .0;
+    assert_eq!(runner.control.call_slots().active, 3);
+    runner.apply_signal(
+        Signal::Milestone {
+            key: target.clone(),
+            milestone: Milestone::Answered,
+        },
+        4,
+    )?;
+    assert_eq!(runner.control.call_slots().active, 2);
+    assert!(!runner.control.has_channel(&source));
+    let mut connected = false;
+    let mut notified = false;
+    while let Some(effect) = runner.take_effect() {
+        match effect {
+            Effect::DialBridge {
+                parent,
+                peer: Some(other),
+                ..
+            } => {
+                assert_eq!(parent, peer);
+                assert_eq!(other, target);
+                connected = true;
+            }
+            Effect::ReferProgress {
+                progress: rusterisk_sip::ReferProgress::Answered,
+                ..
+            } => notified = true,
+            _ => {}
+        }
+    }
+    assert!(connected && notified);
+    runner.apply_signal(
+        Signal::Terminated {
+            key: target,
+            cause: 16,
+        },
+        5,
+    )?;
+    assert_eq!(runner.control.call_slots().active, 0);
+    Ok(())
+}
+
 fn answered_pair(runner: &mut Runner) -> Result<(CallKey, CallKey), ControlError> {
     let parent = runner.incoming_call(call("101", "102")?, 0)??;
     let peer = starts(runner)

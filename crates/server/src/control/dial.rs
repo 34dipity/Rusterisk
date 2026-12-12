@@ -408,7 +408,7 @@ impl Control {
                     .ok_or(ControlError::NotFound("Channel not found"))?
                     .variables
                     .insert("DIALSTATUS".into(), "ANSWER".into());
-                outcome.append(self.connect_dial(&branch.parent)?);
+                outcome.append(self.connect_dial(&branch.parent, now, timestamp)?);
                 Ok(outcome)
             }
             Ok((DialForkOutcome::Continue, mut outcome)) => {
@@ -446,7 +446,12 @@ impl Control {
         }
     }
 
-    pub(super) fn connect_dial(&mut self, parent: &CallKey) -> Result<Outcome, ControlError> {
+    pub(super) fn connect_dial(
+        &mut self,
+        parent: &CallKey,
+        now: u64,
+        timestamp: &str,
+    ) -> Result<Outcome, ControlError> {
         let Some(entry) = self.channels.by_handle(parent.handle()) else {
             return Ok(Outcome::empty());
         };
@@ -511,7 +516,7 @@ impl Control {
             generation: token,
             peer: Some(peer),
         });
-        outcome.append(self.transfer_dial_answered(parent, dial_token));
+        outcome.append(self.transfer_dial_answered(parent, dial_token, now, timestamp)?);
         Ok(outcome)
     }
 
