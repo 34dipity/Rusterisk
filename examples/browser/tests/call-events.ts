@@ -13,7 +13,7 @@ function callId(call: unknown): string {
 
 async function read(
 	response: Response,
-	dial?: () => Promise<void>,
+	trial?: { dial: () => Promise<void>; choose: (id: string) => Promise<void> },
 ): Promise<readonly string[]> {
 	assert.equal(response.headers.get("content-type"), "application/x-ndjson");
 	assert.ok(response.body);
@@ -45,9 +45,9 @@ async function read(
 		);
 		const ids = first.calls.map(callId);
 		assert.equal(new Set(ids).size, ids.length);
-		if (!dial) return ids;
+		if (!trial) return ids;
 		assert.deepEqual(ids, []);
-		await dial();
+		await trial.dial();
 		const next = await line();
 		assert.ok(
 			typeof next === "object" &&
@@ -65,7 +65,9 @@ async function read(
 				"state" in call &&
 				call.state === "awaiting_destination",
 		);
-		return [callId(call)];
+		const id = callId(call);
+		await trial.choose(id);
+		return [id];
 	} finally {
 		try {
 			await reader.cancel();
@@ -82,8 +84,9 @@ export function callIds(response: Response): Promise<readonly string[]> {
 export async function incoming(
 	response: Response,
 	dial: () => Promise<void>,
+	choose: (id: string) => Promise<void>,
 ): Promise<string> {
-	const [id] = await read(response, dial);
+	const [id] = await read(response, { dial, choose });
 	assert.ok(id);
 	return id;
 }

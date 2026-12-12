@@ -27,10 +27,14 @@ await test("selects the delegated call across arbitrary line boundaries", async 
 	);
 	let started = false;
 	assert.equal(
-		await incoming(stream, async (): Promise<void> => {
-			started = true;
-			await Promise.resolve();
-		}),
+		await incoming(
+			stream,
+			async (): Promise<void> => {
+				started = true;
+				await Promise.resolve();
+			},
+			(): Promise<void> => Promise.resolve(),
+		),
 		"visit-42",
 	);
 	assert.ok(started);
@@ -57,6 +61,23 @@ await test("rejects a fallback instead of treating it as a destination choice", 
 		incoming(
 			events(snapshot, invitation.replace("awaiting_destination", "ringing")),
 			(): Promise<void> => Promise.resolve(),
+			(): Promise<void> => Promise.reject(new Error("Unexpected choice")),
 		),
 	);
+});
+
+await test("keeps the notification stream open until the choice is accepted", async (): Promise<void> => {
+	const stream = events(snapshot, invitation);
+	let chosen = "";
+	await incoming(
+		stream,
+		(): Promise<void> => Promise.resolve(),
+		(id: string): Promise<void> => {
+			assert.ok(stream.body?.locked);
+			chosen = id;
+			return Promise.resolve();
+		},
+	);
+	assert.equal(chosen, "visit-42");
+	assert.equal(stream.body?.locked, false);
 });
