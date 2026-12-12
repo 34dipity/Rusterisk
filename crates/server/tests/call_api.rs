@@ -87,6 +87,63 @@ async fn app_events_require_header_credentials_and_start_with_a_line_of_current_
         .map_err(io::Error::other)
 }
 
+async fn request(
+    app: &Router,
+    method: &str,
+    path: &str,
+    login: &str,
+    body: &str,
+) -> io::Result<Response> {
+    let encoded = base64::engine::general_purpose::STANDARD.encode(login);
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("Authorization", format!("Basic {encoded}"))
+        .header("Content-Type", "application/json")
+        .body(Body::from(body.to_owned()))
+        .map_err(io::Error::other)?;
+    app.clone().oneshot(request).await.map_err(io::Error::other)
+}
+
+#[tokio::test]
+async fn destination_choice_is_scoped_and_retrying_it_never_rings_twice() -> io::Result<()> {
+    use rusterisk_api::calls::{CallEvent, CallState};
+    let config = Config::from_toml(SETTINGS).map_err(io::Error::other)?;
+    let (controller, runner, mut effects) = Controller::new(config, 8);
+    let app = router(controller.clone());
+    let running = tokio::spawn(runner.run());
+    let (incoming, mut stream) = first_call(&app, &controller).await?;
+    let path = format!("/calls/{}/destination", incoming.id.as_str());
+    let choose = |text| request(&app, "PUT", &path, "desk:desk-pass", text);
+    assert_eq!(
+        choose(r#"{"destination":"101"}"#).await?.status(),
+        StatusCode::FORBIDDEN
+    );
+    assert!(effects.try_recv().is_err());
+    for _ in 0..2 {
+        let response = choose(r#"{"destination":"102"}"#).await?;
+        assert_eq!(response.status(), StatusCode::OK);
+        let current = snapshot(response).await?;
+        assert_eq!(current.id, incoming.id);
+        assert_eq!(current.destination.as_deref(), Some("102"));
+        assert_eq!(current.state, CallState::Ringing);
+    }
+    assert!(
+        matches!(next_event(&mut stream).await?, CallEvent::Updated { call } if call.id == incoming.id && call.destination.as_deref() == Some("102"))
+    );
+    assert!(
+        matches!(effects.try_recv(), Ok(rusterisk_server::Effect::Start { endpoint, .. }) if endpoint.ends_with("102"))
+    );
+    assert!(effects.try_recv().is_err());
+    controller.shutdown();
+    Wait::Shutdown
+        .bounded(running)
+        .await
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)
+}
+
 async fn first_call(
     app: &Router,
     controller: &Controller,

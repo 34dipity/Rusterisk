@@ -520,7 +520,7 @@ impl Control {
         Ok(outcome)
     }
 
-    pub(super) fn phone_routes(&self, parent: &CallKey) -> Result<&PhoneRoutes, ControlError> {
+    pub(crate) fn phone_routes(&self, parent: &CallKey) -> Result<&PhoneRoutes, ControlError> {
         self.channel_settings(&parent.id)?
             .native_profiles
             .as_ref()

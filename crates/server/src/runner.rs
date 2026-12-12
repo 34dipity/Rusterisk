@@ -14,6 +14,7 @@ mod answer;
 #[cfg(test)]
 mod app_tests;
 mod applications;
+pub(crate) use applications::CallCommand;
 mod call_lifetime;
 #[cfg(test)]
 mod clock_tests;
@@ -102,9 +103,10 @@ impl Credentials {
 }
 
 enum Request {
-    GetCall {
+    AppCall {
         credentials: Credentials,
         id: rusterisk_api::calls::CallId,
+        command: CallCommand,
         reply: oneshot::Sender<Result<rusterisk_api::calls::CallSnapshot, ControlError>>,
     },
     AppEvents {
@@ -684,12 +686,16 @@ impl Runner {
 
     fn request(&mut self, request: Request, now_ms: u64) -> Result<(), ControlError> {
         match request {
-            Request::GetCall {
+            Request::AppCall {
+                command,
                 credentials,
                 id,
                 reply,
             } => {
-                if reply.send(self.app_call(&credentials, &id)).is_err() {
+                if reply
+                    .send(self.app_call(&credentials, id, command, now_ms))
+                    .is_err()
+                {
                     tracing::debug!("Call state requester disconnected");
                 }
             }

@@ -13,7 +13,13 @@ pub(super) struct Applications {
     active: BTreeMap<(String, CallId), LiveCall>,
 }
 
+pub(crate) enum CallCommand {
+    Get,
+    Choose(String),
+}
+
 struct LiveCall {
+    choice: Option<String>,
     root: CallKey,
     snapshot: CallSnapshot,
     pending: Option<PendingChoice>,
@@ -97,14 +103,16 @@ impl AppStream {
 }
 
 impl Controller {
-    pub(crate) async fn get_call(
+    pub(crate) async fn request_call(
         &self,
         credentials: Credentials,
         id: CallId,
+        command: CallCommand,
     ) -> Result<CallSnapshot, ControlError> {
         let (reply, receiver) = oneshot::channel();
         self.requests
-            .try_send(Request::GetCall {
+            .try_send(Request::AppCall {
+                command,
                 credentials,
                 id,
                 reply,
@@ -146,16 +154,51 @@ impl Runner {
     }
 
     pub(super) fn app_call(
-        &self,
+        &mut self,
         credentials: &Credentials,
-        id: &CallId,
+        id: CallId,
+        command: CallCommand,
+        now: u64,
     ) -> Result<CallSnapshot, ControlError> {
         self.authorize_app(credentials)?;
+        let id = (credentials.username.clone(), id);
+        if let CallCommand::Choose(destination) = command {
+            self.choose_destination(&id, destination, now)?;
+        }
         self.apps
             .active
-            .get(&(credentials.username.clone(), id.clone()))
+            .get(&id)
             .map(|call| call.snapshot.clone())
             .ok_or(ControlError::NotFound("Call not found"))
+    }
+
+    fn choose_destination(
+        &mut self,
+        id: &(String, CallId),
+        destination: String,
+        now: u64,
+    ) -> Result<(), ControlError> {
+        let call = self
+            .apps
+            .active
+            .get(id)
+            .ok_or(ControlError::NotFound("Call not found"))?;
+        if call.choice.as_ref() == Some(&destination) {
+            return Ok(());
+        }
+        if !self
+            .control
+            .phone_routes(&call.root)?
+            .app(&id.0)
+            .is_some_and(|app| app.destinations.contains(&destination))
+        {
+            return Err(ControlError::Forbidden);
+        }
+        if self.admissions_paused() || !self.effects_flowing() {
+            return Err(ControlError::Capacity);
+        }
+        self.settle_destinations(now)?;
+        self.resolve_destination(id, Some(destination), now)
     }
 
     pub(super) fn open_app(
@@ -221,6 +264,7 @@ impl Runner {
         self.apps.active.insert(
             (application, id),
             LiveCall {
+                choice: None,
                 root: key.clone(),
                 snapshot,
                 pending: Some(PendingChoice {
@@ -250,40 +294,57 @@ impl Runner {
             })
             .collect::<Vec<_>>();
         for id in expired {
-            let Some(call) = self.apps.active.get_mut(&id) else {
-                continue;
-            };
-            let Some(pending) = call.pending.take() else {
-                continue;
-            };
-            let key = call.root.clone();
-            if !self.control.has_channel(&key) {
-                self.apps.active.remove(&id);
-                continue;
-            }
-            let destination = pending.fallback;
-            let timestamp = super::timestamp();
-            let mut outcome = match self.control.ring_number(
-                &key,
-                Destination::Local(destination.clone()),
-                now,
-                &timestamp,
-            ) {
-                Ok(started) => {
-                    call.snapshot.destination = Some(destination);
-                    call.snapshot.state = CallState::Ringing;
-                    let call = call.snapshot.clone();
-                    self.apps.send(&id.0, CallEvent::Updated { call });
-                    started
-                }
-                Err(ControlError::Capacity) => {
-                    self.control
-                        .apply(Action::Hangup(key.id), &timestamp, now)?
-                }
-                Err(error) => return Err(error),
-            };
-            self.publish(&mut outcome)?;
+            self.resolve_destination(&id, None, now)?;
         }
         Ok(())
+    }
+
+    fn resolve_destination(
+        &mut self,
+        id: &(String, CallId),
+        choice: Option<String>,
+        now: u64,
+    ) -> Result<(), ControlError> {
+        let call = self
+            .apps
+            .active
+            .get_mut(id)
+            .ok_or(ControlError::NotFound("Call not found"))?;
+        let mut pending = call
+            .pending
+            .take()
+            .ok_or(ControlError::Conflict("Destination already decided"))?;
+        let destination = match choice {
+            Some(number)
+                if pending.wait.observe(now, DestinationEvent::Choice)
+                    == DestinationAction::Accept =>
+            {
+                call.choice = Some(number.clone());
+                number
+            }
+            Some(_) | None => pending.fallback,
+        };
+        let key = call.root.clone();
+        let timestamp = super::timestamp();
+        let mut outcome = match self.control.ring_number(
+            &key,
+            Destination::Local(destination.clone()),
+            now,
+            &timestamp,
+        ) {
+            Ok(started) => {
+                call.snapshot.destination = Some(destination);
+                call.snapshot.state = CallState::Ringing;
+                let call = call.snapshot.clone();
+                self.apps.send(&id.0, CallEvent::Updated { call });
+                started
+            }
+            Err(ControlError::Capacity) => {
+                self.control
+                    .apply(Action::Hangup(key.id), &timestamp, now)?
+            }
+            Err(error) => return Err(error),
+        };
+        self.publish(&mut outcome)
     }
 }

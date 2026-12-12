@@ -1,21 +1,24 @@
-use crate::{ControlError, Controller, Credentials};
+use crate::{runner::CallCommand, ControlError, Controller, Credentials};
 use axum::{
     body::Body,
-    extract::{Path, State},
+    extract::{DefaultBodyLimit, Path, State},
     http::{header, HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, put},
     Json, Router,
 };
+use rusterisk_api::calls::ChooseDestination;
 use std::collections::BTreeMap;
 
 pub(super) fn router(controller: Controller) -> Router {
     Router::new()
         .route("/calls/{id}", get(get_call))
+        .route("/calls/{id}/destination", put(choose_destination))
         .route(
             "/events",
             get(events).head(|| async { StatusCode::METHOD_NOT_ALLOWED }),
         )
+        .layer(DefaultBodyLimit::max(16384))
         .with_state(controller)
 }
 
@@ -35,9 +38,38 @@ async fn get_call(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
+    execute(controller, id, uri, headers, CallCommand::Get).await
+}
+
+async fn choose_destination(
+    State(controller): State<Controller>,
+    Path(id): Path<String>,
+    uri: Uri,
+    headers: HeaderMap,
+    Json(choice): Json<ChooseDestination>,
+) -> Response {
+    execute(
+        controller,
+        id,
+        uri,
+        headers,
+        CallCommand::Choose(choice.destination),
+    )
+    .await
+}
+
+async fn execute(
+    controller: Controller,
+    id: String,
+    uri: Uri,
+    headers: HeaderMap,
+    command: CallCommand,
+) -> Response {
     let result = async {
         let credentials = login(&headers, &uri)?;
-        controller.get_call(credentials, id.try_into()?).await
+        controller
+            .request_call(credentials, id.try_into()?, command)
+            .await
     }
     .await;
     match result {
