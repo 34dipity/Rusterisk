@@ -120,6 +120,28 @@ fn a_local_call_bridges_the_answer_and_releases_both_legs() -> Result<(), Contro
 }
 
 #[test]
+fn an_answer_at_expiry_never_steals_the_forwarded_call() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    runner.incoming_call(call("gateway", "5550101")?, 0)??;
+    let invitations = starts(&mut runner);
+    assert_eq!(invitations.len(), 2);
+    runner.apply_signal(
+        Signal::Milestone {
+            key: invitations[1].0.clone(),
+            milestone: Milestone::Answered,
+        },
+        15_000,
+    )?;
+    let forwarded = starts(&mut runner);
+    assert_eq!(forwarded.len(), 1);
+    assert!(forwarded[0].1.ends_with("103"));
+    assert_eq!(runner.control.call_slots().active, 2);
+    runner.settle(15_000)?;
+    assert!(runner.take_effect().is_none());
+    Ok(())
+}
+
+#[test]
 fn the_group_deadline_cancels_every_unanswered_phone_and_forwards_once() -> Result<(), ControlError>
 {
     let mut runner = office()?;

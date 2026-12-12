@@ -377,7 +377,17 @@ impl Control {
                 outcome.append(self.connect_dial(&branch.parent)?);
                 Ok(outcome)
             }
-            Ok((DialForkOutcome::Continue, outcome)) => {
+            Ok((DialForkOutcome::Continue, mut outcome)) => {
+                if let Some(destination) = dial.destination {
+                    outcome.append(self.number_failed(
+                        &branch.parent,
+                        destination,
+                        DialFailure::NoAnswer,
+                        now,
+                        timestamp,
+                    )?);
+                    return Ok(outcome);
+                }
                 if let Err(error) = frame.complete_dial(dial.token) {
                     frame.dial = Some(dial);
                     return Err(error);
