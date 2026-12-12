@@ -6,7 +6,7 @@ use xtask::core_assurance::{
 
 const IMAGE: &str = "registry.example/core-assurance@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const EXPECTED_FILTER: &str = concat!(
-    "(Call::(apply|claim_connection|join|leave)",
+    "(Call::(apply|claim_connection|join|leave|shares_connected_bridge)",
     "|DestinationWait::(new|wake|queue_fallback_if_due|observe)",
     "|MediaTasks::(reserve|index|cancel|finish)",
     "|RecordingSilence::observe",
@@ -215,6 +215,7 @@ fn mutants() -> Vec<serde_json::Value> {
         ("src/lib.rs", "Call::claim_connection"),
         ("src/destination_wait.rs", "DestinationWait::observe"),
         ("src/lib.rs", "Call::join"),
+        ("src/lib.rs", "Call::shares_connected_bridge"),
         ("src/media_tasks.rs", "MediaTasks::cancel"),
         ("src/recording_silence.rs", "RecordingTail::observe"),
         ("src/digit_admission.rs", "DtmfOutbox::finish"),

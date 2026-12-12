@@ -9,6 +9,7 @@ enum Invariant {
     Destination,
     Fallback,
     Bridge,
+    ConnectedMedia,
     MediaTasks,
     RecordingSilence,
     Tone,
@@ -24,12 +25,13 @@ enum Invariant {
 }
 
 impl Invariant {
-    const ALL: [Self; 17] = [
+    const ALL: [Self; 18] = [
         Self::Terminal,
         Self::Connection,
         Self::Destination,
         Self::Fallback,
         Self::Bridge,
+        Self::ConnectedMedia,
         Self::MediaTasks,
         Self::RecordingSilence,
         Self::Tone,
@@ -56,6 +58,7 @@ impl Invariant {
                 "DestinationWait::new" | "DestinationWait::wake" | "DestinationWait::observe",
             ) => Some(Self::Destination),
             ("src/lib.rs", "Call::join" | "Call::leave") => Some(Self::Bridge),
+            ("src/lib.rs", "Call::shares_connected_bridge") => Some(Self::ConnectedMedia),
             (
                 "src/media_tasks.rs",
                 "MediaTasks::reserve"
@@ -156,6 +159,7 @@ impl Invariant {
             Self::Destination => "destination choice",
             Self::Fallback => "queued fallback",
             Self::Bridge => "bridge exclusivity",
+            Self::ConnectedMedia => "connected media",
             Self::MediaTasks => "media ownership",
             Self::RecordingSilence => "recording silence",
             Self::Tone => "tone ownership",

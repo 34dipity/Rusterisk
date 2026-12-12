@@ -58,6 +58,16 @@ fn require_scope(
 }
 
 #[test]
+fn mutations_require_detection_of_a_false_connection() -> Result<(), AssuranceError> {
+    require_scope(
+        "src/lib.rs",
+        "Call::shares_connected_bridge",
+        "connected media",
+        &["shares_connected_bridge"],
+    )
+}
+
+#[test]
 fn mutations_require_a_caught_change_to_forwarding_admission() -> Result<(), AssuranceError> {
     require_scope(
         "src/forward_wait.rs",
