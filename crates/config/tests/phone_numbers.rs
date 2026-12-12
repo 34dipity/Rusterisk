@@ -419,6 +419,31 @@ fn every_three_number_graph_rejects_exactly_the_forwarding_loops() {
 }
 
 #[test]
+fn a_forwarding_path_can_use_all_extensions_and_groups() -> Result<(), ConfigError> {
+    let mut text = String::new();
+    for index in 0..64 {
+        let phone = 100 + index;
+        let group = 600 + index;
+        text.push_str(&format!(
+            "[extensions.{phone}]\npassword = \"sample\"\nbusy = \"{group}\"\n\
+             [groups.{group}]\nmembers = [\"{phone}\"]\n"
+        ));
+        if index < 63 {
+            text.push_str(&format!("no_answer = \"{}\"\n", phone + 1));
+        }
+    }
+    let config = Config::from_toml(&text)?;
+    assert_eq!(config.endpoints.len(), 64);
+    assert!(config.phone_routes().ring("663").is_some());
+    text.push_str("no_answer = \"100\"\n");
+    assert!(matches!(
+        Config::from_toml(&text),
+        Err(error) if error.reason == "forwarding loop" && error.line == text.lines().count()
+    ));
+    Ok(())
+}
+
+#[test]
 fn extensions_and_groups_can_forward_to_other_local_numbers() -> io::Result<()> {
     let desk = format!("{PHONES}busy = \"101\"\nno_answer = \"101\"\ntimeout = 20\n");
     let group = "[groups.600]\nmembers = [\"101\", \"102\"]\nbusy = \"101\"\nno_answer = \"102\"";
