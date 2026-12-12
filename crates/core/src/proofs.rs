@@ -724,22 +724,30 @@ fn attended_handoff_preserves_calls_and_bridge_ownership() {
     kani::cover!(result == Err(TransferError::Bridge));
 }
 
+fn joined_phone(generation: u64, bridge: u64) -> Call {
+    let call = transfer_proof_call(generation, TransferCallState::Up, Some(bridge), kani::any());
+    let Ok(joined) = call else {
+        assert!(
+            false,
+            "an answered phone must be able to join an unused bridge"
+        );
+        return Call::outgoing(generation);
+    };
+    assert!(calls::consistent(joined));
+    joined
+}
+
 fn attended_proof_start(
     generations: [u64; 4],
     token: TransferToken,
 ) -> Result<AttendedStart, TransferError> {
-    let call = |generation, bridge| Call {
-        state: CallState::Up,
-        bridge: Some(bridge),
-        ..Call::outgoing(generation)
-    };
     AttendedTransfer::begin(
         token,
         3,
-        call(generations[0], 1),
-        call(generations[1], 1),
-        call(generations[2], 2),
-        call(generations[3], 2),
+        joined_phone(generations[0], 1),
+        joined_phone(generations[1], 1),
+        joined_phone(generations[2], 2),
+        joined_phone(generations[3], 2),
     )
 }
 
@@ -771,6 +779,10 @@ fn attended_progress_stays_in_the_current_generation() {
         assert_eq!(result, Err(TransferError::Participants));
         return;
     };
+    assert!(calls::consistent(start.transferor));
+    assert!(calls::consistent(start.transferee));
+    assert!(calls::consistent(start.consultation));
+    assert!(calls::consistent(start.target));
     let outcome = kani::any::<AttendedOutcome>().value();
     let mut terminal = start.transfer;
     let decision = terminal.finish(observed, outcome);
@@ -978,12 +990,10 @@ fn owned_pair_departures_stay_with_the_current_bridge_and_generations() {
 fn owned_pair_release_is_absorbing() {
     let generations: [u64; 2] = kani::any();
     let bridge = kani::any();
-    let call = |generation| Call {
-        state: CallState::Up,
-        bridge: Some(bridge),
-        ..Call::outgoing(generation)
-    };
-    let result = OwnedCallPair::new(call(generations[0]), call(generations[1]));
+    let result = OwnedCallPair::new(
+        joined_phone(generations[0], bridge),
+        joined_phone(generations[1], bridge),
+    );
     let Ok(mut pair) = result else {
         assert_eq!(result, Err(CallPairError::Participants));
         return;

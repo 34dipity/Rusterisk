@@ -46,7 +46,7 @@ fn valid_call() -> Call {
     call
 }
 
-fn consistent(call: Call) -> bool {
+pub(super) fn consistent(call: Call) -> bool {
     let live = call.state() != CallState::Ended;
     let phase = match call.state() {
         CallState::Down => call.media() == MediaState::Waiting,
