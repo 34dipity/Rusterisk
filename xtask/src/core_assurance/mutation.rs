@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 enum Invariant {
     Terminal,
     Connection,
-    Stasis,
+    Destination,
     Bridge,
     MediaTasks,
     Subscriptions,
@@ -21,7 +21,7 @@ impl Invariant {
     const ALL: [Self; 11] = [
         Self::Terminal,
         Self::Connection,
-        Self::Stasis,
+        Self::Destination,
         Self::Bridge,
         Self::MediaTasks,
         Self::Subscriptions,
@@ -36,13 +36,9 @@ impl Invariant {
         match (file, function) {
             ("src/lib.rs", "Call::apply") => Some(Self::Terminal),
             ("src/lib.rs", "Call::claim_connection") => Some(Self::Connection),
-            (
-                "src/stasis.rs",
-                "Call::reserve_stasis"
-                | "Call::enter_stasis"
-                | "Call::move_stasis"
-                | "Call::leave_stasis",
-            ) => Some(Self::Stasis),
+            ("src/destination_wait.rs", "DestinationWait::new" | "DestinationWait::observe") => {
+                Some(Self::Destination)
+            }
             ("src/lib.rs", "Call::join" | "Call::leave") => Some(Self::Bridge),
             (
                 "src/media_tasks.rs",
@@ -111,7 +107,7 @@ impl Invariant {
         match self {
             Self::Terminal => "terminal cleanup",
             Self::Connection => "connection claim",
-            Self::Stasis => "Stasis application",
+            Self::Destination => "destination choice",
             Self::Bridge => "bridge exclusivity",
             Self::MediaTasks => "media ownership",
             Self::Subscriptions => "subscription bounds",
