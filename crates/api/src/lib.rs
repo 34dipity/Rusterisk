@@ -5,11 +5,9 @@ pub mod calls;
 pub use calls::openapi;
 pub mod capabilities;
 pub mod diagnosis;
-pub mod history;
-mod published_event;
-pub use published_event::PublishedEvent;
 mod external_rtp;
 mod external_stream;
+pub mod history;
 pub use external_stream::{AudioSocketTarget, InvalidAudioSocketSession, InvalidAudioSocketTarget};
 mod media_commands;
 mod media_event_parse;
@@ -265,176 +263,6 @@ pub struct ApiError {
     pub message: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[schemars(rename = "Event")]
-pub struct Event<B = ChannelId, P = ChannelId, R = String> {
-    pub timestamp: String,
-    pub application: String,
-    #[serde(flatten)]
-    pub kind: EventKind<B, P, R>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(tag = "type")]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "docs/adr/keep-related-channel-snapshots-in-owned-events.md: Keep related channel snapshots inline."
-)]
-#[schemars(rename = "EventKind")]
-pub enum EventKind<B = ChannelId, P = ChannelId, R = String> {
-    EndpointStateChange {
-        endpoint: Endpoint,
-    },
-    StasisStart {
-        args: Vec<String>,
-        channel: Channel,
-    },
-    StasisEnd {
-        channel: Channel,
-    },
-    ChannelCreated {
-        channel: Channel,
-    },
-    ChannelStateChange {
-        channel: Channel,
-    },
-    ChannelDialplan {
-        channel: Channel,
-        dialplan_app: String,
-        dialplan_app_data: String,
-    },
-    ChannelCallerId {
-        caller_presentation: i32,
-        caller_presentation_txt: String,
-        channel: Channel,
-    },
-    ChannelDestroyed {
-        cause: u16,
-        cause_txt: String,
-        channel: Channel,
-    },
-    ChannelHangupRequest {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        cause: Option<i32>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        tech_cause: Option<i32>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        soft: Option<bool>,
-        channel: Channel,
-    },
-    ChannelEnteredBridge {
-        bridge: Bridge<B>,
-        channel: Channel,
-    },
-    ChannelLeftBridge {
-        bridge: Bridge<B>,
-        channel: Channel,
-    },
-    BridgeCreated {
-        bridge: Bridge<B>,
-    },
-    BridgeDestroyed {
-        bridge: Bridge<B>,
-    },
-    ChannelDtmfReceived {
-        digit: String,
-        duration_ms: u32,
-        channel: Channel,
-    },
-    ChannelHold {
-        channel: Channel,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        musicclass: Option<String>,
-    },
-    ChannelUnhold {
-        channel: Channel,
-    },
-    ChannelVarset {
-        variable: String,
-        value: String,
-        channel: Channel,
-    },
-    PlaybackStarted {
-        playback: Playback<P>,
-    },
-    PlaybackContinuing {
-        playback: Playback<P>,
-    },
-    PlaybackFinished {
-        playback: Playback<P>,
-    },
-    RecordingStarted {
-        recording: LiveRecording<R>,
-    },
-    RecordingFinished {
-        recording: LiveRecording<R>,
-    },
-    RecordingFailed {
-        recording: LiveRecording<R>,
-    },
-    ApplicationReplaced {},
-    ApplicationMoveFailed {
-        channel: Channel,
-        destination: String,
-        args: Vec<String>,
-    },
-    Dial {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        caller: Option<Channel>,
-        peer: Channel,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        forward: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        forwarded: Option<Channel>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        dialstring: Option<String>,
-        dialstatus: String,
-    },
-    ChannelUserevent {
-        eventname: String,
-        channel: Channel,
-        userevent: std::collections::BTreeMap<String, String>,
-    },
-    #[serde(untagged)]
-    #[schemars(skip, !untagged)]
-    Published(PublishedEvent),
-}
-
-impl<B, P, R> EventKind<B, P, R> {
-    pub const fn event_type(&self) -> &'static str {
-        match self {
-            Self::EndpointStateChange { .. } => "EndpointStateChange",
-            Self::StasisStart { .. } => "StasisStart",
-            Self::StasisEnd { .. } => "StasisEnd",
-            Self::ChannelCreated { .. } => "ChannelCreated",
-            Self::ChannelStateChange { .. } => "ChannelStateChange",
-            Self::ChannelDialplan { .. } => "ChannelDialplan",
-            Self::ChannelCallerId { .. } => "ChannelCallerId",
-            Self::ChannelDestroyed { .. } => "ChannelDestroyed",
-            Self::ChannelHangupRequest { .. } => "ChannelHangupRequest",
-            Self::ChannelEnteredBridge { .. } => "ChannelEnteredBridge",
-            Self::ChannelLeftBridge { .. } => "ChannelLeftBridge",
-            Self::BridgeCreated { .. } => "BridgeCreated",
-            Self::BridgeDestroyed { .. } => "BridgeDestroyed",
-            Self::ChannelDtmfReceived { .. } => "ChannelDtmfReceived",
-            Self::ChannelHold { .. } => "ChannelHold",
-            Self::ChannelUnhold { .. } => "ChannelUnhold",
-            Self::ChannelVarset { .. } => "ChannelVarset",
-            Self::PlaybackStarted { .. } => "PlaybackStarted",
-            Self::PlaybackContinuing { .. } => "PlaybackContinuing",
-            Self::PlaybackFinished { .. } => "PlaybackFinished",
-            Self::RecordingStarted { .. } => "RecordingStarted",
-            Self::RecordingFinished { .. } => "RecordingFinished",
-            Self::RecordingFailed { .. } => "RecordingFailed",
-            Self::ApplicationReplaced { .. } => "ApplicationReplaced",
-            Self::ApplicationMoveFailed { .. } => "ApplicationMoveFailed",
-            Self::Dial { .. } => "Dial",
-            Self::ChannelUserevent { .. } => "ChannelUserevent",
-            Self::Published(event) => event.event_type(),
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
     Get,
@@ -675,22 +503,6 @@ fn management_schemas() -> Value {
     let _rtp = generator.subschema_for::<RtpObservation>();
     let _test_call = generator.subschema_for::<test_call::TestCallResult>();
     let _capabilities = generator.subschema_for::<capabilities::Capabilities>();
-    let _error = generator.subschema_for::<ApiError>();
-    Value::Object(generator.take_definitions(true))
-}
-
-pub fn schemas() -> Value {
-    let mut settings = schemars::generate::SchemaSettings::draft2020_12();
-    settings.definitions_path = "/components/schemas".into();
-    let mut generator = settings.into_generator();
-    let _channel = generator.subschema_for::<Channel>();
-    let _bridge = generator.subschema_for::<Bridge>();
-    let _endpoint = generator.subschema_for::<Endpoint>();
-    let _playback = generator.subschema_for::<Playback>();
-    let _live = generator.subschema_for::<LiveRecording>();
-    let _stored = generator.subschema_for::<StoredRecording>();
-    let _sound = generator.subschema_for::<Sound>();
-    let _event = generator.subschema_for::<Event>();
     let _error = generator.subschema_for::<ApiError>();
     Value::Object(generator.take_definitions(true))
 }

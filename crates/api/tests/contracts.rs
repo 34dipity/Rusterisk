@@ -1,23 +1,4 @@
-use rusterisk_api::{openapi, ChannelId, Event, EventKind, MANAGEMENT_OPERATIONS};
-
-#[test]
-fn dialplan_events_preserve_the_application_and_expanded_arguments() -> Result<(), serde_json::Error>
-{
-    let channel = serde_json::json!({
-        "id":"incoming", "name":"PJSIP/phone", "state":"Up", "accountcode":"",
-        "caller":{"name":"","number":""}, "connected":{"name":"","number":""},
-        "dialplan":{"context":"office","exten":"123","priority":1,"app_name":"Stasis","app_data":"calls,123"},
-        "creationtime":"now", "language":"en"
-    });
-    let value = serde_json::json!({
-        "type":"ChannelDialplan", "application":"calls", "timestamp":"now",
-        "channel":channel, "dialplan_app":"Stasis", "dialplan_app_data":"calls,123"
-    });
-    let event: Event = serde_json::from_value(value.clone())?;
-    assert_eq!(event.kind.event_type(), "ChannelDialplan");
-    assert_eq!(serde_json::to_value(event)?, value);
-    Ok(())
-}
+use rusterisk_api::{openapi, ChannelId, MANAGEMENT_OPERATIONS};
 
 #[test]
 fn channel_snapshots_preserve_optional_transport_variables() -> Result<(), serde_json::Error> {
@@ -32,16 +13,6 @@ fn channel_snapshots_preserve_optional_transport_variables() -> Result<(), serde
         .is_some_and(|object| object.remove("channelvars").is_some()));
     let channel: rusterisk_api::Channel = serde_json::from_value(omitted.clone())?;
     assert_eq!(serde_json::to_value(channel)?, omitted);
-    Ok(())
-}
-
-#[test]
-fn endpoint_state_events_preserve_the_complete_resource_snapshot() -> Result<(), serde_json::Error>
-{
-    let value = serde_json::json!({"type":"EndpointStateChange", "application":"calls", "timestamp":"now", "endpoint":{"technology":"PJSIP", "resource":"phone", "state":"online", "channel_ids":[]}});
-    let event: Event = serde_json::from_value(value.clone())?;
-    assert_eq!(event.kind.event_type(), "EndpointStateChange");
-    assert_eq!(serde_json::to_value(event)?, value);
     Ok(())
 }
 
@@ -105,15 +76,6 @@ fn recording_metadata_can_be_absent_and_available_fields_roundtrip() -> Result<(
 }
 
 #[test]
-fn continuing_playback_preserves_its_current_and_next_media() -> Result<(), serde_json::Error> {
-    let value = serde_json::json!({"type":"PlaybackContinuing", "application":"calls", "timestamp":"now",
-        "playback":{"id":"play", "media_uri":"sound:first", "next_media_uri":"sound:second", "target_uri":"channel:phone", "language":"en", "state":"continuing"}});
-    let event: Event = serde_json::from_value(value.clone())?;
-    assert_eq!(serde_json::to_value(event)?, value);
-    Ok(())
-}
-
-#[test]
 fn declared_operations_match_complete_paths_and_their_exact_method() {
     for operation in MANAGEMENT_OPERATIONS {
         let operation = operation.metadata();
@@ -140,27 +102,6 @@ fn declared_operations_match_complete_paths_and_their_exact_method() {
             operation.id
         );
     }
-}
-
-#[test]
-fn event_wire_shape_preserves_asterisk_discriminator() -> Result<(), serde_json::Error> {
-    let event: Event = serde_json::from_str(
-        r#"{"type":"StasisStart","timestamp":"2026-11-15T00:00:00.000+0900","application":"test","args":[],"channel":{"id":"phone","name":"PJSIP/phone-1","state":"Up","accountcode":"","caller":{"name":"","number":"100"},"connected":{"name":"","number":""},"dialplan":{"context":"internal","exten":"100","priority":1,"app_name":"Stasis","app_data":"test"},"creationtime":"2026-11-15T00:00:00.000+0900","language":"en"}}"#,
-    )?;
-    assert!(matches!(event.kind, EventKind::StasisStart { .. }));
-    let mut json = serde_json::to_value(event)?;
-    assert_eq!(json["type"], "StasisStart");
-    assert_eq!(json["channel"]["state"], "Up");
-    assert!(json.get("kind").is_none());
-    json["type"] = "ApplicationMoveFailed".into();
-    json["destination"] = "missing".into();
-    json["args"] = serde_json::to_value(["retry"])?;
-    let failed: Event = serde_json::from_value(json.clone())?;
-    assert!(
-        matches!(&failed.kind, EventKind::ApplicationMoveFailed { destination, args, .. } if destination == "missing" && args == &["retry"])
-    );
-    assert_eq!(serde_json::to_value(failed)?, json);
-    Ok(())
 }
 
 #[test]
