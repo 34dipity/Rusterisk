@@ -61,7 +61,10 @@ impl Invariant {
             }
             (
                 "src/transfer.rs",
-                "Transfer::begin" | "Transfer::finish" | "Transfer::participant_ended",
+                "Transfer::begin"
+                | "Transfer::finish"
+                | "Transfer::recover"
+                | "Transfer::participant_ended",
             ) => Some(Self::Transfer),
             (
                 "src/attended_transfer.rs",
