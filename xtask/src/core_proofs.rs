@@ -101,11 +101,6 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::slots::acknowledgement_records_the_released_generation_and_preserves_other_slots",
         4,
     ),
-    ("proofs::stale_media_notices_preserve_the_reused_slot", 1),
-    (
-        "proofs::digits::tone_completions_require_both_the_call_generation_and_sequence",
-        5,
-    ),
     (
         "proofs::slots::completed_cleanup_places_only_the_live_generation_in_media_wait",
         3,
@@ -115,11 +110,24 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         4,
     ),
     (
-        "proofs::recording::resume_starts_a_fresh_sample_interval_after_any_nonempty_pause",
+        "proofs::slots::media_acknowledgement_allows_only_a_newer_generation_in_the_same_slot",
         4,
     ),
     (
-        "proofs::slots::media_acknowledgement_allows_only_a_newer_generation_in_the_same_slot",
+        "proofs::slots::competing_teardowns_do_not_remove_a_different_generation",
+        4,
+    ),
+    (
+        "proofs::slots::admission_is_exclusive_in_each_of_the_sixty_four_slots",
+        4,
+    ),
+    ("proofs::stale_media_notices_preserve_the_reused_slot", 1),
+    (
+        "proofs::digits::tone_completions_require_both_the_call_generation_and_sequence",
+        5,
+    ),
+    (
+        "proofs::recording::resume_starts_a_fresh_sample_interval_after_any_nonempty_pause",
         4,
     ),
     (
@@ -156,10 +164,6 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         5,
     ),
     (
-        "proofs::slots::competing_teardowns_do_not_remove_a_different_generation",
-        4,
-    ),
-    (
         "proofs::wake::every_wake_merge_preserves_the_first_due_event",
         4,
     ),
@@ -170,10 +174,6 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     (
         "proofs::digits::dtmf_events_and_symbols_match_the_telephone_event_table",
         5,
-    ),
-    (
-        "proofs::slots::admission_is_exclusive_in_each_of_the_sixty_four_slots",
-        4,
     ),
     (
         "proofs::recording::resumed_silence_starts_at_the_first_active_interval",
@@ -258,16 +258,19 @@ pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProofSuite {
     Ownership,
+    Slots,
     Phone,
 }
 
 impl ProofSuite {
-    pub const ALL: [Self; 2] = [Self::Ownership, Self::Phone];
+    pub const ALL: [Self; 3] = [Self::Ownership, Self::Slots, Self::Phone];
 
     pub const fn harnesses(self) -> &'static [&'static str] {
-        let (ownership, phone) = HARNESSES.split_at(33);
+        let (ownership, rest) = HARNESSES.split_at(31);
+        let (slots, phone) = rest.split_at(7);
         match self {
             Self::Ownership => ownership,
+            Self::Slots => slots,
             Self::Phone => phone,
         }
     }
@@ -275,6 +278,7 @@ impl ProofSuite {
     pub const fn directory(self) -> &'static str {
         match self {
             Self::Ownership => "ownership",
+            Self::Slots => "slots",
             Self::Phone => "phone",
         }
     }
