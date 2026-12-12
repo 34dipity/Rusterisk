@@ -934,12 +934,8 @@ impl Control {
                 owner,
                 token,
                 result,
-            } => self.recording_admitted(&owner, token, result, timestamp),
-            Signal::RecordingFinished {
-                owner,
-                token,
-                result,
-            } => self.finish_recording(&owner, token, result, timestamp),
+            } => self.recording_admitted(&owner, token, result),
+            Signal::RecordingFinished { owner, token, .. } => self.finish_recording(&owner, token),
             Signal::MediaPlaybackStarted { owner, token } => {
                 self.playback_started(&owner, token, timestamp)
             }
