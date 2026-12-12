@@ -25,6 +25,8 @@ mod settings;
 
 mod media;
 
+mod progress;
+
 #[derive(Clone, Copy, kani::Arbitrary)]
 enum Input {
     Ring,

@@ -165,6 +165,13 @@ fn native_proofs_reject_partial_keypad_scheduling() -> Result<(), ProofError> {
 }
 
 #[test]
+fn native_proofs_keep_call_milestones_distinct() -> Result<(), ProofError> {
+    requires(&[
+        "proofs::progress::accepted_answered_and_connected_are_independent_until_completion",
+    ])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     requires(&WAKE_HARNESSES)
 }
