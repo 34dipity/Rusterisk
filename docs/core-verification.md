@@ -23,6 +23,12 @@ A complete check needs both reports and every registered cover goal.
 The runner checks the function and source file for each goal and rejects repeated positions within a harness.
 Repeat the check if a retained result has only one report.
 
+Include at least one [direct assertion](adr/require-an-assertion-from-each-proof.md) in each harness.
+Use `assert!(condition)` with a nonliteral expression and no custom message.
+Kani must report a successful assertion with a condition, the harness name, the source file, and a position.
+The runner excludes overflow checks and comparisons attributed to the standard library from the count of direct assertions.
+Keep other comparisons and bounds checks in place.
+
 Add assertions to the [harnesses](../crates/core/src/proofs.rs) and register the name and number of cover goals in [the proof plan](../xtask/src/core_proofs.rs).
 Give each goal a distinct condition within its harness.
 The source check rejects Boolean literals and repeated conditions even when the labels differ.
