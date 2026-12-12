@@ -1834,7 +1834,7 @@ fn dial_steps_decide_once_and_release_exactly_the_other_phones() {
     let retained = owned_phones(after);
     let observed = if reply { bit } else { 0 };
     let release = (owned | observed) & !retained;
-    assert_eq!(decision, Ok(DialForkDecision { release, outcome }));
+    assert!(decision == Ok(DialForkDecision { release, outcome }));
     assert_eq!(fork, DialFork::proof_state(token, count, deadline, after));
     assert_eq!(retained & !owned, 0);
     assert_eq!(retained & release, 0);
