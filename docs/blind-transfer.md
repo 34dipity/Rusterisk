@@ -36,6 +36,13 @@ When both original participants stay connected, Rusterisk can reconnect the pair
 The [recovery tests](../crates/server/tests/sip_call/transfer_recovery.rs) check busy and unanswered targets and a cancelled consultation.
 The desk resumes the held call and both phones must receive fresh signals.
 A new call must also succeed.
+The [transfer retry test](../crates/server/tests/sip_transfer/attended.rs) starts with an attended transfer.
+Bob tries to transfer Charlie back to the first phone, which returns `486 Busy Here`.
+Bob and Charlie exchange fresh signals before Bob retries on the same dialog.
+The next `NOTIFY` sequence identifies the second request as required by [RFC 3515 section 2.4.6](https://www.rfc-editor.org/rfc/rfc3515.html#section-2.4.6).
+The first phone answers and exchanges fresh signals with Charlie.
+The app tracks one call ID through both attempts.
+The test binds the media ports again after shutdown.
 The recovery tests run on Rusterisk alone.
 
 The tested calls have two participants.
