@@ -373,6 +373,20 @@ async fn phone_route_preparation_does_not_require_a_storage_worker() -> Result<(
     combine(result, bounded(signaling.run(stop)).await)
 }
 
+fn pause_admissions(runner: &mut Runner) -> oneshot::Receiver<Result<(), ControlError>> {
+    let (reply, caller) = oneshot::channel();
+    runner.reload.pending = Some(super::Pending {
+        reply,
+        key: None,
+        phase: super::Phase::Quiescing,
+        deadline: Instant::now() + Duration::from_secs(10),
+        barrier: true,
+        reserved: false,
+        failure: None,
+    });
+    caller
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_settings_barrier_keeps_an_earlier_destination_decision() -> Result<(), ControlError> {
     use super::super::{
@@ -400,16 +414,7 @@ async fn a_settings_barrier_keeps_an_earlier_destination_decision() -> Result<()
     let accepted = choose(&mut runner, "102")?;
     assert_eq!(accepted.state, CallState::Ringing);
     assert_eq!(starts(&mut runner).len(), 1);
-    let (reply, _caller) = oneshot::channel();
-    runner.reload.pending = Some(super::Pending {
-        reply,
-        key: None,
-        phase: super::Phase::Quiescing,
-        deadline: Instant::now() + Duration::from_secs(10),
-        barrier: true,
-        reserved: false,
-        failure: None,
-    });
+    let _caller = pause_admissions(&mut runner);
     assert_eq!(choose(&mut runner, "102")?, accepted);
     assert!(matches!(
         choose(&mut runner, "101"),
