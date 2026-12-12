@@ -10,7 +10,7 @@ pub(super) struct ActiveTransfer {
     survivor: CallKey,
     state: Transfer,
     dial: Option<DialToken>,
-    original: super::dial::DialBranches,
+    original: super::dial::DetachedPair,
 }
 
 fn rejected(source: CallKey, refer: ReferKey, failure: ReferFailure) -> Outcome {
@@ -202,10 +202,10 @@ impl Control {
             token,
             refer_failure(failure),
         );
-        if original.parent != *survivor {
+        if original.parent() != survivor {
             outcome
                 .handoffs
-                .push((survivor.clone(), original.parent.clone()));
+                .push((survivor.clone(), original.parent().clone()));
         }
         outcome.effects.push(self.restore_dial(original, bridge)?);
         Ok(Some(outcome))

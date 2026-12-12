@@ -24,6 +24,7 @@ pub(super) struct DialBranch {
 }
 
 mod transfer_pair;
+pub(super) use transfer_pair::DetachedPair;
 
 fn failure(cause: u16) -> DialFailure {
     match cause {

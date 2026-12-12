@@ -138,6 +138,68 @@ fn handoff_joins_the_existing_peers_before_releasing_the_transferors() -> Result
 }
 
 #[test]
+fn either_survivor_can_transfer_the_linked_pair_and_restore_the_same_phones(
+) -> Result<(), ControlError> {
+    use rusterisk_core::{Transfer, TransferToken};
+
+    for side in 0..2 {
+        let mut fixture = Fixture::new()?;
+        let (_, bridge) = handoff(&mut fixture)?;
+        let control = &mut fixture.control;
+        let phones = [fixture.source.peer, fixture.consultation.peer];
+        let source = &phones[side];
+        let other = &phones[1 - side];
+        let pair = control.transfer_dial_pair(source)?;
+        assert_eq!(pair.bridge, bridge);
+        assert_eq!(pair.parent, phones[0]);
+        assert_eq!(pair.peer, phones[1]);
+        let token = TransferToken::new(control.generation()?);
+        let mut start = Transfer::begin(
+            token,
+            control.channels.require_key_mut(source)?.call,
+            control.channels.require_key_mut(other)?.call,
+        )
+        .map_err(|_| ControlError::Invalid("Cannot transfer the linked calls"))?;
+        let detached = control.detach_transfer_dial(&pair)?;
+        assert!(control.call_pairs.is_empty());
+        control.channels.require_key_mut(source)?.call = start.transferor;
+        control.channels.require_key_mut(other)?.call = start.transferee;
+        assert!(control.transfer_dial_pair(source).is_err());
+        let restored = control.generation()?;
+        let (left, right) = start
+            .transfer
+            .recover(token, restored, start.transferor, start.transferee)
+            .ok_or(ControlError::Invalid("Cannot restore the linked calls"))?;
+        control.channels.require_key_mut(source)?.call = left;
+        control.channels.require_key_mut(other)?.call = right;
+        let effect = control.restore_dial(detached, restored)?;
+        assert!(
+            matches!(effect, Effect::DialBridge { parent, generation, peer: Some(peer) }
+            if parent == phones[0] && peer == phones[1] && generation == restored)
+        );
+        assert_ne!(bridge, restored);
+        assert_eq!(control.paired_peer(source).as_ref(), Some(other));
+        assert_eq!(control.transfer_dial_pair(other)?.bridge, restored);
+        let ended = control.hangup(other, "release after transfer", 55)?;
+        assert_eq!(released(&ended, source), 1);
+        assert_eq!(released(&ended, other), 1);
+        assert_eq!(
+            ended
+                .effects
+                .iter()
+                .filter(
+                    |e| matches!(e, Effect::ReleaseBridge { generation } if *generation == restored)
+                )
+                .count(),
+            1
+        );
+        assert!(control.call_pairs.is_empty());
+        assert!(control.channels.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
 fn either_surviving_peer_releases_the_current_peer_and_bridge_once() -> Result<(), ControlError> {
     for role in 0..2 {
         let mut fixture = Fixture::new()?;
