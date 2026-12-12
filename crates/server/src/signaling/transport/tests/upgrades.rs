@@ -3,14 +3,7 @@ use crate::signaling::sip_websocket::Scheme;
 use rusterisk_test_support::Wait;
 
 async fn network() -> Result<Network, ControlError> {
-    let mut config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        "[browser]\ntype=transport\nprotocol=ws\nbind=0.0.0.0\n",
-        "",
-        "",
-    )
-    .map_err(failure)?;
+    let mut config = Config::from_toml("http = '127.0.0.1:0'\norigins = ['http://127.0.0.1:3000']\n[extensions.101]\npassword = 'test'\nwebrtc = true").map_err(failure)?;
     Network::bind(&mut config).await
 }
 
