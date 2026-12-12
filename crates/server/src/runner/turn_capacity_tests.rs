@@ -44,6 +44,42 @@ fn a_slow_app_cannot_block_an_ordinary_call_or_defer_the_fallback() -> Result<()
 }
 
 #[test]
+fn incoming_routes_never_use_the_space_reserved_for_cleanup() -> Result<(), ControlError> {
+    for (source, number, count) in [
+        ("101", "102", 1),
+        ("101", "901", 1),
+        ("gateway", "5550101", 2),
+        ("gateway", "5550100", 2),
+    ] {
+        let mut runner = office()?;
+        let first = runner.incoming_call(call("101", "102")?, 0)??;
+        starts(&mut runner);
+        let second = || {
+            let mut incoming = call(source, number)?;
+            incoming.id = "second".to_owned().try_into()?;
+            Ok::<_, ControlError>(incoming)
+        };
+        fill(&mut runner, &first, TURN_EFFECTS - count + 1)?;
+        let before = runner.control.call_slots();
+        assert!(
+            matches!(
+                runner.incoming_call(second()?, 1)?,
+                Err(ControlError::Capacity)
+            ),
+            "{source} to {number}"
+        );
+        assert_eq!(runner.control.call_slots(), before);
+        assert_eq!(runner.effect_room(), count - 1);
+        assert!(matches!(runner.take_effect(), Some(Effect::Ring { .. })));
+        runner.incoming_call(second()?, 2)??;
+        assert_eq!(runner.pending_effects.len(), TURN_EFFECTS);
+        assert_eq!(starts(&mut runner).len(), count);
+        assert!(runner.control.has_channel(&first));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_full_turn_refuses_origination_without_stopping_existing_calls() -> Result<(), ControlError> {
     let mut runner = office()?;
     let first = runner.incoming_call(call("101", "102")?, 0)??;

@@ -2,7 +2,7 @@ mod calls;
 use crate::clock::Clock;
 use crate::storage::{StoragePort, WorkerError};
 use crate::{CallKey, Control, ControlError, Effect, IncomingCall, Outcome, Signal};
-use rusterisk_config::Config;
+use rusterisk_config::{Config, Destination};
 use rusterisk_core::Wake;
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
@@ -736,6 +736,19 @@ impl Runner {
             .phone_routes()
             .lookup(&call.endpoint, &call.extension)
             .ok_or(ControlError::NotFound("Number not found"))?;
+        let invitations = match &route.destination {
+            Destination::Local(number) => self
+                .config
+                .phone_routes()
+                .ring(number)
+                .ok_or(ControlError::NotFound("Number not found"))?
+                .members
+                .len(),
+            Destination::Trunk { .. } => 1,
+        };
+        if self.effect_room() < invitations {
+            return Err(ControlError::Capacity);
+        }
         let id = call.id.clone();
         let source = call.endpoint.clone();
         let timestamp = timestamp();
