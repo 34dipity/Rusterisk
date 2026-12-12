@@ -7,6 +7,8 @@ use tokio::sync::oneshot;
 pub(crate) enum Target {
     Runtime,
     Capabilities,
+    Endpoints,
+    Endpoint(ChannelId),
     Channel(ChannelId),
     Extension { context: String, extension: String },
 }
@@ -47,6 +49,8 @@ impl Runner {
                     storage: None,
                 })?
             }
+            Target::Endpoints => to_value(self.control.diagnose_endpoints()?)?,
+            Target::Endpoint(id) => to_value(self.control.diagnose_endpoint(id.as_str())?)?,
             Target::Channel(id) => to_value(self.control.diagnose_channel(&id)?)?,
             Target::Extension { context, extension } => {
                 to_value(self.control.diagnose_extension(context, extension)?)?

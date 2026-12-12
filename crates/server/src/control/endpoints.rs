@@ -1,5 +1,8 @@
 use super::{Control, ControlError};
-use rusterisk_api::{Endpoint, EndpointState};
+use rusterisk_api::{
+    diagnosis::{EndpointDiagnosis, Registration},
+    Endpoint, EndpointState,
+};
 use rusterisk_config::Config;
 use rusterisk_core::{ContactPresence, ResourceKind, ResourceSource};
 use std::collections::BTreeMap;
@@ -16,6 +19,18 @@ struct Route {
     source: u64,
     static_contact: bool,
     contact: ContactPresence,
+}
+
+impl Route {
+    fn registration(&self) -> Registration {
+        match self.contact {
+            ContactPresence::Present => Registration::Present,
+            ContactPresence::Absent => Registration::Absent,
+        }
+    }
+    fn available(&self) -> bool {
+        self.static_contact || self.contact == ContactPresence::Present
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -47,18 +62,13 @@ impl Default for Endpoints {
 
 impl Endpoints {
     pub(super) fn diagnose(&self, resource: Option<&str>) -> rusterisk_api::diagnosis::Destination {
-        use rusterisk_api::diagnosis::{Destination, Registration};
+        use rusterisk_api::diagnosis::Destination;
         let route = resource.and_then(|resource| self.routes.get(resource));
         Destination {
             endpoint: resource.map(str::to_owned),
             static_contact: route.map(|r| r.static_contact),
-            registration: route.map_or(Registration::Unknown, |r| match r.contact {
-                ContactPresence::Present => Registration::Present,
-                ContactPresence::Absent => Registration::Absent,
-            }),
-            available: route
-                .map(|r| r.static_contact || r.contact == ContactPresence::Present)
-                .or(resource.map(|_| false)),
+            registration: route.map_or(Registration::Unknown, Route::registration),
+            available: route.map(Route::available).or(resource.map(|_| false)),
         }
     }
 
@@ -165,6 +175,35 @@ impl Endpoints {
 }
 
 impl Control {
+    pub(crate) fn diagnose_endpoints(&self) -> Result<Vec<EndpointDiagnosis>, ControlError> {
+        self.endpoints
+            .routes
+            .keys()
+            .map(|name| self.diagnose_endpoint(name))
+            .collect()
+    }
+
+    pub(crate) fn diagnose_endpoint(&self, name: &str) -> Result<EndpointDiagnosis, ControlError> {
+        let route = self
+            .endpoints
+            .routes
+            .get(name)
+            .ok_or(ControlError::NotFound("Endpoint not found"))?;
+        let channel_ids = self
+            .channels
+            .iter()
+            .filter(|(_, entry)| entry.endpoint == name)
+            .map(|(id, _)| id.clone())
+            .collect();
+        Ok(EndpointDiagnosis {
+            resource: name.into(),
+            registration: route.registration(),
+            available: route.available(),
+            static_contact: route.static_contact,
+            channel_ids,
+        })
+    }
+
     pub fn endpoint_key(&self, resource: &str) -> Result<EndpointKey, ControlError> {
         if !self.endpoints.routes.contains_key(resource) {
             return Err(ControlError::NotFound("Endpoint not found"));

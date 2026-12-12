@@ -21,6 +21,14 @@ pub(super) fn router(controller: Controller) -> Router {
             get(extension),
         )
         .route(
+            ManagementOperation::ListEndpoints.metadata().path,
+            get(endpoints),
+        )
+        .route(
+            ManagementOperation::DiagnoseEndpoint.metadata().path,
+            get(endpoint),
+        )
+        .route(
             ManagementOperation::DiagnoseChannel.metadata().path,
             get(channel),
         )
@@ -52,6 +60,23 @@ async fn extension(
         Ok(DiagnosisTarget::Extension { context, extension })
     };
     read(controller, &headers, target).await
+}
+
+async fn endpoints(State(controller): State<Controller>, headers: HeaderMap) -> Response {
+    read(controller, &headers, Ok(DiagnosisTarget::Endpoints)).await
+}
+
+async fn endpoint(
+    State(controller): State<Controller>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    read(
+        controller,
+        &headers,
+        id(&name).map(DiagnosisTarget::Endpoint),
+    )
+    .await
 }
 
 async fn channel(
