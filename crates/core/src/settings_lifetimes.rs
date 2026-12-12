@@ -97,7 +97,7 @@ impl SettingsPublication {
 
 #[derive(Clone, Copy)]
 struct Generation {
-    key: SettingsGeneration,
+    sequence: u64,
     references: u64,
 }
 
@@ -120,7 +120,7 @@ impl SettingsLifetimes {
         };
         let mut slots = [None; SETTINGS_SLOT_CAPACITY];
         slots[0] = Some(Generation {
-            key: current,
+            sequence: current.sequence,
             references: 0,
         });
         Self {
@@ -139,15 +139,7 @@ impl SettingsLifetimes {
         [Option<SettingsReference>; Self::CAPACITY],
         SettingsCandidate,
     ) {
-        let first = SettingsGeneration {
-            owner,
-            sequence: 1,
-            slot: SettingsSlot { index: 0 },
-        };
-        let mut slots = [Some(Generation {
-            key: first,
-            references: 1,
-        }); Self::CAPACITY];
+        let mut slots = [None; Self::CAPACITY];
         let mut references = [const { None }; Self::CAPACITY];
         let mut index = 0_usize;
         let mut sequence = 1_u64;
@@ -158,7 +150,7 @@ impl SettingsLifetimes {
                 slot: SettingsSlot { index },
             };
             slots[index] = Some(Generation {
-                key: generation,
+                sequence: generation.sequence,
                 references: 1,
             });
             references[index] = Some(SettingsReference { generation });
@@ -193,7 +185,7 @@ impl SettingsLifetimes {
         let mut settings = Self::new(owner);
         let generation = settings.current;
         settings.slots[0] = Some(Generation {
-            key: generation,
+            sequence: generation.sequence,
             references,
         });
         (settings, generation)
@@ -225,19 +217,12 @@ impl SettingsLifetimes {
             let Some(generation) = slot else {
                 return false;
             };
-            let (key, references) = if index == released_index {
-                (publication.generation, 0)
+            let (expected, references) = if index == released_index {
+                (publication.generation.sequence, 0)
             } else {
-                (
-                    SettingsGeneration {
-                        owner,
-                        sequence,
-                        slot: SettingsSlot { index },
-                    },
-                    1,
-                )
+                (sequence, 1)
             };
-            if generation.key != key || generation.references != references {
+            if generation.sequence != expected || generation.references != references {
                 return false;
             }
         }
@@ -254,7 +239,9 @@ impl SettingsLifetimes {
         self.slots
             .get(generation.slot.index)
             .and_then(Option::as_ref)
-            .filter(|entry| entry.key == generation)
+            .filter(|entry| {
+                generation.owner == self.current.owner && entry.sequence == generation.sequence
+            })
             .map(|_| generation.slot)
             .ok_or(SettingsError::UnknownGeneration)
     }
@@ -263,7 +250,9 @@ impl SettingsLifetimes {
         self.slots
             .iter()
             .position(|slot| {
-                slot.is_none_or(|slot| slot.key == self.current && slot.references == 0)
+                slot.is_none_or(|slot| {
+                    slot.sequence == self.current.sequence && slot.references == 0
+                })
             })
             .map(|index| SettingsSlot { index })
             .ok_or(SettingsError::Capacity)
@@ -308,7 +297,7 @@ impl SettingsLifetimes {
             slot: SettingsSlot { index },
         };
         self.slots[index] = Some(Generation {
-            key: generation,
+            sequence: generation.sequence,
             references: 1,
         });
         self.sequence = sequence;
@@ -345,7 +334,7 @@ impl SettingsLifetimes {
             slot: available,
         };
         self.slots[available.index] = Some(Generation {
-            key: generation,
+            sequence: generation.sequence,
             references: 0,
         });
         self.current = generation;
@@ -376,20 +365,17 @@ impl SettingsLifetimes {
         &mut self,
         reference: SettingsReference,
     ) -> Result<Option<SettingsSlot>, SettingsError> {
-        let index = reference.generation.slot.index;
-        let Some(retained) = self
-            .slots
-            .get_mut(index)
-            .and_then(Option::as_mut)
-            .filter(|entry| entry.key == reference.generation)
-        else {
+        let Ok(SettingsSlot { index }) = self.slot(reference.generation) else {
+            return Err(SettingsError::ForeignReference(reference));
+        };
+        let Some(retained) = self.slots[index].as_mut() else {
             return Err(SettingsError::ForeignReference(reference));
         };
         let Some(remaining) = retained.references.checked_sub(1) else {
             return Err(SettingsError::Unreferenced(reference));
         };
         retained.references = remaining;
-        if retained.references == 0 && retained.key != self.current {
+        if retained.references == 0 && reference.generation != self.current {
             self.slots[index] = None;
             Ok(Some(SettingsSlot { index }))
         } else {
@@ -427,6 +413,14 @@ mod tests {
         let candidate = settings.prepare()?;
         references[SettingsLifetimes::CAPACITY - 1] = Some(settings.retain(settings.current())?);
         Ok((settings, references, candidate))
+    }
+
+    #[test]
+    fn each_slot_stores_only_a_sequence_and_reference_count() {
+        assert_eq!(
+            core::mem::size_of::<super::Generation>(),
+            core::mem::size_of::<[u64; 2]>()
+        );
     }
 
     #[test]
@@ -502,8 +496,8 @@ mod tests {
         assert_eq!(reachable.candidate, modeled.candidate);
         for (actual, expected) in reachable.slots.iter().zip(&modeled.slots) {
             assert_eq!(
-                actual.map(|generation| (generation.key, generation.references)),
-                expected.map(|generation| (generation.key, generation.references))
+                actual.map(|generation| (generation.sequence, generation.references)),
+                expected.map(|generation| (generation.sequence, generation.references))
             );
         }
         for (actual, expected) in references.iter().zip(&modeled_references) {
