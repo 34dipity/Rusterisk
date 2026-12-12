@@ -69,6 +69,7 @@ fn mutants() -> Vec<Mutant> {
         ("src/destination_wait.rs", "DestinationWait::observe"),
         ("src/lib.rs", "Call::join"),
         ("src/media_tasks.rs", "MediaTasks::cancel"),
+        ("src/digit_admission.rs", "DtmfOutbox::finish"),
         ("src/dial_fork.rs", "DialFork::answer"),
         ("src/transfer.rs", "Transfer::begin"),
         ("src/attended_transfer.rs", "AttendedTransfer::begin"),

@@ -9,6 +9,7 @@ enum Invariant {
     Destination,
     Bridge,
     MediaTasks,
+    Tone,
     Ringing,
     Transfer,
     AttendedTransfer,
@@ -18,12 +19,13 @@ enum Invariant {
 }
 
 impl Invariant {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::Terminal,
         Self::Connection,
         Self::Destination,
         Self::Bridge,
         Self::MediaTasks,
+        Self::Tone,
         Self::Ringing,
         Self::Transfer,
         Self::AttendedTransfer,
@@ -47,6 +49,10 @@ impl Invariant {
                 | "MediaTasks::cancel"
                 | "MediaTasks::finish",
             ) => Some(Self::MediaTasks),
+            (
+                "src/digit_admission.rs",
+                "DtmfOutbox::admit" | "DtmfOutbox::finish" | "DtmfOutbox::cancel",
+            ) => Some(Self::Tone),
             (
                 "src/dial_fork.rs",
                 "DialFork::answer" | "DialFork::failed" | "DialFork::tick" | "DialFork::cancel",
@@ -106,6 +112,7 @@ impl Invariant {
             Self::Destination => "destination choice",
             Self::Bridge => "bridge exclusivity",
             Self::MediaTasks => "media ownership",
+            Self::Tone => "tone ownership",
             Self::Ringing => "ringing branches",
             Self::Transfer => "transfer ownership",
             Self::AttendedTransfer => "attended transfer ownership",

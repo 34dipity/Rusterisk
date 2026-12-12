@@ -5,6 +5,22 @@ use xtask::core_assurance::{
 };
 
 const IMAGE: &str = "registry.example/core-assurance@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const EXPECTED_FILTER: &str = concat!(
+    "(Call::(apply|claim_connection|join|leave)",
+    "|DestinationWait::(new|observe)",
+    "|MediaTasks::(reserve|index|cancel|finish)",
+    "|DtmfOutbox::(admit|finish|cancel)",
+    "|DialFork::(answer|failed|tick|cancel)",
+    "|Transfer::(begin|finish|recover|participant_ended)",
+    "|AttendedTransfer::(begin|finish|participant_ended)",
+    "|OwnedCallPair::(new|participant_ended|retire)",
+    "|SettingsLifetimes::(slot|available|prepare|cancel|commit|retain|retain_unpublished|release)",
+    "|SettingsError::into_reference",
+    "|CallTable.*::(available|admit|teardown|await_media|acknowledge)",
+    "|Teardown.*::next)\\b",
+);
+#[path = "core_assurance/phone.rs"]
+mod phone;
 #[path = "core_assurance/settings.rs"]
 mod settings;
 
@@ -89,19 +105,7 @@ fn core_assurance_phases_bound_resources_and_own_cleanup() -> Result<(), Assuran
         "src/owned_call_pair.rs",
         "src/call_table.rs",
         "src/settings_lifetimes.rs",
-        concat!(
-    "(Call::(apply|claim_connection|join|leave)",
-    "|DestinationWait::(new|observe)",
-    "|MediaTasks::(reserve|index|cancel|finish)",
-    "|DialFork::(answer|failed|tick|cancel)",
-    "|Transfer::(begin|finish|recover|participant_ended)",
-    "|AttendedTransfer::(begin|finish|participant_ended)",
-    "|OwnedCallPair::(new|participant_ended|retire)",
-    "|SettingsLifetimes::(slot|available|prepare|cancel|commit|retain|retain_unpublished|release)",
-    "|SettingsError::into_reference",
-    "|CallTable.*::(available|admit|teardown|await_media|acknowledge)",
-    "|Teardown.*::next)\\b",
-),
+        EXPECTED_FILTER,
     ] {
         assert!(
             mutation
@@ -204,6 +208,7 @@ fn mutants() -> Vec<serde_json::Value> {
         ("src/destination_wait.rs", "DestinationWait::observe"),
         ("src/lib.rs", "Call::join"),
         ("src/media_tasks.rs", "MediaTasks::cancel"),
+        ("src/digit_admission.rs", "DtmfOutbox::finish"),
         ("src/dial_fork.rs", "DialFork::answer"),
         ("src/transfer.rs", "Transfer::begin"),
         ("src/transfer.rs", "Transfer::finish"),

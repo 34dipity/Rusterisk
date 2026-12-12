@@ -1,0 +1,63 @@
+use super::{caught_report, mutants, IMAGE};
+use xtask::core_assurance::{
+    validate_mutation_inventory, validate_mutation_outcomes, AssuranceError, CoreAssurancePlan,
+    Phase,
+};
+
+fn require_scope(file: &str, label: &str, selectors: &[&str]) -> Result<(), AssuranceError> {
+    let plan = CoreAssurancePlan::new("fixture", "/core", "/state", IMAGE)?;
+    for phase in [Phase::MutationInventory, Phase::Mutations] {
+        let run = plan.step(phase);
+        assert!(
+            run.arguments
+                .windows(2)
+                .any(|pair| pair == ["--file", file]),
+            "{file}"
+        );
+        let filter = run
+            .arguments
+            .windows(2)
+            .find_map(|pair| (pair[0] == "--re").then_some(pair[1].as_str()))
+            .ok_or(AssuranceError::Plan)?;
+        for selector in selectors {
+            assert!(filter.contains(selector), "{selector}");
+        }
+    }
+    let cases = mutants();
+    let missing: Vec<_> = cases.iter().filter(|case| case["file"] != file).collect();
+    assert!(matches!(
+        validate_mutation_inventory(&serde_json::to_vec(&missing).map_err(AssuranceError::Json)?),
+        Err(AssuranceError::MissingMutationScopes(labels)) if labels == [label]
+    ));
+    let inventory =
+        validate_mutation_inventory(&serde_json::to_vec(&cases).map_err(AssuranceError::Json)?)?;
+    let mut report = caught_report(&cases);
+    for (index, case) in cases
+        .iter()
+        .enumerate()
+        .filter(|(_, case)| case["file"] == file)
+    {
+        let outcome = &mut report["outcomes"][index + 1];
+        assert_eq!(outcome["scenario"]["Mutant"], *case);
+        outcome["summary"] = serde_json::json!("Unviable");
+        outcome["phase_results"] = serde_json::json!([{
+            "phase": "Build", "process_status": {"Failure": 101}
+        }]);
+    }
+    report["caught"] = serde_json::json!(missing.len());
+    report["unviable"] = serde_json::json!(cases.len() - missing.len());
+    assert!(matches!(
+        validate_mutation_outcomes(&serde_json::to_vec(&report).map_err(AssuranceError::Json)?, &inventory),
+        Err(AssuranceError::UndetectedMutationScopes(labels)) if labels == [label]
+    ));
+    Ok(())
+}
+
+#[test]
+fn tone_completion_ownership_requires_its_own_caught_mutation() -> Result<(), AssuranceError> {
+    require_scope(
+        "src/digit_admission.rs",
+        "tone ownership",
+        &["DtmfOutbox::(admit|finish|cancel)"],
+    )
+}
