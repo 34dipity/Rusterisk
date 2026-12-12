@@ -53,3 +53,54 @@ fn an_unanswered_group_forwards_once_when_a_phone_releases_its_slot() -> Result<
     assert_eq!(runner.control.call_slots().active, 0);
     Ok(())
 }
+
+#[test]
+fn a_busy_group_ignores_stale_releases_and_keeps_its_starting_routes() -> Result<(), ControlError> {
+    let (mut runner, caller, phones) = group()?;
+    let initial = runner.configuration_generation();
+    for key in &phones {
+        runner.apply_signal(
+            Signal::Terminated {
+                key: key.clone(),
+                cause: 17,
+            },
+            2,
+        )?;
+    }
+    assert!(starts(&mut runner).is_empty());
+    assert_eq!(runner.wake()?, Wake::At(15_002));
+
+    let replacement =
+        rusterisk_config::Config::from_toml(&OFFICE.replace("busy = \"103\"", "busy = \"102\""))
+            .map_err(ControlError::Configuration)?;
+    let settings = crate::control::CallSettings::configured(&replacement);
+    let candidate = runner
+        .control
+        .prepare_configuration(replacement, settings)?;
+    runner.config = runner.control.commit_configuration(candidate)?;
+    assert_ne!(runner.configuration_generation(), initial);
+
+    let mut wrong = phones[0].clone();
+    wrong.generation += 64;
+    runner.apply_signal(Signal::MediaReleased { key: wrong }, 3)?;
+    runner.settle(3)?;
+    assert_eq!(runner.wake()?, Wake::At(15_002));
+    assert_eq!(runner.control.call_slots().awaiting_release, 2);
+    assert!(starts(&mut runner).is_empty());
+
+    runner.apply_signal(
+        Signal::MediaReleased {
+            key: phones[0].clone(),
+        },
+        4,
+    )?;
+    runner.settle(4)?;
+    assert!(
+        matches!(runner.take_effect(), Some(crate::Effect::Start { endpoint, settings, .. })
+        if endpoint == "103" && settings == initial)
+    );
+    assert!(starts(&mut runner).is_empty());
+    assert_eq!(runner.wake()?, Wake::At(15_002));
+    assert!(runner.control.has_channel(&caller));
+    Ok(())
+}
