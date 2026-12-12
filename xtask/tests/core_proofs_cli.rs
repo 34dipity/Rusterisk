@@ -24,7 +24,7 @@ fn proof_dry_runs_require_an_immutable_image_and_never_contact_the_daemon(
         .collect();
     assert_eq!(runs.len(), 2);
     for (run, suite) in runs.iter().zip(xtask::core_proofs::ProofSuite::ALL) {
-        assert!(run.starts_with("budget=450s "));
+        assert!(run.starts_with("maximum budget=510s "));
         assert!(run.contains(&format!("/results/{},target=/results", suite.directory())));
         assert_eq!(run.matches("--harness ").count(), suite.harnesses().len());
         for name in suite.harnesses() {
@@ -34,7 +34,8 @@ fn proof_dry_runs_require_an_immutable_image_and_never_contact_the_daemon(
     let count = format!("{} harnesses", xtask::core_proofs::HARNESSES.len());
     for expected in [
         "Kani 0.68.0",
-        "budget=900s",
+        "total budget=900s",
+        "limited by remaining whole seconds",
         "--cpus=2",
         "--memory=2g",
         "--network=none",

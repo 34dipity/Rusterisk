@@ -76,7 +76,8 @@ impl Fixture {
             }
             CommandMode::Work => {}
         }
-        assert_eq!(budget.as_secs(), 450);
+        assert_eq!(budget.as_secs(), 510);
+        assert!(args.iter().any(|arg| arg == "490s"));
         let suite = ProofSuite::ALL
             .get(self.runs)
             .copied()

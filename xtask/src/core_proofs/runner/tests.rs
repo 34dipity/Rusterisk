@@ -37,6 +37,54 @@ fn the_core_root_must_run_the_checked_proofs_module() -> io::Result<()> {
 }
 
 #[test]
+fn the_next_container_gets_only_whole_seconds_left_before_the_shared_deadline(
+) -> Result<(), ProofError> {
+    use std::time::Duration;
+    let plan = super::plan(IMAGE)?;
+    for (spent_ms, remaining) in [
+        (0, 510),
+        (390_000, 510),
+        (390_001, 509),
+        (408_250, 491),
+        (450_000, 450),
+        (510_000, 390),
+        (879_000, 21),
+        (879_001, 0),
+        (900_000, 0),
+        (u64::MAX, 0),
+    ] {
+        let elapsed = Duration::from_millis(spent_ms);
+        let mut launched = false;
+        let result = super::perform_suite(
+            &plan,
+            ProofSuite::Phone,
+            elapsed,
+            &mut |command, budget, mode| {
+                assert!(matches!(mode, CommandMode::Work));
+                assert!(!launched);
+                launched = true;
+                assert_eq!(budget, Duration::from_secs(remaining));
+                assert!(elapsed + budget <= Duration::from_secs(900));
+                let inner = format!("{}s", remaining - 20);
+                assert!(command.get_args().any(|arg| arg == inner.as_str()));
+                Ok(())
+            },
+        );
+        if remaining == 0 {
+            assert!(matches!(
+                result,
+                Err(ProofError::Process(ProcessError::Timeout))
+            ));
+            assert!(!launched);
+        } else {
+            result?;
+            assert!(launched);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn the_production_core_keeps_its_layout_and_decisions_under_kani() -> io::Result<()> {
     using_fixture(|fixture| {
         let path = fixture.root.join("crates/core/src/settings_lifetimes.rs");

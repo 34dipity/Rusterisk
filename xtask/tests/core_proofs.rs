@@ -320,7 +320,7 @@ fn core_proofs_pin_the_source_image_scope_and_resource_limits() -> Result<(), Pr
             .iter()
             .any(|value| value == "type=bind,source=/project/core,target=/project,readonly"));
         assert!(run.arguments.iter().any(|value| value == IMAGE));
-        assert_eq!(run.budget.as_secs(), 450);
+        assert_eq!(run.budget.as_secs(), 510);
         assert_eq!(
             run.arguments
                 .iter()

@@ -6,7 +6,7 @@ use std::{
     io::{self, Read},
     path::{Path, PathBuf},
     process::Command,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Clone, Copy)]
@@ -122,16 +122,15 @@ fn reserve(parent: &Path, identity: &str) -> Result<(String, PathBuf), ProofErro
 
 fn print(plan: &CoreProofPlan) {
     let steps = ProofSuite::ALL.map(|suite| plan.step(suite));
-    let budget: Duration = steps.iter().map(|step| step.budget).sum();
     println!(
-        "Kani 0.68.0: {} harnesses; snapshot the production core; temporary source <= 8 MiB; native export <= 128 MiB; each accepted report <= {} MiB; total budget={}s",
+        "Kani 0.68.0: {} harnesses; snapshot the production core; temporary source <= 8 MiB; native export <= 128 MiB; each accepted report <= {} MiB; total budget={}s, limited by remaining whole seconds",
         HARNESSES.len(),
         RESULTS_BYTE_LIMIT / (1024 * 1024),
-        budget.as_secs()
+        CoreProofPlan::TOTAL.as_secs()
     );
     for step in steps {
         println!(
-            "budget={}s docker {}",
+            "maximum budget={}s docker {}",
             step.budget.as_secs(),
             step.arguments.join(" ")
         );
@@ -177,10 +176,11 @@ fn perform_plan(
     perform: &mut impl FnMut(&mut Command, Duration, CommandMode) -> Result<(), ProcessError>,
 ) -> Result<(), ProofError> {
     let results = Path::new(&plan.results);
+    let started = Instant::now();
     for suite in ProofSuite::ALL {
         std::fs::create_dir(results.join(suite.directory()))?;
         follow(
-            perform_suite(plan, suite, perform),
+            perform_suite(plan, suite, started.elapsed(), perform),
             captured.check(source),
             "captured proof source check failed",
         )?;
@@ -192,9 +192,11 @@ fn perform_plan(
 fn perform_suite(
     plan: &CoreProofPlan,
     suite: ProofSuite,
+    elapsed: Duration,
     perform: &mut impl FnMut(&mut Command, Duration, CommandMode) -> Result<(), ProcessError>,
 ) -> Result<(), ProofError> {
-    let step = plan.step(suite);
+    let step = plan.step_after(suite, elapsed)?;
+    println!("{} budget={}s", suite.directory(), step.budget.as_secs());
     let result = perform(
         Command::new("docker").args(&step.arguments),
         step.budget,

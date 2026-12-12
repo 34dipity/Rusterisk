@@ -51,16 +51,15 @@ fn the_two_proof_suites_share_the_time_budget_and_isolate_their_outputs() -> Res
     use xtask::core_proofs::ProofSuite;
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     let mut selected = Vec::new();
-    let mut total = 0;
     for (suite, name) in [
         (ProofSuite::Ownership, "ownership"),
         (ProofSuite::Phone, "phone"),
     ] {
         let step = plan.step(suite);
         let command = &step.arguments;
-        assert_eq!(step.budget.as_secs(), 450);
-        total += step.budget.as_secs();
-        assert!(command.contains(&"430s".to_owned()));
+        assert_eq!(step.budget.as_secs(), 510);
+
+        assert!(command.contains(&"490s".to_owned()));
         assert!(command.contains(&format!(
             "type=bind,source=/project/results/{name},target=/results"
         )));
@@ -75,7 +74,6 @@ fn the_two_proof_suites_share_the_time_budget_and_isolate_their_outputs() -> Res
         assert_eq!(names, suite.harnesses());
         selected.extend(names);
     }
-    assert_eq!(total, 900);
     assert_eq!(selected, HARNESSES);
     Ok(())
 }
@@ -116,7 +114,7 @@ fn disk_scratch_profile_preserves_the_bounded_complete_proof_run() -> Result<(),
             .map(|pair| pair[1].as_str())
             .collect();
         assert_eq!(selected, suite.harnesses());
-        assert_eq!(run.budget.as_secs(), 450);
+        assert_eq!(run.budget.as_secs(), 510);
     }
     assert_eq!(
         plan.cleanup().arguments,

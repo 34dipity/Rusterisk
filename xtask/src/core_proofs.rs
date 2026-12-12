@@ -416,7 +416,26 @@ impl CoreProofPlan {
         })
     }
 
+    const TOTAL: Duration = Duration::from_secs(900);
+    const RUN_SECONDS: u64 = 510;
+    const STOP_SECONDS: u64 = 20;
+
     pub fn step(&self, suite: ProofSuite) -> Step {
+        self.timed_step(suite, Self::RUN_SECONDS)
+    }
+
+    fn step_after(&self, suite: ProofSuite, elapsed: Duration) -> Result<Step, ProofError> {
+        let seconds = Self::TOTAL
+            .saturating_sub(elapsed)
+            .as_secs()
+            .min(Self::RUN_SECONDS);
+        if seconds <= Self::STOP_SECONDS {
+            return Err(ProofError::Process(ProcessError::Timeout));
+        }
+        Ok(self.timed_step(suite, seconds))
+    }
+
+    fn timed_step(&self, suite: ProofSuite, seconds: u64) -> Step {
         let results = format!("{}/{}", self.results, suite.directory());
         let solver = format!("--solver={SOLVER}");
         let mut arguments: Vec<String> = [
@@ -450,7 +469,7 @@ impl CoreProofPlan {
             self.image.as_str(),
             "--signal=TERM",
             "--kill-after=10s",
-            "430s",
+            &format!("{}s", seconds - Self::STOP_SECONDS),
             "cargo",
             "kani",
             "--manifest-path",
@@ -475,7 +494,7 @@ impl CoreProofPlan {
         }
         Step {
             arguments,
-            budget: Duration::from_secs(450),
+            budget: Duration::from_secs(seconds),
         }
     }
 
