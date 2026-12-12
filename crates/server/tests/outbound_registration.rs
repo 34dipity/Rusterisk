@@ -7,6 +7,8 @@ use tokio::net::UdpSocket;
 use tokio::task::JoinHandle;
 #[path = "outbound_registration/authentication.rs"]
 mod authentication;
+#[path = "outbound_registration/registrar.rs"]
+mod registrar;
 
 fn failure(error: impl std::fmt::Display) -> ControlError {
     ControlError::Adapter(error.to_string())

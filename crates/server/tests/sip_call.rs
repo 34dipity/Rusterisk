@@ -39,6 +39,8 @@ mod loopback_extensions;
 mod normal_logs;
 #[path = "process_recovery/process.rs"]
 mod process;
+#[path = "outbound_registration/registrar.rs"]
+mod registrar;
 #[path = "sip_call/registration.rs"]
 mod registration;
 #[path = "sip_call/test_line.rs"]

@@ -3,6 +3,7 @@ use super::{
     call_paths::{CallPath, Phones, Recovery, TransferTrial},
     exchange, failure, final_response, finish_bye,
     process::{combine, ChildServer},
+    registrar::{refresh, Scope},
     start_invitation_as,
     transfer_peer::Peer,
     transfer_signals::acknowledge,
@@ -223,6 +224,8 @@ fn packaged_trials_use_both_shipped_directories_and_run_the_cli() {
         NativeTrial::Recovery(Recovery::CancelledConsultation),
         NativeTrial::Transfer(TransferTrial::Direct),
         NativeTrial::Transfer(TransferTrial::Attended),
+        NativeTrial::Refresh(Scope::Origin),
+        NativeTrial::Refresh(Scope::Proxy),
     ] {
         assert!(trials.contains(&(trial, root.join("office"))));
     }
@@ -267,6 +270,7 @@ enum NativeTrial {
     CrossedAnswers,
     Recovery(Recovery),
     Transfer(TransferTrial),
+    Refresh(Scope),
 }
 
 #[tokio::test]
@@ -306,7 +310,7 @@ async fn run_native(trial: NativeTrial) -> Result<(), ControlError> {
     .await
 }
 
-fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 10] {
+fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 12] {
     let office = root.join("office");
     [
         (
@@ -327,6 +331,8 @@ fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 10] {
             NativeTrial::Transfer(TransferTrial::Attended),
             office.clone(),
         ),
+        (NativeTrial::Refresh(Scope::Origin), office.clone()),
+        (NativeTrial::Refresh(Scope::Proxy), office.clone()),
         (NativeTrial::Cutover, office),
     ]
 }
@@ -351,7 +357,35 @@ async fn run(
     let phones = Phones::bind(ip, ip).await?;
     let root = tempfile::tempdir().map_err(failure)?;
     let file = phones.office_settings(source)?;
+    let registrar = if matches!(trial, NativeTrial::Refresh(_)) {
+        Some(
+            tokio::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))
+                .await
+                .map_err(failure)?,
+        )
+    } else {
+        None
+    };
     let file = match trial {
+        NativeTrial::Refresh(_) => {
+            let peer = registrar
+                .as_ref()
+                .ok_or(ControlError::ServiceClosed)?
+                .local_addr()
+                .map_err(failure)?;
+            format!(
+                r#"{file}
+[trunks.provider]
+username = "account"
+password = "sample"
+contact = "sip:line@{peer}"
+registrar = "SIP:127.0.0.1:0{};transport=UDP;extension=%61b"
+address = "sip:line@provider.example"
+contact_user = "line+1"
+"#,
+                peer.port()
+            )
+        }
         NativeTrial::Recovery(_) => Recovery::settings(file),
         NativeTrial::Transfer(_) => TransferTrial::settings(file),
         NativeTrial::Calls(_) | NativeTrial::Cutover | NativeTrial::CrossedAnswers => file,
@@ -398,6 +432,13 @@ async fn run(
                         .await
                         .ok_or(ControlError::ServiceClosed)?
                         .map_err(failure)?
+                }
+                NativeTrial::Refresh(scope) => {
+                    refresh(
+                        registrar.as_ref().ok_or(ControlError::ServiceClosed)?,
+                        scope,
+                    )
+                    .await
                 }
                 NativeTrial::Cutover => {
                     let user = config
