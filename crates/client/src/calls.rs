@@ -75,6 +75,19 @@ impl Client {
         Self::decode_response(response).await
     }
 
+    pub async fn choose_destination(
+        &self,
+        id: &CallId,
+        choice: &rusterisk_api::calls::ChooseDestination,
+    ) -> Result<CallSnapshot, Error> {
+        let response = self
+            .call_request(CallOperation::Choose, id)?
+            .json(choice)
+            .send()
+            .await?;
+        Self::decode_response(response).await
+    }
+
     pub async fn call(&self, id: &CallId) -> Result<CallSnapshot, Error> {
         Self::decode_response(self.call_request(CallOperation::Get, id)?.send().await?).await
     }

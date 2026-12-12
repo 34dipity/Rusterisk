@@ -106,6 +106,11 @@ async fn the_client_reads_a_snapshot_and_the_next_incoming_call() -> io::Result<
         };
         assert_eq!(call.number, "700");
         assert_eq!(call.state, CallState::AwaitingDestination);
+        let choice = rusterisk_api::calls::ChooseDestination { destination: "102".into() };
+        let ringing = client.choose_destination(&call.id, &choice).await.map_err(io::Error::other)?;
+        assert_eq!(ringing.state, CallState::Ringing);
+        assert_eq!(ringing.destination.as_deref(), Some("102"));
+        assert_eq!(events.next().await.map_err(io::Error::other)?, Some(CallEvent::Updated { call: ringing }));
         client.end_call(&call.id).await.map_err(io::Error::other)?;
         assert!(matches!(events.next().await.map_err(io::Error::other)?, Some(CallEvent::Updated { call: ended }) if ended.id == call.id && ended.state == CallState::Ended));
         Ok(())
