@@ -50,3 +50,21 @@ pub(super) async fn originate(
         .await?;
     Ok(id)
 }
+
+pub(super) fn outbound(
+    config: &mut Config,
+    username: &str,
+    password: &str,
+    realm: &str,
+) -> Result<(), ControlError> {
+    let mut remote = Config::from_toml(&format!(
+        "[extensions.103]\nusername = '{username}'\npassword = '{password}'"
+    ))
+    .map_err(failure)?
+    .auth
+    .remove(0);
+    remote.realm = realm.into();
+    config.endpoints[0].outbound_auth.push(remote.name.clone());
+    config.auth.push(remote);
+    Ok(())
+}
