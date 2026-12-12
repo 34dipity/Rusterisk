@@ -159,9 +159,13 @@ fn modeled_retained_proofs_publish_after_finish_and_preserve_native_bytes() -> i
         let metadata: toml::Value =
             toml::from_str(&fs::read_to_string(destination.join("native-check.toml"))?)
                 .map_err(io::Error::other)?;
+        let solvers = metadata
+            .get("solvers")
+            .and_then(toml::Value::as_table)
+            .ok_or_else(|| io::Error::other("Retained proof metadata omitted the suite solvers"))?;
         require(
-            metadata.get("format").and_then(toml::Value::as_integer) == Some(3)
-                && metadata.get("solver").and_then(toml::Value::as_str) == Some("kissat")
+            metadata.get("format").and_then(toml::Value::as_integer) == Some(4)
+                && solvers.len() == observed.native.len()
                 && metadata.get("scratch_mount").and_then(toml::Value::as_str)
                     == Some("type=volume,target=/tmp,volume-nocopy"),
             "Retained proof metadata omitted its solver or scratch boundary",
@@ -170,6 +174,15 @@ fn modeled_retained_proofs_publish_after_finish_and_preserve_native_bytes() -> i
             .map_err(io::Error::other)?
             .key();
         for (suite, bytes) in &observed.native {
+            let native: serde_json::Value =
+                serde_json::from_slice(bytes).map_err(io::Error::other)?;
+            let solver = native["tools"]["solvers"][0]["name"]
+                .as_str()
+                .ok_or_else(|| io::Error::other("Missing native solver"))?;
+            require(
+                solvers.get(suite.directory()).and_then(toml::Value::as_str) == Some(solver),
+                "Retained solver assignment differs from the native result",
+            )?;
             let path = destination
                 .join("native/results")
                 .join(suite.directory())
@@ -204,13 +217,34 @@ fn modeled_retained_proofs_publish_after_finish_and_preserve_native_bytes() -> i
         )?;
         let metadata_path = destination.join("native-check.toml");
         let original = fs::read(&metadata_path)?;
-        for (field, value) in [
-            ("solver", "cadical"),
-            ("scratch_mount", "type=tmpfs,target=/tmp"),
-            ("scratch_mount", "type=bind,source=/foreign,target=/tmp"),
+        let mut legacy = metadata.clone();
+        legacy["format"] = 3.into();
+        let table = legacy
+            .as_table_mut()
+            .ok_or_else(|| io::Error::other("Missing metadata"))?;
+        table
+            .remove("solvers")
+            .ok_or_else(|| io::Error::other("Missing solvers"))?;
+        table.insert("solver".into(), "kissat".into());
+        let mut profiles = vec![legacy];
+        for suite in ["ownership", "slots", "phone"] {
+            let mut changed = metadata.clone();
+            changed["solvers"][suite] = if solvers[suite].as_str() == Some("cadical") {
+                "kissat".into()
+            } else {
+                "cadical".into()
+            };
+            profiles.push(changed);
+        }
+        for value in [
+            "type=tmpfs,target=/tmp",
+            "type=bind,source=/foreign,target=/tmp",
         ] {
             let mut changed = metadata.clone();
-            changed[field] = value.into();
+            changed["scratch_mount"] = value.into();
+            profiles.push(changed);
+        }
+        for changed in profiles {
             fs::write(
                 &metadata_path,
                 toml::to_string(&changed).map_err(io::Error::other)?,
