@@ -202,13 +202,7 @@ fn bytewise_keepalive_pairs_and_pipelined_messages_preserve_all_octets(
 #[test]
 fn complete_owned_messages_pass_directly_to_the_existing_engine(
 ) -> Result<(), rusterisk_sip::SipError> {
-    let config = rusterisk_config::Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test-password\n",
-        "",
-        "",
-        "",
-    )?;
+    let config = rusterisk_config::Config::from_toml("[extensions.101]\npassword='test-password'")?;
     let mut engine = rusterisk_sip::Engine::new(config, [7; 32]);
     let wire = message("Content-Length: 0\r\n", b"");
     let mut decoder = SipStreamDecoder::new();
