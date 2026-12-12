@@ -21,6 +21,9 @@ mod crossed_answers;
 mod number_cutover;
 #[path = "office.rs"]
 mod office;
+#[path = "packaged_app.rs"]
+mod packaged_app;
+pub(super) use packaged_app::AppTrial;
 #[path = "packaged_transfer.rs"]
 mod packaged_transfer;
 pub(super) use office::recovery::Recovery;

@@ -1,6 +1,6 @@
 use super::{
     answer_dialog_at,
-    call_paths::{CallPath, Phones, Recovery, TransferTrial},
+    call_paths::{AppTrial, CallPath, Phones, Recovery, TransferTrial},
     exchange, failure, final_response, finish_bye,
     process::{combine, ChildServer},
     registrar::{refresh, Scope},
@@ -227,6 +227,8 @@ fn packaged_trials_use_both_shipped_directories_and_run_the_cli() {
         NativeTrial::Refresh(Scope::Origin),
         NativeTrial::Refresh(Scope::Proxy),
         NativeTrial::Unanswered,
+        NativeTrial::App(AppTrial::Offline),
+        NativeTrial::App(AppTrial::Late),
     ] {
         assert!(trials.contains(&(trial, root.join("office"))));
     }
@@ -273,6 +275,13 @@ enum NativeTrial {
     Transfer(TransferTrial),
     Refresh(Scope),
     Unanswered,
+    App(AppTrial),
+}
+
+#[tokio::test]
+async fn an_offline_app_and_a_late_choice_reach_the_configured_phone() -> Result<(), ControlError> {
+    run_native(NativeTrial::App(AppTrial::Offline)).await?;
+    run_native(NativeTrial::App(AppTrial::Late)).await
 }
 
 #[tokio::test]
@@ -312,7 +321,7 @@ async fn run_native(trial: NativeTrial) -> Result<(), ControlError> {
     .await
 }
 
-fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 13] {
+fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 15] {
     let office = root.join("office");
     [
         (
@@ -336,6 +345,8 @@ fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 13] {
         (NativeTrial::Refresh(Scope::Origin), office.clone()),
         (NativeTrial::Refresh(Scope::Proxy), office.clone()),
         (NativeTrial::Unanswered, office.clone()),
+        (NativeTrial::App(AppTrial::Offline), office.clone()),
+        (NativeTrial::App(AppTrial::Late), office.clone()),
         (NativeTrial::Cutover, office),
     ]
 }
@@ -348,6 +359,18 @@ async fn packaged(root: &Path) -> Result<(), ControlError> {
         run(trial, &source, &executable("rusterisk"), Some(cli.clone())).await?;
     }
     Ok(())
+}
+
+async fn run_worker(
+    workers: &mut tokio::task::JoinSet<Result<(), ControlError>>,
+    work: impl std::future::Future<Output = Result<(), ControlError>> + Send + 'static,
+) -> Result<(), ControlError> {
+    workers.spawn(work);
+    workers
+        .join_next()
+        .await
+        .ok_or(ControlError::ServiceClosed)?
+        .map_err(failure)?
 }
 
 async fn run(
@@ -393,13 +416,16 @@ contact_user = "line+1"
             assert!(file.contains("timeout = 15"));
             file.replacen("timeout = 15", "timeout = 1", 1)
         }
+        NativeTrial::App(app) => app.settings(file),
         NativeTrial::Recovery(_) => Recovery::settings(file),
         NativeTrial::Transfer(_) => TransferTrial::settings(file),
         NativeTrial::Calls(_) | NativeTrial::Cutover | NativeTrial::CrossedAnswers => file,
     };
     let settings = root.path().join("config");
     fs::create_dir(&settings).map_err(failure)?;
-    let access = if matches!(trial, NativeTrial::Cutover) {
+    let access = if matches!(trial, NativeTrial::App(_)) {
+        "http = \"127.0.0.1:0\"\n"
+    } else if matches!(trial, NativeTrial::Cutover) {
         "http = \"127.0.0.1:0\"\n[management]\nusername = \"operator\"\npassword = \"control-pass\"\n"
     } else {
         ""
@@ -410,7 +436,10 @@ contact_user = "line+1"
     )
     .map_err(failure)?;
     let config = Config::load(&settings).map_err(failure)?;
-    assert_eq!(config.http_enabled(), matches!(trial, NativeTrial::Cutover));
+    assert_eq!(
+        config.http_enabled(),
+        matches!(trial, NativeTrial::Cutover | NativeTrial::App(_))
+    );
     let data = root.path().join("data");
     let log = root.path().join("phones.log");
     let mut server = if cli.is_some() {
@@ -422,7 +451,7 @@ contact_user = "line+1"
     let target = server
         .phone
         .ok_or(ControlError::Invalid("Missing startup phone address"))?;
-    let mut transfers = tokio::task::JoinSet::new();
+    let mut workers = tokio::task::JoinSet::new();
     let result = server
         .supervise(async {
             match trial {
@@ -432,14 +461,19 @@ contact_user = "line+1"
                 NativeTrial::Recovery(recovery) => {
                     recovery.exercise(&phones, &config, target).await
                 }
+                NativeTrial::App(trial) => {
+                    let settings = config.clone();
+                    run_worker(&mut workers, async move {
+                        trial.exercise(phones, &settings, target, management).await
+                    })
+                    .await
+                }
                 NativeTrial::Transfer(trial) => {
                     let settings = config.clone();
-                    transfers.spawn(async move { trial.exercise(phones, &settings, target).await });
-                    transfers
-                        .join_next()
-                        .await
-                        .ok_or(ControlError::ServiceClosed)?
-                        .map_err(failure)?
+                    run_worker(&mut workers, async move {
+                        trial.exercise(phones, &settings, target).await
+                    })
+                    .await
                 }
                 NativeTrial::Refresh(scope) => {
                     refresh(
@@ -470,7 +504,7 @@ contact_user = "line+1"
             }
         })
         .await;
-    transfers.shutdown().await;
+    workers.shutdown().await;
     let result = combine(result, super::normal_logs::files(root.path(), &config));
     let result = combine(
         result,
