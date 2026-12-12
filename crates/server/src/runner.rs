@@ -10,7 +10,6 @@ use std::time::Duration;
 use subtle::ConstantTimeEq;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
-mod answer;
 #[cfg(test)]
 mod app_tests;
 mod applications;
@@ -55,8 +54,6 @@ pub use media_connections::{ClaimedMediaConnection, MediaConnectionLease};
 pub(crate) use stored_recordings::failure as stored_recording_error;
 pub(crate) use stored_recordings::Operation as StoredRecordingOperation;
 pub(crate) use stored_recordings::Response as StoredRecordingResponse;
-mod sounds;
-pub(crate) use sounds::Query as SoundQuery;
 
 struct StorageServices {
     port: StoragePort,
@@ -149,18 +146,6 @@ enum Request {
         channel: rusterisk_api::ChannelId,
         reply: oneshot::Sender<Result<(CallKey, String), ControlError>>,
     },
-    Answer {
-        credentials: Credentials,
-        origin: Option<String>,
-        channel: rusterisk_api::ChannelId,
-        reply: oneshot::Sender<Result<Outcome, ControlError>>,
-    },
-    Sounds {
-        credentials: Credentials,
-        origin: Option<String>,
-        query: SoundQuery,
-        reply: oneshot::Sender<Result<Outcome, ControlError>>,
-    },
     CallLifetime {
         key: CallKey,
         lifetime: mpsc::Receiver<()>,
@@ -203,7 +188,6 @@ enum Request {
         application: String,
         events: mpsc::Sender<Event>,
         lifetime: mpsc::Receiver<()>,
-        kind: SubscriptionKind,
         reply: oneshot::Sender<Result<u64, ControlError>>,
     },
 }
@@ -212,14 +196,8 @@ struct Subscriber {
     events: mpsc::Sender<Event>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SubscriptionKind {
-    Direct,
-    Socket,
-}
 struct Session {
     lifetime: mpsc::Receiver<()>,
-    kind: SubscriptionKind,
 }
 
 #[derive(Clone)]
@@ -428,27 +406,6 @@ impl Controller {
         origin: Option<String>,
         application: String,
     ) -> Result<Subscription, ControlError> {
-        self.subscribe_kind(credentials, origin, application, SubscriptionKind::Direct)
-            .await
-    }
-
-    pub(crate) async fn subscribe_socket(
-        &self,
-        credentials: Credentials,
-        origin: Option<String>,
-        application: String,
-    ) -> Result<Subscription, ControlError> {
-        self.subscribe_kind(credentials, origin, application, SubscriptionKind::Socket)
-            .await
-    }
-
-    async fn subscribe_kind(
-        &self,
-        credentials: Credentials,
-        origin: Option<String>,
-        application: String,
-        kind: SubscriptionKind,
-    ) -> Result<Subscription, ControlError> {
         let closure = self.closures.notice();
         let (events, receiver) = mpsc::channel(64);
         let (lifetime, lifetime_receiver) = mpsc::channel(1);
@@ -460,7 +417,6 @@ impl Controller {
                 application: application.clone(),
                 events,
                 lifetime: lifetime_receiver,
-                kind,
                 reply,
             })
             .map_err(ControlError::queue)?;
@@ -858,22 +814,6 @@ impl Runner {
                     tracing::debug!("Channel observer disconnected");
                 }
             }
-            Request::Answer {
-                credentials,
-                origin,
-                channel,
-                reply,
-            } => {
-                self.request_answer(credentials, origin, channel, reply, now_ms);
-            }
-            Request::Sounds {
-                credentials,
-                origin,
-                query,
-                reply,
-            } => {
-                self.sound_request(credentials, origin, query, reply);
-            }
             Request::CallLifetime {
                 key,
                 lifetime,
@@ -980,7 +920,6 @@ impl Runner {
                 application,
                 events,
                 lifetime,
-                kind,
                 reply,
             } => {
                 if reply.is_closed() {
@@ -1006,7 +945,7 @@ impl Runner {
                             .checked_add(1)
                             .ok_or(ControlError::Capacity)?;
                         let token = self.subscription_generation;
-                        self.sessions.insert(token, Session { lifetime, kind });
+                        self.sessions.insert(token, Session { lifetime });
                         if let Some(previous) = self
                             .subscribers
                             .insert(application.clone(), Subscriber { events })
@@ -1098,13 +1037,6 @@ impl Runner {
                 crate::overdue::DUE
             });
         }
-        for (key, pending) in self.records.iter(calls::ANSWER) {
-            wake = wake.earliest(if self.answer_waits(key) {
-                pending.wake()
-            } else {
-                crate::overdue::DUE
-            });
-        }
         Ok(wake)
     }
 
@@ -1131,7 +1063,6 @@ impl Runner {
             self.publish(&mut outcome)?;
         }
         self.expire_recording_admissions(now)?;
-        self.finish_answers(now);
         self.expire_external_admissions(now)?;
         self.expire_media_connections(now)?;
         Ok(())
@@ -1229,7 +1160,6 @@ impl Runner {
         self.records.retain(calls::LIFETIME, |_, _| false);
         self.close_recording_admissions();
         self.close_external_admissions();
-        self.records.retain(calls::ANSWER, |_, _| false);
         let result = self
             .control
             .shutdown(&timestamp())
@@ -1245,24 +1175,7 @@ impl Runner {
                 ))),
             };
         }
-        for (_, mut session) in std::mem::take(&mut self.sessions) {
-            if session.kind == SubscriptionKind::Socket {
-                let result = match tokio::time::timeout_at(deadline, session.lifetime.recv()).await
-                {
-                    Ok(None) => Ok(()),
-                    Ok(Some(())) => Err(ControlError::Adapter(
-                        "Unexpected connection lifetime signal".into(),
-                    )),
-                    Err(error) => Err(ControlError::Adapter(error.to_string())),
-                };
-                if let Err(error) = result {
-                    tracing::warn!(%error, "event connection cleanup failed");
-                    if cleanup.is_ok() {
-                        cleanup = Err(error);
-                    }
-                }
-            }
-        }
+        self.sessions.clear();
         if let Err(error) = self.close_stored_queries(deadline).await {
             if cleanup.is_ok() {
                 cleanup = Err(error);
