@@ -10,33 +10,73 @@ pub use runner::{execute, plan, CoreProofOutcome, Execution};
 #[cfg(unix)]
 pub(crate) use runner::{read_retained, verify_retained, CommandMode};
 
-pub const HARNESSES: [&str; 25] = [
-    "proofs::terminal_release_is_absorbing",
-    "proofs::connection_claims_are_exclusive",
-    "proofs::failed_transfers_restore_only_the_original_live_pair",
-    "proofs::bridge_membership_is_exclusive",
-    "proofs::cancellation_releases_every_media_slot",
-    "proofs::media_tokens_do_not_cross_generations",
-    "proofs::transfer_completion_is_absorbing",
-    "proofs::transfer_observations_stay_in_their_generation",
-    "proofs::transfer_detachment_preserves_live_calls",
-    "proofs::attended_handoff_preserves_calls_and_bridge_ownership",
-    "proofs::attended_progress_stays_in_the_current_generation",
-    "proofs::attended_completion_is_absorbing",
-    "proofs::owned_pair_departures_stay_with_the_current_bridge_and_generations",
-    "proofs::owned_pair_release_is_absorbing",
-    "proofs::settings_references_preserve_their_generation_until_release",
-    "proofs::settings_candidates_cannot_cross_domains_or_replace_later_candidates",
-    "proofs::settings_foreign_references_leave_both_domains_unchanged",
-    "proofs::settings_reference_count_boundaries_preserve_publication",
-    "proofs::destination_waits_expire_at_their_reported_deadline",
-    "proofs::dial_forks_change_only_at_their_wake",
-    "proofs::a_destination_decision_absorbs_every_later_event",
-    "proofs::digit_sequences_change_only_at_their_wake",
-    "proofs::media_release_follows_every_teardown_step",
-    "proofs::a_call_generation_releases_its_slot_once",
-    "proofs::stale_media_notices_preserve_the_reused_slot",
+pub const HARNESS_COVERS: &[(&str, usize)] = &[
+    ("proofs::terminal_release_is_absorbing", 7),
+    ("proofs::connection_claims_are_exclusive", 2),
+    (
+        "proofs::failed_transfers_restore_only_the_original_live_pair",
+        3,
+    ),
+    ("proofs::bridge_membership_is_exclusive", 1),
+    ("proofs::cancellation_releases_every_media_slot", 1),
+    ("proofs::media_tokens_do_not_cross_generations", 2),
+    ("proofs::transfer_completion_is_absorbing", 7),
+    ("proofs::transfer_observations_stay_in_their_generation", 7),
+    ("proofs::transfer_detachment_preserves_live_calls", 2),
+    (
+        "proofs::attended_handoff_preserves_calls_and_bridge_ownership",
+        4,
+    ),
+    (
+        "proofs::attended_progress_stays_in_the_current_generation",
+        6,
+    ),
+    ("proofs::attended_completion_is_absorbing", 4),
+    (
+        "proofs::owned_pair_departures_stay_with_the_current_bridge_and_generations",
+        7,
+    ),
+    ("proofs::owned_pair_release_is_absorbing", 4),
+    (
+        "proofs::settings_references_preserve_their_generation_until_release",
+        2,
+    ),
+    (
+        "proofs::settings_candidates_cannot_cross_domains_or_replace_later_candidates",
+        1,
+    ),
+    (
+        "proofs::settings_foreign_references_leave_both_domains_unchanged",
+        1,
+    ),
+    (
+        "proofs::settings_reference_count_boundaries_preserve_publication",
+        2,
+    ),
+    (
+        "proofs::destination_waits_expire_at_their_reported_deadline",
+        3,
+    ),
+    ("proofs::dial_forks_change_only_at_their_wake", 2),
+    (
+        "proofs::a_destination_decision_absorbs_every_later_event",
+        3,
+    ),
+    ("proofs::digit_sequences_change_only_at_their_wake", 3),
+    ("proofs::media_release_follows_every_teardown_step", 2),
+    ("proofs::a_call_generation_releases_its_slot_once", 1),
+    ("proofs::stale_media_notices_preserve_the_reused_slot", 1),
 ];
+
+pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {
+    let mut names = [""; HARNESS_COVERS.len()];
+    let mut index = 0;
+    while index < names.len() {
+        names[index] = HARNESS_COVERS[index].0;
+        index += 1;
+    }
+    names
+};
 
 pub(crate) const SOLVER: &str = "kissat";
 pub(crate) const SCRATCH_MOUNT: &str = "type=volume,target=/tmp,volume-nocopy";
@@ -340,8 +380,13 @@ pub fn validate_results(bytes: &[u8]) -> Result<(), ProofError> {
     }
     seen.clear();
     for result in verification.results {
+        let Some(&(_, expected)) = HARNESS_COVERS
+            .iter()
+            .find(|(name, _)| *name == result.harness_id)
+        else {
+            return Err(ProofError::Results);
+        };
         if result.status != HarnessStatus::Success
-            || !HARNESSES.contains(&result.harness_id.as_str())
             || !seen.insert(result.harness_id)
             || result.checks.is_empty()
             || result.checks.len() > 65536
@@ -349,7 +394,7 @@ pub fn validate_results(bytes: &[u8]) -> Result<(), ProofError> {
             return Err(ProofError::Results);
         }
         let mut assertion = false;
-        let mut covered = false;
+        let mut covered = 0;
         for check in result.checks {
             if check.category == "cover"
                 && !matches!(check.status, CheckStatus::Satisfied | CheckStatus::Covered)
@@ -369,10 +414,9 @@ pub fn validate_results(bytes: &[u8]) -> Result<(), ProofError> {
                 | CheckStatus::Uncovered => return Err(ProofError::Results),
             }
             assertion |= check.category == "assertion" && check.status == CheckStatus::Success;
-            covered |= check.category == "cover"
-                && matches!(check.status, CheckStatus::Satisfied | CheckStatus::Covered);
+            covered += usize::from(check.category == "cover");
         }
-        if !assertion || !covered {
+        if !assertion || covered == 0 || covered != expected {
             return Err(ProofError::Results);
         }
     }

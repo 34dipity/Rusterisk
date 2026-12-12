@@ -1,5 +1,6 @@
 use xtask::core_proofs::{
     validate_harnesses, validate_manifest, validate_results, CoreProofPlan, ProofError, HARNESSES,
+    HARNESS_COVERS,
 };
 
 const IMAGE: &str = "registry.example/core-proofs@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -167,15 +168,16 @@ fn complete() -> serde_json::Value {
         .into_iter()
         .map(|name| serde_json::json!({"harness_id":name,"configuration":{"solver":"kissat"}}))
         .collect();
-    let results: Vec<serde_json::Value> = HARNESSES
+    let results: Vec<serde_json::Value> = HARNESS_COVERS
         .iter()
-        .map(|name| {
-            let checks: Vec<serde_json::Value> = [
-                serde_json::json!({"status": "Success", "category": "assertion"}),
-                serde_json::json!({"status": "Satisfied", "category": "cover"}),
-            ]
-            .into_iter()
-            .collect();
+        .map(|&(name, goals)| {
+            let checks: Vec<_> =
+                std::iter::once(serde_json::json!({"status":"Success","category":"assertion"}))
+                    .chain(
+                        (0..goals)
+                            .map(|_| serde_json::json!({"status":"Satisfied","category":"cover"})),
+                    )
+                    .collect();
             serde_json::json!({"harness_id": name, "status": "Success", "checks": checks})
         })
         .collect();
@@ -271,6 +273,25 @@ fn results_without_any_transfer_contracts_are_rejected() -> Result<(), ProofErro
     }
     assert_eq!(count, 5);
     assert!(validate_results(&serde_json::to_vec(&old).map_err(ProofError::Json)?).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_single_reached_goal_cannot_replace_every_terminal_case() -> Result<(), ProofError> {
+    let mut reduced = complete();
+    let terminal = reduced["verification_results"]["results"]
+        .as_array_mut()
+        .and_then(|results| {
+            results
+                .iter_mut()
+                .find(|item| item["harness_id"] == "proofs::terminal_release_is_absorbing")
+        })
+        .ok_or(ProofError::Results)?;
+    terminal["checks"] = serde_json::json!([
+        {"category":"assertion","status":"Success"},
+        {"category":"cover","status":"Satisfied"}
+    ]);
+    assert!(validate_results(&serde_json::to_vec(&reduced).map_err(ProofError::Json)?).is_err());
     Ok(())
 }
 

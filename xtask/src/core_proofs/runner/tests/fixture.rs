@@ -1,6 +1,6 @@
 use super::{CapturedCoreProofs, CommandMode};
 use crate::{
-    core_proofs::{HARNESSES, RESULTS_BYTE_LIMIT},
+    core_proofs::{HARNESSES, HARNESS_COVERS, RESULTS_BYTE_LIMIT},
     process::ProcessError,
 };
 use std::{
@@ -42,15 +42,16 @@ fn native_result() -> io::Result<Vec<u8>> {
         .into_iter()
         .map(|name| serde_json::json!({"harness_id":name,"configuration":{"solver":"kissat"}}))
         .collect();
-    let results: Vec<_> = HARNESSES
-        .into_iter()
-        .map(|name| {
-            let checks: Vec<_> = [
-                serde_json::json!({"status":"Success","category":"assertion"}),
-                serde_json::json!({"status":"Satisfied","category":"cover"}),
-            ]
-            .into_iter()
-            .collect();
+    let results: Vec<_> = HARNESS_COVERS
+        .iter()
+        .map(|&(name, goals)| {
+            let checks: Vec<_> =
+                std::iter::once(serde_json::json!({"status":"Success","category":"assertion"}))
+                    .chain(
+                        (0..goals)
+                            .map(|_| serde_json::json!({"status":"Satisfied","category":"cover"})),
+                    )
+                    .collect();
             serde_json::json!({"harness_id":name,"status":"Success","checks":checks})
         })
         .collect();
