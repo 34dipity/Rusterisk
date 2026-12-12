@@ -26,6 +26,8 @@ use std::net::Ipv4Addr;
 use tokio::net::UdpSocket;
 use tokio::sync::watch;
 
+mod playback_admission;
+
 // A turn that waits for the media task holds an unrelated response for five seconds.
 
 fn id(name: &str) -> Result<ChannelId, ControlError> {
