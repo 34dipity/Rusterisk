@@ -5,7 +5,7 @@ use xtask::distribution::{
 };
 
 const ROOT: &str = "[workspace]\nmembers = ['crates/client', 'xtask']\n[workspace.dependencies]\nshared = { version = '1.0.0', path = 'shared' }\n";
-const CLIENT: &str = "[package]\nname = 'rusterisk-client'\n[dev-dependencies]\nrusterisk-server = { path = '../server' }\nrusterisk-config = { path = '../config' }\nrusterisk-media = { path = '../media' }\n";
+const CLIENT: &str = "[package]\nname = 'rusterisk-client'\n[dev-dependencies]\nrusterisk-server = { path = '../server' }\nrusterisk-config = { path = '../config' }\n";
 
 fn fixture() -> BTreeMap<String, Vec<u8>> {
     BTreeMap::from([
@@ -54,9 +54,10 @@ fn dependency_path_policy_covers_real_members_and_independent_verification_manif
 }
 
 #[test]
-fn only_the_three_direct_client_development_paths_are_unversioned() {
+fn only_the_two_direct_client_development_paths_are_unversioned() {
     assert!(validate_dependency_manifest("crates/client/Cargo.toml", CLIENT, ROOT).is_ok());
     for source in [
+        format!("{CLIENT}rusterisk-media = {{ path = '../media' }}\n"),
         CLIENT.replace("[dev-dependencies]", "[dependencies]"),
         CLIENT.replace("[dev-dependencies]", "[build-dependencies]"),
         CLIENT.replace(
