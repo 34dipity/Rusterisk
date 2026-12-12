@@ -1,5 +1,5 @@
 use rsipstack::sip::{SipMessage, Uri};
-mod profiles;
+pub mod profiles;
 use rusterisk_config::{Config, Protocol};
 use rusterisk_sip::{
     parse_registration_contacts, Engine, Outbound, RegistrationContacts, SipError, StaticTarget,

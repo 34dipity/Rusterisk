@@ -7,7 +7,7 @@ pub fn phone(
     username: &str,
     password: &str,
 ) -> Result<Config, ConfigError> {
-    let mut config = Config::from_toml(&format!("[extensions.101]\npassword = {password:?}\n"))?;
+    let mut config = Config::from_toml(&format!("[extensions.101]\npassword = '{password}'\n"))?;
     let auth = &mut config.auth[0];
     auth.name = credential.into();
     auth.username = username.into();
@@ -43,4 +43,19 @@ pub fn transport(config: &mut Config, name: &str, protocol: rusterisk_config::Pr
         profile.bind = config.http.bind;
     }
     config.endpoints[0].transport = name.into();
+}
+
+pub fn outbound(
+    config: &mut Config,
+    username: &str,
+    password: &str,
+    realm: &str,
+) -> Result<(), ConfigError> {
+    let mut remote = phone("peer", "remote", "peer", username, password)?
+        .auth
+        .remove(0);
+    remote.realm = realm.into();
+    config.endpoints[0].outbound_auth.push(remote.name.clone());
+    config.auth.push(remote);
+    Ok(())
 }

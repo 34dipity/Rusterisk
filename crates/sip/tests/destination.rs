@@ -1,4 +1,4 @@
-mod profiles;
+pub mod profiles;
 use rusterisk_config::Protocol;
 use rusterisk_sip::{Destination, Engine, SipError, StaticTarget, TargetHost};
 

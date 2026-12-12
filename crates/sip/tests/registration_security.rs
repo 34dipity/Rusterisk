@@ -1,6 +1,6 @@
 use md5::Md5;
 use rsipstack::sip::{headers::typed::WwwAuthenticate, HeadersExt, Response, SipMessage};
-mod profiles;
+pub mod profiles;
 use rusterisk_config::Protocol;
 use rusterisk_sip::{parse_registration_contacts, Engine, Output, RegistrationContacts, SipError};
 use sha2::Digest;

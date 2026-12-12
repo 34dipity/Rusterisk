@@ -6,7 +6,7 @@ use rsipstack::sip::{
     services::DigestGenerator,
     HeadersExt, Method, SipMessage, Uri,
 };
-mod profiles;
+pub mod profiles;
 use rusterisk_config::{Config, Protocol};
 use rusterisk_core::ContactPresence;
 use rusterisk_sip::{Destination, Engine, Outbound, Output, SipError, SipEvent};

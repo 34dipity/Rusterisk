@@ -20,7 +20,7 @@ mod required_options;
 #[path = "identity/required_options_capacity.rs"]
 mod required_options_capacity;
 
-mod profiles;
+pub mod profiles;
 
 fn config() -> Result<Config, SipError> {
     let mut config = profiles::phone("phone", "a", "aor", "phone", "password")?;
