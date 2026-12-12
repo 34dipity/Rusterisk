@@ -15,9 +15,14 @@ pub(crate) enum AppTrial {
     Choose,
     Originate,
     Digits,
+    Playback,
 }
 
 impl AppTrial {
+    pub(crate) fn prepare_sound(directory: &std::path::Path) -> Result<(), ControlError> {
+        media::prepare_sound(directory)
+    }
+
     pub(crate) fn settings(self, mut file: String) -> String {
         file.push_str(
             r#"
@@ -56,7 +61,9 @@ destination = "101"
             Self::Offline | Self::Late => {
                 fallback(&phones, config, target, &client, self == Self::Late).await?
             }
-            Self::Originate | Self::Digits => originate(&phones, &client, self).await?,
+            Self::Originate | Self::Digits | Self::Playback => {
+                originate(&phones, &client, self).await?
+            }
             Self::Choose => choose(&phones, config, target, &client).await?,
         }
         for (phone, username) in desks {
@@ -122,6 +129,9 @@ async fn originate(phones: &Phones, client: &Client, trial: AppTrial) -> Result<
         client.call(&id).await.map_err(failure)?.state,
         CallState::Connected
     );
+    if trial == AppTrial::Playback {
+        media::play(client, &id, caller.socket).await?;
+    }
     if trial == AppTrial::Digits {
         media::digits(client, &id, &mut caller, peer.socket, peer.target).await?;
     }

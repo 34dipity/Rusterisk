@@ -78,3 +78,34 @@ pub(super) async fn digits(
     }
     Err(ControlError::Invalid("Missing telephone events"))
 }
+
+pub(super) fn prepare_sound(directory: &std::path::Path) -> Result<(), ControlError> {
+    std::fs::create_dir_all(directory.join("sounds")).map_err(failure)?;
+    let mut recording =
+        rusterisk_storage::Recorder::create(directory, "welcome", 8000).map_err(failure)?;
+    for _ in 0..20 {
+        recording
+            .write(rusterisk_media::Frame::new(&[5000; 160], 8000)?)
+            .map_err(failure)?;
+    }
+    recording.finish().map_err(failure)?;
+    std::fs::rename(
+        directory.join("recordings/welcome.wav"),
+        directory.join("sounds/welcome.wav"),
+    )
+    .map_err(failure)
+}
+
+pub(super) async fn play(
+    client: &Client,
+    id: &CallId,
+    socket: &crate::SocketPair,
+) -> Result<(), ControlError> {
+    crate::drain_received_audio(socket)?;
+    let operation = MediaRequest::Play {
+        side: CallSide::Source,
+        sound: rusterisk_api::SoundId::try_from("welcome".to_owned()).map_err(failure)?,
+    };
+    client.call_media(id, &operation).await.map_err(failure)?;
+    crate::receive_frames(socket, 5000, 6).await
+}
