@@ -7,6 +7,7 @@ enum Invariant {
     Terminal,
     Connection,
     Destination,
+    Fallback,
     Bridge,
     MediaTasks,
     RecordingSilence,
@@ -20,10 +21,11 @@ enum Invariant {
 }
 
 impl Invariant {
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 14] = [
         Self::Terminal,
         Self::Connection,
         Self::Destination,
+        Self::Fallback,
         Self::Bridge,
         Self::MediaTasks,
         Self::RecordingSilence,
@@ -40,9 +42,13 @@ impl Invariant {
         match (file, function) {
             ("src/lib.rs", "Call::apply") => Some(Self::Terminal),
             ("src/lib.rs", "Call::claim_connection") => Some(Self::Connection),
-            ("src/destination_wait.rs", "DestinationWait::new" | "DestinationWait::observe") => {
-                Some(Self::Destination)
+            ("src/destination_wait.rs", "DestinationWait::queue_fallback_if_due") => {
+                Some(Self::Fallback)
             }
+            (
+                "src/destination_wait.rs",
+                "DestinationWait::new" | "DestinationWait::wake" | "DestinationWait::observe",
+            ) => Some(Self::Destination),
             ("src/lib.rs", "Call::join" | "Call::leave") => Some(Self::Bridge),
             (
                 "src/media_tasks.rs",
@@ -123,6 +129,7 @@ impl Invariant {
             Self::Terminal => "terminal cleanup",
             Self::Connection => "connection claim",
             Self::Destination => "destination choice",
+            Self::Fallback => "queued fallback",
             Self::Bridge => "bridge exclusivity",
             Self::MediaTasks => "media ownership",
             Self::RecordingSilence => "recording silence",

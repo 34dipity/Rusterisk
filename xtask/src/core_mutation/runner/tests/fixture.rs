@@ -67,6 +67,10 @@ fn mutants() -> Vec<Mutant> {
         ("src/lib.rs", "Call::apply"),
         ("src/lib.rs", "Call::claim_connection"),
         ("src/destination_wait.rs", "DestinationWait::observe"),
+        (
+            "src/destination_wait.rs",
+            "DestinationWait::queue_fallback_if_due",
+        ),
         ("src/lib.rs", "Call::join"),
         ("src/media_tasks.rs", "MediaTasks::cancel"),
         ("src/recording_silence.rs", "RecordingTail::observe"),

@@ -4,7 +4,12 @@ use xtask::core_assurance::{
     Phase,
 };
 
-fn require_scope(file: &str, label: &str, selectors: &[&str]) -> Result<(), AssuranceError> {
+fn require_scope(
+    file: &str,
+    method: &str,
+    label: &str,
+    selectors: &[&str],
+) -> Result<(), AssuranceError> {
     let plan = CoreAssurancePlan::new("fixture", "/core", "/state", IMAGE)?;
     for phase in [Phase::MutationInventory, Phase::Mutations] {
         let run = plan.step(phase);
@@ -24,7 +29,11 @@ fn require_scope(file: &str, label: &str, selectors: &[&str]) -> Result<(), Assu
         }
     }
     let cases = mutants();
-    let missing: Vec<_> = cases.iter().filter(|case| case["file"] != file).collect();
+    let targeted = |case: &serde_json::Value| {
+        case["file"] == file && case["function"]["function_name"] == method
+    };
+    let missing: Vec<_> = cases.iter().filter(|case| !targeted(case)).collect();
+    assert_eq!(missing.len() + 1, cases.len());
     assert!(matches!(
         validate_mutation_inventory(&serde_json::to_vec(&missing).map_err(AssuranceError::Json)?),
         Err(AssuranceError::MissingMutationScopes(labels)) if labels == [label]
@@ -32,11 +41,7 @@ fn require_scope(file: &str, label: &str, selectors: &[&str]) -> Result<(), Assu
     let inventory =
         validate_mutation_inventory(&serde_json::to_vec(&cases).map_err(AssuranceError::Json)?)?;
     let mut report = caught_report(&cases);
-    for (index, case) in cases
-        .iter()
-        .enumerate()
-        .filter(|(_, case)| case["file"] == file)
-    {
+    for (index, case) in cases.iter().enumerate().filter(|(_, case)| targeted(case)) {
         let outcome = &mut report["outcomes"][index + 1];
         assert_eq!(outcome["scenario"]["Mutant"], *case);
         outcome["summary"] = serde_json::json!("Unviable");
@@ -56,6 +61,7 @@ fn require_scope(file: &str, label: &str, selectors: &[&str]) -> Result<(), Assu
 fn tone_completion_ownership_requires_its_own_caught_mutation() -> Result<(), AssuranceError> {
     require_scope(
         "src/digit_admission.rs",
+        "DtmfOutbox::finish",
         "tone ownership",
         &["DtmfOutbox::(admit|finish|cancel)"],
     )
@@ -65,11 +71,21 @@ fn tone_completion_ownership_requires_its_own_caught_mutation() -> Result<(), As
 fn recording_silence_needs_a_caught_mutation_in_its_own_scope() -> Result<(), AssuranceError> {
     require_scope(
         "src/recording_silence.rs",
+        "RecordingTail::observe",
         "recording silence",
         &[
             "RecordingSilence::observe",
             "RecordingTail::(observe|trim_milliseconds)",
             "SilenceRun.*::observe",
         ],
+    )
+}
+#[test]
+fn a_caught_choice_mutation_cannot_replace_a_queued_fallback() -> Result<(), AssuranceError> {
+    require_scope(
+        "src/destination_wait.rs",
+        "DestinationWait::queue_fallback_if_due",
+        "queued fallback",
+        &["DestinationWait::(new|wake|queue_fallback_if_due|observe)"],
     )
 }

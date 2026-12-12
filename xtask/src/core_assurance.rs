@@ -31,7 +31,7 @@ pub(crate) fn validate_mutation_campaign(
 pub const NIGHTLY: &str = "nightly-2026-08-21";
 pub const MUTATION_FILTER: &str = concat!(
     "(Call::(apply|claim_connection|join|leave)",
-    "|DestinationWait::(new|observe)",
+    "|DestinationWait::(new|wake|queue_fallback_if_due|observe)",
     "|MediaTasks::(reserve|index|cancel|finish)",
     "|RecordingSilence::observe",
     "|RecordingTail::(observe|trim_milliseconds)",
