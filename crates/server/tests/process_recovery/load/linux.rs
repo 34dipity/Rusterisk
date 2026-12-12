@@ -1,8 +1,4 @@
-use super::super::{
-    combine, events, failure, request, Channel, ChildServer, ControlError, SocketPair,
-};
-use futures_util::StreamExt;
-use reqwest::{Client, Method};
+use super::super::{failure, phones, ChildServer, ControlError, SocketPair};
 use rusterisk_media::{mulaw_decode, AudioFormat, Frame, RtpPacket, RtpSender};
 use rusterisk_test_support::Wait;
 use std::{
@@ -198,44 +194,6 @@ impl Leg {
             .map_err(failure)
     }
 
-    async fn open(
-        peer: SocketPair,
-        client: &Client,
-        server: SocketAddr,
-        n: u8,
-    ) -> Result<Self, ControlError> {
-        let name = format!("load-{n}");
-        let remote = peer.local_addr().map_err(failure)?.to_string();
-        let channel: Channel = request(
-            client,
-            server,
-            Method::POST,
-            "channels/externalMedia",
-            &[
-                ("app", "recovery"),
-                ("channelId", &name),
-                ("external_host", &remote),
-                ("format", "ulaw"),
-                ("transport", "udp"),
-                ("encapsulation", "rtp"),
-            ],
-        )
-        .await?
-        .json()
-        .await
-        .map_err(failure)?;
-        let vars = channel
-            .channelvars
-            .ok_or(ControlError::Invalid("External channel has no variables"))?;
-        let ip = vars
-            .get("UNICASTRTP_LOCAL_ADDRESS")
-            .ok_or(ControlError::Invalid("Missing RTP address"))?;
-        let port = vars
-            .get("UNICASTRTP_LOCAL_PORT")
-            .ok_or(ControlError::Invalid("Missing RTP port"))?;
-        Self::negotiated(peer, format!("{ip}:{port}").parse().map_err(failure)?, n).await
-    }
-
     async fn negotiated(peer: SocketPair, target: SocketAddr, n: u8) -> Result<Self, ControlError> {
         nix::sys::socket::setsockopt(
             peer.data(),
@@ -307,53 +265,31 @@ impl Leg {
 async fn measure(process: &ChildServer, count: u8) -> Result<Metrics, ControlError> {
     let addr = process.address();
     let pid = process.child.id();
-    let client = Client::builder()
-        .no_proxy()
-        .timeout(Wait::Io.duration())
-        .build()
-        .map_err(failure)?;
-    let mut socket = events(addr).await?;
-    let (stop, mut ends) = tokio::sync::oneshot::channel::<()>();
-    let reader = tokio::spawn(async move {
-        loop {
-            tokio::select! {
-                _ = &mut ends => return Ok(()),
-                event = socket.next() => match event {
-                    Some(Ok(_)) => {}
-                    Some(Err(error)) => return Err(failure(error)),
-                    None => return Err(ControlError::Invalid("Application event connection closed")),
-                }
-            }
-        }
-    });
-    let result = async {
+    let target = process.phone.ok_or(ControlError::ServiceClosed)?;
+    let client = phones::client(addr)?;
+    let mut socket = client.events().await.map_err(failure)?;
+    let measurement = async {
         let mut calls = JoinSet::new();
         let (done, stop) = watch::channel(false);
+        let mut dialogs = std::collections::VecDeque::with_capacity(usize::from(count / 2));
         for pair in 0..count / 2 {
-            let bind = || SocketPair::bind(Ipv4Addr::LOCALHOST.into(), 0, 0).map_err(failure);
-            let phones = [(2 * pair, bind()?), (2 * pair + 1, bind()?)];
             let start = SystemTime::now();
-            for (n, peer) in phones {
-                let mut leg = Leg::open(peer, &client, addr, n).await?;
+            let phones::Pair {
+                id,
+                phones: [left, right],
+            } = phones::dial(&client, target, pair).await?;
+            dialogs.push_back((id, [left.signal, right.signal]));
+            for (n, audio, remote) in [
+                (2 * pair, left.audio, left.target),
+                (2 * pair + 1, right.audio, right.target),
+            ] {
+                let mut leg = Leg::negotiated(audio, remote, n).await?;
                 let lifetime = stop.clone();
                 calls.spawn(async move {
                     let first = leg.drive(start, lifetime).await?;
                     Ok::<_, ControlError>((n, leg, first))
                 });
             }
-            let bridge = format!("bridges/pair-{pair}");
-            request(&client, addr, Method::POST, &bridge, &[("type", "mixing")]).await?;
-            request(
-                &client,
-                addr,
-                Method::POST,
-                &format!("{bridge}/addChannel"),
-                &[(
-                    "channel",
-                    &format!("load-{},load-{}", 2 * pair, 2 * pair + 1),
-                )],
-            )
-            .await?;
         }
         let mut sample_deadlines = tokio::time::interval_at(
             tokio::time::Instant::now() + Duration::from_millis(300),
@@ -380,32 +316,12 @@ async fn measure(process: &ChildServer, count: u8) -> Result<Metrics, ControlErr
         for (n, leg, heard) in &completed {
             if n % 2 == 0 {
                 release.tick().await;
-                request(
-                    &client,
-                    addr,
-                    Method::DELETE,
-                    &format!("bridges/pair-{}", n / 2),
-                    &[],
-                )
-                .await?;
+                let (id, signals) = dialogs.pop_front().ok_or(ControlError::Capacity)?;
+                phones::hangup(&client, &id, signals).await?;
             }
             let micros = u64::try_from(heard.as_micros()).map_err(failure)?;
             let direction = usize::from(n % 2);
             audio_us[direction] = audio_us[direction].max(micros);
-            let path = format!("channels/load-{n}");
-            Wait::Ready
-                .bounded(async {
-                    let mut admission = tokio::time::interval(Duration::from_millis(20));
-                    loop {
-                        admission.tick().await;
-                        match request(&client, addr, Method::DELETE, &path, &[]).await {
-                            Err(ControlError::Capacity) => continue,
-                            outcome => return outcome.map(|_| ()),
-                        }
-                    }
-                })
-                .await
-                .map_err(|error| failure(format!("hangup {n}: {error}")))??;
             Wait::Ready
                 .bounded(async {
                     let mut observation = tokio::time::interval(Duration::from_millis(10));
@@ -425,12 +341,7 @@ async fn measure(process: &ChildServer, count: u8) -> Result<Metrics, ControlErr
                 .await
                 .map_err(failure)??;
         }
-        let remaining: Vec<Channel> = request(&client, addr, Method::GET, "channels", &[])
-            .await?
-            .json()
-            .await
-            .map_err(failure)?;
-        if !remaining.is_empty() {
+        if !dialogs.is_empty() {
             return Err(ControlError::Invalid("Load calls survived hangup"));
         }
         Ok([
@@ -440,23 +351,27 @@ async fn measure(process: &ChildServer, count: u8) -> Result<Metrics, ControlErr
             audio_us[0],
             audio_us[1],
         ])
+    };
+    tokio::pin!(measurement);
+    let measurements = loop {
+        tokio::select! {
+            result = &mut measurement => break result?,
+            event = socket.next() => {
+                event.map_err(failure)?.ok_or(ControlError::Invalid("Call event connection closed"))?;
+            }
+        }
+    };
+    if !phones::current(&client).await?.is_empty() {
+        return Err(ControlError::Invalid(
+            "Server still reports calls after hangup",
+        ));
     }
-    .await;
-    drop(stop);
-    let stream = reader.await.map_err(failure).and_then(|outcome| outcome);
-    combine(result, stream)
+    Ok(measurements)
 }
 
 async fn trial(binary: &Path, count: u8) -> Result<Metrics, ControlError> {
     let tmp = tempfile::tempdir().map_err(failure)?;
-    for (file, value) in [
-        ("ari.conf", "[app]\ntype=user\npassword=test-password\n"),
-        ("pjsip.conf", ""),
-        ("rtp.conf", ""),
-        ("extensions.conf", ""),
-    ] {
-        fs::write(tmp.path().join(file), value).map_err(failure)?;
-    }
+    phones::settings(tmp.path(), count)?;
     let mut server = ChildServer::start_from(
         binary,
         tmp.path(),
