@@ -27,13 +27,12 @@ fn settings(protocol: Protocol) -> Result<Config, SipError> {
             settings.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
             Ok(settings)
         }
-        Protocol::Tls => Ok(Config::parse(
-            "[general]\nbindaddr=127.0.0.1\n",
-            "[app]\ntype=user\npassword=test\n",
-            "[tls]\ntype=transport\nprotocol=tls\nbind=127.0.0.1:5060\ncert_file=certificate.pem\npriv_key_file=private.pem\n[a]\ntype=auth\nusername=phone\npassword=password\n[aor]\ntype=aor\ncontact=sips:phone@127.0.0.1:5061\\;transport=tcp\n[phone]\ntype=endpoint\ntransport=tls\nauth=a\naors=aor\nallow=ulaw\n",
-            "",
-            "",
-        )?),
+        Protocol::Tls => {
+            let mut settings = crate::profiles::phone("phone", "a", "aor", "phone", "password")?;
+            crate::profiles::transport(&mut settings, "tls", protocol);
+            settings.aors[0].contact = Some("sips:phone@127.0.0.1:5061;transport=tcp".into());
+            Ok(settings)
+        }
         Protocol::Tcp | Protocol::Ws | Protocol::Wss => Err(SipError::Unsupported),
     }
 }

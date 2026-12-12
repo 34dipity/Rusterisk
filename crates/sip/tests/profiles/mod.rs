@@ -24,3 +24,23 @@ pub fn phone(
     endpoint.codecs = vec![Codec::Pcmu];
     Ok(config)
 }
+
+pub fn transport(config: &mut Config, name: &str, protocol: rusterisk_config::Protocol) {
+    use rusterisk_config::{Protocol, TlsFiles};
+    let files = || TlsFiles {
+        certificate: "certificate.pem".into(),
+        private_key: "private-key.pem".into(),
+    };
+    let profile = &mut config.transports[0];
+    profile.name = name.into();
+    profile.protocol = protocol;
+    profile.tls = (protocol == Protocol::Tls).then(files);
+    if matches!(protocol, Protocol::Ws | Protocol::Wss) {
+        config.http.tls = (protocol == Protocol::Wss).then(files);
+        if protocol == Protocol::Wss {
+            config.http.bind.set_port(8089);
+        }
+        profile.bind = config.http.bind;
+    }
+    config.endpoints[0].transport = name.into();
+}
