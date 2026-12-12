@@ -280,9 +280,7 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/browser");
         let text = recording_settings(&root)?;
         let config = rusterisk_config::Config::from_toml(&text).map_err(io::Error::other)?;
-        let routes = config
-            .phone_routes()
-            .ok_or_else(|| io::Error::other("missing browser settings"))?;
+        let routes = config.phone_routes();
         let route = routes
             .lookup("101", "100")
             .ok_or_else(|| io::Error::other("missing test route"))?;
