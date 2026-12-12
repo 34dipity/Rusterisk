@@ -59,9 +59,13 @@ impl Runner {
                     rusterisk_core::DtmfTiming::new(0, 100, 100, 0)?,
                 )?
             }
-            MediaRequest::Play { .. }
-            | MediaRequest::Record { .. }
-            | MediaRequest::StopRecording { .. } => return Err(ControlError::Unsupported),
+            MediaRequest::Play { side, sound } => {
+                let phone = self.control.participant(&call.root, side)?;
+                self.control.play_sound(phone, sound)?
+            }
+            MediaRequest::Record { .. } | MediaRequest::StopRecording { .. } => {
+                return Err(ControlError::Unsupported)
+            }
         };
         self.publish(&mut result)?;
         Ok(result)

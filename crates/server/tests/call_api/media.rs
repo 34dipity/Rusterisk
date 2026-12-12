@@ -128,3 +128,29 @@ async fn send_digits_uses_only_the_selected_phone_and_negotiated_events() -> io:
     })
     .await
 }
+
+#[tokio::test]
+async fn a_local_sound_targets_one_live_participant() -> io::Result<()> {
+    use rusterisk_server::MediaOwner;
+    exercise(|mut session| async move {
+        let result = media(
+            &session.app,
+            r#"{"operation":"play","side":"destination","sound":"en/hello"}"#,
+        )
+        .await?;
+        assert_eq!(result, StatusCode::ACCEPTED);
+        let Effect::PlayMedia {
+            owner,
+            media: sound,
+            ..
+        } = next(&mut session.effects).await?
+        else {
+            return Err(io::Error::other("Missing sound"));
+        };
+        assert_eq!(owner, MediaOwner::Channel(session.peer));
+        assert!(matches!(sound, rusterisk_api::MediaUri::Sound(id) if id.as_str()=="en/hello"));
+        assert!(session.effects.try_recv().is_err());
+        Ok(())
+    })
+    .await
+}

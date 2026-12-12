@@ -94,6 +94,23 @@ impl Control {
         Ok(())
     }
 
+    pub(crate) fn play_sound(
+        &mut self,
+        channel: ChannelId,
+        sound: rusterisk_api::SoundId,
+    ) -> Result<Outcome, ControlError> {
+        let key = self.key(&channel)?;
+        let language = self.channel(&channel)?.language.clone();
+        let id = ChannelId::try_from(uuid::Uuid::new_v4().to_string())?;
+        self.enqueue_playback(
+            MediaOwner::Channel(key),
+            id,
+            MediaUri::Sound(sound),
+            language,
+            Default::default(),
+        )
+    }
+
     pub(super) fn play_channel(
         &mut self,
         channel: ChannelId,
