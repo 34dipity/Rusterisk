@@ -3,11 +3,20 @@ use serde_json::{json, Value};
 pub fn report(scope: &[(&str, usize)]) -> Value {
     let solvers = [json!({"name": "kissat", "version": "4.0.1"})];
     let mut cbmc = Vec::new();
+    let mut property_details = Vec::new();
     let mut error_details = Vec::new();
     let mut results = Vec::new();
     for &(name, goals) in scope {
         cbmc.push(json!({"harness_id": name, "configuration": {"solver": "kissat"}}));
         error_details.push(json!({"harness_id": name, "has_errors": false}));
+        property_details.push(json!({
+            "harness_id": name,
+            "property_details": {
+                "total_properties": goals + 1, "passed": 1, "failed": 0,
+                "unreachable": 0, "undetermined": 0, "solver_error": 0,
+                "satisfied": goals, "unsatisfiable": 0, "covered": 0, "uncovered": 0
+            }
+        }));
         let mut checks = Vec::new();
         checks.push(json!({"id": 1, "category": "assertion", "status": "Success"}));
         for index in 0..goals {
@@ -20,6 +29,7 @@ pub fn report(scope: &[(&str, usize)]) -> Value {
         "tools": {"kani": "0.68.0", "cbmc": "6.11.0", "solvers": solvers},
         "cbmc": cbmc,
         "error_details": error_details,
+        "property_details": property_details,
         "verification_results": {
             "summary": {
                 "total_harnesses": scope.len(),

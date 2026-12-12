@@ -317,6 +317,7 @@ struct Export {
     tools: Tools,
     cbmc: Vec<CbmcHarness>,
     error_details: Vec<HarnessErrors>,
+    property_details: Vec<HarnessProperties>,
     verification_results: Verification,
 }
 #[derive(Deserialize)]
@@ -334,6 +335,24 @@ struct SolverVersion {
 struct CbmcHarness {
     harness_id: String,
     configuration: CbmcConfiguration,
+}
+#[derive(Deserialize)]
+struct HarnessProperties {
+    harness_id: String,
+    property_details: PropertyCounts,
+}
+#[derive(Default, Deserialize, PartialEq, Eq)]
+struct PropertyCounts {
+    total_properties: usize,
+    passed: usize,
+    failed: usize,
+    unreachable: usize,
+    undetermined: usize,
+    solver_error: usize,
+    satisfied: usize,
+    unsatisfiable: usize,
+    covered: usize,
+    uncovered: usize,
 }
 #[derive(Deserialize)]
 struct HarnessErrors {
@@ -414,6 +433,7 @@ pub fn validate_results(bytes: &[u8]) -> Result<(), ProofError> {
         || verification.results.len() != HARNESSES.len()
         || export.cbmc.len() != HARNESSES.len()
         || export.error_details.len() != HARNESSES.len()
+        || export.property_details.len() != HARNESSES.len()
     {
         return Err(ProofError::Results);
     }
@@ -431,15 +451,27 @@ pub fn validate_results(bytes: &[u8]) -> Result<(), ProofError> {
             return Err(ProofError::Results);
         }
     }
+    let mut properties = std::collections::BTreeMap::new();
+    for detail in export.property_details {
+        if properties
+            .insert(detail.harness_id, detail.property_details)
+            .is_some()
+        {
+            return Err(ProofError::Results);
+        }
+    }
     for result in verification.results {
         let expected = cover_count(&result.harness_id).ok_or(ProofError::Results)?;
         if result.status != HarnessStatus::Success
-            || !seen.insert(result.harness_id)
             || result.checks.is_empty()
             || result.checks.len() > 65536
         {
             return Err(ProofError::Results);
         }
+        let mut actual = PropertyCounts {
+            total_properties: result.checks.len(),
+            ..PropertyCounts::default()
+        };
         let mut assertion = false;
         let mut covered = 0;
         for (index, check) in result.checks.into_iter().enumerate() {
@@ -452,10 +484,10 @@ pub fn validate_results(bytes: &[u8]) -> Result<(), ProofError> {
                 return Err(ProofError::Results);
             }
             match check.status {
-                CheckStatus::Success
-                | CheckStatus::Unreachable
-                | CheckStatus::Satisfied
-                | CheckStatus::Covered => {}
+                CheckStatus::Success => actual.passed += 1,
+                CheckStatus::Unreachable => actual.unreachable += 1,
+                CheckStatus::Satisfied => actual.satisfied += 1,
+                CheckStatus::Covered => actual.covered += 1,
                 CheckStatus::Failure
                 | CheckStatus::Undetermined
                 | CheckStatus::Unknown
@@ -466,7 +498,11 @@ pub fn validate_results(bytes: &[u8]) -> Result<(), ProofError> {
             assertion |= check.category == "assertion" && check.status == CheckStatus::Success;
             covered += usize::from(check.category == "cover");
         }
-        if !assertion || covered == 0 || covered != expected {
+        if !assertion
+            || covered == 0
+            || covered != expected
+            || properties.remove(&result.harness_id) != Some(actual)
+        {
             return Err(ProofError::Results);
         }
     }

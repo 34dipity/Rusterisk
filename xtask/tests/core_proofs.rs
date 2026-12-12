@@ -236,6 +236,44 @@ fn report_for(selected: &[&str]) -> Result<Vec<u8>, ProofError> {
 }
 
 #[test]
+fn each_harness_must_account_for_every_property_status() -> Result<(), ProofError> {
+    let mut report = complete();
+    report["property_details"]
+        .as_array_mut()
+        .ok_or(ProofError::Results)?
+        .reverse();
+    validate_results(&serde_json::to_vec(&report).map_err(ProofError::Json)?)?;
+    for field in [
+        "failed",
+        "unreachable",
+        "undetermined",
+        "solver_error",
+        "unsatisfiable",
+        "uncovered",
+        "total_properties",
+        "passed",
+        "satisfied",
+        "covered",
+    ] {
+        let mut rejected = report.clone();
+        rejected["property_details"][0]["property_details"][field] = 999.into();
+        assert!(
+            validate_results(&serde_json::to_vec(&rejected).map_err(ProofError::Json)?).is_err(),
+            "{field}"
+        );
+    }
+    let mut repeated = report.clone();
+    repeated["property_details"][0] = report["property_details"][1].clone();
+    assert!(validate_results(&serde_json::to_vec(&repeated).map_err(ProofError::Json)?).is_err());
+    report["property_details"]
+        .as_array_mut()
+        .ok_or(ProofError::Results)?
+        .clear();
+    assert!(validate_results(&serde_json::to_vec(&report).map_err(ProofError::Json)?).is_err());
+    Ok(())
+}
+
+#[test]
 fn every_harness_must_report_no_verification_error() -> Result<(), ProofError> {
     let mut report = complete();
     let errors = report["error_details"]
