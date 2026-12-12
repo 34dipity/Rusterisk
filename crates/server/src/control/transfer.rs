@@ -1,6 +1,6 @@
 use super::{CallKey, Control, ControlError, Effect, Outcome};
 use rusterisk_core::{
-    DialFailure, DialplanToken, Transfer, TransferDecision, TransferOutcome, TransferToken,
+    DialFailure, DialToken, Transfer, TransferDecision, TransferOutcome, TransferToken,
 };
 use rusterisk_sip::{DialogRefer, ReferFailure, ReferKey, ReferProgress};
 
@@ -9,13 +9,8 @@ pub(super) struct ActiveTransfer {
     reference: ReferKey,
     survivor: CallKey,
     state: Transfer,
-    stage: Stage,
-    original: Option<super::dial::DialBranches>,
-}
-
-enum Stage {
-    HandedOff,
-    Dialing(DialplanToken),
+    dial: Option<DialToken>,
+    original: super::dial::DialBranches,
 }
 
 fn rejected(source: CallKey, refer: ReferKey, failure: ReferFailure) -> Outcome {
@@ -84,36 +79,12 @@ impl Control {
         } else {
             pair.parent.clone()
         };
-        let context = entry
-            .variables
-            .get("TRANSFER_CONTEXT")
-            .filter(|value| !value.is_empty())
-            .map(String::as_str)
-            .unwrap_or_else(|| refer.authority().context());
-        let extension = refer.target().extension();
-        if entry.dialplan.is_none() {
-            return Err(ControlError::Conflict("Transfer settings unavailable"));
-        }
         let generation = entry.route_generation();
-        let settings = self.settings.get(generation)?;
-        let numbers = settings
-            .native_profiles
-            .as_ref()
-            .and_then(crate::call_profiles::NativeProfileCatalog::phone_routes);
-        let destination = numbers
-            .and_then(|routes| routes.lookup(&entry.endpoint, extension))
+        let destination = self
+            .phone_routes(&source)?
+            .lookup(&entry.endpoint, refer.target().extension())
             .map(|route| route.destination);
-        let found = destination.is_some()
-            || numbers.is_none()
-                && context.len() <= 128
-                && extension.len() <= 128
-                && !context
-                    .chars()
-                    .chain(extension.chars())
-                    .any(char::is_control)
-                && settings.routes.position(context, extension, 1).is_some();
-        let (context, extension, source_call) =
-            (context.to_owned(), extension.to_owned(), entry.call);
+        let source_call = entry.call;
         let token = match self.generation() {
             Ok(generation) => TransferToken::new(generation),
             Err(ControlError::Capacity) => {
@@ -121,9 +92,9 @@ impl Control {
             }
             Err(error) => return Err(error),
         };
-        if !found {
+        let Some(destination) = destination else {
             return Ok(failed(source, reference, token, ReferFailure::NotFound));
-        }
+        };
         let survivor_call = self
             .channels
             .by_handle(survivor.handle())
@@ -161,8 +132,8 @@ impl Control {
                 reference,
                 survivor: survivor.clone(),
                 state: decision.transfer,
-                stage: Stage::HandedOff,
-                original: destination.is_some().then_some(original),
+                dial: None,
+                original,
             },
         );
         let mut outcome = Outcome::empty();
@@ -172,7 +143,7 @@ impl Control {
             token,
             progress: ReferProgress::Trying,
         });
-        if destination.is_some() && pair.parent != survivor {
+        if pair.parent != survivor {
             outcome
                 .handoffs
                 .push((pair.parent.clone(), survivor.clone()));
@@ -182,38 +153,7 @@ impl Control {
             generation: pair.bridge,
             peer: None,
         });
-        if let Some(destination) = destination {
-            match self.ring_number(&survivor, destination, now, timestamp) {
-                Ok(started) => {
-                    outcome.effects.push(Effect::ReferProgress {
-                        source,
-                        refer: reference,
-                        token,
-                        progress: ReferProgress::HandedOff,
-                    });
-                    outcome.append(started);
-                }
-                Err(_) => {
-                    let reconnected = self
-                        .recover_transfer(&survivor, DialFailure::Unavailable, now, timestamp)?
-                        .ok_or(ControlError::Conflict("Original call disappeared"))?;
-                    outcome.append(reconnected);
-                }
-            }
-            return Ok(outcome);
-        }
-        outcome.append(self.end_at(&source.id, timestamp, 16, now)?);
-        let entry = self
-            .channels
-            .by_handle_mut(survivor.handle())
-            .ok_or(ControlError::Conflict("Transfer survivor changed"))?;
-        entry.snapshot.dialplan.context = context;
-        entry.snapshot.dialplan.exten = extension;
-        entry.snapshot.dialplan.priority = 1;
-        entry.snapshot.dialplan.app_name.clear();
-        entry.snapshot.dialplan.app_data.clear();
-        entry.dialplan = Some(super::DialplanFrame::dormant());
-        match self.start_bound_dialplan(&survivor, now, timestamp) {
+        match self.ring_number(&survivor, destination, now, timestamp) {
             Ok(started) => {
                 outcome.effects.push(Effect::ReferProgress {
                     source,
@@ -224,18 +164,10 @@ impl Control {
                 outcome.append(started);
             }
             Err(_) => {
-                outcome.append(self.finish_transfer(
-                    token,
-                    TransferOutcome::Failed,
-                    ReferProgress::Failed(ReferFailure::Unavailable),
-                ));
-                if self
-                    .channels
-                    .by_handle(survivor.handle())
-                    .is_some_and(|entry| entry.call.generation() == survivor.generation)
-                {
-                    outcome.append(self.end_at(&survivor.id, timestamp, 21, now)?);
-                }
+                let reconnected = self
+                    .recover_transfer(&survivor, DialFailure::Unavailable, now, timestamp)?
+                    .ok_or(ControlError::Conflict("Original call disappeared"))?;
+                outcome.append(reconnected);
             }
         }
         Ok(outcome)
@@ -251,7 +183,7 @@ impl Control {
         let Some((&token, transfer)) = self
             .transfers
             .iter()
-            .find(|(_, transfer)| transfer.survivor == *survivor && transfer.original.is_some())
+            .find(|(_, transfer)| transfer.survivor == *survivor)
         else {
             return Ok(None);
         };
@@ -269,10 +201,7 @@ impl Control {
             .transfers
             .remove(&token)
             .ok_or(ControlError::Conflict("Transfer disappeared"))?;
-        let original = transfer
-            .original
-            .take()
-            .ok_or(ControlError::Conflict("Original call disappeared"))?;
+        let original = transfer.original;
         let source_call = self.channels.require_key_mut(&transfer.source)?.call;
         let survivor_call = self.channels.require_key_mut(survivor)?.call;
         let (source_call, survivor_call) = transfer
@@ -296,25 +225,21 @@ impl Control {
         Ok(Some(outcome))
     }
 
-    pub(super) fn transfer_dial_started(&mut self, parent: &CallKey, token: DialplanToken) {
+    pub(super) fn transfer_dial_started(&mut self, parent: &CallKey, token: DialToken) {
         for transfer in self.transfers.values_mut() {
-            if transfer.survivor == *parent
-                && (transfer.original.is_some() || matches!(transfer.stage, Stage::HandedOff))
-            {
-                transfer.stage = Stage::Dialing(token);
+            if transfer.survivor == *parent {
+                transfer.dial = Some(token);
             }
         }
     }
 
-    fn transfer_for_dial(&self, parent: &CallKey, dial: DialplanToken) -> Option<TransferToken> {
+    fn transfer_for_dial(&self, parent: &CallKey, dial: DialToken) -> Option<TransferToken> {
         self.transfers.iter().find_map(|(token, transfer)| {
-            (transfer.survivor == *parent
-                && matches!(transfer.stage, Stage::Dialing(current) if current == dial))
-            .then_some(*token)
+            (transfer.survivor == *parent && transfer.dial == Some(dial)).then_some(*token)
         })
     }
 
-    pub(super) fn transfer_dial_ringing(&self, parent: &CallKey, dial: DialplanToken) -> Outcome {
+    pub(super) fn transfer_dial_ringing(&self, parent: &CallKey, dial: DialToken) -> Outcome {
         let mut outcome = Outcome::empty();
         if let Some(transfer) = self
             .transfer_for_dial(parent, dial)
@@ -333,7 +258,7 @@ impl Control {
     pub(super) fn transfer_dial_answered(
         &mut self,
         parent: &CallKey,
-        dial: DialplanToken,
+        dial: DialToken,
         now: u64,
         timestamp: &str,
     ) -> Result<Outcome, ControlError> {
@@ -356,7 +281,7 @@ impl Control {
     pub(super) fn transfer_dial_failed(
         &mut self,
         parent: &CallKey,
-        dial: DialplanToken,
+        dial: DialToken,
         failure: DialFailure,
     ) -> Outcome {
         let failure = refer_failure(failure);
