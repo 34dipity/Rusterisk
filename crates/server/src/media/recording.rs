@@ -2,8 +2,8 @@ use crate::storage::{RecordingBatch, RecordingSink, WorkerError};
 use crate::CallKey;
 use rusterisk_api::{RecordingOptions, RecordingTermination};
 use rusterisk_core::{
-    DtmfDigit, MediaTaskToken, RecordingClock, RecordingControl, RecordingGate, RecordingSilence,
-    RecordingStopKey,
+    DtmfDigit, MediaTaskToken, RecordingClock, RecordingControl, RecordingGate, RecordingStopKey,
+    RecordingTail,
 };
 use rusterisk_media::{Frame, MediaError};
 use std::collections::BTreeMap;
@@ -520,16 +520,11 @@ enum Stage {
     Capturing,
 }
 
-const RECORDING_RATE: u32 = 8000;
-const SAMPLES_PER_MS: usize = (RECORDING_RATE / 1000) as usize;
-
 struct Capture {
     target: RecordingTarget,
     source: Source,
     requested: Instant,
-    silence: RecordingSilence,
-    silent_remainder: usize,
-    written_silence_samples: u64,
+    tail: RecordingTail,
     completed: oneshot::Sender<Result<(), WorkerError>>,
 }
 
@@ -547,9 +542,7 @@ enum Source {
 
 impl Capture {
     fn after_limit(&self) -> Finalization {
-        let written = self.written_silence_samples / SAMPLES_PER_MS as u64;
-        let trailing = self.silence.trailing_milliseconds().min(written);
-        Finalization::Trimmed(trailing.saturating_sub(200))
+        Finalization::Trimmed(self.tail.trim_milliseconds())
     }
 
     fn tick(&mut self, now: Instant) -> RecordingTick {
@@ -618,7 +611,7 @@ impl Capture {
                 ..
             } => {
                 let frame = frame
-                    .resample(RECORDING_RATE)
+                    .resample(RecordingTail::RATE_HZ)
                     .map_err(|error| WorkerError::Storage(error.into()))?;
                 let magnitude = frame
                     .samples()
@@ -638,26 +631,16 @@ impl Capture {
                     }
                     RecordingGate::Paused | RecordingGate::PausedSilent => {}
                 }
-                let silent = magnitude < 128;
-                let samples = if silent {
-                    self.silent_remainder + frame.samples().len()
-                } else {
-                    0
-                };
-                if !silent {
-                    self.written_silence_samples = 0;
-                } else if matches!(gate, RecordingGate::Open | RecordingGate::Silent) {
-                    self.written_silence_samples = self
-                        .written_silence_samples
-                        .saturating_add(frame.samples().len() as u64);
-                }
-                self.silent_remainder = samples % SAMPLES_PER_MS;
-                let milliseconds = (samples / SAMPLES_PER_MS) as u64;
-                Ok(if self.silence.observe(milliseconds, silent, *gate) {
-                    RecordingWrite::SilenceLimit
-                } else {
-                    RecordingWrite::Continue
-                })
+                Ok(
+                    if self
+                        .tail
+                        .observe(frame.samples().len() as u64, magnitude < 128, *gate)
+                    {
+                        RecordingWrite::SilenceLimit
+                    } else {
+                        RecordingWrite::Continue
+                    },
+                )
             }
         }
     }
@@ -714,9 +697,7 @@ impl Recordings {
                 target,
                 source: Source::Waiting,
                 requested: Instant::now(),
-                silence: RecordingSilence::new(0),
-                silent_remainder: 0,
-                written_silence_samples: 0,
+                tail: RecordingTail::new(0),
                 completed,
             },
         );
@@ -757,7 +738,7 @@ impl Recordings {
             .ok_or(MediaError::UnknownStream)?;
         match capture.source {
             Source::Waiting => {
-                capture.silence = RecordingSilence::new(options.max_silence_seconds.seconds());
+                capture.tail = RecordingTail::new(options.max_silence_seconds.seconds());
                 capture.source = Source::Attached {
                     sink,
                     stage: match prompt {
