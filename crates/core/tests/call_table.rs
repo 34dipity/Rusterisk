@@ -52,3 +52,34 @@ fn partial_teardown_cannot_authorize_slot_reuse() -> Result<(), &'static str> {
     assert!(!table.available(CallHandle::new(65)));
     Ok(())
 }
+
+#[test]
+fn every_slot_keeps_its_last_generation_after_saturation() -> Result<(), &'static str> {
+    let mut table = CallTable::<64>::new();
+    for generation in 1..=64 {
+        let key = CallHandle::new(generation);
+        assert!(table.available(key));
+        assert!(table.admit(key));
+        assert!(!table.available(CallHandle::new(generation + 64)));
+    }
+    for generation in 1..=64 {
+        let key = CallHandle::new(generation);
+        let last = CallHandle::new(u64::MAX - (63 - generation % 64));
+        assert_eq!(key.slot(), last.slot());
+        assert!(!table.admit(last));
+        let mut cleanup = table.teardown(key).ok_or("missing teardown")?;
+        for _step in cleanup.by_ref() {}
+        assert!(table.await_media(cleanup));
+        assert!(!table.acknowledge(last));
+        assert!(table.acknowledge(key));
+        assert!(table.admit(last));
+        assert!(!table.acknowledge(key));
+        let mut cleanup = table.teardown(last).ok_or("missing replacement teardown")?;
+        for _step in cleanup.by_ref() {}
+        assert!(table.await_media(cleanup));
+        assert!(table.acknowledge(last));
+        assert!(!table.admit(last));
+        assert!(!table.admit(key));
+    }
+    Ok(())
+}
