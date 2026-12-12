@@ -1,0 +1,57 @@
+use super::{
+    number_tests::{call, office, starts},
+    Credentials, Runner,
+};
+use crate::ControlError;
+use rusterisk_api::calls::{CallEvent, CallState};
+use rusterisk_core::Wake;
+use tokio::sync::mpsc;
+
+fn desk() -> Result<Credentials, ControlError> {
+    Credentials::new("reception".into(), "app-pass".into())
+}
+
+fn connect(runner: &mut Runner) -> Result<mpsc::Receiver<CallEvent>, ControlError> {
+    let mut events = runner.open_app(&desk()?)?;
+    assert!(matches!(events.try_recv(), Ok(CallEvent::Snapshot { calls }) if calls.is_empty()));
+    Ok(events)
+}
+
+#[test]
+fn only_a_connected_delegated_number_waits_five_seconds() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let mut events = connect(&mut runner)?;
+    let key = runner.incoming_call(call("gateway", "5550100")?, 7)??;
+    assert!(starts(&mut runner).is_empty());
+    let Ok(CallEvent::Incoming { call: incoming }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    assert_ne!(incoming.id.as_str(), key.id.as_str());
+    assert_eq!(incoming.from, "gateway");
+    assert_eq!(incoming.caller, "101");
+    assert_eq!(incoming.number, "5550100");
+    assert_eq!(incoming.state, CallState::AwaitingDestination);
+    assert_eq!(runner.wake()?, Wake::At(5007));
+    runner.settle(5006)?;
+    assert!(starts(&mut runner).is_empty());
+    runner.settle(5007)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    assert_eq!(runner.wake()?, Wake::At(20007));
+    assert!(
+        matches!(events.try_recv(), Ok(CallEvent::Updated { call }) if call.id == incoming.id && call.state == CallState::Ringing && call.destination.as_deref() == Some("600"))
+    );
+    Ok(())
+}
+
+#[test]
+fn offline_and_ordinary_calls_ring_immediately() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    runner.incoming_call(call("gateway", "5550100")?, 7)??;
+    assert_eq!(starts(&mut runner).len(), 2);
+    let mut direct = office()?;
+    let mut events = connect(&mut direct)?;
+    direct.incoming_call(call("gateway", "5550101")?, 7)??;
+    assert_eq!(starts(&mut direct).len(), 2);
+    assert!(events.try_recv().is_err());
+    Ok(())
+}

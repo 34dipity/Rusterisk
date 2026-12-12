@@ -40,13 +40,13 @@ trunk = "gateway"
 send = "5551200"
 "#;
 
-fn office() -> Result<Runner, ControlError> {
+pub(super) fn office() -> Result<Runner, ControlError> {
     let config = Config::from_toml(OFFICE).map_err(ControlError::Configuration)?;
     let (_controller, runner, _effects) = Controller::new(config, 16);
     Ok(runner.compose())
 }
 
-fn call(source: &str, number: &str) -> Result<IncomingCall, ControlError> {
+pub(super) fn call(source: &str, number: &str) -> Result<IncomingCall, ControlError> {
     Ok(IncomingCall {
         id: "incoming".to_string().try_into()?,
         endpoint: source.into(),
@@ -57,7 +57,7 @@ fn call(source: &str, number: &str) -> Result<IncomingCall, ControlError> {
     })
 }
 
-fn starts(runner: &mut Runner) -> Vec<(CallKey, String)> {
+pub(super) fn starts(runner: &mut Runner) -> Vec<(CallKey, String)> {
     let mut invitations = Vec::new();
     while let Some(effect) = runner.take_effect() {
         if let Effect::Start { key, endpoint, .. } = effect {

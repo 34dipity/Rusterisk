@@ -1,7 +1,8 @@
 use super::{ClosureNotice, Controller, Credentials, Request, Runner};
-use crate::ControlError;
-use rusterisk_api::calls::CallEvent;
-use rusterisk_config::AppPermissions;
+use crate::{Action, CallKey, ControlError, Outcome};
+use rusterisk_api::calls::{CallEvent, CallId, CallSnapshot, CallState};
+use rusterisk_config::{AppPermissions, CallRoute, Destination};
+use rusterisk_core::{DestinationAction, DestinationEvent, DestinationWait, Wake};
 use std::collections::BTreeMap;
 use subtle::ConstantTimeEq;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -9,6 +10,42 @@ use tokio::sync::{mpsc, oneshot, watch};
 #[derive(Default)]
 pub(super) struct Applications {
     streams: BTreeMap<String, mpsc::Sender<CallEvent>>,
+    active: BTreeMap<(String, CallId), LiveCall>,
+}
+
+struct LiveCall {
+    root: CallKey,
+    snapshot: CallSnapshot,
+    pending: Option<PendingChoice>,
+}
+
+struct PendingChoice {
+    wait: DestinationWait,
+    fallback: String,
+}
+
+impl Applications {
+    pub(super) fn wake(&self) -> Wake {
+        self.active
+            .values()
+            .filter_map(|call| call.pending.as_ref())
+            .fold(Wake::Idle, |wake, request| {
+                wake.earliest(request.wait.wake())
+            })
+    }
+
+    fn send(&mut self, app: &str, event: CallEvent) -> bool {
+        if self
+            .streams
+            .get(app)
+            .is_some_and(|stream| stream.try_send(event).is_ok())
+        {
+            true
+        } else {
+            self.streams.remove(app);
+            false
+        }
+    }
 }
 
 pub(crate) struct AppStream {
@@ -75,5 +112,106 @@ impl Runner {
             .streams
             .insert(credentials.username.clone(), stream);
         Ok(receiver)
+    }
+}
+
+impl Runner {
+    pub(super) fn route_call(
+        &mut self,
+        key: &CallKey,
+        source: String,
+        route: CallRoute,
+        now: u64,
+        timestamp: &str,
+    ) -> Result<Outcome, ControlError> {
+        let (Some(delegation), Destination::Local(fallback)) =
+            (route.delegation, &route.destination)
+        else {
+            return self
+                .control
+                .ring_number(key, route.destination, now, timestamp);
+        };
+        let id = CallId::try_from(uuid::Uuid::new_v4().to_string())?;
+        let channel = self.control.channel(&key.id)?;
+        let snapshot = CallSnapshot {
+            id: id.clone(),
+            from: source,
+            caller: channel.caller.number.clone(),
+            number: channel.dialplan.exten.clone(),
+            state: CallState::AwaitingDestination,
+            destination: None,
+        };
+        let application = delegation.name;
+        if !self.apps.send(
+            &application,
+            CallEvent::Incoming {
+                call: snapshot.clone(),
+            },
+        ) {
+            return self
+                .control
+                .ring_number(key, route.destination, now, timestamp);
+        }
+        self.apps.active.insert(
+            (application, id),
+            LiveCall {
+                root: key.clone(),
+                snapshot,
+                pending: Some(PendingChoice {
+                    wait: DestinationWait::new(now, delegation.timeout),
+                    fallback: fallback.clone(),
+                }),
+            },
+        );
+        Ok(Outcome::empty())
+    }
+
+    pub(super) fn settle_destinations(&mut self, now: u64) -> Result<(), ControlError> {
+        let expired = self
+            .apps
+            .active
+            .iter_mut()
+            .filter_map(|(id, call)| {
+                let pending = call.pending.as_mut()?;
+                (pending.wait.observe(now, DestinationEvent::Tick) == DestinationAction::Fallback)
+                    .then(|| id.clone())
+            })
+            .collect::<Vec<_>>();
+        for id in expired {
+            let Some(call) = self.apps.active.get_mut(&id) else {
+                continue;
+            };
+            let Some(pending) = call.pending.take() else {
+                continue;
+            };
+            let key = call.root.clone();
+            if !self.control.has_channel(&key) {
+                self.apps.active.remove(&id);
+                continue;
+            }
+            let destination = pending.fallback;
+            let timestamp = super::timestamp();
+            let mut outcome = match self.control.ring_number(
+                &key,
+                Destination::Local(destination.clone()),
+                now,
+                &timestamp,
+            ) {
+                Ok(started) => {
+                    call.snapshot.destination = Some(destination);
+                    call.snapshot.state = CallState::Ringing;
+                    let call = call.snapshot.clone();
+                    self.apps.send(&id.0, CallEvent::Updated { call });
+                    started
+                }
+                Err(ControlError::Capacity) => {
+                    self.control
+                        .apply(Action::Hangup(key.id), &timestamp, now)?
+                }
+                Err(error) => return Err(error),
+            };
+            self.publish(&mut outcome)?;
+        }
+        Ok(())
     }
 }

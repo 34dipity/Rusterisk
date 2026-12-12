@@ -11,6 +11,8 @@ use subtle::ConstantTimeEq;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 mod answer;
+#[cfg(test)]
+mod app_tests;
 mod applications;
 mod call_lifetime;
 #[cfg(test)]
@@ -1002,15 +1004,13 @@ impl Runner {
             return Err(ControlError::NotFound("Extension not found"));
         }
         let id = call.id.clone();
+        let source = call.endpoint.clone();
         let timestamp = timestamp();
         let mut outcome = self.control.incoming(call, &timestamp)?;
         let key = self.control.key(&id)?;
         if dialplan {
             let started = match route {
-                Some(route) => {
-                    self.control
-                        .ring_number(&key, route.destination, now_ms, &timestamp)
-                }
+                Some(route) => self.route_call(&key, source, route, now_ms, &timestamp),
                 None => self.control.start_bound_dialplan(&key, now_ms, &timestamp),
             };
             match started {
@@ -1028,7 +1028,9 @@ impl Runner {
     pub(crate) fn wake(&self) -> Result<Wake, ControlError> {
         let mut wake = self.control.expiry_wake();
         if self.effects_flowing() && !self.admissions_paused() {
-            wake = wake.earliest(self.control.dialplan_wake());
+            wake = wake
+                .earliest(self.control.dialplan_wake())
+                .earliest(self.apps.wake());
         }
         wake = wake.earliest(self.reload_wake()?);
         for pending in self.recording_admissions.values() {
@@ -1058,6 +1060,7 @@ impl Runner {
         let mut outcome = self.control.expire(now, &timestamp())?;
         self.publish(&mut outcome)?;
         if self.effects_flowing() && !self.admissions_paused() {
+            self.settle_destinations(now)?;
             let mut outcome = self.control.tick_dialplans(now, &timestamp())?;
             self.publish(&mut outcome)?;
         }
