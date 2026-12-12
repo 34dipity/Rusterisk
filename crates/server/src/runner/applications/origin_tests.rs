@@ -61,6 +61,56 @@ fn conflicting_calls_stop_before_any_storage_request() -> Result<(), ControlErro
     Ok(())
 }
 
+#[test]
+fn evicting_a_pending_reservation_disallows_retry_even_with_the_same_body(
+) -> Result<(), ControlError> {
+    use super::{Applications, OriginAction, OriginReservation, REPLAY_LIMIT};
+    let mut apps = Applications::default();
+    let request = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    let key = (
+        "reception".to_owned(),
+        CallId::try_from("waiting".to_owned())?,
+    );
+    let same_id = ("office".to_owned(), key.1.clone());
+    for name in [&key.0, &same_id.0] {
+        apps.remember(
+            name,
+            SavedOrigin::Deferred {
+                id: key.1.clone(),
+                request: request.clone(),
+            },
+        );
+    }
+    for index in 1..REPLAY_LIMIT {
+        apps.remember(
+            &key.0,
+            SavedOrigin::Deferred {
+                id: CallId::try_from(format!("reservation-{index}"))?,
+                request: request.clone(),
+            },
+        );
+    }
+    assert_eq!(apps.saved.len(), REPLAY_LIMIT);
+    assert_eq!(
+        apps.origin_action(&key, &request, OriginReservation::Existing),
+        OriginAction::Conflict
+    );
+    apps.forget_deferred(&key);
+    assert_eq!(
+        apps.origin_action(&same_id, &request, OriginReservation::Existing),
+        OriginAction::Dial
+    );
+    apps.forget_deferred(&same_id);
+    assert_eq!(
+        apps.origin_action(&same_id, &request, OriginReservation::Existing),
+        OriginAction::Conflict
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn replaying_a_live_or_finished_call_needs_one_turn() -> Result<(), ControlError> {
     use crate::runner::number_tests::OFFICE;
