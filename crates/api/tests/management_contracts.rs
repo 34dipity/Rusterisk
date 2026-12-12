@@ -1,6 +1,4 @@
-use rusterisk_api::{
-    management_openapi, ManagementOperation, Method, MANAGEMENT_OPERATIONS, OPERATIONS,
-};
+use rusterisk_api::{management_openapi, ManagementOperation, Method, MANAGEMENT_OPERATIONS};
 
 #[test]
 fn history_and_conditional_archiving_have_authenticated_management_routes() {
@@ -55,10 +53,9 @@ fn configuration_reload_has_a_separate_closed_management_contract() {
     assert!(metadata.matches("POST", "/rusterisk/configuration/reload"));
     assert!(!metadata.matches("GET", "/rusterisk/configuration/reload"));
     assert!(!metadata.matches("POST", "/ari/rusterisk/configuration/reload"));
-    assert!(OPERATIONS
+    assert!(rusterisk_api::calls::CallOperation::ALL
         .iter()
-        .all(|entry| entry.id != metadata.id && entry.path != metadata.path));
-    assert!(!rusterisk_api::is_known_operation("POST", metadata.path));
+        .all(|entry| entry.id() != metadata.id && entry.path() != metadata.path));
 }
 
 #[test]

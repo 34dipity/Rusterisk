@@ -1,4 +1,4 @@
-use rusterisk_api::{openapi, ChannelId, Event, EventKind, OPERATIONS};
+use rusterisk_api::{openapi, ChannelId, Event, EventKind, MANAGEMENT_OPERATIONS};
 
 #[test]
 fn dialplan_events_preserve_the_application_and_expanded_arguments() -> Result<(), serde_json::Error>
@@ -130,7 +130,8 @@ fn continuing_playback_preserves_its_current_and_next_media() -> Result<(), serd
 
 #[test]
 fn declared_operations_match_complete_paths_and_their_exact_method() {
-    for operation in OPERATIONS {
+    for operation in MANAGEMENT_OPERATIONS {
+        let operation = operation.metadata();
         let path = operation
             .path
             .split('/')

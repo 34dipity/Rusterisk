@@ -37,11 +37,9 @@ pub use recording_options::{
 };
 pub use recording_policy::{InvalidRecordingIfExists, RecordingIfExists};
 
-mod ari_route;
 pub mod observation;
 mod rtp_observation;
 pub mod test_call;
-pub use ari_route::{ari_route, is_known_operation, AriRoute};
 pub use rtp_observation::{
     PeerReception, PeerReportSource, RtpObservation, ServerPacketCounts, ServerPacketSource,
 };
@@ -489,7 +487,6 @@ impl Method {
 #[derive(Clone, Copy, Debug)]
 pub struct Operation {
     pub id: &'static str,
-    pub nickname: &'static str,
     pub method: Method,
     pub path: &'static str,
     pub response: &'static str,
@@ -522,7 +519,6 @@ impl ManagementOperation {
         match self {
             Self::Capabilities => &Operation {
                 id: "capabilities.get",
-                nickname: "getCapabilities",
                 method: Method::Get,
                 path: "/rusterisk/capabilities",
                 response: "Capabilities",
@@ -531,7 +527,6 @@ impl ManagementOperation {
             },
             Self::CallHistory => &Operation {
                 id: "history.list",
-                nickname: "callHistory",
                 method: Method::Get,
                 path: "/rusterisk/call-history",
                 response: "CallHistoryPage",
@@ -540,7 +535,6 @@ impl ManagementOperation {
             },
             Self::ArchiveRecording => &Operation {
                 id: "recordings.archive",
-                nickname: "archiveRecording",
                 method: Method::Get,
                 path: "/rusterisk/recordings/{recordingName}/archive",
                 response: "binary",
@@ -549,7 +543,6 @@ impl ManagementOperation {
             },
             Self::ReleaseRecording => &Operation {
                 id: "recordings.release",
-                nickname: "releaseRecording",
                 method: Method::Delete,
                 path: "/rusterisk/recordings/{recordingName}/archive",
                 response: "void",
@@ -558,7 +551,6 @@ impl ManagementOperation {
             },
             Self::ReloadConfiguration => &Operation {
                 id: "configuration.reload",
-                nickname: "reloadConfiguration",
                 method: Method::Post,
                 path: "/rusterisk/configuration/reload",
                 response: "void",
@@ -567,7 +559,6 @@ impl ManagementOperation {
             },
             Self::ChannelRtpObservation => &Operation {
                 id: "channels.rtpObservation",
-                nickname: "rtpObservation",
                 method: Method::Get,
                 path: "/rusterisk/channels/{channelId}/rtp-statistics",
                 response: "RtpObservation",
@@ -576,7 +567,6 @@ impl ManagementOperation {
             },
             Self::DiagnoseExtension => &Operation {
                 id: "diagnostics.extension",
-                nickname: "diagnoseExtension",
                 method: Method::Get,
                 path: "/rusterisk/diagnostics/extensions/{from}/{number}",
                 response: "RouteDiagnosis",
@@ -585,7 +575,6 @@ impl ManagementOperation {
             },
             Self::ListEndpoints => &Operation {
                 id: "diagnostics.listEndpoints",
-                nickname: "listEndpoints",
                 method: Method::Get,
                 path: "/rusterisk/diagnostics/endpoints",
                 response: "EndpointDiagnosis[]",
@@ -594,7 +583,6 @@ impl ManagementOperation {
             },
             Self::DiagnoseEndpoint => &Operation {
                 id: "diagnostics.diagnoseEndpoint",
-                nickname: "diagnoseEndpoint",
                 method: Method::Get,
                 path: "/rusterisk/diagnostics/endpoints/{resource}",
                 response: "EndpointDiagnosis",
@@ -603,7 +591,6 @@ impl ManagementOperation {
             },
             Self::ListChannels => &Operation {
                 id: "diagnostics.listChannels",
-                nickname: "listChannels",
                 method: Method::Get,
                 path: "/rusterisk/diagnostics/channels",
                 response: "ChannelDiagnosis[]",
@@ -612,7 +599,6 @@ impl ManagementOperation {
             },
             Self::DiagnoseChannel => &Operation {
                 id: "diagnostics.channel",
-                nickname: "diagnoseChannel",
                 method: Method::Get,
                 path: "/rusterisk/diagnostics/channels/{channelId}",
                 response: "ChannelDiagnosis",
@@ -621,7 +607,6 @@ impl ManagementOperation {
             },
             Self::DiagnoseRuntime => &Operation {
                 id: "diagnostics.runtime",
-                nickname: "diagnoseRuntime",
                 method: Method::Get,
                 path: "/rusterisk/diagnostics/runtime",
                 response: "RuntimeObservation",
@@ -630,7 +615,6 @@ impl ManagementOperation {
             },
             Self::TestCall => &Operation {
                 id: "testCalls.probe",
-                nickname: "testCall",
                 method: Method::Post,
                 path: test_call::PATH,
                 response: "TestCallResult",
@@ -661,55 +645,9 @@ pub const MANAGEMENT_OPERATIONS: &[ManagementOperation] = &[
 pub enum ParameterKind {
     String,
     Integer,
-    Boolean,
-    StringList,
-    Variables,
-    Filter,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnavailableParameterKind {
-    String,
-    Boolean,
-}
-
-impl From<UnavailableParameterKind> for ParameterKind {
-    fn from(kind: UnavailableParameterKind) -> Self {
-        match kind {
-            UnavailableParameterKind::String => Self::String,
-            UnavailableParameterKind::Boolean => Self::Boolean,
-        }
-    }
 }
 
 impl Operation {
-    pub fn unavailable_parameters(&self) -> &'static [(&'static str, UnavailableParameterKind)] {
-        use UnavailableParameterKind::{Boolean, String};
-        match self.id {
-            "channels.originate" | "channels.originateWithId" => &[
-                ("label", String),
-                ("otherChannelId", String),
-                ("originator", String),
-                ("formats", String),
-            ],
-            "channels.create" => &[
-                ("otherChannelId", String),
-                ("originator", String),
-                ("formats", String),
-            ],
-            "channels.continue" => &[("label", String)],
-            "bridges.addChannel" => &[
-                ("absorbDTMF", Boolean),
-                ("mute", Boolean),
-                ("inhibitConnectedLineUpdates", Boolean),
-                ("role", String),
-            ],
-            "bridges.play" | "bridges.playWithId" => &[("announcer_format", String)],
-            "bridges.record" => &[("recorder_format", String)],
-            _ => &[],
-        }
-    }
-
     pub fn parameter_kind(&self, name: &str) -> Option<ParameterKind> {
         if !self
             .parameters
@@ -719,13 +657,7 @@ impl Operation {
             return None;
         }
         Some(match name {
-            "limit" | "deadline_seconds" | "timeout" | "priority" | "before" | "between"
-            | "duration" | "after" | "maxDurationSeconds" | "maxSilenceSeconds" | "offsetms"
-            | "skipms" => ParameterKind::Integer,
-            "beep" | "subscribeAll" => ParameterKind::Boolean,
-            "channel" | "eventSource" | "media" | "only" => ParameterKind::StringList,
-            "variables" => ParameterKind::Variables,
-            "filter" => ParameterKind::Filter,
+            "limit" | "deadline_seconds" => ParameterKind::Integer,
             _ => ParameterKind::String,
         })
     }
@@ -749,576 +681,7 @@ impl Operation {
         }
         actual.next().is_none()
     }
-
-    pub fn resource(&self) -> &str {
-        self.path
-            .trim_start_matches('/')
-            .split('/')
-            .next()
-            .unwrap_or("")
-    }
 }
-
-macro_rules! operation {
-    ($id:literal, $name:literal, $method:ident, $path:literal, "void", [$($parameter:literal),*]) => {
-        operation!($id, $name, $method, $path, "void", [$($parameter),*], 204)
-    };
-    ($id:literal, $name:literal, $method:ident, $path:literal, $response:literal, [$($parameter:literal),*]) => {
-        operation!($id, $name, $method, $path, $response, [$($parameter),*], 200)
-    };
-    ($id:literal, $name:literal, $method:ident, $path:literal, $response:literal, [$($parameter:literal),*], $status:literal) => {
-        Operation { id: $id, nickname: $name, method: Method::$method, path: $path, response: $response, parameters: &[$($parameter),*], success_status: $status }
-    };
-}
-
-pub const OPERATIONS: &[Operation] = &[
-    operation!("channels.list", "list", Get, "/channels", "Channel[]", []),
-    operation!(
-        "channels.originate",
-        "originate",
-        Post,
-        "/channels",
-        "Channel",
-        [
-            "endpoint!",
-            "app",
-            "appArgs",
-            "channelId",
-            "callerId",
-            "timeout",
-            "extension",
-            "context",
-            "priority",
-            "variables"
-        ]
-    ),
-    operation!(
-        "channels.create",
-        "create",
-        Post,
-        "/channels/create",
-        "Channel",
-        ["endpoint!", "app!", "appArgs", "channelId", "variables"]
-    ),
-    operation!(
-        "channels.get",
-        "get",
-        Get,
-        "/channels/{channelId}",
-        "Channel",
-        []
-    ),
-    operation!(
-        "channels.originateWithId",
-        "originateWithId",
-        Post,
-        "/channels/{channelId}",
-        "Channel",
-        [
-            "endpoint!",
-            "app",
-            "appArgs",
-            "callerId",
-            "timeout",
-            "extension",
-            "context",
-            "priority",
-            "variables"
-        ]
-    ),
-    operation!(
-        "channels.hangup",
-        "hangup",
-        Delete,
-        "/channels/{channelId}",
-        "void",
-        ["reason", "reason_code"]
-    ),
-    operation!(
-        "channels.answer",
-        "answer",
-        Post,
-        "/channels/{channelId}/answer",
-        "void",
-        []
-    ),
-    operation!(
-        "channels.ring",
-        "ring",
-        Post,
-        "/channels/{channelId}/ring",
-        "void",
-        []
-    ),
-    operation!(
-        "channels.ringStop",
-        "ringStop",
-        Delete,
-        "/channels/{channelId}/ring",
-        "void",
-        []
-    ),
-    operation!(
-        "channels.dial",
-        "dial",
-        Post,
-        "/channels/{channelId}/dial",
-        "void",
-        ["caller", "timeout"]
-    ),
-    operation!(
-        "channels.continue",
-        "continueInDialplan",
-        Post,
-        "/channels/{channelId}/continue",
-        "void",
-        ["context", "extension", "priority"]
-    ),
-    operation!(
-        "channels.move",
-        "move",
-        Post,
-        "/channels/{channelId}/move",
-        "void",
-        ["app!", "appArgs"]
-    ),
-    operation!(
-        "channels.redirect",
-        "redirect",
-        Post,
-        "/channels/{channelId}/redirect",
-        "void",
-        ["endpoint!"]
-    ),
-    operation!(
-        "channels.hold",
-        "hold",
-        Post,
-        "/channels/{channelId}/hold",
-        "void",
-        []
-    ),
-    operation!(
-        "channels.unhold",
-        "unhold",
-        Delete,
-        "/channels/{channelId}/hold",
-        "void",
-        []
-    ),
-    operation!(
-        "channels.startMoh",
-        "startMoh",
-        Post,
-        "/channels/{channelId}/moh",
-        "void",
-        ["mohClass"]
-    ),
-    operation!(
-        "channels.stopMoh",
-        "stopMoh",
-        Delete,
-        "/channels/{channelId}/moh",
-        "void",
-        []
-    ),
-    operation!(
-        "channels.mute",
-        "mute",
-        Post,
-        "/channels/{channelId}/mute",
-        "void",
-        ["direction"]
-    ),
-    operation!(
-        "channels.unmute",
-        "unmute",
-        Delete,
-        "/channels/{channelId}/mute",
-        "void",
-        ["direction"]
-    ),
-    operation!(
-        "channels.sendDTMF",
-        "sendDTMF",
-        Post,
-        "/channels/{channelId}/dtmf",
-        "void",
-        ["dtmf!", "before", "between", "duration", "after"]
-    ),
-    operation!(
-        "channels.getChannelVar",
-        "getChannelVar",
-        Get,
-        "/channels/{channelId}/variable",
-        "Variable",
-        ["variable!"]
-    ),
-    operation!(
-        "channels.setChannelVar",
-        "setChannelVar",
-        Post,
-        "/channels/{channelId}/variable",
-        "void",
-        ["variable!", "value"]
-    ),
-    operation!(
-        "channels.play",
-        "play",
-        Post,
-        "/channels/{channelId}/play",
-        "Playback",
-        ["media!", "lang", "offsetms", "skipms", "playbackId"],
-        201
-    ),
-    operation!(
-        "channels.playWithId",
-        "playWithId",
-        Post,
-        "/channels/{channelId}/play/{playbackId}",
-        "Playback",
-        ["media!", "lang", "offsetms", "skipms"],
-        201
-    ),
-    operation!(
-        "channels.record",
-        "record",
-        Post,
-        "/channels/{channelId}/record",
-        "LiveRecording",
-        [
-            "name!",
-            "format!",
-            "maxDurationSeconds",
-            "maxSilenceSeconds",
-            "ifExists",
-            "beep",
-            "terminateOn"
-        ],
-        201
-    ),
-    operation!(
-        "channels.externalMedia",
-        "externalMedia",
-        Post,
-        "/channels/externalMedia",
-        "Channel",
-        [
-            "app!",
-            "external_host",
-            "format!",
-            "channelId",
-            "encapsulation",
-            "transport",
-            "connection_type",
-            "direction",
-            "data",
-            "transport_data",
-            "variables"
-        ]
-    ),
-    operation!("bridges.list", "list", Get, "/bridges", "Bridge[]", []),
-    operation!(
-        "bridges.create",
-        "create",
-        Post,
-        "/bridges",
-        "Bridge",
-        ["type", "bridgeId", "name"]
-    ),
-    operation!(
-        "bridges.get",
-        "get",
-        Get,
-        "/bridges/{bridgeId}",
-        "Bridge",
-        []
-    ),
-    operation!(
-        "bridges.createWithId",
-        "createWithId",
-        Post,
-        "/bridges/{bridgeId}",
-        "Bridge",
-        ["type", "name"]
-    ),
-    operation!(
-        "bridges.destroy",
-        "destroy",
-        Delete,
-        "/bridges/{bridgeId}",
-        "void",
-        []
-    ),
-    operation!(
-        "bridges.addChannel",
-        "addChannel",
-        Post,
-        "/bridges/{bridgeId}/addChannel",
-        "void",
-        ["channel!"]
-    ),
-    operation!(
-        "bridges.removeChannel",
-        "removeChannel",
-        Post,
-        "/bridges/{bridgeId}/removeChannel",
-        "void",
-        ["channel!"]
-    ),
-    operation!(
-        "bridges.play",
-        "play",
-        Post,
-        "/bridges/{bridgeId}/play",
-        "Playback",
-        ["media!", "playbackId", "lang", "offsetms", "skipms"],
-        201
-    ),
-    operation!(
-        "bridges.playWithId",
-        "playWithId",
-        Post,
-        "/bridges/{bridgeId}/play/{playbackId}",
-        "Playback",
-        ["media!", "lang", "offsetms", "skipms"],
-        201
-    ),
-    operation!(
-        "bridges.record",
-        "record",
-        Post,
-        "/bridges/{bridgeId}/record",
-        "LiveRecording",
-        [
-            "name!",
-            "format!",
-            "maxDurationSeconds",
-            "maxSilenceSeconds",
-            "ifExists",
-            "beep",
-            "terminateOn"
-        ],
-        201
-    ),
-    operation!(
-        "applications.list",
-        "list",
-        Get,
-        "/applications",
-        "Application[]",
-        []
-    ),
-    operation!(
-        "applications.get",
-        "get",
-        Get,
-        "/applications/{applicationName}",
-        "Application",
-        []
-    ),
-    operation!(
-        "applications.subscribe",
-        "subscribe",
-        Post,
-        "/applications/{applicationName}/subscription",
-        "Application",
-        ["eventSource!"]
-    ),
-    operation!(
-        "applications.filter",
-        "filter",
-        Put,
-        "/applications/{applicationName}/eventFilter",
-        "Application",
-        ["filter"]
-    ),
-    operation!(
-        "applications.unsubscribe",
-        "unsubscribe",
-        Delete,
-        "/applications/{applicationName}/subscription",
-        "Application",
-        ["eventSource!"]
-    ),
-    operation!(
-        "events.eventWebsocket",
-        "eventWebsocket",
-        Get,
-        "/events",
-        "Event",
-        ["app!", "subscribeAll"]
-    ),
-    operation!(
-        "endpoints.list",
-        "list",
-        Get,
-        "/endpoints",
-        "Endpoint[]",
-        []
-    ),
-    operation!(
-        "endpoints.listByTech",
-        "listByTech",
-        Get,
-        "/endpoints/{tech}",
-        "Endpoint[]",
-        []
-    ),
-    operation!(
-        "endpoints.get",
-        "get",
-        Get,
-        "/endpoints/{tech}/{resource}",
-        "Endpoint",
-        []
-    ),
-    operation!(
-        "playbacks.get",
-        "get",
-        Get,
-        "/playbacks/{playbackId}",
-        "Playback",
-        []
-    ),
-    operation!(
-        "playbacks.stop",
-        "stop",
-        Delete,
-        "/playbacks/{playbackId}",
-        "void",
-        []
-    ),
-    operation!(
-        "playbacks.control",
-        "control",
-        Post,
-        "/playbacks/{playbackId}/control",
-        "void",
-        ["operation!"]
-    ),
-    operation!(
-        "recordings.listStored",
-        "listStored",
-        Get,
-        "/recordings/stored",
-        "StoredRecording[]",
-        []
-    ),
-    operation!(
-        "recordings.getStored",
-        "getStored",
-        Get,
-        "/recordings/stored/{recordingName}",
-        "StoredRecording",
-        []
-    ),
-    operation!(
-        "recordings.deleteStored",
-        "deleteStored",
-        Delete,
-        "/recordings/stored/{recordingName}",
-        "void",
-        []
-    ),
-    operation!(
-        "recordings.getStoredFile",
-        "getStoredFile",
-        Get,
-        "/recordings/stored/{recordingName}/file",
-        "binary",
-        []
-    ),
-    operation!(
-        "recordings.copyStored",
-        "copyStored",
-        Post,
-        "/recordings/stored/{recordingName}/copy",
-        "StoredRecording",
-        ["destinationRecordingName!"]
-    ),
-    operation!(
-        "recordings.getLive",
-        "getLive",
-        Get,
-        "/recordings/live/{recordingName}",
-        "LiveRecording",
-        []
-    ),
-    operation!(
-        "recordings.cancel",
-        "cancel",
-        Delete,
-        "/recordings/live/{recordingName}",
-        "void",
-        []
-    ),
-    operation!(
-        "recordings.stop",
-        "stop",
-        Post,
-        "/recordings/live/{recordingName}/stop",
-        "void",
-        []
-    ),
-    operation!(
-        "recordings.pause",
-        "pause",
-        Post,
-        "/recordings/live/{recordingName}/pause",
-        "void",
-        []
-    ),
-    operation!(
-        "recordings.unpause",
-        "unpause",
-        Delete,
-        "/recordings/live/{recordingName}/pause",
-        "void",
-        []
-    ),
-    operation!(
-        "recordings.mute",
-        "mute",
-        Post,
-        "/recordings/live/{recordingName}/mute",
-        "void",
-        []
-    ),
-    operation!(
-        "recordings.unmute",
-        "unmute",
-        Delete,
-        "/recordings/live/{recordingName}/mute",
-        "void",
-        []
-    ),
-    operation!(
-        "sounds.list",
-        "list",
-        Get,
-        "/sounds",
-        "Sound[]",
-        ["lang", "format"]
-    ),
-    operation!("sounds.get", "get", Get, "/sounds/{soundId}", "Sound", []),
-    operation!(
-        "asterisk.getInfo",
-        "getInfo",
-        Get,
-        "/asterisk/info",
-        "AsteriskInfo",
-        ["only"]
-    ),
-    operation!(
-        "asterisk.ping",
-        "ping",
-        Get,
-        "/asterisk/ping",
-        "AsteriskPing",
-        []
-    ),
-];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Variable {
@@ -1452,37 +815,9 @@ fn parameter_schema(operation: &Operation, name: &str, kind: ParameterKind) -> V
             "type": "integer", "minimum": 1, "maximum": test_call::MAX_SECONDS,
             "default": test_call::DEFAULT_SECONDS,
         }),
-        "only" => {
-            json!({"type": "array", "items": schemars::schema_for!(InfoSection).to_value(), "maxItems": 32})
-        }
-        "ifExists" => schemars::schema_for!(RecordingIfExists).to_value(),
-        "priority"
-            if matches!(
-                operation.id,
-                "channels.originate" | "channels.originateWithId"
-            ) =>
-        {
-            json!({"type": "integer", "format": "int64"})
-        }
-        "offsetms" | "skipms" => json!({
-            "type": "integer", "format": "int32", "minimum": 0, "maximum": i32::MAX,
-            "default": if name == "offsetms" { 0 } else { 3000 },
-        }),
-        "maxDurationSeconds" | "maxSilenceSeconds" => {
-            schemars::schema_for!(RecordingSeconds).to_value()
-        }
-        "terminateOn" => schemars::schema_for!(RecordingTermination).to_value(),
         _ => match kind {
             ParameterKind::String => json!({"type": "string"}),
             ParameterKind::Integer => json!({"type": "integer", "format": "int32"}),
-            ParameterKind::Boolean => json!({"type": "boolean"}),
-            ParameterKind::StringList => {
-                json!({"type": "array", "items": {"type": "string"}, "maxItems": 32})
-            }
-            ParameterKind::Variables => {
-                json!({"type": "object", "additionalProperties": {"type": "string"}, "maxProperties": 64})
-            }
-            ParameterKind::Filter => json!({"type": "object"}),
         },
     }
 }
