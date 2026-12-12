@@ -55,7 +55,7 @@ struct Metadata {
     format: u32,
     kind: String,
     image: String,
-    solvers: BTreeMap<String, String>,
+    solvers: BTreeMap<String, core_proofs::Solver>,
     scratch_mount: String,
     source_root: PathBuf,
     results_root: PathBuf,
@@ -124,10 +124,10 @@ fn original_path(path: &Path) -> Result<(), ProofError> {
     Ok(())
 }
 
-fn suite_solvers() -> BTreeMap<String, String> {
+fn suite_solvers() -> BTreeMap<String, core_proofs::Solver> {
     ProofSuite::ALL
         .into_iter()
-        .map(|suite| (suite.directory().to_owned(), core_proofs::SOLVER.to_owned()))
+        .map(|suite| (suite.directory().to_owned(), suite.solver()))
         .collect()
 }
 

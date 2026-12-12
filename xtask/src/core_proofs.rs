@@ -283,6 +283,13 @@ impl ProofSuite {
         }
     }
 
+    pub(crate) const fn solver(self) -> Solver {
+        match self {
+            Self::Ownership | Self::Phone => Solver::Kissat,
+            Self::Slots => Solver::Cadical,
+        }
+    }
+
     pub fn validate(self, bytes: &[u8]) -> Result<(), ProofError> {
         validate_selected(bytes, self.harnesses())
     }
@@ -294,7 +301,29 @@ fn cover_count(name: &str) -> Option<usize> {
         .find_map(|&(harness, count)| (harness == name).then_some(count))
 }
 
-pub(crate) const SOLVER: &str = "kissat";
+#[derive(Clone, Copy, Deserialize, serde::Serialize, PartialOrd, Ord, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Solver {
+    Kissat,
+    Cadical,
+}
+
+impl Solver {
+    const fn argument(self) -> &'static str {
+        match self {
+            Self::Kissat => "--solver=kissat",
+            Self::Cadical => "--solver=cadical",
+        }
+    }
+
+    const fn version(self) -> Option<&'static str> {
+        match self {
+            Self::Kissat => Some("4.0.1"),
+            Self::Cadical => None,
+        }
+    }
+}
+
 pub(crate) const SCRATCH_MOUNT: &str = "type=volume,target=/tmp,volume-nocopy";
 pub(crate) const RESULTS_BYTE_LIMIT: usize = 8 * 1024 * 1024;
 
@@ -361,7 +390,7 @@ impl std::fmt::Display for ProofError {
         match self {
             Self::Plan => formatter.write_str("invalid bounded core proof plan"),
             Self::Results => formatter.write_str(
-                "core proofs require complete Kani 0.68, CBMC 6.11, and Kissat 4.0.1 results with reachable contracts",
+                "core proofs require complete Kani 0.68.0 and CBMC 6.11.0 results with the assigned solvers and reachable contracts",
             ),
             Self::MissingAssertion(harness) => write!(formatter, "{harness} requires a successful assert!(condition) in the proof function"),
             Self::ReportTooLarge(bytes) => write!(formatter, "Kani exported {bytes} bytes and the report limit is {RESULTS_BYTE_LIMIT} bytes"),
@@ -457,7 +486,6 @@ impl CoreProofPlan {
 
     fn timed_step(&self, suite: ProofSuite, seconds: u64) -> Step {
         let results = format!("{}/{}", self.results, suite.directory());
-        let solver = format!("--solver={SOLVER}");
         let mut arguments: Vec<String> = [
             "run",
             "--rm",
@@ -500,7 +528,7 @@ impl CoreProofPlan {
             "unstable-options",
             "--jobs=1",
             "--harness-timeout=120s",
-            &solver,
+            suite.solver().argument(),
             "--output-format=terse",
             "--export-json=/results/kani.json",
             "--exact",
@@ -546,8 +574,8 @@ struct Tools {
 }
 #[derive(Deserialize)]
 struct SolverVersion {
-    name: String,
-    version: String,
+    name: Solver,
+    version: Option<String>,
 }
 #[derive(Deserialize)]
 struct CbmcMetadata {
@@ -584,7 +612,7 @@ struct HarnessErrors {
 }
 #[derive(Deserialize)]
 struct CbmcConfiguration {
-    solver: String,
+    solver: Solver,
 }
 #[derive(Deserialize)]
 struct Metadata {
@@ -693,8 +721,6 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> 
             export.tools.cbmc.as_str(),
             "6.11.0" | "6.11.0 (cbmc-6.11.0)"
         )
-        || !matches!(export.tools.solvers.as_slice(), [solver]
-            if solver.name == SOLVER && solver.version == "4.0.1")
         || summary.status != "completed"
         || summary.total_harnesses != selected.len()
         || summary.executed != selected.len()
@@ -708,14 +734,28 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> 
         return Err(ProofError::Results);
     }
     let mut seen = std::collections::BTreeSet::new();
+    let mut solvers = std::collections::BTreeSet::new();
     for configured in export.cbmc {
+        let name = configured.harness_id.as_str();
+        let solver = configured.configuration.solver;
         if configured.cbmc_metadata.version != "6.11.0"
-            || configured.configuration.solver != SOLVER
-            || !selected.contains(&configured.harness_id.as_str())
+            || !selected.contains(&name)
+            || !ProofSuite::ALL
+                .into_iter()
+                .any(|suite| suite.solver() == solver && suite.harnesses().contains(&name))
             || !seen.insert(configured.harness_id)
         {
             return Err(ProofError::Results);
         }
+        solvers.insert(solver);
+    }
+    for solver in export.tools.solvers {
+        if !solvers.remove(&solver.name) || solver.version.as_deref() != solver.name.version() {
+            return Err(ProofError::Results);
+        }
+    }
+    if !solvers.is_empty() {
+        return Err(ProofError::Results);
     }
     for errors in export.error_details {
         if errors.has_errors || !seen.remove(&errors.harness_id) {
