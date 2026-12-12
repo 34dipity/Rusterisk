@@ -8,12 +8,13 @@ status: proposed
 ## Context
 
 The [two-slot proofs](separate-finite-capacity-tests-from-symbolic-settings-proofs.md) omit most of the production storage.
-The current reference traces use the first two slots.
+The original reference traces use the first two slots.
 The server reserves 65 slots for the current settings and generations that calls still use.
 
 ## Decision
 
 Compile the same slot array for Kani and the server.
+Check lookup and publication with one occupied slot at any index and any nonzero generation.
 Keep short [loop bounds](https://model-checking.github.io/kani/tutorial-loop-unwinding.html) for traces that stop at the first or second slot.
 Require every unwinding assertion to pass.
 Keep direct tests of every retired slot and the saturated table.
