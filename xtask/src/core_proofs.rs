@@ -727,30 +727,31 @@ fn cover_condition(value: &syn::Macro) -> Option<syn::Expr> {
     use syn::parse::Parser;
 
     let arguments = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
-    let mut condition = arguments
-        .parse2(value.tokens.clone())
-        .ok()?
-        .into_iter()
-        .next()?;
+    let arguments = arguments.parse2(value.tokens.clone()).ok()?;
+    Some(ungrouped(arguments.first()?).clone())
+}
+
+fn ungrouped(mut condition: &syn::Expr) -> &syn::Expr {
     loop {
-        condition = match condition {
-            syn::Expr::Paren(inner) => *inner.expr,
-            syn::Expr::Group(inner) => *inner.expr,
-            other => break Some(other),
-        };
+        if let syn::Expr::Paren(inner) = condition {
+            condition = &inner.expr;
+        } else if let syn::Expr::Group(inner) = condition {
+            condition = &inner.expr;
+        } else {
+            return condition;
+        }
     }
 }
 
 fn boolean_literal(condition: &syn::Expr) -> bool {
-    match condition {
-        syn::Expr::Lit(value) => matches!(value.lit, syn::Lit::Bool(_)),
-        syn::Expr::Paren(inner) => boolean_literal(&inner.expr),
-        syn::Expr::Group(inner) => boolean_literal(&inner.expr),
-        syn::Expr::Unary(inner) if matches!(inner.op, syn::UnOp::Not(_)) => {
-            boolean_literal(&inner.expr)
+    let mut value = ungrouped(condition);
+    while let syn::Expr::Unary(inner) = value {
+        if !matches!(inner.op, syn::UnOp::Not(_)) {
+            return false;
         }
-        _ => false,
+        value = ungrouped(&inner.expr);
     }
+    matches!(value, syn::Expr::Lit(literal) if matches!(literal.lit, syn::Lit::Bool(_)))
 }
 
 fn forbidden_proof_ident(ident: &syn::Ident) -> bool {
