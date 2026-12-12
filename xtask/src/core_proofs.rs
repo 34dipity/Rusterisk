@@ -719,8 +719,38 @@ fn kani_attribute(attribute: &syn::Attribute, name: &str) -> bool {
 #[derive(Default)]
 struct HarnessBody {
     assertions: usize,
-    covers: usize,
+    covers: Vec<syn::Expr>,
     forbidden: bool,
+}
+
+fn cover_condition(value: &syn::Macro) -> Option<syn::Expr> {
+    use syn::parse::Parser;
+
+    let arguments = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
+    let mut condition = arguments
+        .parse2(value.tokens.clone())
+        .ok()?
+        .into_iter()
+        .next()?;
+    loop {
+        condition = match condition {
+            syn::Expr::Paren(inner) => *inner.expr,
+            syn::Expr::Group(inner) => *inner.expr,
+            other => break Some(other),
+        };
+    }
+}
+
+fn boolean_literal(condition: &syn::Expr) -> bool {
+    match condition {
+        syn::Expr::Lit(value) => matches!(value.lit, syn::Lit::Bool(_)),
+        syn::Expr::Paren(inner) => boolean_literal(&inner.expr),
+        syn::Expr::Group(inner) => boolean_literal(&inner.expr),
+        syn::Expr::Unary(inner) if matches!(inner.op, syn::UnOp::Not(_)) => {
+            boolean_literal(&inner.expr)
+        }
+        _ => false,
+    }
 }
 
 fn forbidden_proof_ident(ident: &syn::Ident) -> bool {
@@ -765,7 +795,14 @@ impl<'ast> syn::visit::Visit<'ast> for HarnessBody {
             && value.path.segments[0].ident == "kani"
             && value.path.segments[1].ident == "cover"
         {
-            self.covers += 1;
+            match cover_condition(value) {
+                Some(condition)
+                    if !boolean_literal(&condition) && !self.covers.contains(&condition) =>
+                {
+                    self.covers.push(condition);
+                }
+                _ => self.forbidden = true,
+            }
         }
         self.forbidden |= forbidden_proof_tokens(value.tokens.clone());
         syn::visit::visit_macro(self, value);
@@ -850,8 +887,8 @@ fn validate_item(
         body.visit_block(&function.block);
         if !bounded
             || body.assertions == 0
-            || body.covers == 0
-            || Some(body.covers) != cover_count(&name)
+            || body.covers.is_empty()
+            || Some(body.covers.len()) != cover_count(&name)
             || !names.insert(name)
         {
             return Err(ProofError::Harnesses);

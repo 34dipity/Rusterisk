@@ -671,6 +671,43 @@ fn conditional_attributes_cannot_substitute_a_different_proof() {
 }
 
 #[test]
+fn a_repeated_condition_cannot_replace_the_other_branch_of_a_claim() {
+    let source = include_str!("../../crates/core/src/proofs.rs");
+    let goal = "kani::cover!(!answered);";
+    assert!(source.contains(goal));
+    for duplicate in [
+        "kani::cover!(answered);",
+        "kani::cover!((answered));",
+        "kani::cover!(answered, \"different description\");",
+    ] {
+        let changed = source.replacen(goal, duplicate, 1);
+        assert!(
+            matches!(validate_harnesses(&changed), Err(ProofError::Harnesses)),
+            "{duplicate}"
+        );
+    }
+}
+
+#[test]
+fn a_boolean_literal_is_not_a_reachability_condition() {
+    let source = include_str!("../../crates/core/src/proofs.rs");
+    let goal = "kani::cover!(!answered);";
+    assert!(source.contains(goal));
+    for literal in [
+        "true",
+        "(false)",
+        "!false",
+        "((true)), \"always available\"",
+    ] {
+        let changed = source.replacen(goal, &format!("kani::cover!({literal});"), 1);
+        assert!(
+            matches!(validate_harnesses(&changed), Err(ProofError::Harnesses)),
+            "{literal}"
+        );
+    }
+}
+
+#[test]
 fn dropping_one_terminal_cover_fails_before_the_verifier_starts() {
     let source = include_str!("../../crates/core/src/proofs.rs");
     let reduced = source.replacen("kani::cover!(transition_mode);", "", 1);

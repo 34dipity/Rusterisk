@@ -29,14 +29,16 @@ fn checked_bound(selected: &str, selected_bound: u16) -> Result<(), ProofError> 
         } else {
             12
         };
-        let covers = "kani::cover!(true);".repeat(count);
+        let covers = (0..count)
+            .map(|index| format!("kani::cover!(probe == {index});"))
+            .collect::<String>();
         let path = name.strip_prefix("proofs::").ok_or(ProofError::Harnesses)?;
         let (file, function) = match path.split_once("::") {
             Some((module, function)) => (children.entry(module).or_default(), function),
             None => (&mut root, path),
         };
         file.push_str(&format!(
-            "#[kani::proof]\n#[kani::unwind({unwind})]\nfn {function}() {{ assert!(true); {covers} }}\n"
+            "#[kani::proof]\n#[kani::unwind({unwind})]\nfn {function}() {{ let probe: u8 = kani::any(); assert!(probe.saturating_add(1) >= probe); {covers} }}\n"
         ));
     }
     for name in children.keys() {
