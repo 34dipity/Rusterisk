@@ -1,14 +1,14 @@
-use super::{credentials, error, id, response};
+use super::{credentials, error, id};
 use crate::{
     ControlError, Controller, StoredRecordingOperation as Operation, StoredRecordingResponse,
 };
 use axum::{
     body::Body,
     extract::{Path, RawQuery, State},
-    http::{header, HeaderMap},
-    response::Response,
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
     routing::get,
-    Router,
+    Json, Router,
 };
 use rusterisk_api::{history::DEFAULT_LIMIT, ManagementOperation};
 use serde::Deserialize;
@@ -110,7 +110,9 @@ async fn run(
 
 fn reply(value: StoredRecordingResponse) -> Result<Response, ControlError> {
     let mut reply = match value {
-        StoredRecordingResponse::Json(outcome) => response(outcome),
+        StoredRecordingResponse::History(page) => Ok(Json(page).into_response()),
+        StoredRecordingResponse::Storage(report) => Ok(Json(report).into_response()),
+        StoredRecordingResponse::Released => Ok(StatusCode::NO_CONTENT.into_response()),
         StoredRecordingResponse::File(file) => {
             let mut builder = Response::builder()
                 .header(header::CONTENT_TYPE, "audio/wav")

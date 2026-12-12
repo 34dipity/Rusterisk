@@ -7,7 +7,6 @@ use rusterisk_core::{
     DtmfToken, MediaState, MediaTaskError, MediaTaskToken, MediaTasks, PeerMediaDirection,
     RecordingControl, Wake,
 };
-use serde_json::Value;
 use std::collections::BTreeMap;
 mod attended;
 #[cfg(test)]
@@ -386,9 +385,6 @@ pub enum CallHistoryEvent {
 
 #[derive(Debug)]
 pub struct Outcome {
-    pub status: u16,
-    pub location: Option<String>,
-    pub body: Option<Value>,
     pub effects: Vec<Effect>,
     pub history: Vec<CallHistoryEvent>,
     pub(crate) handoffs: Vec<(CallKey, CallKey)>,
@@ -397,23 +393,10 @@ pub struct Outcome {
 impl Outcome {
     pub(crate) fn empty() -> Self {
         Self {
-            status: 204,
-            location: None,
-            body: None,
             effects: Vec::new(),
             history: Vec::new(),
             handoffs: Vec::new(),
         }
-    }
-    pub(crate) fn json(value: impl serde::Serialize) -> Result<Self, ControlError> {
-        Ok(Self {
-            status: 200,
-            location: None,
-            body: Some(serde_json::to_value(value)?),
-            effects: Vec::new(),
-            history: Vec::new(),
-            handoffs: Vec::new(),
-        })
     }
     pub(crate) fn append(&mut self, mut other: Self) {
         self.effects.append(&mut other.effects);

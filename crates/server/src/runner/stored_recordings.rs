@@ -1,6 +1,6 @@
 use super::{Controller, Credentials, Request, Runner};
 use crate::storage::{RecordingFile, StoragePort, WorkerError};
-use crate::{ControlError, Outcome};
+use crate::ControlError;
 use rusterisk_api::ChannelId;
 use rusterisk_storage::StorageError;
 use tokio::sync::oneshot;
@@ -19,7 +19,9 @@ pub(crate) enum Operation {
 }
 
 pub(crate) enum Response {
-    Json(Outcome),
+    History(rusterisk_api::history::CallHistoryPage),
+    Storage(rusterisk_api::diagnosis::StorageObservation),
+    Released,
     File(RecordingFile),
 }
 
@@ -62,25 +64,28 @@ pub(crate) fn failure(error: WorkerError) -> ControlError {
 }
 
 async fn execute(storage: StoragePort, operation: Operation) -> Result<Response, ControlError> {
-    let outcome = match operation {
-        Operation::Archive(name) => {
-            return storage
-                .archive_file(name)
-                .await
-                .map(Response::File)
-                .map_err(failure)
-        }
-        Operation::History { limit, cursor } => {
-            Outcome::json(storage.history_page(limit, cursor).await.map_err(failure)?)?
-        }
-        Operation::Storage => Outcome::json(storage.storage_observation().await.map_err(failure)?)?,
+    match operation {
+        Operation::Archive(name) => storage
+            .archive_file(name)
+            .await
+            .map(Response::File)
+            .map_err(failure),
+        Operation::History { limit, cursor } => storage
+            .history_page(limit, cursor)
+            .await
+            .map(Response::History)
+            .map_err(failure),
+        Operation::Storage => storage
+            .storage_observation()
+            .await
+            .map(Response::Storage)
+            .map_err(failure),
         Operation::Release { name, generation } => {
             let tag = generation.ok_or(ControlError::PreconditionRequired)?;
             storage.release_archive(name, tag).await.map_err(failure)?;
-            Outcome::empty()
+            Ok(Response::Released)
         }
-    };
-    Ok(Response::Json(outcome))
+    }
 }
 
 async fn reply_query<F: std::future::Future<Output = Result<Response, ControlError>>>(

@@ -120,14 +120,16 @@ async fn read(
                 .stored_recording(auth, origin, crate::StoredRecordingOperation::Storage)
                 .await
             {
-                Ok(crate::StoredRecordingResponse::Json(outcome)) => {
-                    report["storage"] = outcome
-                        .body
-                        .ok_or(ControlError::Encoding("Missing storage observation".into()))?
+                Ok(crate::StoredRecordingResponse::Storage(storage)) => {
+                    report["storage"] = serde_json::to_value(storage)?;
                 }
                 Err(ControlError::Unsupported) => {}
                 Err(error) => return Err(error),
-                Ok(_) => return Err(ControlError::Encoding("Invalid storage observation".into())),
+                Ok(
+                    crate::StoredRecordingResponse::History(_)
+                    | crate::StoredRecordingResponse::Released
+                    | crate::StoredRecordingResponse::File(_),
+                ) => return Err(ControlError::Encoding("Invalid storage observation".into())),
             }
             Ok(report)
         } else {

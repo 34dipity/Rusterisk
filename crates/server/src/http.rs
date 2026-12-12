@@ -1,4 +1,4 @@
-use crate::{ControlError, Controller, Credentials, Outcome};
+use crate::{ControlError, Controller, Credentials};
 use axum::{
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
@@ -103,23 +103,4 @@ pub(crate) fn parameters(uri: &Uri) -> Result<BTreeMap<String, String>, ControlE
 
 fn id(value: &str) -> Result<ChannelId, ControlError> {
     Ok(ChannelId::try_from(value.to_owned())?)
-}
-fn response(outcome: Outcome) -> Result<Response, ControlError> {
-    let status = StatusCode::from_u16(outcome.status)
-        .map_err(|error| ControlError::Encoding(error.to_string()))?;
-    let mut response = match outcome.body {
-        Some(body) => (status, Json(body)).into_response(),
-        None => status.into_response(),
-    };
-    if let Some(location) = outcome.location {
-        response.headers_mut().insert(
-            axum::http::header::LOCATION,
-            location
-                .parse()
-                .map_err(|error: axum::http::header::InvalidHeaderValue| {
-                    ControlError::Encoding(error.to_string())
-                })?,
-        );
-    }
-    Ok(response)
 }
