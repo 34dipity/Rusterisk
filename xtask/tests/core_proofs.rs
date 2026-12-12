@@ -449,6 +449,31 @@ fn unreached_goals_identify_the_harness_check_and_source_line() -> Result<(), Pr
 }
 
 #[test]
+fn implicit_checks_cannot_replace_a_harness_condition() -> Result<(), ProofError> {
+    let mut report = complete();
+    validate_results(&serde_json::to_vec(&report).map_err(ProofError::Json)?)?;
+    for description in [
+        "attempt to add with overflow",
+        "index out of bounds",
+        "assertion failed:  ",
+        "assertion failed: (!false)",
+        "assertion failed: true",
+        "assertion failed: 42",
+    ] {
+        report["verification_results"]["results"][0]["checks"][0]["description"] =
+            description.into();
+        assert!(
+            validate_results(&serde_json::to_vec(&report).map_err(ProofError::Json)?).is_err(),
+            "{description}"
+        );
+    }
+    report["verification_results"]["results"][0]["checks"][0]["description"] =
+        serde_json::Value::Null;
+    assert!(validate_results(&serde_json::to_vec(&report).map_err(ProofError::Json)?).is_err());
+    Ok(())
+}
+
+#[test]
 fn cover_success_never_substitutes_for_a_safety_check() -> Result<(), ProofError> {
     let mut report = complete();
     let checks = report
