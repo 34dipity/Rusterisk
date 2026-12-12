@@ -212,6 +212,11 @@ fn native_proofs_protect_every_retained_settings_slot_across_publication() -> Re
 }
 
 #[test]
+fn native_proofs_keep_unpublished_settings_private() -> Result<(), ProofError> {
+    requires(&["proofs::settings::unpublished_settings_never_replace_the_current_generation"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     requires(&WAKE_HARNESSES)
 }

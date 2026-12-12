@@ -67,6 +67,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     ("proofs::a_call_generation_releases_its_slot_once", 1),
     ("proofs::stale_media_notices_preserve_the_reused_slot", 1),
     (
+        "proofs::settings::unpublished_settings_never_replace_the_current_generation",
+        4,
+    ),
+    (
         "proofs::settings::a_retained_generation_survives_publication_from_any_settings_slot",
         4,
     ),

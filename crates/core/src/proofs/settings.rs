@@ -91,3 +91,42 @@ fn a_retained_generation_survives_publication_from_any_settings_slot() {
     kani::cover!(index == 64 && slot.index() == 0);
     kani::cover!(next == NonZeroU64::MAX);
 }
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn unpublished_settings_never_replace_the_current_generation() {
+    let index = usize::from(kani::any::<u8>()) % SettingsLifetimes::CAPACITY;
+    let owner: u128 = kani::any();
+    let revision = sequence();
+    let current = SettingsGeneration::proof_key(owner, revision, index);
+    let mut settings = SettingsLifetimes::lookup_state(current);
+    let result = settings.retain_unpublished();
+    assert!(settings.current() == current);
+    assert!(settings.slot(current).map(|slot| slot.index()) == Ok(index));
+    let Some(next) = revision.checked_add(1) else {
+        assert!(matches!(result, Err(SettingsError::Capacity)));
+        assert!(settings.prepare() == Err(SettingsError::Capacity));
+        kani::cover!(index == 0);
+        return;
+    };
+    let Ok((reference, slot)) = result else {
+        assert!(false, "an empty slot must accept an unpublished generation");
+        return;
+    };
+    let private = reference.generation();
+    assert!(slot.index() != index);
+    assert!(private == SettingsGeneration::proof_key(owner, next, slot.index()));
+    assert!(settings.slot(private) == Ok(slot));
+    assert!(settings.release(reference) == Ok(Some(slot)));
+    assert!(settings.slot(private) == Err(SettingsError::UnknownGeneration));
+    assert!(settings.current() == current);
+    assert!(settings.slot(current).map(|slot| slot.index()) == Ok(index));
+    let prepared = settings.prepare();
+    match &prepared {
+        Ok(candidate) => assert!(candidate.follows(private) && next < NonZeroU64::MAX),
+        Err(error) => assert!(*error == SettingsError::Capacity && next == NonZeroU64::MAX),
+    }
+    kani::cover!(index == 0 && slot.index() == 1);
+    kani::cover!(index == 64 && prepared.is_ok());
+    kani::cover!(next == NonZeroU64::MAX && prepared.is_err());
+}
