@@ -93,6 +93,15 @@ fn openapi_describes_authenticated_call_operations_and_ndjson_items() {
         serde_json::json!({"type":"http","scheme":"basic"})
     );
     let paths = &doc["paths"];
+    let mut names = std::collections::BTreeSet::new();
+    for operation in rusterisk_api::calls::CallOperation::ALL {
+        let method = operation.method().upper().to_ascii_lowercase();
+        assert_eq!(
+            paths[operation.path()][method]["operationId"],
+            operation.id()
+        );
+        assert!(names.insert(operation.id()));
+    }
     let items = &paths["/events"]["get"]["responses"]["200"]["content"]["application/x-ndjson"];
     assert_eq!(
         items["itemSchema"]["$ref"],

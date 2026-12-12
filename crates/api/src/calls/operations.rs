@@ -40,8 +40,8 @@ impl CallOperation {
         }
     }
 
-    fn describe(self, generator: &mut schemars::SchemaGenerator) -> Value {
-        let (name, summary) = match self {
+    const fn description(self) -> (&'static str, &'static str) {
+        match self {
             Self::Events => (
                 "callEvents",
                 "Read the current calls and subsequent changes",
@@ -60,7 +60,15 @@ impl CallOperation {
                 "chooseDestination",
                 "Choose a local destination before the fallback deadline",
             ),
-        };
+        }
+    }
+
+    pub const fn id(self) -> &'static str {
+        self.description().0
+    }
+
+    fn describe(self, generator: &mut schemars::SchemaGenerator) -> Value {
+        let (name, summary) = self.description();
         let mut operation = json!({
             "operationId": name, "summary": summary,
             "responses": {
