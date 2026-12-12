@@ -83,6 +83,14 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         6,
     ),
     ("proofs::digit_sequences_change_only_at_their_wake", 3),
+    (
+        "proofs::digits::admission_requires_every_key_in_a_full_command",
+        5,
+    ),
+    (
+        "proofs::digits::every_key_position_obeys_the_send_deadline_and_final_pause",
+        6,
+    ),
     ("proofs::media_release_follows_every_teardown_step", 2),
     ("proofs::a_call_generation_releases_its_slot_once", 1),
     (
@@ -129,14 +137,6 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     (
         "proofs::progress::accepted_answered_and_connected_are_independent_until_completion",
         5,
-    ),
-    (
-        "proofs::digits::admission_requires_every_key_in_a_full_command",
-        5,
-    ),
-    (
-        "proofs::digits::every_key_position_obeys_the_send_deadline_and_final_pause",
-        6,
     ),
     ("proofs::digits::clock_overflow_never_consumes_a_tone", 4),
     (
@@ -243,7 +243,7 @@ impl ProofSuite {
     pub const ALL: [Self; 2] = [Self::Ownership, Self::Phone];
 
     pub const fn harnesses(self) -> &'static [&'static str] {
-        let (ownership, phone) = HARNESSES.split_at(31);
+        let (ownership, phone) = HARNESSES.split_at(33);
         match self {
             Self::Ownership => ownership,
             Self::Phone => phone,

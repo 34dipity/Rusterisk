@@ -13,7 +13,7 @@ The native report exceeded the 8 MiB limit by 185,703 bytes.
 ## Decision
 
 Keep the original 25 ownership checks together.
-Include settings lifetimes, media acknowledgements, and duplicate release notices in the same run.
+Include settings lifetimes, media acknowledgements, duplicate release notices, and [key sequences](check-every-key-in-a-phone-command.md) in the same run.
 Run the [phone checks](prove-phone-transitions-from-valid-states.md) on the same source snapshot and image.
 Give each run 450 seconds, separate writable output, and the existing memory and file limits.
 Require the exact harnesses, assertions, solver, and reachable cover goals for each run.

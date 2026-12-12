@@ -23,6 +23,18 @@ fn settings_lifetimes_run_with_the_ownership_proofs() {
 }
 
 #[test]
+fn full_phone_commands_run_with_their_original_schedule_check() {
+    let ownership = super::ProofSuite::Ownership.harnesses();
+    for name in [
+        "proofs::digit_sequences_change_only_at_their_wake",
+        "proofs::digits::admission_requires_every_key_in_a_full_command",
+        "proofs::digits::every_key_position_obeys_the_send_deadline_and_final_pause",
+    ] {
+        assert!(ownership.contains(&name), "{name}");
+    }
+}
+
+#[test]
 fn media_acknowledgement_and_duplicate_notices_run_with_ownership() {
     let ownership = super::ProofSuite::Ownership.harnesses();
     for name in [
