@@ -16,7 +16,11 @@ impl CallEvents {
                 return Ok(Some(event));
             }
             let Some(chunk) = self.response.chunk().await? else {
-                return Ok(None);
+                return if self.buffer.is_empty() {
+                    Ok(None)
+                } else {
+                    Err(Error::Invalid("incomplete event line"))
+                };
             };
             if chunk.len() > super::MAX_RESPONSE - self.buffer.len() {
                 return Err(Error::Capacity);
@@ -94,5 +98,27 @@ impl Client {
 
     pub async fn end_call(&self, id: &CallId) -> Result<(), Error> {
         Self::decode_response(self.call_request(CallOperation::End, id)?.send().await?).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_truncated_line_is_never_a_clean_end_of_stream() -> Result<(), Error> {
+        let mut events = CallEvents {
+            response: axum::http::Response::new(
+                "{\"event\":\"snapshot\",\"calls\":[]}\r\n{\"event\":",
+            )
+            .into(),
+            buffer: Vec::new(),
+        };
+        assert_eq!(
+            events.next().await?,
+            Some(CallEvent::Snapshot { calls: Vec::new() })
+        );
+        assert!(matches!(events.next().await, Err(Error::Invalid(_))));
+        Ok(())
     }
 }
