@@ -4,7 +4,7 @@ use axum::{
     extract::{DefaultBodyLimit, Path, State},
     http::{header, HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
-    routing::{get, put},
+    routing::{get, post, put},
     Json, Router,
 };
 use rusterisk_api::calls::{CallOperation, CallRequest, ChooseDestination};
@@ -20,6 +20,7 @@ pub(super) fn router(controller: Controller) -> Router {
             CallOperation::Get.path(),
             get(get_call).put(originate).delete(end_call),
         )
+        .route(CallOperation::Media.path(), post(call_media))
         .route(CallOperation::Choose.path(), put(choose_destination))
         .route(
             CallOperation::Events.path(),
@@ -54,6 +55,26 @@ async fn originate(
         CallCommand::Originate(request),
     )
     .await
+}
+
+async fn call_media(
+    State(controller): State<Controller>,
+    Path(id): Path<String>,
+    uri: Uri,
+    headers: HeaderMap,
+    Json(request): Json<rusterisk_api::calls::MediaRequest>,
+) -> Response {
+    let result = async {
+        let credentials = login(&headers, &uri)?;
+        controller
+            .call_media(credentials, id.try_into()?, request)
+            .await
+    }
+    .await;
+    match result {
+        Ok(()) => StatusCode::ACCEPTED.into_response(),
+        Err(error) => super::error(error),
+    }
 }
 
 async fn end_call(

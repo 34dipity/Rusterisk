@@ -88,6 +88,47 @@ async fn app_events_require_header_credentials_and_start_with_a_line_of_current_
 }
 
 #[tokio::test]
+async fn call_routing_does_not_authorize_media_and_the_phone_must_answer_first() -> io::Result<()> {
+    for (settings, status) in [
+        ("", StatusCode::FORBIDDEN),
+        ("media = true", StatusCode::CONFLICT),
+    ] {
+        let text = SETTINGS.replace(
+            "[applications.desk]",
+            &format!("[applications.desk]\n{settings}"),
+        );
+        let config = Config::from_toml(&text).map_err(io::Error::other)?;
+        let (controller, runner, mut effects) = Controller::new(config, 8);
+        let app = router(controller.clone());
+        let running = tokio::spawn(runner.run());
+        let response = request(&app, "PUT", "/calls/order-1", "desk:desk-pass", DIAL).await?;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(matches!(
+            effects.try_recv(),
+            Ok(rusterisk_server::Effect::Start { .. })
+        ));
+        for body in [
+            r#"{"operation":"send_digits","side":"destination","digits":"1"}"#,
+            r#"{"operation":"play","side":"source","sound":"hello"}"#,
+            r#"{"operation":"record","name":"visit"}"#,
+        ] {
+            let result =
+                request(&app, "POST", "/calls/order-1/media", "desk:desk-pass", body).await?;
+            assert_eq!(result.status(), status);
+        }
+        assert!(effects.try_recv().is_err());
+        controller.shutdown();
+        Wait::Shutdown
+            .bounded(running)
+            .await
+            .map_err(io::Error::other)?
+            .map_err(io::Error::other)?
+            .map_err(io::Error::other)?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn replacing_an_app_password_closes_its_stream_before_another_call() -> io::Result<()> {
     use futures_util::FutureExt;
     let config = |password| -> io::Result<Config> {

@@ -103,6 +103,12 @@ impl Credentials {
 }
 
 enum Request {
+    AppMedia {
+        credentials: Credentials,
+        id: rusterisk_api::calls::CallId,
+        request: rusterisk_api::calls::MediaRequest,
+        reply: oneshot::Sender<Result<Outcome, ControlError>>,
+    },
     PrepareCall {
         credentials: Credentials,
         id: rusterisk_api::calls::CallId,
@@ -720,6 +726,20 @@ impl Runner {
                     .is_err()
                 {
                     tracing::debug!("Call requester disconnected");
+                }
+            }
+            Request::AppMedia {
+                credentials,
+                id,
+                request,
+                reply,
+            } => {
+                if !reply.is_closed()
+                    && reply
+                        .send(self.app_media(&credentials, id, request))
+                        .is_err()
+                {
+                    tracing::debug!("Media requester disconnected");
                 }
             }
             Request::AppCall {

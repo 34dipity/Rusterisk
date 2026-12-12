@@ -1,9 +1,55 @@
-use super::Runner;
+use super::{Controller, Credentials, Request, Runner};
 use crate::CallKey;
+use crate::{ControlError, Outcome};
 use rusterisk_api::calls::{CallEvent, CallSide};
+use rusterisk_api::calls::{CallId, MediaRequest};
 use rusterisk_core::DtmfDigit;
+use tokio::sync::oneshot;
+
+impl Controller {
+    pub(crate) async fn call_media(
+        &self,
+        credentials: Credentials,
+        id: CallId,
+        request: MediaRequest,
+    ) -> Result<(), ControlError> {
+        let (reply, receiver) = oneshot::channel();
+        self.requests
+            .try_send(Request::AppMedia {
+                credentials,
+                id,
+                request,
+                reply,
+            })
+            .map_err(ControlError::queue)?;
+        self.receive(receiver).await.map(|_| ())
+    }
+}
 
 impl Runner {
+    pub(in crate::runner) fn app_media(
+        &mut self,
+        credentials: &Credentials,
+        id: CallId,
+        _request: MediaRequest,
+    ) -> Result<Outcome, ControlError> {
+        if !self.authorize_app(credentials)?.media {
+            return Err(ControlError::Forbidden);
+        }
+        let call = self
+            .apps
+            .active
+            .get(&(credentials.username.clone(), id))
+            .ok_or(ControlError::NotFound("Call not found"))?;
+        if !self.media_permitted(&credentials.username, &call.root) {
+            return Err(ControlError::Forbidden);
+        }
+        if self.control.talking_bridge(&call.root).is_none() {
+            return Err(ControlError::Conflict("Call has no answering phone"));
+        }
+        Err(ControlError::Unsupported)
+    }
+
     fn media_permitted(&self, app: &str, root: &CallKey) -> bool {
         self.config
             .phone_routes()
