@@ -130,6 +130,29 @@ async fn send_digits_uses_only_the_selected_phone_and_negotiated_events() -> io:
 }
 
 #[tokio::test]
+async fn abandoning_a_pending_recording_cancels_only_its_audio_task() -> io::Result<()> {
+    exercise(|mut session|async move{
+        let (owner,token)={
+            let pending=media(&session.app,r#"{"operation":"record","name":"abandoned"}"#);
+            tokio::pin!(pending);
+            let effect=tokio::select!{
+                result=&mut pending=>return Err(io::Error::other(format!("Unexpected early reply {result:?}"))),
+                effect=next(&mut session.effects)=>effect?,
+            };
+            let Effect::RecordMedia{owner,token,..}=effect else{return Err(io::Error::other("Missing recording"));};
+            let live=super::get(&session.app,"/calls/order-1",Some(LOGIN)).await?;
+            assert_eq!(live.status(),StatusCode::OK);
+            (owner,token)
+        };
+        assert!(matches!(next(&mut session.effects).await?, Effect::EndRecording{owner:current,token:task,mode:rusterisk_server::media::RecordingEnd::Cancel} if current==owner&&task==token));
+        session.control.signal(Signal::RecordingFinished{owner,token,result:Ok(())}).await.map_err(io::Error::other)?;
+        let result=super::get(&session.app,"/calls/order-1",Some(LOGIN)).await?;
+        assert_eq!(super::snapshot(result).await?.state,rusterisk_api::calls::CallState::Answered);
+        Ok(())
+    }).await
+}
+
+#[tokio::test]
 async fn a_storage_refusal_never_reports_recording_success() -> io::Result<()> {
     exercise(|mut session| async move {
         let start = media(&session.app, r#"{"operation":"record","name":"existing"}"#);
