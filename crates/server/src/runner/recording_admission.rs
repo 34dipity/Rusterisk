@@ -75,10 +75,7 @@ impl Runner {
             Signal::AttendedTransferRequested { .. }
             | Signal::BlindTransferRequested { .. }
             | Signal::EarlyMediaPrepared { .. }
-            | Signal::MediaPlaybackStarted { .. }
             | Signal::MediaPlaybackFinished { .. }
-            | Signal::PlaybackStarted { .. }
-            | Signal::PlaybackFinished { .. }
             | Signal::DtmfReady { .. }
             | Signal::PeerDirection { .. }
             | Signal::EndpointContact { .. }

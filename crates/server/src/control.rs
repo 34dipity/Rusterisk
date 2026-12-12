@@ -345,21 +345,8 @@ pub enum Signal {
         token: MediaTaskToken,
         result: Result<(), ControlError>,
     },
-    MediaPlaybackStarted {
-        owner: MediaOwner,
-        token: MediaTaskToken,
-    },
     MediaPlaybackFinished {
         owner: MediaOwner,
-        token: MediaTaskToken,
-        completion: PlaybackCompletion,
-    },
-    PlaybackStarted {
-        key: CallKey,
-        token: MediaTaskToken,
-    },
-    PlaybackFinished {
-        key: CallKey,
         token: MediaTaskToken,
         completion: PlaybackCompletion,
     },
@@ -508,7 +495,7 @@ pub struct Control {
     channels: ChannelSlots,
     bridges: BTreeMap<ChannelId, BridgeEntry>,
     applications: BTreeMap<String, StasisApplication>,
-    playbacks: BTreeMap<ChannelId, playback::PlaybackEntry>,
+    playbacks: BTreeMap<MediaTaskToken, playback::PlaybackEntry>,
     settings: SettingsGenerations<CallSettings>,
     pending_configuration: Option<reload::PreparedConfiguration>,
     recordings: BTreeMap<ChannelId, recording::RecordingEntry>,
@@ -749,12 +736,7 @@ impl Control {
                     )?;
                 }
                 TeardownStep::Participants => {
-                    self.end_channel_playbacks(
-                        &key,
-                        application.as_deref(),
-                        timestamp,
-                        &mut outcome,
-                    );
+                    self.end_channel_playbacks(&key);
                     outcome.append(self.end_paired_call(
                         &key,
                         entry.call.bridge(),
@@ -936,22 +918,9 @@ impl Control {
                 result,
             } => self.recording_admitted(&owner, token, result),
             Signal::RecordingFinished { owner, token, .. } => self.finish_recording(&owner, token),
-            Signal::MediaPlaybackStarted { owner, token } => {
-                self.playback_started(&owner, token, timestamp)
+            Signal::MediaPlaybackFinished { owner, token, .. } => {
+                self.finish_playback(&owner, token)
             }
-            Signal::MediaPlaybackFinished {
-                owner,
-                token,
-                completion,
-            } => self.finish_playback(&owner, token, completion, timestamp),
-            Signal::PlaybackStarted { key, token } => {
-                self.playback_started(&MediaOwner::Channel(key), token, timestamp)
-            }
-            Signal::PlaybackFinished {
-                key,
-                token,
-                completion,
-            } => self.finish_playback(&MediaOwner::Channel(key), token, completion, timestamp),
             Signal::DtmfReady { key, events } => {
                 if let Some(entry) = self.channels.by_key_mut(&key) {
                     if entry.dtmf.is_none() {

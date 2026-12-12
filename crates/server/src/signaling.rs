@@ -1232,7 +1232,6 @@ impl Signaling {
             Err(error) => return self.music_failed(owner, token, failure(error)).await,
         };
         let port = self.media.clone();
-        let controller = self.controller.clone();
         self.playbacks.spawn(async move {
             let result = async {
                 let cursor = admission.wait().await.map_err(failure)?;
@@ -1241,12 +1240,6 @@ impl Signaling {
                     .await
                     .map_err(failure)?;
                 port.attach_playback(token, source).await.map_err(failure)?;
-                controller
-                    .signal(Signal::MediaPlaybackStarted {
-                        owner: owner.clone(),
-                        token,
-                    })
-                    .await?;
                 completed.await.map_err(failure)?.map_err(failure)
             }
             .await;
@@ -1278,7 +1271,6 @@ impl Signaling {
             Some(storage) if self.playbacks.len() < 64 && available => {
                 let storage = storage.clone();
                 let port = self.media.clone();
-                let controller = self.controller.clone();
                 let queued = port.queue_playback(
                     match &owner {
                         MediaOwner::Channel(key) => AudioTarget::Channel(key.clone()),
@@ -1314,7 +1306,6 @@ impl Signaling {
                                 .attach_playback(token, source)
                                 .await
                                 .map_err(failure)?;
-                            controller.signal(Signal::MediaPlaybackStarted { owner: owner.clone(), token }).await?;
                             completed.await.map_err(failure)?.map_err(failure)
                         }
                         .await;
