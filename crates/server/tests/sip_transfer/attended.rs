@@ -95,6 +95,7 @@ enum Exercise {
     Consultation,
     Transfer,
     RetireSource,
+    BusyAfterHandoff(&'static str),
     PeerEnded(Survivor),
 }
 
@@ -292,9 +293,10 @@ async fn exercise(
                     .retire_source(&first.signal, target, first.contact()?)
                     .await
             }
-            Exercise::Consultation | Exercise::Transfer | Exercise::PeerEnded(_) => {
-                source.settled(&first.signal, target).await
-            }
+            Exercise::Consultation
+            | Exercise::Transfer
+            | Exercise::BusyAfterHandoff(_)
+            | Exercise::PeerEnded(_) => source.settled(&first.signal, target).await,
         };
         result.map_err(|error| failure(format!("attended source termination: {error}")))
     };
@@ -319,7 +321,18 @@ async fn exercise(
             consultation.observed()
         )));
     }
-    if matches!(operation, Exercise::RetireSource) {
+    if let Exercise::BusyAfterHandoff(number) = operation {
+        let call_id =
+            super::failed_transfer::request_transfer(&bob, target, &initial.callee, number).await?;
+        tokio::try_join!(
+            super::test_line::decline(&first, "phone"),
+            super::failed_transfer::observe_failure(&bob, target, &call_id, "486 Busy Here")
+        )?;
+    }
+    if matches!(
+        operation,
+        Exercise::RetireSource | Exercise::BusyAfterHandoff(_)
+    ) {
         bob_voice.sample = -5000;
         charlie_voice.sample = 10000;
         exchange(&mut bob_voice, &mut charlie_voice, (10000, -5000))
@@ -338,7 +351,9 @@ async fn exercise(
     println!("Observed attended transfer event={:?}", source.event()?);
     match operation {
         Exercise::Consultation | Exercise::Transfer => Ok(()),
-        Exercise::RetireSource | Exercise::PeerEnded(Survivor::Bob) => {
+        Exercise::RetireSource
+        | Exercise::BusyAfterHandoff(_)
+        | Exercise::PeerEnded(Survivor::Bob) => {
             survivor_shutdown::end(
                 &bob,
                 &initial.callee,
@@ -418,6 +433,14 @@ destination = "100"
     } else {
         super::transfer_peer::phones(&bob, &charlie)?
     };
+    if let Exercise::BusyAfterHandoff(_) = operation {
+        let desk = config
+            .aors
+            .iter_mut()
+            .find(|aor| aor.name == "phone")
+            .ok_or(ControlError::Invalid("Missing transfer destination"))?;
+        desk.contact = Some(format!("sip:phone@{}", first.contact()?));
+    }
     if matches!(layout, CallListeners::Separate) {
         let mut transport = config
             .transports
@@ -488,7 +511,12 @@ destination = "100"
         matches!(layout, CallListeners::Tracked).then(|| controller.clone()),
     ));
     let mut result = finish(worker).await;
-    if result.is_ok() && matches!(operation, Exercise::RetireSource | Exercise::PeerEnded(_)) {
+    if result.is_ok()
+        && matches!(
+            operation,
+            Exercise::RetireSource | Exercise::BusyAfterHandoff(_) | Exercise::PeerEnded(_)
+        )
+    {
         let idle = Wait::Ready
             .bounded(controller.wait_until_idle())
             .await
@@ -526,6 +554,12 @@ destination = "100"
         }
     }
     result
+}
+
+#[tokio::test]
+async fn a_busy_transfer_after_consultation_keeps_the_same_call_and_audio(
+) -> Result<(), ControlError> {
+    native_on(Exercise::BusyAfterHandoff("101"), CallListeners::Tracked).await
 }
 
 #[tokio::test]
