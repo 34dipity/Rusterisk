@@ -134,8 +134,13 @@ mod tests {
         };
         let mut recordings = Recordings::new();
         let mut tasks = MediaTasks::new(1);
-        for (name, muted, prefix) in [("quiet", false, 0), ("muted", true, 0), ("split", false, 3)]
-        {
+        for (name, muted, prefix, pause_at) in [
+            ("quiet", false, 0, None),
+            ("muted", true, 0, None),
+            ("split", false, 3, None),
+            ("paused", false, 0, Some(5)),
+            ("midway", false, 0, Some(25)),
+        ] {
             let token = tasks
                 .reserve(MediaTaskKind::Recording)
                 .map_err(|_| MediaError::Capacity)?;
@@ -159,6 +164,9 @@ mod tests {
                 recordings.control(token, RecordingControl::Mute)?;
             }
             for index in 0..if muted { 60 } else { 56 } {
+                if pause_at == Some(index) {
+                    recordings.control(token, RecordingControl::Pause)?;
+                }
                 let sample = if muted || index < 5 { 128 } else { 127 };
                 let samples = [sample; 160];
                 if prefix != 0 {
@@ -181,7 +189,11 @@ mod tests {
             let mut reader =
                 WaveReader::open(&directory.path().join(format!("recordings/{name}.wav")))
                     .map_err(failure)?;
-            let expected = if muted { 60 } else { 15 };
+            let expected = if muted {
+                60
+            } else {
+                pause_at.unwrap_or(15).min(15)
+            };
             for index in 0..expected {
                 let sample = if muted {
                     0
@@ -508,12 +520,16 @@ enum Stage {
     Capturing,
 }
 
+const RECORDING_RATE: u32 = 8000;
+const SAMPLES_PER_MS: usize = (RECORDING_RATE / 1000) as usize;
+
 struct Capture {
     target: RecordingTarget,
     source: Source,
     requested: Instant,
     silence: RecordingSilence,
     silent_remainder: usize,
+    written_silence_samples: u64,
     completed: oneshot::Sender<Result<(), WorkerError>>,
 }
 
@@ -531,7 +547,9 @@ enum Source {
 
 impl Capture {
     fn after_limit(&self) -> Finalization {
-        Finalization::Trimmed(self.silence.trailing_milliseconds().saturating_sub(200))
+        let written = self.written_silence_samples / SAMPLES_PER_MS as u64;
+        let trailing = self.silence.trailing_milliseconds().min(written);
+        Finalization::Trimmed(trailing.saturating_sub(200))
     }
 
     fn tick(&mut self, now: Instant) -> RecordingTick {
@@ -600,7 +618,7 @@ impl Capture {
                 ..
             } => {
                 let frame = frame
-                    .resample(8000)
+                    .resample(RECORDING_RATE)
                     .map_err(|error| WorkerError::Storage(error.into()))?;
                 let magnitude = frame
                     .samples()
@@ -626,9 +644,15 @@ impl Capture {
                 } else {
                     0
                 };
-                let samples_per_ms = frame.rate() as usize / 1000;
-                self.silent_remainder = samples % samples_per_ms;
-                let milliseconds = (samples / samples_per_ms) as u64;
+                if !silent {
+                    self.written_silence_samples = 0;
+                } else if matches!(gate, RecordingGate::Open | RecordingGate::Silent) {
+                    self.written_silence_samples = self
+                        .written_silence_samples
+                        .saturating_add(frame.samples().len() as u64);
+                }
+                self.silent_remainder = samples % SAMPLES_PER_MS;
+                let milliseconds = (samples / SAMPLES_PER_MS) as u64;
                 Ok(if self.silence.observe(milliseconds, silent, *gate) {
                     RecordingWrite::SilenceLimit
                 } else {
@@ -692,6 +716,7 @@ impl Recordings {
                 requested: Instant::now(),
                 silence: RecordingSilence::new(0),
                 silent_remainder: 0,
+                written_silence_samples: 0,
                 completed,
             },
         );
