@@ -111,6 +111,46 @@ fn target_failures_finish_once_and_restore_both_original_calls() -> Result<(), C
 }
 
 #[test]
+fn a_transfer_that_runs_out_of_slots_while_forwarding_restores_the_conversation(
+) -> Result<(), ControlError> {
+    let mut pair = Pair::with_routes(
+        3,
+        r#"
+busy = "600"
+[extensions.201]
+password = "first"
+[extensions.202]
+password = "second"
+[groups.600]
+members = ["201", "202"]
+"#,
+    )?;
+    let (token, target) = begin(&mut pair)?;
+    let failed = pair.control.signal_at(
+        Signal::Terminated {
+            key: target,
+            cause: 17,
+        },
+        "busy",
+        11,
+    )?;
+    assert_eq!(pair.control.call_slots().capacity_refusals, 1);
+    assert_eq!(
+        final_progress(&failed),
+        [(token, ReferProgress::Failed(ReferFailure::Unavailable))]
+    );
+    for phone in [&pair.source, &pair.survivor] {
+        assert_eq!(pair.control.channel(&phone.id)?.state, ChannelState::Up);
+    }
+    assert!(failed.effects.iter().any(|effect| matches!(
+        effect,
+        Effect::DialBridge { parent, peer: Some(peer), generation }
+            if parent == &pair.source && peer == &pair.survivor && *generation != pair.bridge
+    )));
+    Ok(())
+}
+
+#[test]
 fn target_deadlines_report_timeout_and_release_only_the_target() -> Result<(), ControlError> {
     let mut pair = Pair::new()?;
     let (token, target) = begin(&mut pair)?;

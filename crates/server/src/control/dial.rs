@@ -593,12 +593,14 @@ impl Control {
             }
             Destination::Trunk { .. } => None,
         };
-        if let Some(number) = next {
+        let failure = if let Some(number) = next {
             match self.ring_number(parent, Destination::Local(number), now, timestamp) {
-                Err(ControlError::Capacity) => return self.end_at(&parent.id, timestamp, 34, now),
+                Err(ControlError::Capacity) => DialFailure::Congestion,
                 result => return result,
             }
-        }
+        } else {
+            failure
+        };
         if let Some(reconnected) = self.recover_transfer(parent, failure, now, timestamp)? {
             return Ok(reconnected);
         }

@@ -28,7 +28,11 @@ pub(super) struct Pair {
 
 impl Pair {
     pub fn new() -> Result<Self, ControlError> {
-        let config = Config::from_toml(
+        Self::with_routes(8, "")
+    }
+
+    pub fn with_routes(capacity: usize, routes: &str) -> Result<Self, ControlError> {
+        let config = Config::from_toml(&format!(
             r#"
 sip = "127.0.0.1:5060"
 [extensions.101]
@@ -41,8 +45,9 @@ password = "bob-password"
 username = "charlie"
 password = "charlie-password"
 timeout = 5
+{routes}
 "#,
-        )
+        ))
         .map_err(failure)?;
         let mut engine = Engine::new(config.clone(), [7; 32]);
         let peer: SocketAddr = "127.0.0.1:5061".parse().map_err(failure)?;
@@ -108,7 +113,7 @@ timeout = 5
         else {
             return Err(ControlError::Invalid("Expected admitted caller"));
         };
-        let mut control = Control::with_configuration(8, &config);
+        let mut control = Control::with_configuration(capacity, &config);
         let id = ChannelId::try_from(id)?;
         control.incoming(
             IncomingCall {
