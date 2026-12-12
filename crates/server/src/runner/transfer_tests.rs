@@ -246,7 +246,6 @@ async fn shutdown_keeps_every_transfer_final_and_release_with_a_full_effect_chan
             | Effect::StartMusic { .. }
             | Effect::PrepareEarlyMedia { .. }
             | Effect::ControlPlayback { .. }
-            | Effect::Playback { .. }
             | Effect::Dtmf { .. }
             | Effect::PeerDirection { .. }
             | Effect::Answer { .. }

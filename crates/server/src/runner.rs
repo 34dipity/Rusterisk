@@ -519,7 +519,6 @@ impl Runner {
                     | Effect::StartMusic { .. }
                     | Effect::PrepareEarlyMedia { .. }
                     | Effect::ControlPlayback { .. }
-                    | Effect::Playback { .. }
                     | Effect::Dtmf { .. }
                     | Effect::Gate { .. }
                     | Effect::PeerDirection { .. }

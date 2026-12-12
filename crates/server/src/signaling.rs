@@ -171,7 +171,6 @@ fn effect_call(effect: &Effect) -> Option<&CallKey> {
         },
         Effect::StartMusic { key, .. }
         | Effect::PrepareEarlyMedia { key }
-        | Effect::Playback { key, .. }
         | Effect::Dtmf { key, .. }
         | Effect::Gate { key, .. }
         | Effect::PeerDirection { key, .. }
@@ -1055,13 +1054,6 @@ impl Signaling {
                     self.notify(Signal::Terminated { key, cause: 21 }).await?;
                 }
             }
-            Effect::Playback { key, token, media } => {
-                let media = rusterisk_api::SoundId::try_from(media)
-                    .map(PlaybackMedia::Sound)
-                    .map_err(|_| ControlError::Invalid("Invalid sound name"));
-                self.start_playback(MediaOwner::Channel(key), token, media)
-                    .await?;
-            }
             Effect::PlayMedia {
                 owner,
                 token,
@@ -1124,16 +1116,6 @@ impl Signaling {
             },
         }
         Ok(())
-    }
-
-    async fn start_playback(
-        &mut self,
-        owner: MediaOwner,
-        token: MediaTaskToken,
-        media: Result<PlaybackMedia, ControlError>,
-    ) -> Result<(), ControlError> {
-        self.start_playback_with_options(owner, token, media, Default::default())
-            .await
     }
 
     async fn music_failed(

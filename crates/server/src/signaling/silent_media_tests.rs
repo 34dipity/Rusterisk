@@ -255,10 +255,12 @@ async fn a_refused_reservation_fails_its_job_with_the_reason_of_the_media_task(
     silent(async |fixture: &mut Silent| {
         let (key, token) = unattached(fixture)?;
         fixture
-            .turn(Effect::Playback {
-                key: key.clone(),
+            .turn(Effect::PlayMedia {
+                owner: MediaOwner::Channel(key.clone()),
                 token,
-                media: "known".into(),
+                media: MediaUri::try_from("sound:known").map_err(failure)?,
+                language: String::new(),
+                options: Default::default(),
             })
             .await?;
         fixture.answer()?;

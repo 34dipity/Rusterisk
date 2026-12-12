@@ -241,11 +241,6 @@ pub enum Effect {
         token: MediaTaskToken,
         operation: PlaybackControl,
     },
-    Playback {
-        key: CallKey,
-        token: MediaTaskToken,
-        media: String,
-    },
     Dtmf {
         key: CallKey,
         command: DtmfCommand,
