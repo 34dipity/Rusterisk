@@ -120,6 +120,33 @@ fn a_local_call_bridges_the_answer_and_releases_both_legs() -> Result<(), Contro
     Ok(())
 }
 
+#[tokio::test]
+async fn idle_waits_for_each_media_release_after_both_phones_disconnect() -> Result<(), ControlError>
+{
+    use futures_util::FutureExt;
+    let config = Config::from_toml(OFFICE).map_err(ControlError::Configuration)?;
+    let (controller, runner, _effects) = Controller::new(config, 16);
+    let mut runner = runner.compose();
+    let (source, peer) = answered_pair(&mut runner)?;
+    assert!(controller.wait_until_idle().now_or_never().is_none());
+    runner.apply_signal(
+        Signal::Terminated {
+            key: peer.clone(),
+            cause: 16,
+        },
+        4,
+    )?;
+    assert_eq!(runner.control.call_slots().active, 0);
+    runner.apply_signal(Signal::MediaReleased { key: peer }, 5)?;
+    assert!(controller.wait_until_idle().now_or_never().is_none());
+    runner.apply_signal(Signal::MediaReleased { key: source }, 6)?;
+    assert!(matches!(
+        controller.wait_until_idle().now_or_never(),
+        Some(Ok(()))
+    ));
+    Ok(())
+}
+
 #[test]
 fn a_transfer_to_reception_follows_the_forwarded_answer() -> Result<(), ControlError> {
     let mut runner = office()?;

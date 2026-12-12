@@ -196,6 +196,7 @@ struct Session {
 
 #[derive(Clone)]
 pub struct Controller {
+    idle: watch::Receiver<bool>,
     pub(crate) activity: crate::activity::Meters,
     clock: Clock,
     closures: ClosureLatch,
@@ -207,6 +208,7 @@ pub struct Controller {
 }
 
 pub struct Runner {
+    idle: watch::Sender<bool>,
     pub(crate) activity: crate::activity::Meters,
     records: crate::call_records::CallRecords<calls::Resources>,
     clock: Clock,
@@ -265,6 +267,7 @@ impl Controller {
         let (signals, signal_receiver) = mpsc::channel(128);
         let (effects, effect_receiver) = mpsc::channel(128);
         let (shutdown, shutdown_receiver) = watch::channel(false);
+        let (idle, idle_receiver) = watch::channel(true);
         let (reload_requests, reload_receiver) = mpsc::channel(1);
         let (directory_reload_requests, directory_reload_receiver) = mpsc::channel(1);
         let control = Control::with_configuration(capacity, &config);
@@ -274,6 +277,7 @@ impl Controller {
         (
             Self {
                 activity: activity.clone(),
+                idle: idle_receiver,
                 clock,
                 closures,
                 requests,
@@ -283,6 +287,7 @@ impl Controller {
                 directory_reload_requests,
             },
             Runner {
+                idle,
                 activity,
                 clock,
                 closed,
@@ -312,6 +317,15 @@ impl Controller {
 
     pub(crate) fn clock(&self) -> Clock {
         self.clock
+    }
+
+    pub async fn wait_until_idle(&self) -> Result<(), ControlError> {
+        self.idle
+            .clone()
+            .wait_for(|idle| *idle)
+            .await
+            .map(drop)
+            .map_err(|_| ControlError::ServiceClosed)
     }
 
     pub fn shutdown(&self) {
@@ -626,6 +640,10 @@ impl Runner {
                 self.emit_effect(effect)?;
             }
         }
+        let slots = self.control.call_slots();
+        let idle = slots.active == 0 && slots.awaiting_release == 0;
+        self.idle
+            .send_if_modified(|previous| std::mem::replace(previous, idle) != idle);
         Ok(())
     }
 

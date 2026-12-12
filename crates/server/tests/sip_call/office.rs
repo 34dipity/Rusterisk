@@ -43,6 +43,12 @@ async fn run(
         .await
         .map_err(failure)
         .and_then(std::convert::identity);
+    let idle = Wait::Ready
+        .bounded(controller.wait_until_idle())
+        .await
+        .map_err(failure)
+        .and_then(std::convert::identity);
+    let result = combine(result, idle);
     controller.shutdown();
     let stopped = Wait::Shutdown
         .bounded(serving)
