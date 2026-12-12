@@ -24,6 +24,30 @@ fn call_ids_are_opaque_path_segments_and_keep_the_clients_spelling() -> Result<(
 }
 
 #[test]
+fn media_requests_select_a_side_or_a_recording_without_accepting_paths(
+) -> Result<(), serde_json::Error> {
+    use rusterisk_api::calls::MediaRequest;
+    for text in [
+        r#"{"operation":"send_digits","side":"destination","digits":"1*2#"}"#,
+        r#"{"operation":"play","side":"source","sound":"en/welcome"}"#,
+        r#"{"operation":"record","name":"visit-1"}"#,
+        r#"{"operation":"stop_recording","name":"visit-1"}"#,
+    ] {
+        let request: MediaRequest = serde_json::from_str(text)?;
+        assert_eq!(serde_json::to_string(&request)?, text);
+    }
+    for bad in [
+        r#"{"operation":"record","name":"../other"}"#,
+        r#"{"operation":"record","name":"a","overwrite":true}"#,
+        r#"{"operation":"play","side":"source","sound":"/tmp/other"}"#,
+        r#"{"operation":"send_digits","side":"other","digits":"1"}"#,
+    ] {
+        assert!(serde_json::from_str::<MediaRequest>(bad).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn keypad_events_name_the_call_and_the_sender() -> Result<(), serde_json::Error> {
     use rusterisk_api::calls::{CallEvent, CallSide};
     let text =

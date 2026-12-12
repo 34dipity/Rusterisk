@@ -90,3 +90,23 @@ pub enum CallSide {
     Source,
     Destination,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MediaRequest {
+    SendDigits {
+        side: CallSide,
+        #[schemars(extend("minLength" = 1, "maxLength" = 32, "pattern" = "^[0-9A-D*#]+$"))]
+        digits: String,
+    },
+    Play {
+        side: CallSide,
+        sound: crate::SoundId,
+    },
+    Record {
+        name: crate::ChannelId,
+    },
+    StopRecording {
+        name: crate::ChannelId,
+    },
+}
