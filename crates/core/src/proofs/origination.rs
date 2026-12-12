@@ -34,8 +34,8 @@ fn only_fresh_or_matching_deferred_requests_can_dial() {
     let may_dial = (fresh && history == History::Unknown) || (same && history == History::Deferred);
     let replay = same && history == History::Placed;
     let action = record.decide(request, reservation);
-    assert_eq!(action == OriginAction::Dial, may_dial);
-    assert_eq!(action == OriginAction::Replay(result), replay);
+    assert!((action == OriginAction::Dial) == may_dial);
+    assert!((action == OriginAction::Replay(result)) == replay);
     assert_eq!(action == OriginAction::Conflict, !may_dial && !replay);
     if action == OriginAction::Dial {
         let placed = OriginRecord::Started { request, result };
