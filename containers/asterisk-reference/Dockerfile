@@ -5,10 +5,10 @@ SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
         build-essential=12.12 pkg-config=1.8.1-4 autoconf-archive=20220903-3 \
-        bzip2=1.0.8-6 patch=2.8-2 ca-certificates=20250419+deb13u1 \
+        bzip2=1.0.8-6 patch=2.8-2+deb13u1 ca-certificates=20250419+deb13u1 \
         curl=8.14.1-2+deb13u7 wget=1.25.0-2 libedit-dev=3.1-20250104-1 \
         libjansson-dev=2.14-2+b3 libsqlite3-dev=3.46.1-7+deb13u2 uuid-dev=2.41.5-0+deb13u1 \
-        libxml2-dev=2.12.7+dfsg+really2.9.14-2.1+deb13u3 libssl-dev=3.5.7-1~deb13u3 \
+        libxml2-dev=2.12.7+dfsg+really2.9.14-2.1+deb13u3 libssl-dev=3.5.10-1~deb13u1 \
         libsrtp2-dev=2.7.0-3 libcurl4-openssl-dev=8.14.1-2+deb13u7 \
         libspeex-dev=1.2.1-3 libspeexdsp-dev=1.2.1-3 libopus-dev=1.5.2-2 \
         libspandsp-dev=0.0.6+dfsg-2.2 libgsm1-dev=1.0.22-1+b2 \
