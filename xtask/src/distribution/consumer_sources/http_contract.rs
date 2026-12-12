@@ -1,17 +1,19 @@
-use rusterisk_client::{api::InfoSection, Bridge, BridgeId, Client, Error};
+use rusterisk_client::{
+    api::calls::{CallEvent, CallId, CallRequest, CallSnapshot, CallState},
+    Client, Error,
+};
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug)]
 enum Operation {
-    Ping,
-    Info,
+    Version,
     Preflight,
     Create,
     Inspect,
-    List,
+    Snapshot,
     Delete,
     Absent,
-    FinalList,
+    FinalSnapshot,
     Workflow,
     Cleanup,
 }
@@ -19,15 +21,14 @@ enum Operation {
 impl Operation {
     fn label(self) -> &'static str {
         match self {
-            Self::Ping => "ping",
-            Self::Info => "server information",
-            Self::Preflight => "bridge preflight",
-            Self::Create => "create bridge",
-            Self::Inspect => "inspect bridge",
-            Self::List => "list bridges",
-            Self::Delete => "delete bridge",
-            Self::Absent => "confirm bridge absence",
-            Self::FinalList => "confirm list absence",
+            Self::Version => "call contract version",
+            Self::Preflight => "call preflight",
+            Self::Create => "originate call",
+            Self::Inspect => "inspect call",
+            Self::Snapshot => "call snapshot",
+            Self::Delete => "delete call",
+            Self::Absent => "confirm call absence",
+            Self::FinalSnapshot => "confirm snapshot absence",
             Self::Workflow => "request workflow",
             Self::Cleanup => "cleanup workflow",
         }
@@ -54,21 +55,7 @@ impl Failure {
             operation,
             kind: match error {
                 Error::Api { status, .. } => FailureKind::Status(status),
-                Error::Invalid(_)
-                | Error::Id(_)
-                | Error::Io(_)
-                | Error::Transport(_)
-                | Error::Json(_)
-                | Error::Capacity
-                | Error::Closed
-                | Error::Timeout
-                | Error::WebSocket(_)
-                | Error::EventLagged(_)
-                | Error::CallEnded(_)
-                | Error::StasisExited
-                | Error::MediaProbe(_)
-                | Error::CallFailed(_)
-                | Error::Cleanup(_) => FailureKind::Request,
+                _ => FailureKind::Request,
             },
         }
     }
@@ -120,99 +107,98 @@ enum Reservation {
     Attempted,
 }
 
-fn bridge_matches(bridge: &Bridge, identifier: &BridgeId) -> bool {
-    bridge.id == *identifier
-        && bridge.name == "SDK distribution consumer"
-        && bridge.channels.is_empty()
+fn matches_request(call: &CallSnapshot, identifier: &CallId) -> bool {
+    call.id == *identifier && call.from == "101" && call.number == "102"
+}
+
+async fn snapshot(client: &Client, operation: Operation) -> Result<Vec<CallSnapshot>, Failure> {
+    let mut events = client
+        .events()
+        .await
+        .map_err(|error| Failure::request(operation, error))?;
+    match events
+        .next()
+        .await
+        .map_err(|error| Failure::request(operation, error))?
+    {
+        Some(CallEvent::Snapshot { calls }) => Ok(calls),
+        _ => Err(Failure::response(operation)),
+    }
 }
 
 async fn operation(
     client: &Client,
     version: &str,
-    identifier: &BridgeId,
+    identifier: &CallId,
     reservation: &mut Reservation,
 ) -> Result<(), Failure> {
-    let ping = client
-        .ping()
+    let actual = client
+        .call_api_version()
         .await
-        .map_err(|error| Failure::request(Operation::Ping, error))?;
-    if ping.ping != "pong" || ping.timestamp.is_empty() || ping.asterisk_id.is_empty() {
-        return Err(Failure::response(Operation::Ping));
+        .map_err(|error| Failure::request(Operation::Version, error))?;
+    if actual != version {
+        return Err(Failure::response(Operation::Version));
     }
-    let info = client
-        .server_info(&[InfoSection::System, InfoSection::Status])
-        .await
-        .map_err(|error| Failure::request(Operation::Info, error))?;
-    if info.build.is_some()
-        || info.config.is_some()
-        || !info
-            .system
-            .as_ref()
-            .is_some_and(|system| system.version == version && !system.entity_id.is_empty())
-        || !info.status.as_ref().is_some_and(|status| {
-            !status.startup_time.is_empty() && !status.last_reload_time.is_empty()
-        })
-    {
-        return Err(Failure::response(Operation::Info));
-    }
-    match client.bridge(identifier).await {
+    match client.call(identifier).await {
         Err(Error::Api { status: 404, .. }) => {}
         Err(error) => return Err(Failure::request(Operation::Preflight, error)),
         Ok(_) => return Err(Failure::response(Operation::Preflight)),
     }
     *reservation = Reservation::Attempted;
-    let created = match client
-        .create_bridge(identifier, "SDK distribution consumer")
-        .await
-    {
-        Ok(bridge) => bridge,
+    let request = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    let created = match client.originate(identifier, &request).await {
+        Ok(call) => call,
         Err(error @ Error::Api { status: 409, .. }) => {
             *reservation = Reservation::Unclaimed;
             return Err(Failure::request(Operation::Create, error));
         }
         Err(error) => return Err(Failure::request(Operation::Create, error)),
     };
-    if !bridge_matches(&created, identifier) {
+    if !matches_request(&created, identifier) || created.state != CallState::Calling {
         return Err(Failure::response(Operation::Create));
     }
-    let inspected = client
-        .bridge(identifier)
+    let replay = client
+        .originate(identifier, &request)
         .await
-        .map_err(|error| Failure::request(Operation::Inspect, error))?;
-    if !bridge_matches(&inspected, identifier) {
-        return Err(Failure::response(Operation::Inspect));
+        .map_err(|error| Failure::request(Operation::Create, error))?;
+    if !matches_request(&replay, identifier) {
+        return Err(Failure::response(Operation::Create));
     }
-    let bridges = client
-        .bridges()
-        .await
-        .map_err(|error| Failure::request(Operation::List, error))?;
-    let mut matching = bridges.iter().filter(|bridge| bridge.id == *identifier);
-    if !matching
-        .next()
-        .is_some_and(|bridge| bridge_matches(bridge, identifier))
-        || matching.next().is_some()
-    {
-        return Err(Failure::response(Operation::List));
+    let live = match client.call(identifier).await {
+        Ok(call) if matches_request(&call, identifier) && replay.state != CallState::Ended => true,
+        Err(Error::Api { status: 404, .. }) => false,
+        Err(error) => return Err(Failure::request(Operation::Inspect, error)),
+        Ok(_) => return Err(Failure::response(Operation::Inspect)),
+    };
+    let calls = snapshot(client, Operation::Snapshot).await?;
+    let mut matches = calls.iter().filter(|call| call.id == *identifier);
+    if let Some(call) = matches.next() {
+        if !live || !matches_request(call, identifier) || matches.next().is_some() {
+            return Err(Failure::response(Operation::Snapshot));
+        }
     }
     Ok(())
 }
 
-async fn cleanup(client: &Client, identifier: &BridgeId) -> Result<(), Failure> {
-    match client.destroy_bridge(identifier).await {
-        Ok(()) | Err(Error::Api { status: 404, .. }) => {}
-        Err(error) => return Err(Failure::request(Operation::Delete, error)),
-    }
-    match client.bridge(identifier).await {
+async fn cleanup(client: &Client, identifier: &CallId) -> Result<(), Failure> {
+    client
+        .end_call(identifier)
+        .await
+        .map_err(|error| Failure::request(Operation::Delete, error))?;
+    match client.call(identifier).await {
         Err(Error::Api { status: 404, .. }) => {}
         Err(error) => return Err(Failure::request(Operation::Absent, error)),
         Ok(_) => return Err(Failure::response(Operation::Absent)),
     }
-    let bridges = client
-        .bridges()
-        .await
-        .map_err(|error| Failure::request(Operation::FinalList, error))?;
-    if bridges.iter().any(|bridge| bridge.id == *identifier) {
-        return Err(Failure::response(Operation::FinalList));
+    if snapshot(client, Operation::FinalSnapshot)
+        .await?
+        .iter()
+        .any(|call| call.id == *identifier)
+    {
+        return Err(Failure::response(Operation::FinalSnapshot));
     }
     Ok(())
 }
@@ -220,7 +206,7 @@ async fn cleanup(client: &Client, identifier: &BridgeId) -> Result<(), Failure> 
 pub async fn verify(
     client: &Client,
     version: &str,
-    identifier: &BridgeId,
+    identifier: &CallId,
 ) -> Result<(), HttpContractError> {
     let mut reservation = Reservation::Unclaimed;
     let operation = match tokio::time::timeout(
