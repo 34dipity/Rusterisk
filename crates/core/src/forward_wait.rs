@@ -1,5 +1,27 @@
 use crate::{DialForkError, Wake};
 
+/// Each decision consumes the pending forward.
+/// Only a wait returns a handle for another attempt.
+///
+/// ```compile_fail,E0382
+/// use rusterisk_core::{ForwardAction, ForwardWait};
+///
+/// fn dispatch_twice(plan: ForwardWait) -> (ForwardAction, ForwardAction) {
+///     let first = plan.decide(10, 2, 0);
+///     let second = plan.decide(11, 2, 0);
+///     (first, second)
+/// }
+/// ```
+///
+/// A pending forward has no duplicate handle.
+///
+/// ```compile_fail,E0599
+/// use rusterisk_core::ForwardWait;
+///
+/// fn duplicate(plan: ForwardWait) -> ForwardWait {
+///     plan.clone()
+/// }
+/// ```
 #[derive(Debug)]
 pub struct ForwardWait {
     required: usize,
