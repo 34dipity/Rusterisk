@@ -106,11 +106,11 @@ fn release_source() -> io::Result<CapturedReleaseSource> {
 
 fn cleaned(fixture: &Fixture, observed: &Observed) -> io::Result<()> {
     require(
-        fixture.runs == 2 && fixture.cleanups == 0 && observed.finishes == 1,
-        "Proof model did not complete both suites before finishing",
+        fixture.runs == 3 && fixture.cleanups == 0 && observed.finishes == 1,
+        "Proof model did not complete all three suites before finishing",
     )?;
     require(
-        observed.native.len() == 2,
+        observed.native.len() == 3,
         "A native proof suite is missing",
     )?;
     for (suite, bytes) in &observed.native {

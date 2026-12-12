@@ -26,26 +26,31 @@ fn full_phone_commands_run_with_their_original_schedule_check() {
 }
 
 #[test]
-fn media_acknowledgement_and_duplicate_notices_run_with_ownership() {
-    let ownership = super::ProofSuite::Ownership.harnesses();
-    for name in [
-        "proofs::slots::acknowledgement_records_the_released_generation_and_preserves_other_slots",
-        "proofs::slots::released_slots_ignore_duplicate_media_and_teardown_notices",
-    ] {
-        assert!(ownership.contains(&name), "{name}");
-    }
+fn all_slot_harnesses_share_an_isolated_report() -> Result<(), ProofError> {
+    let slots = super::ProofSuite::ALL
+        .into_iter()
+        .find(|suite| suite.directory() == "slots")
+        .ok_or(ProofError::Plan)?;
+    let names = HARNESSES
+        .into_iter()
+        .filter(|name| name.starts_with("proofs::slots::"))
+        .collect::<Vec<_>>();
+    assert_eq!(names.len(), 7);
+    assert_eq!(slots.harnesses(), names);
+    Ok(())
 }
 
 #[test]
-fn the_two_proof_suites_share_the_time_budget_and_isolate_their_outputs() -> Result<(), ProofError>
-{
+fn the_proof_suites_share_the_time_budget_and_isolate_their_outputs() -> Result<(), ProofError> {
     use xtask::core_proofs::ProofSuite;
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     let mut selected = Vec::new();
-    for (suite, name) in [
-        (ProofSuite::Ownership, "ownership"),
-        (ProofSuite::Phone, "phone"),
-    ] {
+    let directories = ["ownership", "slots", "phone"];
+    assert_eq!(
+        ProofSuite::ALL.map(ProofSuite::directory).as_slice(),
+        directories
+    );
+    for (suite, name) in ProofSuite::ALL.into_iter().zip(directories) {
         let step = plan.step(suite);
         let command = &step.arguments;
         assert_eq!(step.budget.as_secs(), 510);
