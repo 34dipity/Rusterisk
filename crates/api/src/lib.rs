@@ -683,74 +683,6 @@ impl Operation {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct Variable {
-    pub value: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct AsteriskPing {
-    pub ping: String,
-    pub timestamp: String,
-    pub asterisk_id: String,
-}
-
-mod info_section;
-pub use info_section::InfoSection;
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct AsteriskInfo {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub build: Option<BuildInfo>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub system: Option<SystemInfo>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub config: Option<ConfigInfo>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub status: Option<StatusInfo>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct BuildInfo {
-    pub os: String,
-    pub kernel: String,
-    pub options: String,
-    pub machine: String,
-    pub date: String,
-    pub user: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct SetId {
-    pub user: String,
-    pub group: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct ConfigInfo {
-    pub name: String,
-    pub default_language: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_channels: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_open_files: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_load: Option<f64>,
-    pub setid: SetId,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct SystemInfo {
-    pub version: String,
-    pub entity_id: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct StatusInfo {
-    pub startup_time: String,
-    pub last_reload_time: String,
-}
-
 fn management_schemas() -> Value {
     let mut settings = schemars::generate::SchemaSettings::draft2020_12();
     settings.definitions_path = "/components/schemas".into();
@@ -784,9 +716,6 @@ pub fn schemas() -> Value {
     let _sound = generator.subschema_for::<Sound>();
     let _event = generator.subschema_for::<Event>();
     let _error = generator.subschema_for::<ApiError>();
-    let _variable = generator.subschema_for::<Variable>();
-    let _info = generator.subschema_for::<AsteriskInfo>();
-    let _ping = generator.subschema_for::<AsteriskPing>();
     Value::Object(generator.take_definitions(true))
 }
 
