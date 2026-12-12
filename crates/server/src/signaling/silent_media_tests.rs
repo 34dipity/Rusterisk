@@ -8,7 +8,7 @@ use crate::storage::StorageWorker;
 use crate::{CallKey, ControlError, Controller, Credentials, Effect, MediaOwner};
 use rusterisk_api::{
     calls::{CallEvent, CallState},
-    ChannelId, ExternalRtpTarget, MediaUri, RecordingOptions, StaticRtpCodec,
+    ChannelId, MediaUri, RecordingOptions,
 };
 use rusterisk_config::Codec;
 use rusterisk_core::Wake;
@@ -806,28 +806,6 @@ async fn a_direction_change_leaves_the_turn_free() -> Result<(), ControlError> {
 }
 
 #[tokio::test]
-async fn an_external_connection_leaves_the_turn_free() -> Result<(), ControlError> {
-    silent(async |fixture: &mut Silent| {
-        let peer = SocketPair::bind(Ipv4Addr::LOCALHOST.into(), 0, 0).map_err(failure)?;
-        let target =
-            ExternalRtpTarget::new(peer.local_addr().map_err(failure)?, StaticRtpCodec::Pcmu)
-                .map_err(failure)?;
-        fixture
-            .turn(Effect::ConnectExternalRtp {
-                key: CallKey {
-                    id: id("external")?,
-                    generation: 9,
-                },
-                target,
-            })
-            .await?;
-        assert_eq!(fixture.queued(), Some(Queued::Other));
-        fixture.registers().await
-    })
-    .await
-}
-
-#[tokio::test]
 async fn a_release_for_a_waiting_call_follows_its_answer() -> Result<(), ControlError> {
     silent(async |fixture: &mut Silent| {
         let (key, mut subscription, answered) = dialed(fixture).await?;
@@ -1019,10 +997,10 @@ async fn a_full_owed_queue_uses_the_slot_the_media_task_just_freed() -> Result<(
     .await
 }
 
-// An external connection fails while the task owes orders, so that it never passes them.
 #[tokio::test]
-async fn an_external_connection_never_passes_owed_orders() -> Result<(), ControlError> {
+async fn a_phone_answer_never_passes_owed_orders() -> Result<(), ControlError> {
     silent(async |fixture: &mut Silent| {
+        let (_key, mut call, answered) = dialed(fixture).await?;
         let filled = fixture.fill()?;
         let owed = CallKey {
             id: id("owed")?,
@@ -1030,19 +1008,8 @@ async fn an_external_connection_never_passes_owed_orders() -> Result<(), Control
         };
         fixture.turn(Effect::Release { key: owed }).await?;
         assert_eq!(fixture.queued(), Some(Queued::Release));
-        let peer = SocketPair::bind(Ipv4Addr::LOCALHOST.into(), 0, 0).map_err(failure)?;
-        let target =
-            ExternalRtpTarget::new(peer.local_addr().map_err(failure)?, StaticRtpCodec::Pcmu)
-                .map_err(failure)?;
-        fixture
-            .turn(Effect::ConnectExternalRtp {
-                key: CallKey {
-                    id: id("external")?,
-                    generation: 9,
-                },
-                target,
-            })
-            .await?;
+        fixture.receive(answered, 0).await?;
+        assert_eq!(ended(&mut call).await?, 21);
         let mut taken = fixture.drains(filled).await?;
         assert_eq!(taken.last(), Some(&Queued::Release));
         taken.extend(std::iter::from_fn(|| fixture.queued()));
