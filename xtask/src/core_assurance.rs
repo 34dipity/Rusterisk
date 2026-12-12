@@ -33,6 +33,7 @@ pub const MUTATION_FILTER: &str = concat!(
     "(Call::(apply|claim_connection|join|leave|shares_connected_bridge)",
     "|DestinationWait::(new|wake|queue_fallback_if_due|observe)",
     "|MediaTasks::(reserve|index|cancel|finish)",
+    "|MediaTasks::next_playback",
     "|RecordingSession::(pending|ending|accepts_refusal|admit|end|release|finish)",
     "|RecordingSilence::observe",
     "|RecordingTail::(observe|trim_milliseconds)",
