@@ -2,15 +2,13 @@ use super::{cleanup::combine, failure, Active, DigitDelivery, MediaAdmission, Si
 use super::{Outcome, Waiting};
 use crate::media::{MediaHub, MediaNotice, PlaybackControl, Queued};
 use crate::rtp::SocketPair;
-use crate::signaling::calls;
+use crate::runner::{AppStream, ProbeLease, ProbeState};
+use crate::signaling::{calls, test_phone};
 use crate::storage::{MusicSelection, StorageWorker};
-use crate::{
-    CallKey, ControlError, Controller, Credentials, Effect, IncomingCall, IncomingTarget,
-    MediaOwner,
-};
+use crate::{CallKey, ControlError, Controller, Credentials, Effect, MediaOwner};
 use rusterisk_api::{
-    ChannelId, ChannelState, EventKind, ExternalRtpTarget, MediaUri, RecordingOptions,
-    StaticRtpCodec,
+    calls::{CallEvent, CallState},
+    ChannelId, ExternalRtpTarget, MediaUri, RecordingOptions, StaticRtpCodec,
 };
 use rusterisk_config::Codec;
 use rusterisk_config::Config;
@@ -35,18 +33,9 @@ fn id(name: &str) -> Result<ChannelId, ControlError> {
 }
 
 fn configuration() -> Result<Config, ControlError> {
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test-password\n",
-        "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n[auth]\ntype=auth\nusername=phone\npassword=test-password\n[phone]\ntype=aor\nmax_contacts=1\n[phone]\ntype=endpoint\ntransport=udp\nauth=auth\naors=phone\ncontext=internal\nallow=ulaw\n",
-        "",
-        "[internal]\nexten => 100,1,Stasis(calls)\n",
-    )
-    .and_then(|config| {
-        config
-            .with_music_on_hold_configuration("[default]\nmode=files\ndirectory=music\nsort=alpha\n")
-    })
-    .map_err(failure)
+    test_phone::configuration(rusterisk_config::Protocol::Udp, None)?
+        .with_music_on_hold_configuration("[default]\nmode=files\ndirectory=music\nsort=alpha\n")
+        .map_err(failure)
 }
 
 // Stores one music track for the default class.
@@ -408,25 +397,11 @@ async fn a_full_command_queue_fails_one_digit_delivery_and_keeps_signaling_runni
         let controller = fixture.controller.clone();
         let _subscription = fixture
             .signaling
-            .control_until(controller.subscribe(
-                Credentials::new("app".into(), "test-password".into())?,
-                None,
-                "app".into(),
-            ))
+            .control_until(controller.app_events(test_phone::credentials()?))
             .await??;
         let key = fixture
             .signaling
-            .control_until(controller.incoming(IncomingCall {
-                id: id("digits")?,
-                endpoint: "phone".into(),
-                caller: "100".into(),
-                context: "internal".into(),
-                extension: "100".into(),
-                target: IncomingTarget::Stasis {
-                    application: "app".into(),
-                    arguments: Vec::new(),
-                },
-            }))
+            .control_until(controller.incoming(test_phone::incoming("digits")?))
             .await??;
         fixture.signaling.records.insert(
             calls::ACTIVE,
@@ -463,30 +438,18 @@ async fn a_full_command_queue_fails_one_digit_delivery_and_keeps_signaling_runni
 }
 
 // Originates a call through control and records it with sockets that the media task has not attached.
-async fn dialed(
-    fixture: &mut Silent,
-) -> Result<(CallKey, crate::Subscription, SipEvent), ControlError> {
-    let credentials = Credentials::new("app".into(), "test-password".into())?;
+async fn dialed(fixture: &mut Silent) -> Result<(CallKey, ProbeLease, SipEvent), ControlError> {
     let controller = fixture.controller.clone();
-    let subscription = fixture
+    let call = fixture
         .signaling
-        .control_until(controller.subscribe(credentials.clone(), None, "app".into()))
+        .control_until(test_phone::probe(&controller))
         .await??;
-    fixture
-        .signaling
-        .control_until(controller.execute(
-            credentials,
-            None,
-            crate::Action::Originate {
-                id: id("dialed")?,
-                endpoint: "PJSIP/phone".into(),
-                app: "app".into(),
-                args: Vec::new(),
-                caller: "100".into(),
-                timeout: 30,
-            },
-        ))
-        .await??;
+    let (key, answered) = started(fixture).await?;
+    assert_eq!(call.key, key);
+    Ok((key, call, answered))
+}
+
+async fn started(fixture: &mut Silent) -> Result<(CallKey, SipEvent), ControlError> {
     let Effect::Start { key, .. } = fixture.signaling.next_effect_for_test().await? else {
         return Err(ControlError::Invalid("Expected the start effect"));
     };
@@ -514,7 +477,7 @@ async fn dialed(
             security: SessionSecurity::Rtp,
         },
     };
-    Ok((key, subscription, answered))
+    Ok((key, answered))
 }
 
 impl Silent {
@@ -604,35 +567,23 @@ async fn an_answered_attachment_leaves_the_turn_free() -> Result<(), ControlErro
     .await
 }
 
-fn label(kind: &EventKind) -> Option<&'static str> {
-    if matches!(kind, EventKind::ChannelStateChange { channel } if channel.state == ChannelState::Up)
-    {
-        Some("answered")
-    } else if matches!(kind, EventKind::ChannelDtmfReceived { .. }) {
-        Some("digit")
-    } else if matches!(kind, EventKind::ChannelDestroyed { .. }) {
-        Some("destroyed")
-    } else {
-        None
-    }
-}
-
-// The labelled events of one call up to its end, in the order that control published them.
-async fn published(
-    subscription: &mut crate::Subscription,
-) -> Result<Vec<&'static str>, ControlError> {
+async fn published(events: &mut AppStream) -> Result<Vec<&'static str>, ControlError> {
     let mut labels = Vec::new();
     Wait::Responsive
         .bounded(async {
-            while labels.last() != Some(&"destroyed") {
-                let event = subscription
-                    .events
-                    .recv()
-                    .await
-                    .ok_or(ControlError::Capacity)?;
-                labels.extend(label(&event.kind));
+            loop {
+                let event = events.next().await.ok_or(ControlError::Capacity)?;
+                if let CallEvent::Updated { call } = event {
+                    if call.state == CallState::Answered {
+                        labels.push("answered");
+                    } else if call.state == CallState::Ended {
+                        labels.push("ended");
+                        return Ok::<(), ControlError>(());
+                    }
+                } else if matches!(event, CallEvent::Digit { digit: '5', .. }) {
+                    labels.push("digit");
+                }
             }
-            Ok::<(), ControlError>(())
         })
         .await
         .map_err(failure)??;
@@ -653,29 +604,26 @@ async fn an_unanswered_attachment_ends_its_call_with_cause_21_at_its_deadline(
         assert_eq!(fixture.signaling.pending_wake(), Wake::Idle);
         assert_eq!(fixture.queued(), Some(Queued::Other));
         assert_eq!(fixture.queued(), Some(Queued::Release));
-        assert_eq!(destroyed(&mut subscription).await?, 21);
+        assert_eq!(ended(&mut subscription).await?, 21);
         Ok(())
     })
     .await
 }
 
 // The cause with which control ended the call.
-async fn destroyed(subscription: &mut crate::Subscription) -> Result<u16, ControlError> {
-    Wait::Responsive
-        .bounded(async {
-            loop {
-                let event = subscription
-                    .events
-                    .recv()
-                    .await
-                    .ok_or(ControlError::Capacity)?;
-                if let EventKind::ChannelDestroyed { cause, .. } = event.kind {
-                    return Ok::<u16, ControlError>(cause);
-                }
-            }
-        })
+async fn ended(call: &mut ProbeLease) -> Result<u16, ControlError> {
+    let state = Wait::Responsive
+        .bounded(
+            call.progress
+                .wait_for(|state| matches!(state, ProbeState::Ended(_))),
+        )
         .await
         .map_err(failure)?
+        .map_err(failure)?;
+    let ProbeState::Ended(cause) = *state else {
+        return Err(ControlError::Capacity);
+    };
+    Ok(cause)
 }
 
 #[tokio::test]
@@ -697,7 +645,7 @@ async fn a_direction_change_behind_a_full_queue_ends_its_call_at_its_deadline(
         assert!(!fixture.signaling.owed.is_empty());
         let clock = fixture.signaling.controller.clock();
         fixture.signaling.turn(5000, clock).await?;
-        assert_eq!(destroyed(&mut subscription).await?, 21);
+        assert_eq!(ended(&mut subscription).await?, 21);
         Ok(())
     })
     .await
@@ -821,7 +769,7 @@ async fn a_call_that_holds_too_much_ends_once_and_is_released_after_its_wait(
                 )
                 .await?;
         }
-        assert_eq!(destroyed(&mut subscription).await?, 42);
+        assert_eq!(ended(&mut subscription).await?, 42);
         assert!(fixture.signaling.records.get(calls::ACTIVE, &key).is_some());
         fixture.attached(&key, 19).await?;
         assert!(!fixture.signaling.records.get(calls::ACTIVE, &key).is_some());
@@ -834,7 +782,24 @@ async fn a_call_that_holds_too_much_ends_once_and_is_released_after_its_wait(
 async fn events_for_a_waiting_call_follow_its_answer_in_arrival_order() -> Result<(), ControlError>
 {
     silent(async |fixture: &mut Silent| {
-        let (key, mut subscription, answered) = dialed(fixture).await?;
+        let controller = fixture.controller.clone();
+        let mut subscription = fixture
+            .signaling
+            .control_until(controller.app_events(test_phone::credentials()?))
+            .await??;
+        fixture
+            .signaling
+            .control_until(test_phone::originate(&controller, "waiting"))
+            .await??;
+        let (source, _) = started(fixture).await?;
+        fixture
+            .signaling
+            .notify(crate::Signal::Milestone {
+                key: source,
+                milestone: crate::Milestone::Answered,
+            })
+            .await?;
+        let (key, answered) = started(fixture).await?;
         fixture.receive(answered, 0).await?;
         fixture
             .receive(
@@ -860,7 +825,7 @@ async fn events_for_a_waiting_call_follow_its_answer_in_arrival_order() -> Resul
         fixture.attached(&key, 3).await?;
         assert_eq!(
             published(&mut subscription).await?,
-            ["answered", "digit", "destroyed"]
+            ["answered", "digit", "ended"]
         );
         Ok(())
     })
@@ -917,22 +882,7 @@ async fn a_release_for_a_waiting_call_follows_its_answer() -> Result<(), Control
         fixture.attached(&key, 1).await?;
         assert!(!fixture.signaling.records.get(calls::ACTIVE, &key).is_some());
         assert_eq!(fixture.signaling.pending_wake(), Wake::Idle);
-        let answered = Wait::Responsive
-            .bounded(async {
-                loop {
-                    let event = subscription
-                        .events
-                        .recv()
-                        .await
-                        .ok_or(ControlError::Capacity)?;
-                    if label(&event.kind) == Some("answered") {
-                        return Ok::<(), ControlError>(());
-                    }
-                }
-            })
-            .await
-            .map_err(failure)?;
-        answered
+        test_phone::answered(&mut subscription).await
     })
     .await
 }
@@ -941,7 +891,7 @@ impl Silent {
     // Serves the composed task until a control request finishes within the time an unrelated response allows.
     async fn answers(&mut self) -> Result<(), ControlError> {
         let controller = self.controller.clone();
-        let credentials = Credentials::new("app".into(), "test-password".into())?;
+        let credentials = Credentials::new("operator".into(), "test".into())?;
         let (stop, mut stopped) = watch::channel(false);
         let clock = self.signaling.controller.clock();
         let mut serving = std::pin::pin!(self.signaling.serve(&mut stopped, clock));

@@ -18,6 +18,7 @@ pub(super) fn configuration(
         [extensions.102]
         password = 'second'
         [applications.app]
+        media = true
         password = 'test'
         originate_from = ['101']
         destinations = ['102']
