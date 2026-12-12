@@ -67,7 +67,6 @@ struct Silent {
     media: Option<MediaHub>,
     answering: Option<tokio::task::JoinHandle<Result<(), MediaError>>>,
     music: Option<MusicSelection>,
-    requests: tokio::task::JoinSet<Result<crate::Outcome, ControlError>>,
 }
 
 impl Silent {
@@ -80,18 +79,6 @@ impl Silent {
         let media = self.media.take().ok_or(ControlError::Capacity)?;
         self.answering = Some(tokio::spawn(media.run(self.controller.shutdown_signal())));
         Ok(())
-    }
-
-    // Requests an action and applies its effect within the time an unrelated response allows.
-    // A recording request returns only after its admission, so the request stays pending.
-    async fn apply(&mut self, action: Action) -> Result<Effect, ControlError> {
-        let requester = self.controller.clone();
-        let credentials = Credentials::new("app".into(), "test-password".into())?;
-        self.requests
-            .spawn(async move { requester.execute(credentials, None, action).await });
-        let effect = self.signaling.next_effect_for_test().await?;
-        self.turn(effect.clone()).await?;
-        Ok(effect)
     }
 
     async fn turn(&mut self, effect: Effect) -> Result<(), ControlError> {
@@ -174,10 +161,8 @@ async fn silent(
                             media: Some(media),
                             answering: None,
                             music,
-                            requests: tokio::task::JoinSet::new(),
                         };
                         let result = exercise(&mut fixture).await;
-                        fixture.requests.shutdown().await;
                         let result = combine(result, fixture.signaling.network.close().await);
                         controller.shutdown();
                         match fixture.answering.take() {
@@ -567,17 +552,23 @@ async fn a_recording_stop_waits_with_its_channel_reservation() -> Result<(), Con
             })
             .await?;
         fixture.receive(answered, 0).await?;
+        let mut tasks = MediaTasks::new(key.generation);
+        let token = tasks.reserve(MediaTaskKind::Recording)?;
+        tasks.start(token)?;
+        let owner = MediaOwner::Channel(key);
         fixture
-            .apply(Action::RecordChannel {
-                channel: key.id.clone(),
+            .turn(Effect::RecordMedia {
+                owner: owner.clone(),
+                token,
                 name: id("held-stop")?,
                 options: RecordingOptions::default(),
             })
             .await?;
         fixture
-            .apply(Action::EndRecording {
-                name: id("held-stop")?,
-                mode: crate::media::RecordingEnd::Cancel,
+            .turn(Effect::EndRecording {
+                owner,
+                token,
+                mode: crate::media::RecordingEnd::Finish,
             })
             .await?;
         assert_eq!(fixture.queued(), Some(Queued::Other));
