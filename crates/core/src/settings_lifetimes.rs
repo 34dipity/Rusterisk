@@ -140,7 +140,7 @@ impl SettingsLifetimes {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, kani))]
     pub(crate) const fn saturated_publication_state(
         owner: u128,
     ) -> (

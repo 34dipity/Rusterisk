@@ -130,3 +130,55 @@ fn unpublished_settings_never_replace_the_current_generation() {
     kani::cover!(index == 64 && prepared.is_ok());
     kani::cover!(next == NonZeroU64::MAX && prepared.is_err());
 }
+
+#[kani::proof]
+#[kani::unwind(66)]
+fn a_full_table_commits_only_into_the_slot_that_lost_its_last_reference() {
+    let owner: u128 = kani::any();
+    let (mut settings, mut references, candidate) =
+        SettingsLifetimes::saturated_publication_state(owner);
+    let prior = settings.current();
+    let index = usize::from(kani::any::<u8>()) % SettingsLifetimes::CAPACITY;
+    let probe = usize::from(kani::any::<u8>()) % SettingsLifetimes::CAPACITY;
+    let Some(observed) = references[probe]
+        .as_ref()
+        .map(crate::SettingsReference::generation)
+    else {
+        assert!(false, "every occupied slot must have its reference");
+        return;
+    };
+    assert!(matches!(
+        settings.commit(candidate),
+        Err(SettingsError::Capacity)
+    ));
+    assert!(settings.current() == prior);
+    assert!(settings.slot(observed).map(|slot| slot.index()) == Ok(probe));
+    let Some(reference) = references[index].take() else {
+        assert!(false, "the selected reference must still be live");
+        return;
+    };
+    let previous = reference.generation();
+    let held_current = previous == prior;
+    let Ok(freed) = settings.release(reference) else {
+        assert!(false, "a failed publication must preserve every reference");
+        return;
+    };
+    assert!(freed.map(|slot| slot.index()) == (!held_current).then_some(index));
+    let Ok(published) = settings.commit(candidate) else {
+        assert!(false, "the pending replacement must remain available");
+        return;
+    };
+    assert!(published.slot().index() == index);
+    assert!(published.retired_slot() == held_current.then_some(published.slot()));
+    assert!(settings.current() == published.generation());
+    assert!(settings.current().matches_candidate(candidate));
+    assert!(settings.slot(settings.current()) == Ok(published.slot()));
+    assert!(settings.slot(previous) == Err(SettingsError::UnknownGeneration));
+    if probe != index {
+        assert!(settings.slot(observed).map(|slot| slot.index()) == Ok(probe));
+    }
+    kani::cover!(held_current && index == 64 && probe == 0);
+    kani::cover!(!held_current && index == 0 && probe == 64);
+    kani::cover!(!held_current && index == 63 && probe == 63);
+    kani::cover!(owner == u128::MAX && probe != index && index > 0 && index < 63);
+}

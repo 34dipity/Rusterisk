@@ -3,7 +3,11 @@ use xtask::core_proofs::{
     validate_harnesses, validate_results, ProofError, HARNESSES, HARNESS_COVERS,
 };
 
-pub(super) const SETTINGS: [&str; 4] = [
+const SATURATED: &str =
+    "proofs::settings::a_full_table_commits_only_into_the_slot_that_lost_its_last_reference";
+
+pub(super) const SETTINGS: [&str; 5] = [
+    SATURATED,
     "proofs::settings_references_preserve_their_generation_until_release",
     "proofs::settings_candidates_cannot_cross_domains_or_replace_later_candidates",
     "proofs::settings_foreign_references_leave_both_domains_unchanged",
@@ -11,7 +15,9 @@ pub(super) const SETTINGS: [&str; 4] = [
 ];
 
 fn bound(name: &str) -> u16 {
-    if name == "proofs::settings_reference_count_boundaries_preserve_publication" {
+    if name == SATURATED {
+        66
+    } else if name == "proofs::settings_reference_count_boundaries_preserve_publication" {
         2
     } else {
         3

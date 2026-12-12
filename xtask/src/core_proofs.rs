@@ -54,6 +54,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         2,
     ),
     (
+        "proofs::settings::a_full_table_commits_only_into_the_slot_that_lost_its_last_reference",
+        4,
+    ),
+    (
         "proofs::settings::unpublished_settings_never_replace_the_current_generation",
         4,
     ),
@@ -227,7 +231,7 @@ impl ProofSuite {
     pub const ALL: [Self; 2] = [Self::Ownership, Self::Phone];
 
     pub const fn harnesses(self) -> &'static [&'static str] {
-        let (ownership, phone) = HARNESSES.split_at(30);
+        let (ownership, phone) = HARNESSES.split_at(31);
         match self {
             Self::Ownership => ownership,
             Self::Phone => phone,
@@ -811,6 +815,7 @@ fn validate_item(
             | "proofs::settings_candidates_cannot_cross_domains_or_replace_later_candidates"
             | "proofs::settings_foreign_references_leave_both_domains_unchanged" => Some(3),
             "proofs::settings_reference_count_boundaries_preserve_publication" => Some(2),
+            "proofs::settings::a_full_table_commits_only_into_the_slot_that_lost_its_last_reference" => Some(66),
             _ => None,
         };
         let bounded = function.attrs.iter().any(|attribute| {
