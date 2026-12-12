@@ -14,6 +14,15 @@ pub struct SettingsCandidate {
 }
 
 impl SettingsGeneration {
+    #[cfg(kani)]
+    pub(crate) fn proof_key(owner: u128, sequence: NonZeroU64, index: usize) -> Self {
+        Self {
+            owner,
+            sequence,
+            slot: SettingsSlot { index },
+        }
+    }
+
     /// Compares the domain and sequence without establishing token liveness.
     pub const fn matches_candidate(self, candidate: SettingsCandidate) -> bool {
         self.owner == candidate.owner && self.sequence.get() == candidate.sequence.get()
@@ -170,6 +179,21 @@ impl SettingsLifetimes {
             references,
             candidate,
         )
+    }
+
+    #[cfg(kani)]
+    pub(crate) fn lookup_state(current: SettingsGeneration) -> Self {
+        let mut slots = [None; Self::CAPACITY];
+        slots[current.slot.index] = Some(Generation {
+            sequence: current.sequence,
+            references: 0,
+        });
+        Self {
+            current,
+            slots,
+            sequence: current.sequence,
+            candidate: None,
+        }
     }
 
     #[cfg(kani)]

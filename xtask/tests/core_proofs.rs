@@ -132,6 +132,11 @@ fn native_proofs_isolate_teardown_across_competing_generations() -> Result<(), P
 }
 
 #[test]
+fn native_proofs_match_settings_for_every_slot() -> Result<(), ProofError> {
+    requires(&["proofs::settings::lookup_matches_domain_slot_and_generation_at_full_capacity"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for harness in WAKE_HARNESSES {

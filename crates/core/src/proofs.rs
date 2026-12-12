@@ -21,6 +21,8 @@ mod digits;
 
 mod wake;
 
+mod settings;
+
 #[derive(Clone, Copy, kani::Arbitrary)]
 enum Input {
     Ring,
