@@ -1,0 +1,47 @@
+# Verify call control
+
+Run the [fast checks](../CONTRIBUTING.md) before the container checks.
+Inspect each dry run and start one job at a time.
+Use the image ID from the local build for both the preview and the run.
+
+## Check the core with Kani
+
+```sh
+mise x -- just core-proofs-build --dry-run
+mise x -- just core-proofs-build --run
+proof_image="$(mise x -- docker image inspect rusterisk-core-proofs:kani-0.68.0-1bf25ce3 --format '{{.Id}}')"
+mise x -- just core-proofs --dry-run --image "$proof_image"
+mise x -- just core-proofs --run --image "$proof_image"
+```
+
+The [runner](../xtask/src/core_proofs/runner.rs) checks ownership and phone behavior in sequence on one snapshot of the production core.
+Each run has 450 seconds and 2 GiB of memory.
+Each harness has 120 seconds.
+A complete check needs both reports and every registered cover goal.
+Repeat the check if a retained result has only one report.
+
+Add assertions to the [harnesses](../crates/core/src/proofs.rs) and register the name and number of cover goals in [the proof plan](../xtask/src/core_proofs.rs).
+Check that each goal reaches a meaningful case.
+For example, a failed transfer can restore a pair whose generation numbers run in descending order.
+An unreachable goal leaves the check incomplete even if every assertion passed.
+
+Each result covers the modeled states and the stated loop bounds.
+Use [received audio tests](reference-comparisons.md) for the behavior of the network and media adapters.
+
+## Exercise the integration tests
+
+```sh
+mise x -- just verification-build --dry-run
+mise x -- just verification-build --run
+test_image="$(mise x -- docker image inspect rusterisk-input-verification:rust-1.100.0 --format '{{.Id}}')"
+mise x -- just core-miri --dry-run --image "$test_image"
+mise x -- just core-miri --run --image "$test_image"
+mise x -- just core-mutation --dry-run --image "$test_image"
+mise x -- just core-mutation --run --image "$test_image"
+```
+
+Miri must run every integration test in the [assurance manifest](../crates/core/assurance/Cargo.toml).
+The mutation check changes selected decisions in an isolated copy of the same core.
+Every [required behavior](../xtask/src/core_assurance/mutation.rs) needs a change that builds and causes a test to fail.
+A build failure earns no credit.
+A missed change or a timeout leaves the check incomplete.
