@@ -3,10 +3,58 @@ use super::{
 };
 use super::{exchange, AudioPeer, Tracker};
 use rusterisk_client::{CallEvent, CallEvents, CallId, Client, MediaRequest};
-use rusterisk_server::runtime::Server;
+use rusterisk_config::Config;
+use rusterisk_server::{runtime::Server, Controller};
 use rusterisk_storage::WaveReader;
 use std::{net::Ipv4Addr, path::Path};
 use tokio::{net::UdpSocket, sync::mpsc};
+
+pub(super) enum Observation<'a> {
+    Snapshot,
+    Record(&'a Client),
+    Reload(&'a Client, &'a Config),
+}
+
+impl Observation<'_> {
+    pub(super) fn recording(&self) -> Option<&Client> {
+        match self {
+            Self::Record(client) => Some(client),
+            Self::Snapshot | Self::Reload(_, _) => None,
+        }
+    }
+
+    pub(super) async fn before_consultation(
+        &self,
+        controller: &Controller,
+    ) -> Result<(), ControlError> {
+        if let Self::Reload(_, config) = self {
+            controller.reload((*config).clone()).await?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn after_retry(&self, id: &CallId) -> Result<(), ControlError> {
+        if let Self::Reload(client, _) = self {
+            let result = client
+                .call_media(
+                    id,
+                    &MediaRequest::Record {
+                        name: "after-reload".to_owned().try_into()?,
+                    },
+                )
+                .await;
+            if !matches!(
+                result,
+                Err(rusterisk_client::Error::Api { status: 403, .. })
+            ) {
+                return Err(failure(format!(
+                    "Expected the call's original media setting, got {result:?}"
+                )));
+            }
+        }
+        Ok(())
+    }
+}
 
 pub(super) struct Capture<'a> {
     client: &'a Client,
@@ -121,27 +169,65 @@ fn recorded_signal(root: &Path, name: &str, expected: i32) -> Result<(), Control
 #[tokio::test]
 async fn the_same_call_id_reports_separate_recordings_before_and_after_consultation(
 ) -> Result<(), ControlError> {
+    run(Trial::TwoRecordings).await
+}
+
+#[tokio::test]
+async fn a_second_transfer_preserves_the_media_setting_from_before_reload(
+) -> Result<(), ControlError> {
+    run(Trial::EnableDuringCall).await
+}
+
+#[derive(Clone, Copy)]
+enum Trial {
+    TwoRecordings,
+    EnableDuringCall,
+}
+
+async fn run(trial: Trial) -> Result<(), ControlError> {
     let ip = Ipv4Addr::LOCALHOST.into();
     let first = Peer::bind(ip, ip).await?;
     let bob = Peer::bind(ip, ip).await?;
     let second = Peer::bind(ip, ip).await?;
     let charlie = Peer::bind(ip, ip).await?;
-    let mut config = super::super::transfer_peer::with_routes(
-        &bob,
-        &charlie,
-        r#"
+    let settings = |media: bool| -> Result<Config, ControlError> {
+        let mut config = super::super::transfer_peer::with_routes(
+            &bob,
+            &charlie,
+            &format!(
+                r#"
 [applications.desk]
 password = "app-pass"
 destinations = ["100"]
-media = true
+media = {media}
 [[routes]]
 from = ["101"]
 number = "700"
 application = "desk"
 destination = "100"
-"#,
-    )?;
-    config.http.bind.set_port(0);
+"#
+            ),
+        )?;
+        config.http.bind.set_port(0);
+        if matches!(trial, Trial::EnableDuringCall) {
+            let desk = config
+                .aors
+                .iter_mut()
+                .find(|aor| aor.name == "phone")
+                .ok_or(ControlError::Invalid("Missing transfer destination"))?;
+            desk.contact = Some(format!("sip:phone@{}", first.contact()?));
+        }
+        Ok(config)
+    };
+    let (config, replacement, operation, port_count) = match trial {
+        Trial::TwoRecordings => (settings(true)?, None, Exercise::PeerEnded(Survivor::Bob), 4),
+        Trial::EnableDuringCall => (
+            settings(false)?,
+            Some(settings(true)?),
+            Exercise::RetryAfterBusy("101"),
+            5,
+        ),
+    };
     let root = tempfile::tempdir().map_err(failure)?;
     let server = Server::bind(config, 8, root.path().to_owned()).await?;
     let address = server
@@ -158,18 +244,26 @@ destination = "100"
     .map_err(failure)?;
     let controller = server.controller();
     let running = tokio::spawn(server.run());
-    let (ports, mut released) = mpsc::channel(4);
-    let worker = tokio::spawn(exercise(
-        [first, bob, second, charlie],
-        [address; 2],
-        ports,
-        Exercise::PeerEnded(Survivor::Bob),
-        [RequestRoute::Direct(address), RequestRoute::Direct(address)],
-        Some(Tracker {
-            controller: controller.clone(),
-            recordings: Some(client),
-        }),
-    ));
+    let (ports, mut released) = mpsc::channel(port_count);
+    let observer = controller.clone();
+    let worker = tokio::spawn(async move {
+        let media = match &replacement {
+            Some(settings) => Observation::Reload(&client, settings),
+            None => Observation::Record(&client),
+        };
+        exercise(
+            [first, bob, second, charlie],
+            [address; 2],
+            ports,
+            operation,
+            [RequestRoute::Direct(address), RequestRoute::Direct(address)],
+            Some(Tracker {
+                controller: observer,
+                media,
+            }),
+        )
+        .await
+    });
     let result = async {
         finish(worker).await?;
         Wait::Ready
@@ -180,11 +274,22 @@ destination = "100"
     .await;
     controller.shutdown();
     combine(result, finish(running).await)?;
-    for _ in 0..4 {
+    for _ in 0..port_count {
         let media = released.try_recv().map_err(failure)?;
         let _bound = UdpSocket::bind(media).await.map_err(failure)?;
     }
-    recorded_signal(root.path(), "original", 12000)?;
-    recorded_signal(root.path(), "replacement", -12000)?;
+    match trial {
+        Trial::TwoRecordings => {
+            recorded_signal(root.path(), "original", 12000)?;
+            recorded_signal(root.path(), "replacement", -12000)?;
+        }
+        Trial::EnableDuringCall => {
+            assert!(!root
+                .path()
+                .join("recordings/after-reload.wav")
+                .try_exists()
+                .map_err(failure)?);
+        }
+    }
     root.close().map_err(failure)
 }

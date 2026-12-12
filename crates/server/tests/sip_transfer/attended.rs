@@ -181,9 +181,9 @@ async fn retry_transfer(
     Ok((media, survivor_shutdown::dialog(&answered)?, ack.peer()))
 }
 
-struct Tracker {
+struct Tracker<'a> {
     controller: Controller,
-    recordings: Option<rusterisk_client::Client>,
+    media: recording::Observation<'a>,
 }
 
 async fn exercise(
@@ -192,7 +192,7 @@ async fn exercise(
     media_ports: mpsc::Sender<SocketAddr>,
     operation: Exercise,
     requests: [RequestRoute; 2],
-    tracker: Option<Tracker>,
+    tracker: Option<Tracker<'_>>,
 ) -> Result<(), ControlError> {
     let [first, bob, second, charlie] = peers;
     let [target, consultation_target] = targets;
@@ -221,6 +221,9 @@ async fn exercise(
         sender: RtpSender::new(AudioFormat::Pcmu, 0, [12; 10]).map_err(failure)?,
         sample: -7000,
     };
+    if let Some(app) = &tracker {
+        app.media.before_consultation(&app.controller).await?;
+    }
     let consultation = connect(
         &second,
         &charlie,
@@ -262,7 +265,7 @@ async fn exercise(
         None => None,
     };
     let capture = match (
-        tracker.as_ref().and_then(|app| app.recordings.as_ref()),
+        tracker.as_ref().and_then(|app| app.media.recording()),
         &tracked,
     ) {
         (Some(client), Some((_, id))) => {
@@ -439,6 +442,9 @@ async fn exercise(
             exchange(&mut recipient, &mut charlie_voice, (6000, -12000)).await?;
             if let Some((controller, id)) = tracked {
                 assert_eq!(current_call(controller, number).await?, id);
+                if let Some(app) = &tracker {
+                    app.media.after_retry(&id).await?;
+                }
             }
             survivor_shutdown::end(
                 &first,
@@ -585,7 +591,7 @@ destination = "100"
         ],
         matches!(layout, CallListeners::Tracked).then(|| Tracker {
             controller: controller.clone(),
-            recordings: None,
+            media: recording::Observation::Snapshot,
         }),
     ));
     let mut result = finish(worker).await;
