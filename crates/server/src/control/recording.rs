@@ -1,22 +1,14 @@
 use super::{CallKey, Control, ControlError, Effect, MediaOwner, Outcome};
 use crate::media::RecordingEnd;
 use rusterisk_api::ChannelId;
-use rusterisk_core::{CallHandle, MediaTaskKind, MediaTaskToken};
-
-#[derive(Clone, Copy)]
-enum Phase {
-    Pending,
-    Active,
-    Ending(RecordingEnd),
-}
+use rusterisk_core::{CallHandle, MediaTaskKind, MediaTaskToken, RecordingSession};
 
 pub(super) struct RecordingEntry {
     owner: MediaOwner,
-    recipient: CallHandle,
     root: CallKey,
     token: MediaTaskToken,
     name: ChannelId,
-    phase: Phase,
+    session: RecordingSession,
 }
 
 impl Control {
@@ -32,7 +24,7 @@ impl Control {
         else {
             return Ok(Outcome::empty());
         };
-        if matches!(entry.phase, Phase::Ending(_)) {
+        if entry.session.ending() {
             return Ok(Outcome::empty());
         }
         let name = entry.name.clone();
@@ -42,26 +34,7 @@ impl Control {
     pub(super) fn has_pending_recording(&self, root: &CallKey) -> bool {
         self.recordings
             .values()
-            .any(|entry| entry.root == *root && matches!(entry.phase, Phase::Pending))
-    }
-
-    pub(crate) fn recording_call(
-        &self,
-        owner: &MediaOwner,
-        token: MediaTaskToken,
-    ) -> Option<(CallHandle, &ChannelId)> {
-        self.recordings.values().find_map(|entry| {
-            if entry.owner != *owner
-                || entry.token != token
-                || !matches!(
-                    entry.phase,
-                    Phase::Active | Phase::Ending(RecordingEnd::Finish)
-                )
-            {
-                return None;
-            }
-            Some((entry.recipient, &entry.name))
-        })
+            .any(|entry| entry.root == *root && entry.session.pending())
     }
 
     pub(crate) fn record_pair(
@@ -87,12 +60,11 @@ impl Control {
             generation,
         };
         let entry = RecordingEntry {
-            recipient,
             root: root.clone(),
             owner: owner.clone(),
             token,
             name: name.clone(),
-            phase: Phase::Pending,
+            session: RecordingSession::new(recipient),
         };
         let mut outcome = Outcome::empty();
         outcome.effects.push(Effect::RecordMedia {
@@ -127,19 +99,15 @@ impl Control {
         token: MediaTaskToken,
         result: Result<(), ControlError>,
     ) -> Result<Outcome, ControlError> {
-        if result.is_err() {
-            if self.recording_call(owner, token).is_some() {
-                return Ok(Outcome::empty());
-            }
-            return self.finish_recording(owner, token, false);
-        }
         if let Some(entry) = self
             .recordings
             .values_mut()
             .find(|entry| entry.owner == *owner && entry.token == token)
         {
-            if matches!(entry.phase, Phase::Pending) {
-                entry.phase = Phase::Active;
+            if result.is_ok() {
+                entry.session.admit();
+            } else if entry.session.accepts_refusal() {
+                return self.finish_recording(owner, token, false);
             }
         }
         Ok(Outcome::empty())
@@ -154,12 +122,9 @@ impl Control {
             .recordings
             .get_mut(name)
             .ok_or(ControlError::NotFound("Recording not found"))?;
-        if matches!(entry.phase, Phase::Ending(_))
-            || matches!((entry.phase, mode), (Phase::Pending, RecordingEnd::Finish))
-        {
+        if !entry.session.end(mode) {
             return Err(ControlError::Conflict("Recording not in session"));
         }
-        entry.phase = Phase::Ending(mode);
         let mut outcome = Outcome::empty();
         outcome.effects.push(Effect::EndRecording {
             owner: entry.owner.clone(),
@@ -175,9 +140,7 @@ impl Control {
             .values_mut()
             .filter(|entry| entry.root == *key)
         {
-            if matches!(entry.phase, Phase::Active) {
-                entry.phase = Phase::Ending(RecordingEnd::Finish);
-            }
+            entry.session.release();
         }
     }
 
@@ -207,12 +170,9 @@ impl Control {
             .remove(&name)
             .ok_or(ControlError::NotFound("Recording not found"))?;
         let mut outcome = Outcome::empty();
-        if matches!(
-            entry.phase,
-            Phase::Active | Phase::Ending(RecordingEnd::Finish)
-        ) {
+        if let Some(recipient) = entry.session.finish() {
             outcome.updates.push(super::CallUpdate::RecordingFinished {
-                recipient: entry.recipient,
+                recipient,
                 name,
                 stored,
             });

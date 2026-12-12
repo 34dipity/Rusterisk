@@ -492,11 +492,7 @@ mod tests {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RecordingEnd {
-    Finish,
-    Cancel,
-}
+pub use rusterisk_core::RecordingEnd;
 
 enum Finalization {
     Finish,
