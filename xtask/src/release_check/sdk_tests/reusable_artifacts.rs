@@ -34,7 +34,7 @@ fn using(
 #[test]
 fn changed_or_missing_release_inputs_cannot_publish_sdk_artifacts() -> io::Result<()> {
     for (path, expected) in [
-        ("config/http.conf", "differs"),
+        ("config/rusterisk.toml", "differs"),
         ("xtask/src/unbound.rs", "missing"),
     ] {
         using(|captured, fixture| {

@@ -145,28 +145,12 @@ fn inputs(source: &Path) -> io::Result<()> {
     )?;
     for (path, bytes) in [
         (
-            "config/http.conf",
-            include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../config/http.conf")).as_slice(),
+            "config/rusterisk.toml",
+            include_bytes!("../../../config/rusterisk.toml").as_slice(),
         ),
         (
-            "config/ari.conf",
-            include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../config/ari.conf")).as_slice(),
-        ),
-        (
-            "config/pjsip.conf",
-            include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../config/pjsip.conf")).as_slice(),
-        ),
-        (
-            "config/rtp.conf",
-            include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../config/rtp.conf")).as_slice(),
-        ),
-        (
-            "config/extensions.conf",
-            include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../config/extensions.conf"
-            ))
-            .as_slice(),
+            "examples/office/rusterisk.toml",
+            include_bytes!("../../../examples/office/rusterisk.toml").as_slice(),
         ),
     ] {
         captured_fixture::write(source, path, bytes)?;
