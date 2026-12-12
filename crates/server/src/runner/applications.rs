@@ -266,7 +266,8 @@ impl Controller {
         command: CallCommand,
     ) -> Result<CallSnapshot, ControlError> {
         let mut command = command;
-        if let CallCommand::Originate(request) = &command {
+        let reserve = || self.requests.try_reserve().map_err(ControlError::queue);
+        let slot = if let CallCommand::Originate(request) = &command {
             let (reply, receiver) = oneshot::channel();
             self.requests
                 .try_send(Request::PrepareCall {
@@ -280,6 +281,7 @@ impl Controller {
                 CallPreparation::Replay(call) => return Ok(call),
                 CallPreparation::Reserve(storage) => storage,
             };
+            let slot = reserve()?;
             if let Some(port) = storage {
                 if !port
                     .reserve_call(credentials.username.clone(), id.clone())
@@ -289,16 +291,17 @@ impl Controller {
                     command = CallCommand::Replay(request.clone());
                 }
             }
-        }
+            slot
+        } else {
+            reserve()?
+        };
         let (reply, receiver) = oneshot::channel();
-        self.requests
-            .try_send(Request::AppCall {
-                command,
-                credentials,
-                id,
-                reply,
-            })
-            .map_err(ControlError::queue)?;
+        slot.send(Request::AppCall {
+            command,
+            credentials,
+            id,
+            reply,
+        });
         self.receive(receiver).await
     }
 

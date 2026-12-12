@@ -103,3 +103,51 @@ async fn replaying_a_live_or_finished_call_needs_one_turn() -> Result<(), Contro
     }
     runner.close().await
 }
+
+#[tokio::test]
+async fn losing_the_request_queue_before_storage_preserves_the_call_id() -> Result<(), ControlError>
+{
+    use crate::runner::number_tests::OFFICE;
+    use futures_util::FutureExt;
+    let directory =
+        tempfile::tempdir().map_err(|error| ControlError::Adapter(error.to_string()))?;
+    let (port, worker) = crate::storage::StorageWorker::start(directory.path().to_owned())
+        .await
+        .map_err(|error| ControlError::Adapter(error.to_string()))?;
+    let config =
+        rusterisk_config::Config::from_toml(OFFICE).map_err(ControlError::Configuration)?;
+    let (controller, runner, _effects) = crate::Controller::new(config, 2);
+    let mut runner = runner.with_storage(port.clone())?.compose();
+    let id = CallId::try_from("queue".to_owned())?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    let call = controller.request_call(desk()?, id.clone(), CallCommand::Originate(request));
+    tokio::pin!(call);
+    assert!(call.as_mut().now_or_never().is_none());
+    let message = runner
+        .requests
+        .try_recv()
+        .map_err(|_| ControlError::Invalid("Missing call request"))?;
+    runner.request(message, 0)?;
+    let slots = controller
+        .requests
+        .try_reserve_many(controller.requests.max_capacity())
+        .map_err(ControlError::queue)?;
+    let refused = call.await;
+    drop(slots);
+    let available = port.reserve_call("reception".to_owned(), id).await;
+    runner.close().await?;
+    worker
+        .close()
+        .await
+        .map_err(|error| ControlError::Adapter(error.to_string()))?;
+    assert!(matches!(refused, Err(ControlError::Capacity)));
+    assert!(
+        available.map_err(|error| ControlError::Adapter(error.to_string()))?,
+        "An undeliverable request consumed the call ID"
+    );
+    assert!(starts(&mut runner).is_empty());
+    Ok(())
+}
