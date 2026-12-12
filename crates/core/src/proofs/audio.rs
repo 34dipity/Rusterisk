@@ -1,4 +1,4 @@
-use super::attended_arbitrary_call;
+use super::arbitrary_call;
 use crate::{AudioGate, MediaState, PeerMediaDirection};
 
 pub(super) fn permissions(gate: AudioGate) -> (bool, bool) {
@@ -13,7 +13,7 @@ pub(super) fn permissions(gate: AudioGate) -> (bool, bool) {
 #[kani::proof]
 #[kani::unwind(2)]
 fn media_never_bypasses_local_or_peer_restrictions() {
-    let call = attended_arbitrary_call();
+    let call = arbitrary_call();
     let (incoming, outgoing) = permissions(call.mute);
     let direction = call.peer_direction();
     let peer_sends = matches!(

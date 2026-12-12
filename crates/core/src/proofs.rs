@@ -10,22 +10,14 @@ use crate::{
 };
 
 mod audio;
-
 mod calls;
-
-mod recording;
-
-mod slots;
-
 mod digits;
-
-mod wake;
-
-mod settings;
-
 mod media;
-
 mod progress;
+mod recording;
+mod settings;
+mod slots;
+mod wake;
 
 #[derive(Clone, Copy, kani::Arbitrary)]
 enum Input {
@@ -223,8 +215,8 @@ fn failed_transfers_restore_only_the_original_live_pair() {
             TransferDecision::Finished { .. }
         ));
     }
-    let source = attended_arbitrary_call();
-    let peer = attended_arbitrary_call();
+    let source = arbitrary_call();
+    let peer = arbitrary_call();
     let valid = !finished
         && token == candidate
         && prior != bridge
@@ -602,7 +594,7 @@ fn transfer_detachment_preserves_live_calls() {
     kani::cover!(!valid);
 }
 
-fn attended_arbitrary_call() -> Call {
+fn arbitrary_call() -> Call {
     Call {
         generation: kani::any(),
         state: match kani::any::<u8>() {
@@ -647,10 +639,10 @@ fn attended_arbitrary_call() -> Call {
 #[kani::proof]
 #[kani::unwind(17)]
 fn attended_handoff_preserves_calls_and_bridge_ownership() {
-    let transferor = attended_arbitrary_call();
-    let transferee = attended_arbitrary_call();
-    let consultation = attended_arbitrary_call();
-    let target = attended_arbitrary_call();
+    let transferor = arbitrary_call();
+    let transferee = arbitrary_call();
+    let consultation = arbitrary_call();
+    let target = arbitrary_call();
     let bridge = kani::any();
     let token = TransferToken::new(kani::any());
     let distinct = transferor.generation() != transferee.generation()
@@ -896,8 +888,8 @@ fn attended_completion_is_absorbing() {
 #[kani::proof]
 #[kani::unwind(17)]
 fn owned_pair_departures_stay_with_the_current_bridge_and_generations() {
-    let left = attended_arbitrary_call();
-    let right = attended_arbitrary_call();
+    let left = arbitrary_call();
+    let right = arbitrary_call();
     let distinct = left.generation() != right.generation();
     let answered = left.state() == CallState::Up && right.state() == CallState::Up;
     let bridged = left.bridge().is_some() && left.bridge() == right.bridge();
@@ -915,7 +907,7 @@ fn owned_pair_departures_stay_with_the_current_bridge_and_generations() {
             let observed_bridge = kani::any();
             let generation = kani::any();
             let current_peer = if kani::any::<bool>() {
-                Some(attended_arbitrary_call())
+                Some(arbitrary_call())
             } else {
                 None
             };
@@ -997,7 +989,7 @@ fn owned_pair_release_is_absorbing() {
         let generation = kani::any();
         let retire: bool = kani::any();
         let current_peer = if kani::any::<bool>() {
-            Some(attended_arbitrary_call())
+            Some(arbitrary_call())
         } else {
             None
         };

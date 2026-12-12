@@ -1,4 +1,4 @@
-use super::attended_arbitrary_call;
+use super::arbitrary_call;
 use crate::{
     AudioGate, Call, CallEvent, CallState, ConnectionClaim, MediaConnection, MediaState,
     PeerMediaDirection, Transition,
@@ -15,7 +15,7 @@ enum Phase {
 }
 
 fn valid_call() -> Call {
-    let mut call = attended_arbitrary_call();
+    let mut call = arbitrary_call();
     (call.state, call.media) = match kani::any::<Phase>() {
         Phase::Initial => (CallState::Down, MediaState::Waiting),
         Phase::Ringing => (CallState::Ringing, MediaState::Waiting),
