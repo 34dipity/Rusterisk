@@ -14,6 +14,7 @@ enum Invariant {
     Tone,
     ToneSchedule,
     Origination,
+    Forwarding,
     Ringing,
     Transfer,
     AttendedTransfer,
@@ -23,7 +24,7 @@ enum Invariant {
 }
 
 impl Invariant {
-    const ALL: [Self; 16] = [
+    const ALL: [Self; 17] = [
         Self::Terminal,
         Self::Connection,
         Self::Destination,
@@ -34,6 +35,7 @@ impl Invariant {
         Self::Tone,
         Self::ToneSchedule,
         Self::Origination,
+        Self::Forwarding,
         Self::Ringing,
         Self::Transfer,
         Self::AttendedTransfer,
@@ -83,6 +85,13 @@ impl Invariant {
                 | "DtmfSequence::advance"
                 | "DtmfSequence::cancel",
             ) => Some(Self::ToneSchedule),
+            (
+                "src/forward_wait.rs",
+                "ForwardWait::new"
+                | "ForwardWait::required"
+                | "ForwardWait::wake"
+                | "ForwardWait::decide",
+            ) => Some(Self::Forwarding),
             ("src/origin_admission.rs", function)
                 if function.starts_with("OriginRecord<") && function.ends_with(">::decide") =>
             {
@@ -152,6 +161,7 @@ impl Invariant {
             Self::Tone => "tone ownership",
             Self::ToneSchedule => "tone scheduling",
             Self::Origination => "call retries",
+            Self::Forwarding => "forwarding admission",
             Self::Ringing => "ringing branches",
             Self::Transfer => "transfer ownership",
             Self::AttendedTransfer => "attended transfer ownership",

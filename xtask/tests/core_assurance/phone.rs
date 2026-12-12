@@ -58,6 +58,16 @@ fn require_scope(
 }
 
 #[test]
+fn mutations_require_a_caught_change_to_forwarding_admission() -> Result<(), AssuranceError> {
+    require_scope(
+        "src/forward_wait.rs",
+        "ForwardWait::decide",
+        "forwarding admission",
+        &["ForwardWait::(new|required|wake|decide)"],
+    )
+}
+
+#[test]
 fn mutations_distinguish_a_deferred_request_from_a_placed_call() -> Result<(), AssuranceError> {
     require_scope(
         "src/origin_admission.rs",

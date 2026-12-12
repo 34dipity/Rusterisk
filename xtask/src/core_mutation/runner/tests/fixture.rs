@@ -77,6 +77,7 @@ fn mutants() -> Vec<Mutant> {
         ("src/digit_admission.rs", "DtmfOutbox::finish"),
         ("src/digit_sequence.rs", "DtmfSequence::advance"),
         ("src/origin_admission.rs", "OriginRecord<R, S>::decide"),
+        ("src/forward_wait.rs", "ForwardWait::decide"),
         ("src/dial_fork.rs", "DialFork::answer"),
         ("src/transfer.rs", "Transfer::begin"),
         ("src/attended_transfer.rs", "AttendedTransfer::begin"),
