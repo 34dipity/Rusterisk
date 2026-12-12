@@ -80,3 +80,42 @@ impl RecordingSilence {
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecordingTail {
+    input: RecordingSilence,
+    saved_samples: u64,
+}
+
+impl RecordingTail {
+    pub const RATE_HZ: u32 = 8000;
+    const SAMPLES_PER_MS: u64 = Self::RATE_HZ as u64 / 1000;
+
+    pub const fn new(maximum_seconds: u32) -> Self {
+        Self {
+            input: RecordingSilence::new(maximum_seconds),
+            saved_samples: 0,
+        }
+    }
+
+    pub fn observe(&mut self, samples: u64, silent: bool, gate: RecordingGate) -> bool {
+        if matches!(self.input.phase, Phase::Expired { .. }) {
+            return true;
+        }
+        if !silent {
+            self.saved_samples = 0;
+        } else if matches!(gate, RecordingGate::Open | RecordingGate::Silent) {
+            self.saved_samples = self.saved_samples.saturating_add(samples);
+        }
+        self.input
+            .observe(samples / Self::SAMPLES_PER_MS, silent, gate)
+    }
+
+    pub fn trim_milliseconds(self) -> u64 {
+        let saved = self.saved_samples / Self::SAMPLES_PER_MS;
+        self.input
+            .trailing_milliseconds()
+            .min(saved)
+            .saturating_sub(200)
+    }
+}
