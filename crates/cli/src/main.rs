@@ -9,7 +9,7 @@ const HELP: &str = concat!(
     "  reload                  Reload the server configuration.\n",
     "  status                  Show the server version and start time.\n",
     "  endpoints               List endpoint routes.\n",
-    "  endpoint TECH/RESOURCE  Inspect one endpoint route.\n",
+    "  endpoint NAME           Inspect one endpoint route.\n",
     "  channels                List active call legs and their bridges.\n",
     "  channel ID              Inspect one call leg and its bridges.\n",
     "  history [--limit N] [--cursor CURSOR]  Read a page of call history.\n",
@@ -72,10 +72,10 @@ fn endpoint(
     Ok((technology.to_owned(), resource.to_owned()))
 }
 
-fn channel(arguments: &mut impl Iterator<Item = OsString>) -> Result<String, UsageError> {
+fn identifier(arguments: &mut impl Iterator<Item = OsString>) -> Result<String, UsageError> {
     let id = target(arguments)?;
     if !segment(&id) {
-        return Err((2, "Invalid channel identifier".to_owned()));
+        return Err((2, "Invalid resource identifier".to_owned()));
     }
     Ok(id)
 }
@@ -220,16 +220,10 @@ fn execute(arguments: impl Iterator<Item = OsString>) -> Result<(), UsageError> 
         }
         "endpoints" => Command::Inspect(Inspection::Endpoints),
         "channels" => Command::Inspect(Inspection::Channels),
-        "endpoint" => {
-            let (technology, resource) = endpoint(&mut arguments)?;
-            Command::Inspect(Inspection::Endpoint {
-                technology,
-                resource,
-            })
-        }
-        "channel" => Command::Inspect(Inspection::Channel(channel(&mut arguments)?)),
+        "endpoint" => Command::Inspect(Inspection::Endpoint(identifier(&mut arguments)?)),
+        "channel" => Command::Inspect(Inspection::Channel(identifier(&mut arguments)?)),
         "watch" => match target(&mut arguments)?.as_str() {
-            "channel" => Command::Watch(Watch::Channel(channel(&mut arguments)?)),
+            "channel" => Command::Watch(Watch::Channel(identifier(&mut arguments)?)),
             "endpoint" => {
                 let (technology, resource) = endpoint(&mut arguments)?;
                 Command::Watch(Watch::Endpoint {

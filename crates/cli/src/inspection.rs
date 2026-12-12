@@ -5,60 +5,18 @@ use std::collections::BTreeMap;
 pub enum Inspection {
     Status,
     Endpoints,
-    Endpoint {
-        technology: String,
-        resource: String,
-    },
+    Endpoint(String),
     Channels,
     Channel(String),
 }
 
-#[derive(Default, Deserialize, Serialize, Clone, Copy)]
-#[serde(rename_all = "lowercase")]
-enum RoutingState {
-    Online,
-    Offline,
-    #[default]
-    Unknown,
-}
-
-impl RoutingState {
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Online => "online",
-            Self::Offline => "offline",
-            Self::Unknown => "unknown",
-        }
-    }
-}
-
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct Endpoint {
-    technology: String,
     resource: String,
-    state: Option<RoutingState>,
+    registration: String,
+    available: bool,
+    static_contact: bool,
     channel_ids: Vec<String>,
-}
-
-#[derive(Serialize)]
-struct EndpointView {
-    technology: String,
-    resource: String,
-    routing_state: RoutingState,
-    registration: &'static str,
-    channel_ids: Vec<String>,
-}
-
-impl From<Endpoint> for EndpointView {
-    fn from(endpoint: Endpoint) -> Self {
-        Self {
-            technology: endpoint.technology,
-            resource: endpoint.resource,
-            routing_state: endpoint.state.unwrap_or_default(),
-            registration: "unknown",
-            channel_ids: endpoint.channel_ids,
-        }
-    }
 }
 
 #[derive(Deserialize)]
@@ -90,13 +48,13 @@ fn encode(value: &impl Serialize) -> Result<String, Error> {
         .map_err(|_| Error::Response("Could not encode the inspection result"))
 }
 
-fn endpoint_text(endpoint: &EndpointView) -> String {
+fn endpoint_text(endpoint: &Endpoint) -> String {
     format!(
-        "{}/{}  routing {}  registration {}  channels [{}]",
-        endpoint.technology.escape_debug(),
+        "{}  available {}  registration {}  fixed contact {}  channels [{}]",
         endpoint.resource.escape_debug(),
-        endpoint.routing_state.label(),
-        endpoint.registration,
+        endpoint.available,
+        endpoint.registration.escape_debug(),
+        endpoint.static_contact,
         endpoint.channel_ids.join(", ").escape_debug()
     )
 }
@@ -142,25 +100,20 @@ impl Inspection {
                 ))
             }
             Self::Endpoints => {
-                let endpoints: Vec<Endpoint> = remote.get(&["ari", "endpoints"]).await?;
-                let rows: Vec<_> = endpoints.into_iter().map(EndpointView::from).collect();
+                let rows: Vec<Endpoint> = remote
+                    .get(&["rusterisk", "diagnostics", "endpoints"])
+                    .await?;
                 list(&rows, json, "No endpoints.", endpoint_text)
             }
-            Self::Endpoint {
-                technology,
-                resource,
-            } => {
-                let endpoint: Endpoint = remote
-                    .get(&["ari", "endpoints", technology, resource])
+            Self::Endpoint(resource) => {
+                let row: Endpoint = remote
+                    .get(&["rusterisk", "diagnostics", "endpoints", resource])
                     .await?;
-                if !endpoint.technology.eq_ignore_ascii_case(technology)
-                    || endpoint.resource != *resource
-                {
+                if row.resource != *resource {
                     return Err(Error::Response(
                         "Endpoint identity differs from the request",
                     ));
                 }
-                let row = EndpointView::from(endpoint);
                 if json {
                     encode(&row)
                 } else {

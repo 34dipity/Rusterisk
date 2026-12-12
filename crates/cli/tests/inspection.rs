@@ -49,12 +49,15 @@ fn fixture(
         "/ari/channels/leg-a" if !empty => {
             r#"{"id":"leg-a","name":"PJSIP/a","state":"Up","creationtime":"t1"}"#
         }
-        "/ari/channels" | "/ari/bridges" | "/ari/endpoints" => "[]",
-        "/ari/endpoints/PJSIP/static" => {
-            r#"{"technology":"PJSIP","resource":"static","state":"online","channel_ids":["leg-a"]}"#
+        "/ari/channels" | "/ari/bridges" | "/rusterisk/diagnostics/endpoints" => "[]",
+        "/rusterisk/diagnostics/endpoints/static" => {
+            r#"{"resource":"static","available":true,"registration":"absent","static_contact":true,"channel_ids":["leg-a"]}"#
         }
-        "/ari/endpoints/PJSIP/expired" => {
-            r#"{"technology":"PJSIP","resource":"expired","state":"offline","channel_ids":[]}"#
+        "/rusterisk/diagnostics/endpoints/expired" => {
+            r#"{"resource":"expired","available":false,"registration":"absent","static_contact":false,"channel_ids":[]}"#
+        }
+        "/rusterisk/diagnostics/endpoints/101" => {
+            r#"{"resource":"101","available":true,"registration":"present","static_contact":false,"channel_ids":[]}"#
         }
         _ => return (StatusCode::NOT_FOUND, r#"{"message":"Endpoint not found"}"#),
     };
@@ -115,14 +118,18 @@ async fn inspection_reports_routing_without_inferring_registration() -> io::Resu
     for command in ["endpoints", "channels"] {
         assert_eq!(document(&[command, "--json"], true).await?, json!([]));
     }
-    for (endpoint, state) in [("static", "online"), ("expired", "offline")] {
-        let target = format!("PJSIP/{endpoint}");
-        let value = document(&["endpoint", &target, "--json"], false).await?;
-        assert_eq!(value["routing_state"], state);
-        assert_eq!(value["registration"], "unknown");
+    for (endpoint, available, registered, fixed) in [
+        ("static", true, "absent", true),
+        ("expired", false, "absent", false),
+        ("101", true, "present", false),
+    ] {
+        let value = document(&["endpoint", endpoint, "--json"], false).await?;
         assert_eq!(value["resource"], endpoint);
+        assert_eq!(value["registration"], registered);
+        assert_eq!(value["static_contact"], fixed);
+        assert_eq!(value["available"], available);
     }
-    let missing = inspect(&["endpoint", "PJSIP/missing", "--json"], false).await?;
+    let missing = inspect(&["endpoint", "missing", "--json"], false).await?;
     assert!(!missing.status.success());
     assert!(missing.stdout.is_empty());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("404"));
