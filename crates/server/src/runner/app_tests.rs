@@ -55,3 +55,28 @@ fn offline_and_ordinary_calls_ring_immediately() -> Result<(), ControlError> {
     assert!(events.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn caller_hangup_retires_the_app_wait_before_the_deadline() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let mut events = connect(&mut runner)?;
+    let root = runner.incoming_call(call("gateway", "5550100")?, 0)??;
+    let Ok(CallEvent::Incoming { call: pending }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    runner.apply_signal(
+        crate::Signal::Terminated {
+            key: root,
+            cause: 16,
+        },
+        1,
+    )?;
+    assert_eq!(runner.wake()?, Wake::Idle);
+    assert!(
+        matches!(events.try_recv(), Ok(CallEvent::Updated { call }) if call.id == pending.id && call.state == CallState::Ended)
+    );
+    runner.settle(5000)?;
+    assert!(starts(&mut runner).is_empty());
+    assert!(events.try_recv().is_err());
+    Ok(())
+}

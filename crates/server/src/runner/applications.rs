@@ -34,6 +34,36 @@ impl Applications {
             })
     }
 
+    pub(super) fn finish_calls(&mut self, control: &crate::Control) -> Result<(), ControlError> {
+        let ended = self
+            .active
+            .iter()
+            .filter(|(_, call)| !control.has_channel(&call.root))
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>();
+        for id in ended {
+            if let Some(mut call) = self.active.remove(&id) {
+                if let Some(mut pending) = call.pending.take() {
+                    if pending.wait.observe(0, DestinationEvent::Cancelled)
+                        != DestinationAction::Ignore
+                    {
+                        return Err(ControlError::Conflict(
+                            "Cancelled call selected a destination",
+                        ));
+                    }
+                }
+                call.snapshot.state = CallState::Ended;
+                self.send(
+                    &id.0,
+                    CallEvent::Updated {
+                        call: call.snapshot,
+                    },
+                );
+            }
+        }
+        Ok(())
+    }
+
     fn send(&mut self, app: &str, event: CallEvent) -> bool {
         if self
             .streams

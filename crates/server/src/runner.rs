@@ -620,6 +620,7 @@ impl Runner {
     }
 
     fn publish(&mut self, outcome: &mut Outcome) -> Result<(), ControlError> {
+        self.apps.finish_calls(&self.control)?;
         self.publish_observations(outcome);
         self.control.route_resource_events(outcome);
         self.publish_history(outcome)?;
