@@ -345,7 +345,6 @@ impl Config {
             return Err(source.error(0, "provide 1 to 64 extensions"));
         }
         let mut config = Config {
-            websocket: Default::default(),
             http: Http {
                 bind: SocketAddr::from(([127, 0, 0, 1], 8088)),
                 tls: settings.https.clone(),

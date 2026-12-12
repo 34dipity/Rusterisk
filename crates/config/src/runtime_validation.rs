@@ -143,7 +143,6 @@ impl Config {
     pub fn validate_runtime(&self) -> Result<(), ConfigError> {
         access(self)?;
         signaling::validate(self)?;
-        self.websocket.validate_runtime()?;
         media(self)?;
         dialplan::validate(&self.dialplan)
     }

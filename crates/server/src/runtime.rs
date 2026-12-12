@@ -71,13 +71,7 @@ impl Server {
             .iter()
             .filter(|transport| transport.protocol == rusterisk_config::Protocol::Tls)
             .map(|transport| transport.ca_list_file.as_deref());
-        let media_roots = config
-            .websocket
-            .clients
-            .iter()
-            .filter(|client| client.requires_tls())
-            .map(|client| client.ca_list_file.as_deref());
-        for roots in signaling_roots.chain(media_roots) {
+        for roots in signaling_roots {
             if roots.is_some() || !native_roots_loaded {
                 TlsClientContext::load(roots)?;
                 native_roots_loaded |= roots.is_none();

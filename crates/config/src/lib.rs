@@ -13,13 +13,11 @@ mod registration;
 mod registration_uri;
 mod runtime_validation;
 mod wait_duration;
-mod websocket;
 pub use digest_algorithms::{DigestAlgorithm, DigestAlgorithms, InvalidDigestAlgorithms};
 pub use expansion::{expand_variables, ExpansionError};
 pub use music_on_hold::{MusicClassName, MusicDirectory, MusicFilesClass, MusicOnHold};
 pub use registration_uri::{RegistrarUri, RegistrationAddress, RegistrationUriError};
 pub use wait_duration::{InvalidWaitDuration, WaitDuration};
-pub use websocket::{WebSocketClient, WebSocketConfig, WebSocketControlFormat};
 
 const FILE: &str = "rusterisk.toml";
 const MAX_FILE: usize = 1024 * 1024;
@@ -400,7 +398,6 @@ pub struct Rtp {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
-    pub websocket: WebSocketConfig,
     pub http: Http,
     pub users: Vec<ManagementUser>,
     pub origins: Vec<String>,
@@ -498,7 +495,6 @@ impl Config {
             ));
         }
         let mut config = Self {
-            websocket: WebSocketConfig::default(),
             http: Http { bind, tls },
             users: Vec::new(),
             origins: Vec::new(),
