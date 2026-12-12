@@ -130,6 +130,57 @@ async fn send_digits_uses_only_the_selected_phone_and_negotiated_events() -> io:
 }
 
 #[tokio::test]
+async fn queued_sounds_follow_request_order_after_failed_and_duplicate_completions(
+) -> io::Result<()> {
+    use rusterisk_server::{MediaOwner, PlaybackCompletion};
+    exercise(|mut session| async move {
+        for name in ["welcome", "details", "closing"] {
+            let body = format!(r#"{{"operation":"play","side":"source","sound":"{name}"}}"#);
+            assert_eq!(media(&session.app, &body).await?, StatusCode::ACCEPTED);
+        }
+        let owner = MediaOwner::Channel(session.root);
+        let mut previous = None;
+        for name in ["welcome", "details", "closing"] {
+            let Effect::PlayMedia {
+                owner: target,
+                token,
+                media,
+                ..
+            } = next(&mut session.effects).await?
+            else {
+                return Err(io::Error::other("Missing playback"));
+            };
+            assert_eq!(target, owner);
+            assert!(matches!(media, rusterisk_api::MediaUri::Sound(id) if id.as_str() == name));
+            assert!(session.effects.try_recv().is_err());
+            if let Some(stale) = previous {
+                session
+                    .control
+                    .signal(Signal::MediaPlaybackFinished {
+                        owner: owner.clone(),
+                        token: stale,
+                        completion: PlaybackCompletion::Completed,
+                    })
+                    .await
+                    .map_err(io::Error::other)?;
+            }
+            session
+                .control
+                .signal(Signal::MediaPlaybackFinished {
+                    owner: owner.clone(),
+                    token,
+                    completion: PlaybackCompletion::Failed,
+                })
+                .await
+                .map_err(io::Error::other)?;
+            previous = Some(token);
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
 async fn abandoning_a_pending_recording_cancels_only_its_audio_task() -> io::Result<()> {
     exercise(|mut session|async move{
         let (owner,token)={
