@@ -109,3 +109,49 @@ pub(super) async fn play(
     client.call_media(id, &operation).await.map_err(failure)?;
     crate::receive_frames(socket, 5000, 6).await
 }
+
+pub(super) async fn record(
+    client: &Client,
+    id: &CallId,
+    caller: &mut AudioPeer<'_>,
+    peer: &mut AudioPeer<'_>,
+    directory: &std::path::Path,
+) -> Result<(), ControlError> {
+    let name = rusterisk_api::ChannelId::try_from("desk-test".to_owned())?;
+    client
+        .call_media(id, &MediaRequest::Record { name: name.clone() })
+        .await
+        .map_err(failure)?;
+    for (left, right) in [(6000, -500), (500, -8000)] {
+        caller.sample = left;
+        peer.sample = right;
+        crate::exchange(caller, peer, (i32::from(right), i32::from(left))).await?;
+    }
+    let recordings = directory.join("recordings");
+    let mut changes =
+        rusterisk_test_support::DirectoryChanges::new(&recordings).map_err(failure)?;
+    client
+        .call_media(id, &MediaRequest::StopRecording { name })
+        .await
+        .map_err(failure)?;
+    let file = recordings.join("desk-test.wav");
+    while !file.try_exists().map_err(failure)? {
+        changes.changed().await.map_err(failure)?;
+    }
+    let mut recording = rusterisk_storage::WaveReader::open(&file).map_err(failure)?;
+    let mut positive = 0;
+    let mut negative = 0;
+    while let Some(frame) = recording.read_frame().map_err(failure)? {
+        if frame.samples().iter().all(|value| *value > 2000) {
+            positive += 1;
+        }
+        if positive >= 3 && frame.samples().iter().all(|value| *value < -3000) {
+            negative += 1;
+        }
+    }
+    assert!(
+        positive >= 3 && negative >= 3,
+        "Captured {positive} caller frames and {negative} peer frames"
+    );
+    Ok(())
+}

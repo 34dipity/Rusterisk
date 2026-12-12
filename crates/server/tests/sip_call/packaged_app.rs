@@ -16,6 +16,7 @@ pub(crate) enum AppTrial {
     Originate,
     Digits,
     Playback,
+    Recording,
 }
 
 impl AppTrial {
@@ -50,6 +51,7 @@ destination = "101"
         config: &Config,
         target: SocketAddr,
         http: SocketAddr,
+        data: &std::path::Path,
     ) -> Result<(), ControlError> {
         let client =
             Client::new(&format!("http://{http}"), "desk", "office-app-pass").map_err(failure)?;
@@ -61,8 +63,8 @@ destination = "101"
             Self::Offline | Self::Late => {
                 fallback(&phones, config, target, &client, self == Self::Late).await?
             }
-            Self::Originate | Self::Digits | Self::Playback => {
-                originate(&phones, &client, self).await?
+            Self::Originate | Self::Digits | Self::Playback | Self::Recording => {
+                originate(&phones, &client, self, data).await?
             }
             Self::Choose => choose(&phones, config, target, &client).await?,
         }
@@ -73,7 +75,12 @@ destination = "101"
     }
 }
 
-async fn originate(phones: &Phones, client: &Client, trial: AppTrial) -> Result<(), ControlError> {
+async fn originate(
+    phones: &Phones,
+    client: &Client,
+    trial: AppTrial,
+    data: &std::path::Path,
+) -> Result<(), ControlError> {
     use super::super::{
         answer_dialog_at, exchange, finish_bye, transfer_signals::acknowledge, AudioPeer,
     };
@@ -129,6 +136,9 @@ async fn originate(phones: &Phones, client: &Client, trial: AppTrial) -> Result<
         client.call(&id).await.map_err(failure)?.state,
         CallState::Connected
     );
+    if trial == AppTrial::Recording {
+        media::record(client, &id, &mut caller, &mut peer, data).await?;
+    }
     if trial == AppTrial::Playback {
         media::play(client, &id, caller.socket).await?;
     }

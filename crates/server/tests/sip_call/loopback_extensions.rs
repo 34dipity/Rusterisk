@@ -233,6 +233,7 @@ fn packaged_trials_use_both_shipped_directories_and_run_the_cli() {
         NativeTrial::App(AppTrial::Originate),
         NativeTrial::App(AppTrial::Digits),
         NativeTrial::App(AppTrial::Playback),
+        NativeTrial::App(AppTrial::Recording),
     ] {
         assert!(trials.contains(&(trial, root.join("office"))));
     }
@@ -285,6 +286,11 @@ enum NativeTrial {
 #[tokio::test]
 async fn the_source_phone_receives_the_selected_local_sound() -> Result<(), ControlError> {
     run_native(NativeTrial::App(AppTrial::Playback)).await
+}
+
+#[tokio::test]
+async fn the_saved_recording_contains_audio_from_both_phones() -> Result<(), ControlError> {
+    run_native(NativeTrial::App(AppTrial::Recording)).await
 }
 
 #[tokio::test]
@@ -346,7 +352,7 @@ async fn run_native(trial: NativeTrial) -> Result<(), ControlError> {
     .await
 }
 
-fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 19] {
+fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 20] {
     let office = root.join("office");
     [
         (
@@ -376,6 +382,7 @@ fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 19] {
         (NativeTrial::App(AppTrial::Originate), office.clone()),
         (NativeTrial::App(AppTrial::Digits), office.clone()),
         (NativeTrial::App(AppTrial::Playback), office.clone()),
+        (NativeTrial::App(AppTrial::Recording), office.clone()),
         (NativeTrial::Cutover, office),
     ]
 }
@@ -496,7 +503,9 @@ contact_user = "line+1"
                 NativeTrial::App(trial) => {
                     let settings = config.clone();
                     run_worker(&mut workers, async move {
-                        trial.exercise(phones, &settings, target, management).await
+                        trial
+                            .exercise(phones, &settings, target, management, &data)
+                            .await
                     })
                     .await
                 }
