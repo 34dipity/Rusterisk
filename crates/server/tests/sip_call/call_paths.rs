@@ -161,6 +161,41 @@ impl Phones {
         Ok(())
     }
 
+    pub(super) async fn unanswered(
+        &self,
+        config: &Config,
+        target: SocketAddr,
+    ) -> Result<(), ControlError> {
+        let ip = Ipv4Addr::LOCALHOST.into();
+        let third = Peer::bind(ip, ip).await?;
+        let desks = [
+            (&self.alice, "alice"),
+            (&self.bob, "bob"),
+            (&third, "charlie"),
+        ];
+        for (phone, username) in desks {
+            contact(phone, account(config, username)?, target, 300).await?;
+        }
+        let started = tokio::time::Instant::now();
+        let (_, _, ()) = tokio::try_join!(
+            super::test_line::ring_until_cancelled(&self.alice, "alice"),
+            super::test_line::ring_until_cancelled(&self.bob, "bob"),
+            call(
+                target,
+                &self.gateway,
+                account(config, "gateway")?,
+                "5550100",
+                &third,
+                "charlie"
+            )
+        )?;
+        assert!(started.elapsed() >= std::time::Duration::from_secs(1));
+        for (phone, username) in desks {
+            contact(phone, account(config, username)?, target, 0).await?;
+        }
+        Ok(())
+    }
+
     async fn reception_fallback(
         &self,
         config: &Config,

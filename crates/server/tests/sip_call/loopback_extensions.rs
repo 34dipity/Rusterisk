@@ -226,6 +226,7 @@ fn packaged_trials_use_both_shipped_directories_and_run_the_cli() {
         NativeTrial::Transfer(TransferTrial::Attended),
         NativeTrial::Refresh(Scope::Origin),
         NativeTrial::Refresh(Scope::Proxy),
+        NativeTrial::Unanswered,
     ] {
         assert!(trials.contains(&(trial, root.join("office"))));
     }
@@ -271,6 +272,7 @@ enum NativeTrial {
     Recovery(Recovery),
     Transfer(TransferTrial),
     Refresh(Scope),
+    Unanswered,
 }
 
 #[tokio::test]
@@ -310,7 +312,7 @@ async fn run_native(trial: NativeTrial) -> Result<(), ControlError> {
     .await
 }
 
-fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 12] {
+fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 13] {
     let office = root.join("office");
     [
         (
@@ -333,6 +335,7 @@ fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 12] {
         ),
         (NativeTrial::Refresh(Scope::Origin), office.clone()),
         (NativeTrial::Refresh(Scope::Proxy), office.clone()),
+        (NativeTrial::Unanswered, office.clone()),
         (NativeTrial::Cutover, office),
     ]
 }
@@ -386,6 +389,10 @@ contact_user = "line+1"
                 peer.port()
             )
         }
+        NativeTrial::Unanswered => {
+            assert!(file.contains("timeout = 15"));
+            file.replacen("timeout = 15", "timeout = 1", 1)
+        }
         NativeTrial::Recovery(_) => Recovery::settings(file),
         NativeTrial::Transfer(_) => TransferTrial::settings(file),
         NativeTrial::Calls(_) | NativeTrial::Cutover | NativeTrial::CrossedAnswers => file,
@@ -421,6 +428,7 @@ contact_user = "line+1"
             match trial {
                 NativeTrial::Calls(path) => phones.exercise(&config, target, path, 603).await,
                 NativeTrial::CrossedAnswers => phones.crossed_answers(&config, target).await,
+                NativeTrial::Unanswered => phones.unanswered(&config, target).await,
                 NativeTrial::Recovery(recovery) => {
                     recovery.exercise(&phones, &config, target).await
                 }
