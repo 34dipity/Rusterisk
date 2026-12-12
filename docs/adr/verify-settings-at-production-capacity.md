@@ -16,6 +16,7 @@ The server reserves 65 slots for the current settings and generations that calls
 Compile the same slot array for Kani and the server.
 Check lookup and publication with one occupied slot at any index and any nonzero generation.
 Keep short [loop bounds](https://model-checking.github.io/kani/tutorial-loop-unwinding.html) for traces that stop at the first or second slot.
+Give the saturated publication proof a bound of 66 to examine every slot and exit.
 Require every unwinding assertion to pass.
 Keep direct tests of every retired slot and the saturated table.
 
