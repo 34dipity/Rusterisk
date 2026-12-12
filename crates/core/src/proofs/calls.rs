@@ -392,3 +392,68 @@ fn connected_media_requires_two_live_phones_on_the_requested_bridge() {
     kani::cover!(replacement == bridge);
     kani::cover!(replacement > bridge && right.media() == MediaState::Held);
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn app_handoffs_preserve_the_first_channel_and_media_setting() {
+    use crate::{CallBinding, CallHandle, RecordingSession};
+
+    let origin: (u64, u64) = kani::any();
+    let active: (u64, u64) = kani::any();
+    let previous: (u64, u64) = kani::any();
+    let target: (u64, u64) = kani::any();
+    let rollback: bool = kani::any();
+    let start: bool = kani::any();
+    let phone: bool = kani::any();
+    let app: bool = kani::any();
+    let recipient = CallHandle::new(origin.1);
+    let mut call = CallBinding::new(recipient, origin, start);
+    assert!(call.initial() == recipient && *call.current() == origin);
+    assert!(call.media_permitted(true, true) == start);
+    let mut recording = RecordingSession::new(call.initial());
+    if start {
+        recording.admit();
+    }
+
+    call.handoff(&origin, &active);
+    assert!(*call.current() == active);
+    assert!(call.initial() == recipient);
+    let matched = previous.0 == active.0 && previous.1 == active.1;
+    call.handoff(&previous, &target);
+    let expected = if matched { target } else { active };
+    assert!(*call.current() == expected);
+    assert!(call.initial() == recipient);
+    let access = call.media_permitted(phone, app);
+    assert!(access == (start && phone && app));
+
+    if rollback {
+        call.handoff(&target, &active);
+    }
+    assert!(*call.current() == if rollback { active } else { expected });
+    assert!(call.initial() == recipient);
+    assert!(call.media_permitted(true, true) == start);
+    assert!(call.media_permitted(phone, app) == access);
+    recording.release();
+    assert!(recording.finish() == start.then_some(call.initial()));
+
+    kani::cover!(!start && !phone && !app && !access);
+    kani::cover!(!start && !phone && app && !access);
+    kani::cover!(!start && phone && !app && !access);
+    kani::cover!(!start && phone && app && !access && matched && target != active);
+    kani::cover!(start && !phone && !app && !access);
+    kani::cover!(start && !phone && app && !access);
+    kani::cover!(start && phone && !app && !access);
+    kani::cover!(start && phone && app && access && matched && target != active);
+    kani::cover!(matched && rollback && target != active && active != origin);
+    kani::cover!(matched && !rollback && target != active && target != origin);
+    kani::cover!(previous.0 == active.0 && previous.1 != active.1 && target != active);
+    kani::cover!(previous.0 != active.0 && previous.1 == active.1 && target != active);
+    kani::cover!(previous == origin && !matched && target != active);
+    kani::cover!(
+        matched
+            && origin.0 == target.0
+            && origin.1 != target.1
+            && recipient.slot() == CallHandle::new(target.1).slot()
+            && !rollback
+    );
+}
