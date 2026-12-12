@@ -11,6 +11,8 @@ use subtle::ConstantTimeEq;
 use tokio::sync::{mpsc, oneshot, watch};
 
 mod media;
+#[cfg(test)]
+mod origin_tests;
 
 const REPLAY_LIMIT: usize = 1024;
 
@@ -75,6 +77,12 @@ impl Applications {
             self.saved.pop_front();
         }
         self.saved.push_back((app.to_owned(), record));
+    }
+
+    fn forget_deferred(&mut self, key: &(String, CallId)) {
+        self.saved.retain(|(app, receipt)| {
+            app != &key.0 || !matches!(receipt, SavedOrigin::Deferred { id, .. } if id == &key.1)
+        });
     }
 
     fn origin_action(
@@ -324,7 +332,9 @@ impl Runner {
         now: u64,
     ) -> Result<(), ControlError> {
         self.authorize_app(credentials)?;
-        let Some(call) = self.apps.active.get(&(credentials.username.clone(), id)) else {
+        let key = (credentials.username.clone(), id);
+        let Some(call) = self.apps.active.get(&key) else {
+            self.apps.forget_deferred(&key);
             return Ok(());
         };
         if self.effect_room() < self.control.termination_budget(&call.root.id) {
@@ -445,9 +455,7 @@ impl Runner {
             return Err(ControlError::Capacity);
         }
         let (root, mut outcome) = admission?;
-        self.apps
-            .saved
-            .retain(|(app, receipt)| app != &id.0 || receipt.id() != &id.1);
+        self.apps.forget_deferred(id);
         let snapshot = CallSnapshot {
             id: id.1.clone(),
             from: request.from.clone(),
