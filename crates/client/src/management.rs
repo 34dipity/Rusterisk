@@ -200,8 +200,11 @@ mod tests {
         use std::future::IntoFuture;
         for measured in [false, true] {
             let activity = api::diagnosis::LoopActivity::default();
-            let mut body =
-                serde_json::json!({"control": activity, "signaling": activity, "media": activity});
+            let mut body = serde_json::json!({
+                "version": "0.2.0",
+                "startup_time": "2026-12-12T00:00:00Z",
+                "control": activity, "signaling": activity, "media": activity
+            });
             if measured {
                 body["call_slots"] = serde_json::json!(api::diagnosis::CallSlots::default());
                 body["storage"] = serde_json::json!(api::diagnosis::StorageObservation::default());
@@ -221,6 +224,8 @@ mod tests {
                 Err(_) => return Err(Error::Closed),
             }
             let observed = observed?;
+            assert_eq!(observed.version, "0.2.0");
+            assert_eq!(observed.startup_time, "2026-12-12T00:00:00Z");
             assert_eq!(
                 observed.call_slots.map(|slots| slots.active),
                 measured.then_some(0)
