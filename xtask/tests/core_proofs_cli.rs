@@ -25,6 +25,13 @@ fn proof_dry_runs_require_an_immutable_image_and_never_contact_the_daemon(
     assert_eq!(runs.len(), 3);
     for (run, suite) in runs.iter().zip(xtask::core_proofs::ProofSuite::ALL) {
         assert!(run.starts_with("maximum budget=510s "));
+        let solver = if suite.directory() == "slots" {
+            "cadical"
+        } else {
+            "kissat"
+        };
+        assert_eq!(run.matches("--solver=").count(), 1);
+        assert!(run.contains(&format!(" --solver={solver} ")));
         assert!(run.contains(&format!("/results/{},target=/results", suite.directory())));
         assert_eq!(run.matches("--harness ").count(), suite.harnesses().len());
         for name in suite.harnesses() {

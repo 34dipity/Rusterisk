@@ -75,6 +75,26 @@ fn the_proof_suites_share_the_time_budget_and_isolate_their_outputs() -> Result<
 }
 
 #[test]
+fn call_slots_use_the_embedded_solver_exclusively() -> Result<(), ProofError> {
+    use super::ProofSuite;
+    let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
+    for suite in ProofSuite::ALL {
+        let step = plan.step(suite);
+        let solvers: Vec<_> = step
+            .arguments
+            .iter()
+            .filter_map(|arg| arg.strip_prefix("--solver="))
+            .collect();
+        let expected = match suite {
+            ProofSuite::Slots => "cadical",
+            ProofSuite::Ownership | ProofSuite::Phone => "kissat",
+        };
+        assert_eq!(solvers, [expected], "{suite:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn disk_scratch_profile_preserves_the_bounded_complete_proof_run() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for suite in super::ProofSuite::ALL {
@@ -93,7 +113,6 @@ fn disk_scratch_profile_preserves_the_bounded_complete_proof_run() -> Result<(),
             "--env=TMPDIR=/tmp",
             "--target-dir=/tmp/target",
             "--env=CARGO_HOME=/tmp/cargo",
-            "--solver=kissat",
             "--jobs=1",
             "--harness-timeout=120s",
             "--export-json=/results/kani.json",

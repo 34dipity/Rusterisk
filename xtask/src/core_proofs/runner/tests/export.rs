@@ -1,16 +1,33 @@
 use serde_json::{json, Value};
 
 pub fn report(scope: &[(&str, usize)]) -> Value {
-    let solvers = [json!({"name": "kissat", "version": "4.0.1"})];
+    let mut solvers = Vec::new();
+    if scope
+        .iter()
+        .any(|(name, _)| !name.starts_with("proofs::slots::"))
+    {
+        solvers.push(json!({"name": "kissat", "version": "4.0.1"}));
+    }
+    if scope
+        .iter()
+        .any(|(name, _)| name.starts_with("proofs::slots::"))
+    {
+        solvers.push(json!({"name": "cadical", "version": null}));
+    }
     let mut cbmc = Vec::new();
     let mut property_details = Vec::new();
     let mut error_details = Vec::new();
     let mut results = Vec::new();
     for &(name, goals) in scope {
+        let solver = if name.starts_with("proofs::slots::") {
+            "cadical"
+        } else {
+            "kissat"
+        };
         cbmc.push(json!({
             "harness_id": name,
             "cbmc_metadata": {"version": "6.11.0"},
-            "configuration": {"solver": "kissat"}
+            "configuration": {"solver": solver}
         }));
         error_details.push(json!({"harness_id": name, "has_errors": false}));
         property_details.push(json!({
