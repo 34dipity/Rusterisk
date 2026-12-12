@@ -172,10 +172,7 @@ impl HttpServer {
             Some(_) => http::HttpScheme::Https,
             None => http::HttpScheme::Http,
         };
-        let application = match &self.media {
-            Some(media) => http::media_router(self.controller.clone(), media.clone()),
-            None => axum::Router::new(),
-        };
+        let application = axum::Router::new();
         let application = match &self.signaling {
             Some(signaling) => {
                 crate::signaling::sip_websocket::router(application, signaling.clone(), scheme)

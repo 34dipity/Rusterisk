@@ -2,7 +2,6 @@ use crate::{ControlError, Controller, Credentials, Outcome};
 use axum::{
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
-    routing::get,
     Json, Router,
 };
 use base64::Engine;
@@ -21,11 +20,7 @@ pub fn router(controller: Controller) -> Router {
 }
 
 pub fn router_with_media(controller: Controller, media: crate::media::MediaPort) -> Router {
-    with_management(
-        media_router(controller.clone(), media.clone()),
-        controller,
-        Some(media),
-    )
+    with_management(Router::new(), controller, Some(media))
 }
 
 pub(crate) fn with_management(
@@ -41,28 +36,6 @@ pub(crate) fn with_management(
         .merge(diagnosis::router(controller.clone()))
         .merge(test_call::router(controller.clone(), media.clone()))
         .merge(rtp_observation::router(controller, media))
-}
-
-pub(crate) fn media_router(controller: Controller, media: crate::media::MediaPort) -> Router {
-    Router::new().route(
-        "/media/{connection_id}",
-        get(
-            move |uri: Uri,
-                  headers: HeaderMap,
-                  upgrade: Result<
-                axum::extract::ws::WebSocketUpgrade,
-                axum::extract::ws::rejection::WebSocketUpgradeRejection,
-            >| {
-                crate::media_websocket::upgrade(
-                    controller.clone(),
-                    media.clone(),
-                    uri,
-                    headers,
-                    upgrade,
-                )
-            },
-        ),
-    )
 }
 
 #[derive(Clone, Copy)]

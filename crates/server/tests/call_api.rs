@@ -174,9 +174,11 @@ async fn the_phone_service_has_no_asterisk_http_routes() -> io::Result<()> {
     let text = format!("{SETTINGS}\n[management]\nusername = \"admin\"\npassword = \"manager\"\n");
     let config = Config::from_toml(&text).map_err(io::Error::other)?;
     let (controller, runner, mut effects) = Controller::new(config, 8);
-    let app = router(controller.clone());
+    let (media, _hub, _notices) = rusterisk_server::media::MediaHub::new(8);
+    let app = rusterisk_server::http::router_with_media(controller.clone(), media);
     let running = tokio::spawn(runner.run());
     for path in [
+        "/media/unclaimed",
         "/ari/events",
         "/ari/asterisk/ping",
         "/ari/api-docs/resources.json",
