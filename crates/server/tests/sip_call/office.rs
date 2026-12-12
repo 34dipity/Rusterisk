@@ -18,6 +18,15 @@ async fn run(
     configure: impl FnOnce(String) -> String,
     trial: impl AsyncFnOnce(&Phones, &Config, std::net::SocketAddr) -> Result<(), ControlError>,
 ) -> Result<(), ControlError> {
+    run_with_capacity(16, Wait::Scenario, configure, trial).await
+}
+
+async fn run_with_capacity(
+    capacity: usize,
+    limit: Wait,
+    configure: impl FnOnce(String) -> String,
+    trial: impl AsyncFnOnce(&Phones, &Config, std::net::SocketAddr) -> Result<(), ControlError>,
+) -> Result<(), ControlError> {
     let ip = Ipv4Addr::LOCALHOST.into();
     let phones = Phones::bind(ip, ip).await?;
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/office/rusterisk.toml");
@@ -30,7 +39,7 @@ async fn run(
     config.rtp.start = 0;
     config.rtp.end = 0;
     let data = tempfile::tempdir().map_err(failure)?;
-    let server = Server::bind(config.clone(), 16, data.path().into()).await?;
+    let server = Server::bind(config.clone(), capacity, data.path().into()).await?;
     assert!(matches!(
         server.local_addr(),
         Err(ControlError::Unsupported)
@@ -38,7 +47,7 @@ async fn run(
     let target = server.sip_listeners()?[0].1;
     let controller = server.controller();
     let serving = tokio::spawn(server.run());
-    let result = Wait::Scenario
+    let result = limit
         .bounded(trial(&phones, &config, target))
         .await
         .map_err(failure)
@@ -79,4 +88,15 @@ async fn answer_cancel_hold_and_busy_forwarding_work_without_http() -> Result<()
 #[tokio::test]
 async fn a_permitted_external_number_exchanges_audio_without_http() -> Result<(), ControlError> {
     exercise(CallPath::OutgoingTrunk).await
+}
+
+#[tokio::test]
+async fn three_slots_carry_received_audio_after_a_group_times_out() -> Result<(), ControlError> {
+    run_with_capacity(
+        3,
+        Wait::Forwarding,
+        std::convert::identity,
+        async |phones, config, target| phones.unanswered(config, target).await,
+    )
+    .await
 }
