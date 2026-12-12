@@ -89,6 +89,29 @@ fn visit(
     Ok(())
 }
 
+fn kani_only(attribute: &syn::Attribute) -> bool {
+    attribute.path().is_ident("cfg")
+        && attribute
+            .parse_args::<syn::Ident>()
+            .is_ok_and(|name| name == "kani")
+}
+
+fn validate_root(source: &str) -> Result<(), ProofError> {
+    let syntax = syn::parse_file(source).map_err(ProofError::Syntax)?;
+    let mut modules = syntax.items.iter().filter_map(|item| match item {
+        syn::Item::Mod(module) if module.ident == "proofs" => Some(module),
+        _ => None,
+    });
+    let module = modules.next().ok_or(ProofError::Harnesses)?;
+    if modules.next().is_some()
+        || module.content.is_some()
+        || !matches!(module.attrs.as_slice(), [attribute] if kani_only(attribute))
+    {
+        return Err(ProofError::Harnesses);
+    }
+    Ok(())
+}
+
 pub struct CapturedCoreProofs {
     files: Vec<InputFile>,
 }
@@ -137,6 +160,7 @@ impl CapturedCoreProofs {
             std::str::from_utf8(bytes).map_err(|_| ProofError::Plan)
         };
         validate_manifest(text("crates/core/proofs/Cargo.toml")?)?;
+        validate_root(text("crates/core/src/lib.rs")?)?;
         validate_harnesses(text("crates/core/src/proofs.rs")?, |name| {
             text(&format!("crates/core/src/proofs/{name}.rs"))
         })?;

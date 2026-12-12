@@ -10,6 +10,33 @@ pub(crate) mod fixture;
 use fixture::{using_fixture, Fault, IMAGE};
 
 #[test]
+fn the_core_root_must_run_the_checked_proofs_module() -> io::Result<()> {
+    using_fixture(|fixture| {
+        let path = fixture.root.join("crates/core/src/lib.rs");
+        let source = std::fs::read_to_string(&path)?;
+        let module = "#[cfg(kani)]\nmod proofs;";
+        for replacement in [
+            "#[cfg(kani)]\n#[path = \"alternate.rs\"]\nmod proofs;",
+            "#[cfg(kani)]\nmod proofs {}",
+            "#[cfg(test)]\nmod proofs;",
+            "",
+        ] {
+            let changed = source.replace(module, replacement);
+            assert_ne!(changed, source);
+            std::fs::write(&path, changed)?;
+            assert!(
+                matches!(
+                    CapturedCoreProofs::read(&fixture.root),
+                    Err(ProofError::Harnesses)
+                ),
+                "{replacement}"
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn proof_plans_do_not_create_native_state_or_contact_the_daemon() -> io::Result<()> {
     using_fixture(|fixture| {
         let capture = CapturedCoreProofs::read(&fixture.root).map_err(io::Error::other)?;
