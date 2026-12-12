@@ -118,3 +118,30 @@ fn a_local_call_bridges_the_answer_and_releases_both_legs() -> Result<(), Contro
     assert_eq!(runner.control.call_slots().active, 0);
     Ok(())
 }
+
+#[test]
+fn forward_immediately_when_every_member_is_busy() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    runner.incoming_call(call("gateway", "5550101")?, 0)??;
+    let invitations = starts(&mut runner);
+    assert_eq!(invitations.len(), 2);
+    for (index, (key, _)) in invitations.into_iter().enumerate() {
+        runner.apply_signal(Signal::Terminated { key, cause: 17 }, 1)?;
+        if index == 0 {
+            assert!(starts(&mut runner).is_empty());
+            assert_eq!(runner.control.call_slots().active, 2);
+        }
+    }
+    let forwarded = starts(&mut runner);
+    assert_eq!(forwarded.len(), 1);
+    assert!(forwarded[0].1.ends_with("103"));
+    runner.apply_signal(
+        Signal::Terminated {
+            key: forwarded[0].0.clone(),
+            cause: 17,
+        },
+        2,
+    )?;
+    assert_eq!(runner.control.call_slots().active, 0);
+    Ok(())
+}

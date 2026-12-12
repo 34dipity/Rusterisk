@@ -12,6 +12,7 @@ pub(super) struct DialBranches {
     pub fork: DialFork,
     children: Vec<CallKey>,
     failure: DialFailure,
+    destination: Option<Destination>,
     parent: CallKey,
     bridge: Option<u64>,
 }
@@ -282,6 +283,16 @@ impl Control {
             .ok_or(ControlError::Conflict("Dial parent disappeared"))?;
         match result {
             Ok((DialForkOutcome::Continue, mut outcome)) => {
+                if let Some(destination) = dial.destination {
+                    outcome.append(self.number_failed(
+                        &branch.parent,
+                        destination,
+                        dial.failure,
+                        now,
+                        timestamp,
+                    )?);
+                    return Ok(outcome);
+                }
                 if let Err(error) = frame.complete_dial(dial.token) {
                     frame.dial = Some(dial);
                     return Err(error);
@@ -475,11 +486,11 @@ impl Control {
         now: u64,
         timestamp: &str,
     ) -> Result<Outcome, ControlError> {
-        let (targets, timeout) = match destination {
+        let (targets, timeout) = match &destination {
             Destination::Local(number) => {
                 let ring = self
                     .phone_routes(parent)?
-                    .ring(&number)
+                    .ring(number)
                     .ok_or(ControlError::NotFound("Number not found"))?;
                 let targets = ring
                     .members
@@ -491,7 +502,7 @@ impl Control {
             Destination::Trunk { trunk, send } => (vec![format!("PJSIP/{send}@{trunk}")], None),
         };
         let token = DialToken::new(parent.generation, self.generation()?);
-        let (dial, outcome) = self.begin_dial(
+        let (mut dial, outcome) = self.begin_dial(
             parent,
             token,
             &targets.iter().map(String::as_str).collect::<Vec<_>>(),
@@ -504,8 +515,47 @@ impl Control {
             .by_handle_mut(parent.handle())
             .and_then(|entry| entry.dialplan.as_mut())
             .ok_or(ControlError::Conflict("Call ended before ringing"))?;
+        dial.destination = Some(destination);
         frame.dial = Some(dial);
         Ok(outcome)
+    }
+
+    fn number_failed(
+        &mut self,
+        parent: &CallKey,
+        destination: Destination,
+        failure: DialFailure,
+        now: u64,
+        timestamp: &str,
+    ) -> Result<Outcome, ControlError> {
+        let next = match destination {
+            Destination::Local(number) => {
+                let ring = self
+                    .phone_routes(parent)?
+                    .ring(&number)
+                    .ok_or(ControlError::NotFound("Number not found"))?;
+                match failure {
+                    DialFailure::Busy => ring.busy.clone(),
+                    DialFailure::NoAnswer | DialFailure::Unavailable | DialFailure::Congestion => {
+                        None
+                    }
+                }
+            }
+            Destination::Trunk { .. } => None,
+        };
+        if let Some(number) = next {
+            match self.ring_number(parent, Destination::Local(number), now, timestamp) {
+                Err(ControlError::Capacity) => return self.end_at(&parent.id, timestamp, 34, now),
+                result => return result,
+            }
+        }
+        let cause = match failure {
+            DialFailure::Busy => 17,
+            DialFailure::NoAnswer => 19,
+            DialFailure::Congestion => 34,
+            DialFailure::Unavailable => 20,
+        };
+        self.end_at(&parent.id, timestamp, cause, now)
     }
 
     pub(super) fn begin_dial(
@@ -634,6 +684,7 @@ impl Control {
                 fork,
                 children,
                 failure: DialFailure::Unavailable,
+                destination: None,
                 parent: parent.clone(),
                 bridge: None,
             },
