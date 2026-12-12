@@ -77,3 +77,45 @@ fn extensions_and_groups_can_forward_to_other_local_numbers() -> io::Result<()> 
     assert!(read(&cycle)?.is_err());
     Ok(())
 }
+
+const TRUNK: &str = r#"
+[trunks.gateway]
+username = "line"
+password = "line-pass"
+contact = "sip:line@127.0.0.1:5070"
+registrar = "sip:127.0.0.1:5070"
+address = "sip:line@example.org"
+"#;
+
+#[test]
+fn a_trunk_uses_its_own_registration_credentials() -> io::Result<()> {
+    let config = read(&format!("{PHONES}{TRUNK}"))?.map_err(io::Error::other)?;
+    assert_eq!(config.registrations.len(), 1);
+    let account = &config.registrations[0];
+    assert_eq!(account.name, "gateway");
+    assert_eq!(account.contact_user, "line");
+    assert_eq!(account.outbound_auth, "gateway");
+    assert!(!config.endpoints[2].allow_transfer);
+    assert_eq!(config.aors[2].max_contacts, 0);
+    let fixed = TRUNK
+        .split("registrar")
+        .next()
+        .ok_or_else(|| io::Error::other("missing contact"))?;
+    let config = read(&format!("{PHONES}{fixed}"))?.map_err(io::Error::other)?;
+    assert!(config.registrations.is_empty());
+    for invalid in [
+        TRUNK.replace("registrar = \"sip:127.0.0.1:5070\"", ""),
+        TRUNK.replace("address = \"sip:line@example.org\"", ""),
+        TRUNK.replace("username = \"line\"", "username = \"101\""),
+        TRUNK.replace("sip:line@", "sips:line@"),
+        TRUNK.replace("sip:127.0.0.1:5070", "http://localhost"),
+        TRUNK.replace("gateway", "101"),
+    ] {
+        let Err(error) = read(&format!("{PHONES}{invalid}"))? else {
+            return Err(io::Error::other("invalid trunk accepted"));
+        };
+        assert_eq!(error.file, "rusterisk.toml");
+        assert!(error.line > 0);
+    }
+    Ok(())
+}

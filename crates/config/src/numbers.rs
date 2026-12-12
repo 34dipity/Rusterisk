@@ -111,6 +111,18 @@ struct Settings {
     extensions: BTreeMap<String, Spanned<Phone>>,
     #[serde(default)]
     groups: BTreeMap<String, Spanned<Group>>,
+    #[serde(default)]
+    trunks: BTreeMap<String, Spanned<Trunk>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Trunk {
+    username: Spanned<String>,
+    password: Spanned<String>,
+    contact: Spanned<String>,
+    registrar: Option<Spanned<String>>,
+    address: Option<Spanned<String>>,
 }
 
 #[derive(Deserialize)]
@@ -184,6 +196,13 @@ impl Source<'_> {
     }
 }
 
+fn object_name(text: &str) -> bool {
+    (1..=64).contains(&text.len())
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
 fn number(text: &str) -> bool {
     (1..=32).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit())
 }
@@ -199,6 +218,63 @@ impl Config {
                 .transports
                 .iter()
                 .any(|t| matches!(t.protocol, Protocol::Ws | Protocol::Wss))
+    }
+
+    fn add_endpoint(
+        &mut self,
+        source: &Source<'_>,
+        name: String,
+        username: String,
+        password: Spanned<String>,
+        contact: Option<String>,
+    ) -> Result<(), ConfigError> {
+        if !(1..=256).contains(&password.get_ref().len())
+            || password.get_ref().chars().any(char::is_control)
+        {
+            return Err(source.error(password.span().start, "invalid password"));
+        }
+        let trunk = contact.is_some();
+        let mut auth = Auth {
+            name: name.clone(),
+            username,
+            password: Secret(password.into_inner()),
+            realm: "rusterisk".into(),
+            supported_algorithms_uas: Default::default(),
+        };
+        let mut outbound_auth = Vec::new();
+        if trunk {
+            outbound_auth.push(name.clone());
+            self.auth.push(Auth {
+                realm: String::new(),
+                ..auth.clone()
+            });
+            auth.name = format!("inbound.{name}");
+        }
+        let auth_name = auth.name.clone();
+        self.auth.push(auth);
+        self.aors.push(Aor {
+            name: name.clone(),
+            max_contacts: u16::from(!trunk),
+            remove_existing: !trunk,
+            contact,
+            minimum_expiration: 60,
+            default_expiration: 3600,
+            maximum_expiration: 7200,
+        });
+        self.endpoints.push(Endpoint {
+            name: name.clone(),
+            transport: "udp".into(),
+            auth: auth_name,
+            outbound_auth,
+            aors: Vec::from([name.clone()]),
+            context: name,
+            allow_transfer: !trunk,
+            refer_blind_progress: true,
+            codecs: Vec::from([Codec::Pcmu, Codec::Pcma]),
+            webrtc: false,
+            dtmf: Dtmf::Rfc4733,
+        });
+        Ok(())
     }
 
     pub fn from_toml(text: &str) -> Result<Self, ConfigError> {
@@ -252,41 +328,72 @@ impl Config {
             if !number(&name) {
                 return Err(source.error(phone.span().start, "expected a numeric extension"));
             }
-            let password = phone.into_inner().password;
-            if !(1..=256).contains(&password.get_ref().len())
-                || password.get_ref().chars().any(char::is_control)
-            {
-                return Err(source.error(password.span().start, "invalid extension password"));
+            config.add_endpoint(
+                &source,
+                name.clone(),
+                name,
+                phone.into_inner().password,
+                None,
+            )?;
+        }
+        if settings.trunks.len() > crate::MAX_REGISTRATIONS {
+            return Err(source.error(0, "too many trunks"));
+        }
+        for (name, trunk) in settings.trunks {
+            if !object_name(&name) || number(&name) {
+                return Err(source.error(trunk.span().start, "expected a named trunk"));
             }
-            config.auth.push(Auth {
-                name: name.clone(),
-                username: name.clone(),
-                password: Secret(password.into_inner()),
-                realm: "rusterisk".into(),
-                supported_algorithms_uas: Default::default(),
-            });
-            config.aors.push(Aor {
-                name: name.clone(),
-                max_contacts: 1,
-                remove_existing: true,
-                contact: None,
-                minimum_expiration: 60,
-                default_expiration: 3600,
-                maximum_expiration: 7200,
-            });
-            config.endpoints.push(Endpoint {
-                name: name.clone(),
-                transport: "udp".into(),
-                auth: name.clone(),
-                outbound_auth: Vec::new(),
-                aors: Vec::from([name.clone()]),
-                context: name,
-                allow_transfer: true,
-                refer_blind_progress: true,
-                codecs: Vec::from([Codec::Pcmu, Codec::Pcma]),
-                webrtc: false,
-                dtmf: Dtmf::Rfc4733,
-            });
+            let trunk = trunk.into_inner();
+            let user = trunk.username.get_ref();
+            if !crate::registration::valid_contact_user(user)
+                || config.auth.iter().any(|auth| &auth.username == user)
+            {
+                return Err(source.error(
+                    trunk.username.span().start,
+                    "invalid or duplicate authentication name",
+                ));
+            }
+            crate::registration_uri::ContactTarget::parse(trunk.contact.get_ref())
+                .and_then(|target| target.for_transport(Protocol::Udp))
+                .map_err(|_| source.error(trunk.contact.span().start, "invalid trunk contact"))?;
+            config.add_endpoint(
+                &source,
+                name.clone(),
+                user.clone(),
+                trunk.password,
+                Some(trunk.contact.into_inner()),
+            )?;
+            match (trunk.registrar, trunk.address) {
+                (None, None) => {}
+                (Some(value), None) | (None, Some(value)) => {
+                    return Err(source.error(value.span().start, "set both registrar and address"))
+                }
+                (Some(server), Some(address)) => {
+                    let server_uri = crate::RegistrarUri::parse(Protocol::Udp, server.get_ref())
+                        .map_err(|_| source.error(server.span().start, "invalid registrar"))?;
+                    let client_uri =
+                        crate::RegistrationAddress::parse(address.get_ref()).map_err(|_| {
+                            source.error(address.span().start, "invalid registration address")
+                        })?;
+                    crate::registration::validate_roles(Protocol::Udp, &server_uri, &client_uri)
+                        .map_err(|issue| source.error(address.span().start, issue.reason()))?;
+                    config.registrations.push(crate::Registration {
+                        name: name.clone(),
+                        transport: "udp".into(),
+                        outbound_auth: name,
+                        server_uri,
+                        client_uri,
+                        expiration: 3600,
+                        contact_user: user.clone(),
+                        retry_interval: 60,
+                        forbidden_retry_interval: 0,
+                        fatal_retry_interval: 0,
+                        max_retries: 10,
+                        max_random_initial_delay: 0,
+                        auth_rejection_permanent: true,
+                    });
+                }
+            }
         }
         config
             .validate_runtime()
