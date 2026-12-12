@@ -62,6 +62,14 @@ fn requires(contracts: &[&str]) -> Result<(), ProofError> {
 }
 
 #[test]
+fn native_proofs_cover_each_recording_admission_and_stop_transition() -> Result<(), ProofError> {
+    let name = "proofs::recording::recording_results_follow_admission_and_the_first_stop";
+    requires(&[name])?;
+    assert!(HARNESS_COVERS.contains(&(name, 25)));
+    Ok(())
+}
+
+#[test]
 fn native_proofs_check_forwarding_at_full_occupancy() -> Result<(), ProofError> {
     requires(&[
         "proofs::forwarding::forwarding_requires_slots_and_invitation_room_before_one_deadline",
