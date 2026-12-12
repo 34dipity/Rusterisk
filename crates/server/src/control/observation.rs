@@ -3,13 +3,13 @@ use crate::runner::{WatchFilter, WatchTarget};
 use rusterisk_api::{
     diagnosis::{ChannelDiagnosis, EndpointDiagnosis},
     observation::{WatchChange, WatchEntry},
-    ChannelId,
 };
+use rusterisk_core::CallHandle;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(crate) struct Observations {
-    channels: BTreeMap<ChannelId, ChannelDiagnosis>,
+    channels: BTreeMap<CallHandle, ChannelDiagnosis>,
     endpoints: BTreeMap<String, EndpointDiagnosis>,
 }
 
@@ -19,7 +19,7 @@ impl Control {
             channels: self
                 .diagnose_channels()?
                 .into_iter()
-                .map(|leg| (leg.id.clone(), leg))
+                .map(|leg| (CallHandle::new(leg.generation), leg))
                 .collect(),
             endpoints: self
                 .diagnose_endpoints()?
@@ -62,12 +62,8 @@ impl Control {
 
 impl Observations {
     pub(crate) fn changes(&self, before: &Self, mut emit: impl FnMut(WatchEntry)) {
-        for (id, leg) in &before.channels {
-            if self
-                .channels
-                .get(id)
-                .is_none_or(|other| other.generation != leg.generation)
-            {
+        for (handle, leg) in &before.channels {
+            if !self.channels.contains_key(handle) {
                 emit(WatchEntry::Event {
                     event: WatchChange::Ended,
                     channel: Some(leg.clone()),
@@ -75,11 +71,11 @@ impl Observations {
                 });
             }
         }
-        for (id, leg) in &self.channels {
-            let event = match before.channels.get(id) {
+        for (handle, leg) in &self.channels {
+            let event = match before.channels.get(handle) {
                 Some(prior) if prior == leg => continue,
-                Some(prior) if prior.generation == leg.generation => WatchChange::Changed,
-                _ => WatchChange::Started,
+                Some(_) => WatchChange::Changed,
+                None => WatchChange::Started,
             };
             emit(WatchEntry::Event {
                 event,
