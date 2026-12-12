@@ -75,3 +75,43 @@ fn duplicate_tables_and_oversized_files_are_invalid() {
     let long = format!("{phone}#{}", "x".repeat(1024 * 1024));
     assert!(matches!(Config::from_toml(&long),Err(error) if error.reason.contains("1 MiB")));
 }
+
+#[test]
+fn quoted_passwords_and_addresses_keep_literal_punctuation() -> Result<(), ConfigError> {
+    let config = Config::from_toml(
+        r#"
+[extensions.101]
+password='keep;#both' # phone credential
+[trunks.provider]
+username='account'
+password='line'
+contact='sip:account@provider.example;transport=udp'
+"#,
+    )?;
+    assert_eq!(config.auth[0].password.expose(), "keep;#both");
+    assert!(!format!("{config:?}").contains("keep;#both"));
+    assert_eq!(
+        config.aors[1].contact.as_deref(),
+        Some("sip:account@provider.example;transport=udp")
+    );
+    Ok(())
+}
+
+#[test]
+fn legacy_settings_and_commands_are_unknown_in_phone_configuration() {
+    for unsupported in [
+        "[general]\nbindaddr='127.0.0.1'",
+        "exten => 100,1,Answer()",
+        "same => n,Hangup()",
+        "[endpoint]\ntype='endpoint'",
+        "[websocket_client]\nuri='ws://127.0.0.1/media'",
+    ] {
+        let result = Config::from_toml(&format!(
+            "[extensions.101]\npassword='phone'\n{unsupported}"
+        ));
+        assert!(
+            matches!(result,Err(error) if error.file=="rusterisk.toml" && error.line==3),
+            "{unsupported}"
+        );
+    }
+}
