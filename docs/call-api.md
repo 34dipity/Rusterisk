@@ -60,6 +60,10 @@ An incoming event can look like the following example.
 Use `from` for the authenticated source.
 Treat `caller` as display information.
 The call ID stays with the call across transfers even when the phone dialogs change.
+The `number` field keeps the original number.
+When a phone transfers the call to an outside number, `destination` shows the number dialed on the phone.
+For example, `destination` contains `901` when the [outside route](phone-settings.md) sends `5551200` to the gateway.
+A failed transfer restores the original destination if the original pair resumes the call.
 Use the ID from the event in place of `{id}` in each path.
 
 ## Answer a routing request
@@ -110,8 +114,11 @@ The route must work without another app.
 
 A successful response reports the call state.
 The `calling` state means the server has started calling the source phone.
-Distinguish `ringing`, `answered` and `connected`.
-Test audio by checking the sound received on both phones.
+The `ringing` state means that the server has started calling the destination.
+The `answered` state means that the destination answered.
+The server reports `connected` when both phones [share the current bridge](adr/check-both-phones-on-the-current-bridge.md) and the server has accepted audio from each phone.
+A call on hold can still show `connected`.
+Check the sound received on both phones to confirm that both people can hear each other.
 Send `DELETE /calls/{id}` to end the call.
 A repeat deletion returns `204 No Content`.
 Closing the event stream leaves connected calls running.
