@@ -285,6 +285,24 @@ async fn verify_install(binary: &Path, root: &Path, audio: &[u8]) -> Result<(), 
 }
 
 #[tokio::test]
+async fn missing_process_settings_leave_the_directory_untouched() -> Result<(), ControlError> {
+    let root = tempfile::tempdir().map_err(failure)?;
+    let result = ChildServer::start_from(
+        &root.path().join("missing"),
+        root.path(),
+        &root.path().join("data"),
+        root.path().join("server.log"),
+    )
+    .await;
+    assert!(matches!(result, Err(ControlError::Configuration(_))));
+    assert!(std::fs::read_dir(root.path())
+        .map_err(failure)?
+        .next()
+        .is_none());
+    root.close().map_err(failure)
+}
+
+#[tokio::test]
 async fn every_load_profile_uses_disjoint_phone_numbers_within_capacity() -> Result<(), ControlError>
 {
     for count in [0u8, 2, 16, 64] {

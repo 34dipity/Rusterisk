@@ -136,59 +136,18 @@ impl ChildServer {
         data: &Path,
         log: PathBuf,
     ) -> Result<Self, ControlError> {
-        if settings
-            .join("rusterisk.toml")
-            .try_exists()
-            .map_err(failure)?
-        {
-            let config = rusterisk_config::Config::load(settings).map_err(failure)?;
-            let address = if config.http_enabled() {
-                config.http.bind
-            } else {
-                config.transports[0].bind
-            };
-            return Self::spawn(binary, settings, data, address, log, !config.http_enabled()).await;
-        }
-        let mut last = None;
-        for attempt in 0..4 {
-            let reservation = std::net::TcpListener::bind("127.0.0.1:0").map_err(failure)?;
-            let address = reservation.local_addr().map_err(failure)?;
-            std::fs::write(
-                settings.join("http.conf"),
-                format!(
-                    "[general]\nbindaddr=127.0.0.1\nbindport={}\n",
-                    address.port()
-                ),
-            )
-            .map_err(failure)?;
-            drop(reservation);
-            match Self::spawn(
-                binary,
-                settings,
-                data,
-                address,
-                log.with_extension(format!("{attempt}.log")),
-                false,
-            )
-            .await
-            {
-                Ok(server) => return Ok(server),
-                Err(primary) => {
-                    let occupied = match std::net::TcpListener::bind(address) {
-                        Ok(listener) => {
-                            drop(listener);
-                            false
-                        }
-                        Err(error) => error.kind() == std::io::ErrorKind::AddrInUse,
-                    };
-                    if !occupied {
-                        return Err(primary);
-                    }
-                    last = Some(primary);
-                }
-            }
-        }
-        Err(last.unwrap_or(ControlError::Capacity))
+        let config =
+            rusterisk_config::Config::load(settings).map_err(ControlError::Configuration)?;
+        let address = if config.http_enabled() {
+            config.http.bind
+        } else {
+            config
+                .transports
+                .first()
+                .ok_or(ControlError::Invalid("Missing phone transport"))?
+                .bind
+        };
+        Self::spawn(binary, settings, data, address, log, !config.http_enabled()).await
     }
 
     async fn spawn(
