@@ -1,12 +1,11 @@
 use super::{Controller, Credentials, Request, Runner};
-use crate::storage::{RecordingFile, RecordingList, StoragePort, WorkerError};
+use crate::storage::{RecordingFile, StoragePort, WorkerError};
 use crate::{ControlError, Outcome};
 use rusterisk_api::ChannelId;
 use rusterisk_storage::StorageError;
 use tokio::sync::oneshot;
 
 pub(crate) enum Operation {
-    List,
     History {
         limit: u16,
         cursor: Option<String>,
@@ -17,31 +16,18 @@ pub(crate) enum Operation {
         name: ChannelId,
         generation: Option<String>,
     },
-    Get(ChannelId),
-    File(ChannelId),
-    Copy {
-        source: ChannelId,
-        destination: ChannelId,
-    },
-    Delete(ChannelId),
 }
 
 pub(crate) enum Response {
     Json(Outcome),
     File(RecordingFile),
-    List(RecordingList),
 }
 
 impl Operation {
     fn read_only(&self) -> bool {
         match self {
-            Self::List
-            | Self::History { .. }
-            | Self::Storage
-            | Self::Archive(_)
-            | Self::Get(_)
-            | Self::File(_) => true,
-            Self::Delete(_) | Self::Release { .. } | Self::Copy { .. } => false,
+            Self::History { .. } | Self::Storage | Self::Archive(_) => true,
+            Self::Release { .. } => false,
         }
     }
 }
@@ -77,20 +63,6 @@ pub(crate) fn failure(error: WorkerError) -> ControlError {
 
 async fn execute(storage: StoragePort, operation: Operation) -> Result<Response, ControlError> {
     let outcome = match operation {
-        Operation::List => {
-            return storage
-                .recording_list()
-                .await
-                .map(Response::List)
-                .map_err(failure)
-        }
-        Operation::File(name) => {
-            return storage
-                .recording_file(name)
-                .await
-                .map(Response::File)
-                .map_err(failure)
-        }
         Operation::Archive(name) => {
             return storage
                 .archive_file(name)
@@ -98,15 +70,6 @@ async fn execute(storage: StoragePort, operation: Operation) -> Result<Response,
                 .map(Response::File)
                 .map_err(failure)
         }
-        Operation::Copy {
-            source,
-            destination,
-        } => Outcome::json(
-            storage
-                .copy_recording(source, destination)
-                .await
-                .map_err(failure)?,
-        )?,
         Operation::History { limit, cursor } => {
             Outcome::json(storage.history_page(limit, cursor).await.map_err(failure)?)?
         }
@@ -114,11 +77,6 @@ async fn execute(storage: StoragePort, operation: Operation) -> Result<Response,
         Operation::Release { name, generation } => {
             let tag = generation.ok_or(ControlError::PreconditionRequired)?;
             storage.release_archive(name, tag).await.map_err(failure)?;
-            Outcome::empty()
-        }
-        Operation::Get(name) => Outcome::json(storage.recording(name).await.map_err(failure)?)?,
-        Operation::Delete(name) => {
-            storage.delete_recording(name).await.map_err(failure)?;
             Outcome::empty()
         }
     };

@@ -6,7 +6,7 @@ use axum::{
     body::Body,
     extract::{Path, RawQuery, State},
     http::{header, HeaderMap},
-    response::{IntoResponse, Response},
+    response::Response,
     routing::get,
     Router,
 };
@@ -104,13 +104,12 @@ async fn run(
                 .stored_recording(auth, origin, operation?)
                 .await?,
         )
-        .await
     }
     .await;
     result.unwrap_or_else(error)
 }
 
-pub(super) async fn reply(value: StoredRecordingResponse) -> Result<Response, ControlError> {
+fn reply(value: StoredRecordingResponse) -> Result<Response, ControlError> {
     let mut reply = match value {
         StoredRecordingResponse::Json(outcome) => response(outcome),
         StoredRecordingResponse::File(file) => {
@@ -123,47 +122,6 @@ pub(super) async fn reply(value: StoredRecordingResponse) -> Result<Response, Co
             builder
                 .body(Body::from_stream(file.into_stream()))
                 .map_err(|e| ControlError::Encoding(e.to_string()))
-        }
-        StoredRecordingResponse::List(mut list) => {
-            let first = list
-                .page()
-                .await
-                .map_err(crate::runner::stored_recording_error)?;
-            let stream = futures_util::stream::try_unfold(
-                (Some(list), Some(first)),
-                |(list, first)| async move {
-                    let Some(mut list) = list else {
-                        return Ok(None);
-                    };
-                    let opening = first.is_some();
-                    let page = match first {
-                        Some(page) => page,
-                        None => list
-                            .page()
-                            .await
-                            .map_err(crate::runner::stored_recording_error)?,
-                    };
-                    if page.is_empty() {
-                        let end = if opening {
-                            b"[]".as_slice()
-                        } else {
-                            b"]".as_slice()
-                        };
-                        return Ok(Some((end.to_vec(), (None, None))));
-                    }
-                    let mut bytes = serde_json::to_vec(&page)?;
-                    bytes.pop();
-                    if !opening {
-                        bytes[0] = b',';
-                    }
-                    Ok::<_, ControlError>(Some((bytes, (Some(list), None))))
-                },
-            );
-            Ok((
-                [(header::CONTENT_TYPE, "application/json")],
-                Body::from_stream(stream),
-            )
-                .into_response())
         }
     }?;
     reply.headers_mut().insert(
