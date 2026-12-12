@@ -117,7 +117,12 @@ async fn start(directory: PathBuf, data_directory: PathBuf) -> Result<(), AppErr
     let sip = server.sip_listeners().map_err(AppError::Control)?;
     match server.local_addr() {
         Ok(http) => tracing::info!(%http, ?sip, "server ready"),
-        Err(ControlError::Unsupported) => tracing::info!(?sip, "server ready"),
+        Err(ControlError::Unsupported) => {
+            let (_, phone) = sip.first().ok_or(AppError::Control(ControlError::Invalid(
+                "Missing SIP listener",
+            )))?;
+            tracing::info!(%phone, ?sip, "server ready");
+        }
         Err(error) => return Err(AppError::Control(error)),
     }
     let serving = server.run();

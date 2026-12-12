@@ -35,6 +35,7 @@ struct Log {
 struct Fields {
     message: String,
     http: Option<SocketAddr>,
+    phone: Option<SocketAddr>,
 }
 
 pub struct ChildServer {
@@ -55,7 +56,7 @@ fn terminate(child: &mut Child) -> Result<ExitStatus, ControlError> {
     rusterisk_test_support::child_exit(child, Wait::Ready).map_err(failure)
 }
 
-fn ready_line(path: &Path) -> Result<Option<SocketAddr>, ControlError> {
+fn ready_line(path: &Path, phone_only: bool) -> Result<Option<SocketAddr>, ControlError> {
     let mut bytes = Vec::new();
     File::open(path)
         .map_err(failure)?
@@ -71,7 +72,18 @@ fn ready_line(path: &Path) -> Result<Option<SocketAddr>, ControlError> {
         }
         let log: Log = serde_json::from_slice(line)?;
         if log.fields.message == "server ready" {
-            let address = log.fields.http.ok_or(ControlError::Capacity)?;
+            let address = if phone_only {
+                if log.fields.http.is_some() {
+                    return Err(ControlError::Invalid("Unexpected HTTP listener"));
+                }
+                log.fields
+                    .phone
+                    .ok_or(ControlError::Invalid("Missing phone listener"))?
+            } else {
+                log.fields
+                    .http
+                    .ok_or(ControlError::Invalid("Missing HTTP listener"))?
+            };
             if !address.ip().is_loopback() || address.port() == 0 {
                 return Err(ControlError::Adapter("invalid process listener".into()));
             }
@@ -120,6 +132,19 @@ impl ChildServer {
         data: &Path,
         log: PathBuf,
     ) -> Result<Self, ControlError> {
+        if settings
+            .join("rusterisk.toml")
+            .try_exists()
+            .map_err(failure)?
+        {
+            let config = rusterisk_config::Config::load(settings).map_err(failure)?;
+            let address = if config.http_enabled() {
+                config.http.bind
+            } else {
+                config.transports[0].bind
+            };
+            return Self::spawn(binary, settings, data, address, log, !config.http_enabled()).await;
+        }
         let mut last = None;
         for attempt in 0..4 {
             let reservation = std::net::TcpListener::bind("127.0.0.1:0").map_err(failure)?;
@@ -139,6 +164,7 @@ impl ChildServer {
                 data,
                 address,
                 log.with_extension(format!("{attempt}.log")),
+                false,
             )
             .await
             {
@@ -167,6 +193,7 @@ impl ChildServer {
         data: &Path,
         address: SocketAddr,
         log: PathBuf,
+        phone_only: bool,
     ) -> Result<Self, ControlError> {
         let output = File::create_new(&log).map_err(failure)?;
         let errors = File::create_new(log.with_extension("stderr")).map_err(failure)?;
@@ -190,10 +217,13 @@ impl ChildServer {
                     if let Some(status) = server.child.try_wait().map_err(failure)? {
                         return Err(failure(format!("server exited before readiness: {status}")));
                     }
-                    if let Some(reported) = ready_line(&log)? {
-                        if reported != address {
+                    if let Some(reported) = ready_line(&log, phone_only)? {
+                        if reported.ip() != address.ip()
+                            || (address.port() != 0 && reported != address)
+                        {
                             return Err(ControlError::Invalid("Unexpected server listener"));
                         }
+                        server.address = reported;
                         return Ok(());
                     }
                     #[cfg(windows)]

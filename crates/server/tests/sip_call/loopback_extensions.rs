@@ -320,6 +320,49 @@ async fn packaged(root: &Path) -> Result<(), ControlError> {
     .await
 }
 
+async fn run_phones(
+    trial: NativeTrial,
+    phones: Phones,
+    source: &Path,
+    binary: &Path,
+) -> Result<(), ControlError> {
+    let root = tempfile::tempdir().map_err(failure)?;
+    let file = fs::read_to_string(source.join("rusterisk.toml")).map_err(failure)?;
+    let settings = root.path().join("config");
+    fs::create_dir(&settings).map_err(failure)?;
+    fs::write(
+        settings.join("rusterisk.toml"),
+        format!("sip = \"127.0.0.1:0\"\n{file}"),
+    )
+    .map_err(failure)?;
+    let config = Config::load(&settings).map_err(failure)?;
+    assert!(!config.http_enabled());
+    let data = root.path().join("data");
+    let mut server =
+        ChildServer::start_from(binary, &settings, &data, root.path().join("phones.log")).await?;
+    let target = server.address();
+    let result = server
+        .supervise(async {
+            match trial {
+                NativeTrial::Calls(path) => phones.exercise(&config, target, path, 603).await,
+                NativeTrial::CrossedAnswers => phones.crossed_answers(&config, target).await,
+                NativeTrial::Cutover => {
+                    Err(ControlError::Invalid("A cutover requires a reload source"))
+                }
+            }
+        })
+        .await;
+    let result = combine(result, super::normal_logs::files(root.path(), &config));
+    let result = combine(
+        result,
+        tokio::net::UdpSocket::bind(target)
+            .await
+            .map(drop)
+            .map_err(failure),
+    );
+    combine(result, root.close().map_err(failure))
+}
+
 async fn run(
     trial: NativeTrial,
     source: &Path,
@@ -329,6 +372,9 @@ async fn run(
     let ip = Ipv4Addr::LOCALHOST.into();
     let phones = Phones::bind(ip, ip).await?;
     let config = Config::load(source).map_err(failure)?;
+    if matches!(trial, NativeTrial::Calls(CallPath::RegisteredExtensions)) {
+        return run_phones(trial, phones, source, binary).await;
+    }
     let root = tempfile::tempdir().map_err(failure)?;
     let settings = root.path().join("config");
     fs::create_dir(&settings).map_err(failure)?;
