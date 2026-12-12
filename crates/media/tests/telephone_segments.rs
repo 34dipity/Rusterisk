@@ -170,6 +170,52 @@ fn millisecond_durations_report_partial_segments_at_each_clock_boundary() -> Res
 }
 
 #[test]
+fn every_duration_finishes_with_three_reports_at_the_last_admissible_start(
+) -> Result<(), MediaError> {
+    let finish = u64::MAX - 40;
+    for rate in [8000, 48000] {
+        for duration_ms in 1..=5000 {
+            let mut audio = RtpSender::new(AudioFormat::Opus, 111, [0; 10])?;
+            let mut sender = TelephoneSender::new(&audio, 102, rate, [1; 10])?;
+            let tone = DtmfTone {
+                digit: DtmfDigit::D,
+                duration_ms,
+            };
+            let start = finish - u64::from(duration_ms);
+            let first = sender.timestamp_at(start, &audio);
+            assert!(matches!(
+                sender.start(tone, start + 1, &audio),
+                Err(MediaError::Capacity)
+            ));
+            sender.start(tone, start, &audio)?;
+            for packet in sender.poll(finish - 1, &mut audio)? {
+                assert!(!TelephoneEvent::parse(packet.payload())?.ended());
+            }
+            for at in [finish, finish + 20, u64::MAX] {
+                let mut end = None;
+                for packet in sender.poll(at, &mut audio)? {
+                    let event = TelephoneEvent::parse(packet.payload())?;
+                    assert_eq!(event.digit(), tone.digit);
+                    if event.ended() {
+                        let ticks =
+                            packet.timestamp().wrapping_sub(first) + u32::from(event.duration());
+                        assert!(end.replace(ticks).is_none());
+                    }
+                }
+                assert_eq!(
+                    end,
+                    Some(duration_ms * rate / 1000),
+                    "{duration_ms} ms at {rate} Hz"
+                );
+            }
+            assert!(sender.ready());
+            assert!(sender.poll(u64::MAX, &mut audio)?.is_empty());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn cancellation_discards_active_segments_and_all_queued_repetitions() -> Result<(), MediaError> {
     for now in [1400, 5000] {
         let (mut audio, mut sender) = sender()?;
