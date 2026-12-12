@@ -10,19 +10,6 @@ fn identifiers_are_bounded_path_segments() {
 }
 
 #[test]
-fn recording_metadata_can_be_absent_and_available_fields_roundtrip() -> Result<(), serde_json::Error>
-{
-    let minimal = serde_json::json!({"name":"call", "format":"wav", "state":"queued", "target_uri":"channel:phone"});
-    let recording: rusterisk_api::LiveRecording = serde_json::from_value(minimal.clone())?;
-    assert_eq!(serde_json::to_value(recording)?, minimal);
-    let detailed = serde_json::json!({"name":"call", "format":"wav", "state":"failed", "target_uri":"channel:phone",
-        "duration":5, "talking_duration":3, "silence_duration":2, "cause":"write failed"});
-    let recording: rusterisk_api::LiveRecording = serde_json::from_value(detailed.clone())?;
-    assert_eq!(serde_json::to_value(recording)?, detailed);
-    Ok(())
-}
-
-#[test]
 fn declared_operations_match_complete_paths_and_their_exact_method() {
     for operation in MANAGEMENT_OPERATIONS {
         let operation = operation.metadata();

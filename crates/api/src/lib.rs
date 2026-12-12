@@ -111,58 +111,6 @@ pub enum ChannelState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[schemars(rename = "Playback")]
-pub struct Playback<Id = ChannelId> {
-    pub id: Id,
-    pub media_uri: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub next_media_uri: Option<String>,
-    pub target_uri: String,
-    pub language: String,
-    pub state: PlaybackState,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum PlaybackState {
-    Queued,
-    Playing,
-    Continuing,
-    Paused,
-    Stopped,
-    Done,
-    Failed,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[schemars(rename = "LiveRecording")]
-pub struct LiveRecording<Id = String> {
-    pub name: Id,
-    pub format: String,
-    pub state: RecordingState,
-    pub target_uri: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub duration: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub talking_duration: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub silence_duration: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cause: Option<String>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum RecordingState {
-    Queued,
-    Recording,
-    Paused,
-    Done,
-    Failed,
-    Canceled,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[schemars(rename = "StoredRecording")]
 pub struct StoredRecording<Id = String> {
     pub name: Id,
