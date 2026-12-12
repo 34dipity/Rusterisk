@@ -134,3 +134,36 @@ export function target(value: string | undefined): string {
 	}
 	return address.origin;
 }
+
+export type Call = {
+	readonly id: string;
+	readonly from: string;
+	readonly caller: string;
+	readonly number: string;
+	readonly state: "calling" | "ended";
+};
+
+export function call(value: unknown): Call {
+	if (
+		typeof value !== "object" ||
+		value === null ||
+		!("id" in value) ||
+		!("from" in value) ||
+		typeof value.from !== "string" ||
+		!("caller" in value) ||
+		typeof value.caller !== "string" ||
+		!("number" in value) ||
+		typeof value.number !== "string" ||
+		!("state" in value) ||
+		(value.state !== "calling" && value.state !== "ended")
+	) {
+		throw new Error("Unexpected call response");
+	}
+	return {
+		id: identifier(value.id),
+		from: value.from,
+		caller: value.caller,
+		number: value.number,
+		state: value.state,
+	};
+}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { application, endpoint, target } from "./contracts.ts";
+import { application, call, endpoint, target } from "./contracts.ts";
 
 await test("endpoint snapshots validate remote fields and keep only contract data", (): void => {
 	assert.deepEqual(
@@ -40,6 +40,30 @@ await test("endpoint snapshots validate remote fields and keep only contract dat
 	]) {
 		assert.throws((): void => {
 			endpoint(invalid);
+		});
+	}
+});
+
+await test("a call response preserves the app ID and the two dialed numbers", (): void => {
+	const value = {
+		id: "visit-9",
+		from: "101",
+		caller: "101",
+		number: "102",
+		state: "calling",
+	};
+	assert.deepEqual(call(value), value);
+	for (const invalid of [
+		null,
+		{ ...value, id: "../visit" },
+		{ ...value, id: ".." },
+		{ ...value, from: 101 },
+		{ ...value, caller: null },
+		{ ...value, number: false },
+		{ ...value, state: "Up" },
+	]) {
+		assert.throws((): void => {
+			call(invalid);
 		});
 	}
 });
