@@ -56,6 +56,55 @@ fn offline_and_ordinary_calls_ring_immediately() -> Result<(), ControlError> {
     Ok(())
 }
 
+#[test]
+fn answering_a_call_does_not_claim_two_way_media() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let mut events = connect(&mut runner)?;
+    let (id, origin) = originate(&mut runner)?;
+    answer(&mut runner, &origin, 1)?;
+    let other = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing destination"))?
+        .0;
+    answer(&mut runner, &other, 2)?;
+    assert_eq!(
+        runner
+            .app_call(&desk()?, id.clone(), super::CallCommand::Get, 2)?
+            .state,
+        CallState::Answered
+    );
+    for (key, expected) in [(origin, CallState::Answered), (other, CallState::Connected)] {
+        runner.apply_signal(
+            crate::Signal::Milestone {
+                key,
+                milestone: crate::Milestone::MediaConnected,
+            },
+            3,
+        )?;
+        assert_eq!(
+            runner
+                .app_call(&desk()?, id.clone(), super::CallCommand::Get, 3)?
+                .state,
+            expected
+        );
+    }
+    let mut states = Vec::new();
+    while let Ok(CallEvent::Updated { call }) = events.try_recv() {
+        assert_eq!(call.id, id);
+        states.push(call.state);
+    }
+    assert_eq!(
+        states,
+        [
+            CallState::Calling,
+            CallState::Ringing,
+            CallState::Answered,
+            CallState::Connected
+        ]
+    );
+    Ok(())
+}
+
 fn originate(
     runner: &mut Runner,
 ) -> Result<(rusterisk_api::calls::CallId, crate::CallKey), ControlError> {

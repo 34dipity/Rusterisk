@@ -42,16 +42,17 @@ impl Applications {
             })
     }
 
-    pub(super) fn finish_calls(&mut self, control: &crate::Control) -> Result<(), ControlError> {
+    pub(super) fn refresh(&mut self, control: &crate::Control) -> Result<(), ControlError> {
         let mut changed = Vec::new();
         for ((app, _), call) in &mut self.active {
-            if call.snapshot.state == CallState::Calling
-                && control
-                    .channel(&call.root.id)
-                    .is_ok_and(|channel| channel.state == rusterisk_api::ChannelState::Up)
+            let Some((state, destination)) = control.call_progress(&call.root) else {
+                continue;
+            };
+            if call.snapshot.state != state
+                || call.snapshot.destination.as_ref() != Some(&destination)
             {
-                call.snapshot.state = CallState::Ringing;
-                call.snapshot.destination = Some(call.snapshot.number.clone());
+                call.snapshot.state = state;
+                call.snapshot.destination = Some(destination);
                 changed.push((app.clone(), call.snapshot.clone()));
             }
         }
@@ -279,6 +280,14 @@ impl Runner {
                 pending: None,
             },
         );
+        let call = self
+            .apps
+            .active
+            .get(id)
+            .ok_or(ControlError::NotFound("Call not found"))?
+            .snapshot
+            .clone();
+        self.apps.send(&id.0, CallEvent::Updated { call });
         self.publish(&mut outcome)
     }
 

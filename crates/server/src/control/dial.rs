@@ -59,6 +59,38 @@ fn fork_error(error: DialForkError) -> ControlError {
 }
 
 impl Control {
+    pub(crate) fn call_progress(
+        &self,
+        root: &CallKey,
+    ) -> Option<(rusterisk_api::calls::CallState, String)> {
+        use rusterisk_api::calls::CallState as State;
+        use rusterisk_core::MediaConnection;
+        let entry = self.channels.by_key(root)?;
+        let dial = entry.dialplan.as_ref()?.dial.as_ref()?;
+        let number = match dial.destination.as_ref()? {
+            Destination::Local(number) => number,
+            Destination::Trunk { .. } => &entry.snapshot.dialplan.exten,
+        };
+        let state = match dial.fork.state() {
+            DialForkState::Dialing { .. } => State::Ringing,
+            DialForkState::Bridged { winner } => {
+                let peer = self
+                    .channels
+                    .by_key(dial.children.get(usize::from(winner))?)?;
+                if dial.bridge.is_some()
+                    && entry.call.media_connection() == MediaConnection::Connected
+                    && peer.call.media_connection() == MediaConnection::Connected
+                {
+                    State::Connected
+                } else {
+                    State::Answered
+                }
+            }
+            DialForkState::Ended => return None,
+        };
+        Some((state, number.clone()))
+    }
+
     pub(super) fn transfer_dial_pair(
         &self,
         source: &CallKey,
