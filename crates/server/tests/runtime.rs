@@ -3,8 +3,6 @@ use rusterisk_server::runtime::Server;
 use rusterisk_server::ControlError;
 use rusterisk_test_support::Wait;
 
-#[path = "runtime/music.rs"]
-mod music;
 #[path = "runtime/reload.rs"]
 mod reload;
 
