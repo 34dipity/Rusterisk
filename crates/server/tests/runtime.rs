@@ -139,3 +139,15 @@ async fn preflight_rejects_invalid_phone_profiles_before_opening_certificate_fil
     ));
     Ok(())
 }
+
+#[tokio::test]
+async fn invalid_phone_profiles_cannot_start_storage() -> Result<(), ControlError> {
+    let mut config = configuration()?;
+    config.endpoints[0].auth = "unknown".into();
+    let directory = tempfile::tempdir().map_err(failure)?;
+    let data = directory.path().join("data");
+    let result = Server::bind(config, 4, data.clone()).await;
+    assert!(!data.exists());
+    assert!(matches!(result, Err(ControlError::Configuration(_))));
+    Ok(())
+}

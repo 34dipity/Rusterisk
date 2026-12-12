@@ -143,6 +143,9 @@ impl Server {
             directory,
             demo,
         } = startup?;
+        config
+            .validate_runtime()
+            .map_err(ControlError::Configuration)?;
         let (storage_port, storage) = StorageWorker::start(data_directory)
             .await
             .map_err(failure)?;
