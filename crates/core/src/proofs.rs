@@ -1342,7 +1342,7 @@ fn reference_count_boundary(owner: u128, references: u64) -> Result<(), Settings
 fn settings_reference_count_boundaries_preserve_publication() {
     let references: u64 = kani::any();
     let result = reference_count_boundary(kani::any(), references);
-    assert_eq!(result, Ok(()));
+    assert!(result.is_ok());
     kani::cover!(result.is_ok() && references == u64::MAX);
     kani::cover!(result.is_ok() && references < u64::MAX);
 }
