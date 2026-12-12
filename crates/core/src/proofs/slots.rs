@@ -1,0 +1,27 @@
+use crate::{CallHandle, CallTable};
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn admission_is_exclusive_in_each_of_the_sixty_four_slots() {
+    let first: u64 = kani::any();
+    let second: u64 = kani::any();
+    let current = CallHandle::new(first);
+    let other = CallHandle::new(second);
+    let mut table = CallTable::<64>::new();
+    let collision = first != 0 && first % 64 == second % 64;
+    let eligible = second != 0 && !collision;
+    assert!(table.available(current) == (first != 0));
+    assert!(table.admit(current) == (first != 0));
+    assert!(!table.available(current));
+    assert!(table.available(other) == eligible);
+    assert!(table.admit(other) == eligible);
+    assert!(!table.available(current));
+    assert!(!table.available(other));
+    assert!(!table.acknowledge(current));
+    assert!(table.teardown(current).is_some() == (first != 0));
+    assert!(table.teardown(other).is_some() == eligible);
+    kani::cover!(first == 0 && eligible);
+    kani::cover!(first == 64 && second == 1 && eligible);
+    kani::cover!(first == u64::MAX && collision && first != second);
+    kani::cover!(first != 0 && first == second);
+}

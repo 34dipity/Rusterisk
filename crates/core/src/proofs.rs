@@ -15,6 +15,8 @@ mod calls;
 
 mod recording;
 
+mod slots;
+
 #[derive(Clone, Copy, kani::Arbitrary)]
 enum Input {
     Ring,

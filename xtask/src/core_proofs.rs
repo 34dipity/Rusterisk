@@ -67,6 +67,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     ("proofs::a_call_generation_releases_its_slot_once", 1),
     ("proofs::stale_media_notices_preserve_the_reused_slot", 1),
     (
+        "proofs::slots::admission_is_exclusive_in_each_of_the_sixty_four_slots",
+        4,
+    ),
+    (
         "proofs::recording::resumed_silence_starts_at_the_first_active_interval",
         4,
     ),

@@ -107,6 +107,11 @@ fn native_proofs_retain_silence_across_zero_time_and_pause() -> Result<(), Proof
 }
 
 #[test]
+fn native_proofs_check_admission_across_all_call_slots() -> Result<(), ProofError> {
+    requires(&["proofs::slots::admission_is_exclusive_in_each_of_the_sixty_four_slots"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for harness in WAKE_HARNESSES {
