@@ -17,11 +17,26 @@ fn admission_is_exclusive_in_each_of_the_sixty_four_slots() {
     assert!(table.admit(other) == eligible);
     assert!(!table.available(current));
     assert!(!table.available(other));
-    assert!(!table.acknowledge(current));
-    assert!(table.teardown(current).is_some() == (first != 0));
-    assert!(table.teardown(other).is_some() == eligible);
+    assert!((current.slot() == other.slot()) == (first % 64 == second % 64));
     kani::cover!(first == 0 && eligible);
     kani::cover!(first == 64 && second == 1 && eligible);
     kani::cover!(first == u64::MAX && collision && first != second);
     kani::cover!(first != 0 && first == second);
+}
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn competing_teardowns_do_not_remove_a_different_generation() {
+    let current = CallHandle::new(kani::any());
+    let other = CallHandle::new(kani::any());
+    let mut table = CallTable::<64>::new();
+    let admitted = table.admit(current);
+    let joined = table.admit(other);
+    assert!(!table.acknowledge(current));
+    assert!(table.teardown(current).is_some() == admitted);
+    assert!(table.teardown(other).is_some() == joined);
+    kani::cover!(admitted && joined);
+    kani::cover!(admitted && !joined && other != current && other.slot() == current.slot());
+    kani::cover!(!admitted && joined);
+    kani::cover!(admitted && other == current);
 }

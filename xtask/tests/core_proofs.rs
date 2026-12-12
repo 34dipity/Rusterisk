@@ -127,6 +127,11 @@ fn native_proofs_select_the_earliest_live_deadline() -> Result<(), ProofError> {
 }
 
 #[test]
+fn native_proofs_isolate_teardown_across_competing_generations() -> Result<(), ProofError> {
+    requires(&["proofs::slots::competing_teardowns_do_not_remove_a_different_generation"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for harness in WAKE_HARNESSES {
