@@ -622,19 +622,22 @@ impl Silent {
 #[tokio::test]
 async fn an_answer_to_an_expired_wait_completes_no_later_wait() -> Result<(), ControlError> {
     silent(async |fixture: &mut Silent| {
-        let key = CallKey {
-            id: id("external")?,
-            generation: 9,
-        };
-        let local = "127.0.0.1:4000".parse().map_err(failure)?;
+        let (key, _) = unattached(fixture)?;
         let release = fixture
             .signaling
             .media
             .reserve_attachment_release(1)
             .map_err(failure)?;
-        fixture
-            .signaling
-            .pend(key.clone(), 1, Waiting::External { local, release }, 0)?;
+        fixture.signaling.pend(
+            key.clone(),
+            1,
+            Waiting::Answered {
+                direction: PeerMediaDirection::SendReceive,
+                events: None,
+                release,
+            },
+            0,
+        )?;
         fixture.signaling.expire_pending(5000).await?;
         assert_eq!(fixture.queued(), Some(Queued::Release));
         let release = fixture
@@ -642,29 +645,26 @@ async fn an_answer_to_an_expired_wait_completes_no_later_wait() -> Result<(), Co
             .media
             .reserve_attachment_release(2)
             .map_err(failure)?;
-        fixture
-            .signaling
-            .pend(key.clone(), 2, Waiting::External { local, release }, 5001)?;
+        fixture.signaling.pend(
+            key.clone(),
+            2,
+            Waiting::Answered {
+                direction: PeerMediaDirection::SendReceive,
+                events: None,
+                release,
+            },
+            5001,
+        )?;
         fixture
             .signaling
             .completed(key.clone(), Outcome::Attached(1, Ok(())), 5002)
             .await?;
         assert_eq!(fixture.signaling.waiting_serial(&key), Some(2));
-        assert!(!fixture
-            .signaling
-            .records
-            .get(calls::EXTERNAL, &key)
-            .is_some());
         fixture
             .signaling
             .completed(key.clone(), Outcome::Attached(2, Ok(())), 5003)
             .await?;
         assert_eq!(fixture.signaling.waiting_serial(&key), None);
-        assert!(fixture
-            .signaling
-            .records
-            .get(calls::EXTERNAL, &key)
-            .is_some());
         assert_eq!(fixture.queued(), None);
         Ok(())
     })
