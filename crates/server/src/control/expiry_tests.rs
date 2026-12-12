@@ -1,0 +1,56 @@
+use crate::{Control, ControlError, Effect};
+use rusterisk_core::Wake;
+
+fn configured(capacity: usize) -> Result<Control, ControlError> {
+    let config = rusterisk_config::Config::from_toml(
+        "[extensions.101]\npassword = 'first'\n[extensions.102]\npassword = 'second'",
+    )
+    .map_err(ControlError::Configuration)?;
+    Ok(Control::with_configuration(capacity, &config))
+}
+
+#[test]
+fn one_origin_timeout_releases_the_slot_once() -> Result<(), ControlError> {
+    let mut control = configured(1)?;
+    assert_eq!(control.expiry_wake(), Wake::Idle);
+    let request = &rusterisk_api::calls::CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    let (call, _) = control.call_origin(request, None, 30, 250, "now")?;
+    assert!(matches!(
+        control.call_origin(request, None, 30, 251, "next"),
+        Err(ControlError::Capacity)
+    ));
+    assert_eq!(control.expiry_wake(), Wake::At(30_250));
+    assert!(control.expire(30_249, "early")?.effects.is_empty());
+    assert_eq!(control.expiry_wake(), Wake::At(30_250));
+    let due = control.expire(30_250, "due")?;
+    assert!(matches!(&due.effects[..], [Effect::Release {key}] if *key == call));
+    assert_eq!(control.expiry_wake(), Wake::Idle);
+    assert!(!control.has_channel(&call));
+    assert!(control.expire(30_251, "again")?.effects.is_empty());
+    Ok(())
+}
+
+#[test]
+fn shutdown_releases_every_phone_once() -> Result<(), ControlError> {
+    let mut control = configured(4)?;
+    let request = &rusterisk_api::calls::CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    let (first, _) = control.call_origin(request, None, 30, 0, "now")?;
+    let (second, _) = control.call_origin(request, None, 30, 0, "now")?;
+    let outcome = control.shutdown("later")?;
+    assert_eq!(outcome.effects.len(), 2);
+    for call in [first, second] {
+        assert!(!control.has_channel(&call));
+        assert!(outcome
+            .effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Release {key} if *key == call)));
+    }
+    assert!(control.shutdown("again")?.effects.is_empty());
+    Ok(())
+}
