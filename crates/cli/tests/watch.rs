@@ -108,3 +108,31 @@ async fn a_complete_watch_flushes_safe_records_and_an_interrupted_stream_reports
     assert!(String::from_utf8_lossy(&terminal.stdout).contains("ended"));
     Ok(())
 }
+
+#[tokio::test]
+async fn watch_identifies_an_endpoint_by_name_and_reports_registration() -> io::Result<()> {
+    let lines = concat!(
+        r#"{"type":"snapshot","timestamp":"2026-11-21T06:00:00Z","channels":[],"endpoint":{"resource":"101","available":false,"registration":"absent"}}"#,
+        "\n",
+        r#"{"type":"event","timestamp":"2026-11-21T06:00:01Z","event":"contact","endpoint":{"resource":"101","available":true,"registration":"present"}}"#,
+        "\n",
+        r#"{"type":"gap","timestamp":"2026-11-21T06:00:02Z","reason":"reader_lagged","skipped":1}"#,
+        "\n"
+    );
+    let result = request(
+        lines,
+        false,
+        "endpoint",
+        "101",
+        "/rusterisk/observe/endpoints/101",
+    )
+    .await?;
+    assert!(!result.status.success());
+    let text = String::from_utf8(result.stdout).map_err(io::Error::other)?;
+    assert!(
+        text.contains("101") && text.contains("absent") && text.contains("present"),
+        "{text}"
+    );
+    assert!(text.contains("reader_lagged"));
+    Ok(())
+}

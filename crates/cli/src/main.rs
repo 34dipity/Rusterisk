@@ -19,7 +19,7 @@ const HELP: &str = concat!(
     "  doctor runtime          Show processing turns, late deadlines, and drops.\n",
     "  doctor channel ID       Diagnose signaling and sample packet traffic.\n",
     "  watch channel ID        Follow one call leg until it ends.\n",
-    "  watch endpoint TECH/RESOURCE  Follow an endpoint and its call legs.\n",
+    "  watch endpoint NAME  Follow an endpoint and its call legs.\n",
     "\n",
     "  test-call NUMBER        Call an echo extension and verify returned audio.\n",
     "  --deadline SECONDS      Bound a test call to 1 through 120 seconds.\n",
@@ -59,17 +59,6 @@ enum Command {
     Inspect(Inspection),
     Watch(Watch),
     Diagnose(Doctor),
-}
-
-fn endpoint(
-    arguments: &mut impl Iterator<Item = OsString>,
-) -> Result<(String, String), UsageError> {
-    let id = target(arguments)?;
-    let (technology, resource) = id
-        .split_once('/')
-        .filter(|(t, r)| segment(t) && segment(r))
-        .ok_or_else(|| (2, "Supply the endpoint as TECH/RESOURCE".to_owned()))?;
-    Ok((technology.to_owned(), resource.to_owned()))
 }
 
 fn identifier(arguments: &mut impl Iterator<Item = OsString>) -> Result<String, UsageError> {
@@ -214,13 +203,7 @@ fn execute(arguments: impl Iterator<Item = OsString>) -> Result<(), UsageError> 
         "channel" => Command::Inspect(Inspection::Channel(identifier(&mut arguments)?)),
         "watch" => match target(&mut arguments)?.as_str() {
             "channel" => Command::Watch(Watch::Channel(identifier(&mut arguments)?)),
-            "endpoint" => {
-                let (technology, resource) = endpoint(&mut arguments)?;
-                Command::Watch(Watch::Endpoint {
-                    technology,
-                    resource,
-                })
-            }
+            "endpoint" => Command::Watch(Watch::Endpoint(identifier(&mut arguments)?)),
             _ => return Err((2, "Select a channel or endpoint to watch".to_owned())),
         },
         _ => return Err((2, "Unknown command. See --help.".to_owned())),
