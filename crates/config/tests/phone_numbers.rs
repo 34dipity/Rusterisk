@@ -58,6 +58,26 @@ fn invalid_settings_identify_the_source_without_repeating_secrets() -> io::Resul
     Ok(())
 }
 
+#[test]
+fn a_phone_login_can_differ_from_its_number_without_granting_another_line() -> io::Result<()> {
+    let phones = PHONES.replace("[extensions.101]", "[extensions.101]\nusername = \"alice\"");
+    let config = read(&phones)?.map_err(io::Error::other)?;
+    config.validate_runtime().map_err(io::Error::other)?;
+    assert_eq!(config.auth[0].username, "alice");
+    assert_eq!(config.endpoints[0].name, "101");
+    assert_eq!(config.endpoints[0].aors, ["alice"]);
+    assert_eq!(config.aors[0].name, "alice");
+    let routes = config
+        .phone_routes()
+        .ok_or_else(|| io::Error::other("Missing numbers"))?;
+    assert!(routes.lookup("101", "102").is_some());
+    assert!(routes.lookup("alice", "102").is_none());
+    for invalid in ["", "102", "a b"] {
+        assert!(read(&phones.replace("alice", invalid))?.is_err());
+    }
+    Ok(())
+}
+
 const RECEPTION: &str = r#"
 [applications.reception]
 password = "reception-pass"

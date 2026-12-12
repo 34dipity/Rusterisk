@@ -145,6 +145,7 @@ struct Trunk {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Phone {
+    username: Option<Spanned<String>>,
     password: Spanned<String>,
     timeout: Option<Spanned<u16>>,
     busy: Option<Spanned<String>>,
@@ -255,6 +256,11 @@ impl Config {
             return Err(source.error(password.span().start, "invalid password"));
         }
         let trunk = contact.is_some();
+        let aor = if trunk {
+            format!("trunk.{name}")
+        } else {
+            username.clone()
+        };
         let mut auth = Auth {
             name: name.clone(),
             username,
@@ -274,7 +280,7 @@ impl Config {
         let auth_name = auth.name.clone();
         self.auth.push(auth);
         self.aors.push(Aor {
-            name: name.clone(),
+            name: aor.clone(),
             max_contacts: u16::from(!trunk),
             remove_existing: !trunk,
             contact,
@@ -287,7 +293,7 @@ impl Config {
             transport: "udp".into(),
             auth: auth_name,
             outbound_auth,
-            aors: Vec::from([name.clone()]),
+            aors: Vec::from([aor]),
             context: name,
             allow_transfer: !trunk,
             refer_blind_progress: true,
@@ -349,13 +355,16 @@ impl Config {
             if !number(&name) {
                 return Err(source.error(phone.span().start, "expected a numeric extension"));
             }
-            config.add_endpoint(
-                &source,
-                name.clone(),
-                name,
-                phone.into_inner().password,
-                None,
-            )?;
+            let position = phone.span().start;
+            let phone = phone.into_inner();
+            let (username, position) = match phone.username {
+                Some(user) => (user.get_ref().clone(), user.span().start),
+                None => (name.clone(), position),
+            };
+            if !object_name(&username) || config.auth.iter().any(|auth| auth.username == username) {
+                return Err(source.error(position, "invalid or duplicate authentication name"));
+            }
+            config.add_endpoint(&source, name, username, phone.password, None)?;
         }
         if settings.trunks.len() > crate::MAX_REGISTRATIONS {
             return Err(source.error(0, "too many trunks"));
