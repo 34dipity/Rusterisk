@@ -1,11 +1,11 @@
 use crate::{
     AttendedStart, AttendedTransfer, AudioGate, Call, CallEvent, CallPairDecision, CallPairError,
     CallPairState, CallState, ConnectionClaim, CoreError, DestinationAction, DestinationEvent,
-    DestinationWait, DialFork, DialForkError, DialForkOutcome, DialToken, DtmfDigit, DtmfError,
-    DtmfSequence, DtmfTiming, MediaConnection, MediaState, MediaTaskError, MediaTaskKind,
-    MediaTaskState, MediaTasks, MuteDirection, OwnedCallPair, PeerMediaDirection, SettingsError,
-    SettingsLifetimes, Transfer, TransferDecision, TransferError, TransferOutcome, TransferState,
-    TransferToken, Transition, Wake,
+    DestinationWait, DialFork, DialForkError, DialForkOutcome, DialForkState, DialToken, DtmfDigit,
+    DtmfError, DtmfSequence, DtmfTiming, MediaConnection, MediaState, MediaTaskError,
+    MediaTaskKind, MediaTaskState, MediaTasks, MuteDirection, OwnedCallPair, PeerMediaDirection,
+    SettingsError, SettingsLifetimes, Transfer, TransferDecision, TransferError, TransferOutcome,
+    TransferState, TransferToken, Transition, Wake,
 };
 
 #[derive(Clone, Copy, kani::Arbitrary)]
@@ -1443,6 +1443,35 @@ fn stale_media_notices_preserve_the_reused_slot() {
     let released = table.acknowledge(new);
     assert!(released);
     kani::cover!(released);
+}
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn dial_capacity_and_clock_determine_initial_ownership() {
+    let token = DialToken::new(kani::any(), kani::any());
+    let count: u8 = kani::any();
+    let now: u64 = kani::any();
+    let timeout: Option<u32> = kani::any();
+    let fork = DialFork::new(token, count, now, timeout);
+    let capacity = (1..=16).contains(&count);
+    let overflow = timeout.is_some_and(|delay| u64::from(delay) > u64::MAX - now);
+    if !capacity {
+        assert_eq!(fork, Err(DialForkError::Capacity));
+    } else if overflow {
+        assert_eq!(fork, Err(DialForkError::Clock));
+    } else {
+        let deadline = timeout.map(|delay| now + u64::from(delay));
+        let pending = ((1_u32 << count) - 1) as u16;
+        let expected =
+            DialFork::proof_state(token, count, deadline, DialForkState::Dialing { pending });
+        assert_eq!(fork, Ok(expected));
+        assert_eq!(expected.wake(), deadline.map_or(Wake::Idle, Wake::At));
+    }
+    kani::cover!(!capacity && overflow);
+    kani::cover!(count == 0);
+    kani::cover!(capacity && overflow);
+    kani::cover!(count == 16 && timeout.is_none());
+    kani::cover!(count == 1 && timeout == Some(0) && now == u64::MAX);
 }
 
 #[kani::proof]

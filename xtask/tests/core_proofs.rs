@@ -35,6 +35,24 @@ const WAKE_HARNESSES: [&str; 4] = [
     "proofs::digit_sequences_change_only_at_their_wake",
 ];
 
+fn requires(contracts: &[&str]) -> Result<(), ProofError> {
+    let run = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?.run();
+    for contract in contracts {
+        assert!(
+            run.arguments
+                .windows(2)
+                .any(|pair| pair == ["--harness", *contract]),
+            "{contract}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn native_proofs_check_competing_phones_and_late_replies() -> Result<(), ProofError> {
+    requires(&["proofs::dial_capacity_and_clock_determine_initial_ownership"])
+}
+
 #[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;

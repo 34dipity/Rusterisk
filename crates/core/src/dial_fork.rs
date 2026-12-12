@@ -62,6 +62,21 @@ pub struct DialFork {
 }
 
 impl DialFork {
+    #[cfg(kani)]
+    pub(crate) const fn proof_state(
+        scope: DialToken,
+        branches: u8,
+        deadline: Option<u64>,
+        state: DialForkState,
+    ) -> Self {
+        Self {
+            scope,
+            branches,
+            deadline,
+            state,
+        }
+    }
+
     pub fn new(
         scope: DialToken,
         branches: u8,

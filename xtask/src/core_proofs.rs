@@ -66,6 +66,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     ("proofs::media_release_follows_every_teardown_step", 2),
     ("proofs::a_call_generation_releases_its_slot_once", 1),
     ("proofs::stale_media_notices_preserve_the_reused_slot", 1),
+    (
+        "proofs::dial_capacity_and_clock_determine_initial_ownership",
+        5,
+    ),
 ];
 
 pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {
