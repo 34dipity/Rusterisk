@@ -149,6 +149,7 @@ struct Trunk {
     username: Spanned<String>,
     password: Spanned<String>,
     contact: Spanned<String>,
+    contact_user: Option<Spanned<String>>,
     registrar: Option<Spanned<String>>,
     address: Option<Spanned<String>>,
 }
@@ -430,6 +431,18 @@ impl Config {
                 trunk.password,
                 Some(trunk.contact.into_inner()),
             )?;
+            let contact_user = if let Some(contact) = trunk.contact_user {
+                if trunk.registrar.is_none()
+                    || !crate::registration::valid_contact_user(contact.get_ref())
+                {
+                    return Err(
+                        source.error(contact.span().start, "invalid registration contact user")
+                    );
+                }
+                contact.into_inner()
+            } else {
+                user.clone()
+            };
             match (trunk.registrar, trunk.address) {
                 (None, None) => {}
                 (Some(value), None) | (None, Some(value)) => {
@@ -451,7 +464,7 @@ impl Config {
                         server_uri,
                         client_uri,
                         expiration: 3600,
-                        contact_user: user.clone(),
+                        contact_user,
                         retry_interval: 60,
                         forbidden_retry_interval: 0,
                         fatal_retry_interval: 0,

@@ -59,6 +59,31 @@ fn invalid_settings_identify_the_source_without_repeating_secrets() -> io::Resul
 }
 
 #[test]
+fn the_registration_contact_user_is_independent_of_the_login() -> io::Result<()> {
+    let line = format!(
+        r#"{PHONES}
+[trunks.provider]
+username = "account"
+password = "sample"
+contact = "sip:line@127.0.0.1:5070"
+contact_user = "line+1"
+"#
+    );
+    let registration = format!(
+        "{line}registrar = \"sip:127.0.0.1:5070\"\naddress = \"sip:line@provider.example\""
+    );
+    assert!(read(&line)?.is_err());
+    assert!(read(&registration.replace("line+1", "invalid name"))?.is_err());
+    let config = read(&registration)?.map_err(io::Error::other)?;
+    assert_eq!(config.registrations[0].contact_user, "line+1");
+    assert_eq!(
+        config.auth.last().map(|auth| auth.username.as_str()),
+        Some("account")
+    );
+    Ok(())
+}
+
+#[test]
 fn management_is_an_optional_account_separate_from_call_permissions() -> io::Result<()> {
     let settings = format!("http = \"127.0.0.1:0\"\n{PHONES}\n[management]\nusername = \"operator\"\npassword = \"control-pass\"\n");
     let config = read(&settings)?.map_err(io::Error::other)?;
