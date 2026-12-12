@@ -478,8 +478,8 @@ pub fn validate_results(bytes: &[u8]) -> Result<(), ProofError> {
             if check.id != index + 1 {
                 return Err(ProofError::Results);
             }
-            if check.category == "cover"
-                && !matches!(check.status, CheckStatus::Satisfied | CheckStatus::Covered)
+            if (check.category == "cover")
+                != matches!(check.status, CheckStatus::Satisfied | CheckStatus::Covered)
             {
                 return Err(ProofError::Results);
             }

@@ -236,6 +236,22 @@ fn report_for(selected: &[&str]) -> Result<Vec<u8>, ProofError> {
 }
 
 #[test]
+fn cover_success_never_substitutes_for_a_safety_check() -> Result<(), ProofError> {
+    let mut report = complete();
+    let checks = report
+        .pointer_mut("/verification_results/results/0/checks")
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or(ProofError::Results)?;
+    let id = checks.len() + 1;
+    checks.push(serde_json::json!({"id": id, "category":"unwind", "status":"Satisfied"}));
+    let counts = &mut report["property_details"][0]["property_details"];
+    counts["total_properties"] = id.into();
+    counts["satisfied"] = (id - 1).into();
+    assert!(validate_results(&serde_json::to_vec(&report).map_err(ProofError::Json)?).is_err());
+    Ok(())
+}
+
+#[test]
 fn each_harness_must_account_for_every_property_status() -> Result<(), ProofError> {
     let mut report = complete();
     report["property_details"]
