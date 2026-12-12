@@ -58,6 +58,16 @@ fn require_scope(
 }
 
 #[test]
+fn mutations_distinguish_a_deferred_request_from_a_placed_call() -> Result<(), AssuranceError> {
+    require_scope(
+        "src/origin_admission.rs",
+        "OriginRecord<R, S>::decide",
+        "call retries",
+        &["OriginRecord.*::decide"],
+    )
+}
+
+#[test]
 fn tone_completion_ownership_requires_its_own_caught_mutation() -> Result<(), AssuranceError> {
     require_scope(
         "src/digit_admission.rs",
