@@ -1700,7 +1700,7 @@ fn dial_capacity_and_clock_determine_initial_ownership() {
         let pending = ((1_u32 << count) - 1) as u16;
         let expected =
             DialFork::proof_state(token, count, deadline, DialForkState::Dialing { pending });
-        assert_eq!(fork, Ok(expected));
+        assert!(fork == Ok(expected));
         assert_eq!(expected.wake(), deadline.map_or(Wake::Idle, Wake::At));
     }
     kani::cover!(!capacity && overflow);
