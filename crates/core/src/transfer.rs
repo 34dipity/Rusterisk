@@ -41,7 +41,9 @@ pub enum TransferDecision {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Transfer {
     token: TransferToken,
+    transferor: u64,
     transferee: u64,
+    previous_bridge: u64,
     state: TransferState,
 }
 
@@ -72,7 +74,9 @@ impl Transfer {
         Ok(TransferStart {
             transfer: Self {
                 token,
+                transferor: transferor.generation(),
                 transferee: transferee.generation(),
+                previous_bridge: bridge,
                 state: TransferState::Proceeding,
             },
             transferor: transferor
@@ -87,6 +91,26 @@ impl Transfer {
 
     pub const fn state(self) -> TransferState {
         self.state
+    }
+
+    pub fn recover(
+        &mut self,
+        token: TransferToken,
+        bridge: u64,
+        transferor: Call,
+        transferee: Call,
+    ) -> Option<(Call, Call)> {
+        if token != self.token
+            || self.state != TransferState::Proceeding
+            || bridge == self.previous_bridge
+            || transferor.generation() != self.transferor
+            || transferee.generation() != self.transferee
+        {
+            return None;
+        }
+        let pair = (transferor.join(bridge).ok()?, transferee.join(bridge).ok()?);
+        self.state = TransferState::Finished(TransferOutcome::Failed);
+        Some(pair)
     }
 
     pub fn finish(&mut self, token: TransferToken, outcome: TransferOutcome) -> TransferDecision {
