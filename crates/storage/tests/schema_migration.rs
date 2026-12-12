@@ -164,7 +164,7 @@ fn every_released_format_converges_on_the_fresh_schema_and_preserves_existing_ca
         assert_eq!(expected.get_or_insert_with(|| schema.clone()), &schema);
         assert_eq!(
             db.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))?,
-            5
+            6
         );
         if version != 0 {
             let records = store.history_page(1, None)?.records;

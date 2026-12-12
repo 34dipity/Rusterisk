@@ -131,3 +131,18 @@ fn existing_history_is_migrated_before_recovery() -> Result<(), StorageError> {
     assert!(records[0].ended_at.is_some());
     Ok(())
 }
+
+#[test]
+fn an_app_call_identifier_can_start_only_one_call_even_after_restart() -> Result<(), StorageError> {
+    let directory = tempfile::tempdir()?;
+    let id = rusterisk_api::calls::CallId::try_from("booking".to_owned())
+        .map_err(|_| StorageError::InvalidName)?;
+    let store = Store::open(directory.path())?;
+    assert!(store.reserve_call("desk", &id)?);
+    assert!(!store.reserve_call("desk", &id)?);
+    drop(store);
+    let reopened = Store::open(directory.path())?;
+    assert!(!reopened.reserve_call("desk", &id)?);
+    assert!(reopened.reserve_call("support", &id)?);
+    Ok(())
+}

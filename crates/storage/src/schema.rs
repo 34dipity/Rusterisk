@@ -13,6 +13,7 @@ const SQL: &[&str] = &[
         include_str!("migrations/restore-calls-and-outstanding-recordings.sql"),
     ),
     include_str!("migrations/remember-recording-name-comparison.sql"),
+    include_str!("migrations/reserve-application-call-ids.sql"),
 ];
 
 const EMPTY_HISTORY: &str =
