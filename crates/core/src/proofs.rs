@@ -1,11 +1,12 @@
 use crate::{
     AttendedStart, AttendedTransfer, AudioGate, Call, CallEvent, CallPairDecision, CallPairError,
     CallPairState, CallState, ConnectionClaim, CoreError, DestinationAction, DestinationEvent,
-    DestinationWait, DialFork, DialForkDecision, DialForkError, DialForkOutcome, DialForkState,
-    DialToken, DtmfDigit, DtmfError, DtmfSequence, DtmfTiming, MediaConnection, MediaState,
-    MediaTaskError, MediaTaskKind, MediaTaskState, MediaTasks, MuteDirection, OwnedCallPair,
-    PeerMediaDirection, SettingsError, SettingsLifetimes, Transfer, TransferDecision,
-    TransferError, TransferOutcome, TransferState, TransferToken, Transition, Wake,
+    DestinationWait, DialFailure, DialFork, DialForkDecision, DialForkError, DialForkOutcome,
+    DialForkState, DialToken, DtmfDigit, DtmfError, DtmfSequence, DtmfTiming, MediaConnection,
+    MediaState, MediaTaskError, MediaTaskKind, MediaTaskState, MediaTasks, MuteDirection,
+    OwnedCallPair, PeerMediaDirection, SettingsError, SettingsLifetimes, Transfer,
+    TransferDecision, TransferError, TransferOutcome, TransferState, TransferToken, Transition,
+    Wake,
 };
 
 #[derive(Clone, Copy, kani::Arbitrary)]
@@ -1622,6 +1623,32 @@ fn dial_steps_decide_once_and_release_exactly_the_other_phones() {
     );
     kani::cover!(!dialing && loses_last);
     kani::cover!(state == DialForkState::Ended && step == DialStep::Answer);
+}
+
+fn dial_failure(rank: u8) -> DialFailure {
+    match rank {
+        0 => DialFailure::Unavailable,
+        1 => DialFailure::Congestion,
+        2 => DialFailure::Busy,
+        _ => DialFailure::NoAnswer,
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn branch_failures_have_an_order_independent_outcome() {
+    let a: u8 = kani::any();
+    let b: u8 = kani::any();
+    let c: u8 = kani::any();
+    let x = dial_failure(a);
+    let y = dial_failure(b);
+    let z = dial_failure(c);
+    assert_eq!(x.combine(y), dial_failure(a.max(b)));
+    assert_eq!(x.combine(x), x);
+    assert_eq!(x.combine(y), y.combine(x));
+    assert_eq!(x.combine(y).combine(z), x.combine(y.combine(z)));
+    kani::cover!(x == DialFailure::Busy && y == DialFailure::Congestion);
+    kani::cover!(x == DialFailure::Busy && z == DialFailure::NoAnswer);
 }
 
 #[kani::proof]

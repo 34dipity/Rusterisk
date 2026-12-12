@@ -75,6 +75,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::dial_steps_decide_once_and_release_exactly_the_other_phones",
         9,
     ),
+    (
+        "proofs::branch_failures_have_an_order_independent_outcome",
+        2,
+    ),
 ];
 
 pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {
