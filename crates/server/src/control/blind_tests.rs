@@ -1,20 +1,17 @@
+use crate::{ControlError, Effect, Milestone, Signal};
 use rusterisk_api::ChannelState;
-use rusterisk_server::{Action, ControlError, Effect, Milestone, Signal};
 use rusterisk_sip::{ReferFailure, ReferProgress};
-#[path = "transfer_control/support.rs"]
+#[path = "blind_tests/support.rs"]
 mod support;
 use support::Pair;
-#[path = "transfer_control/lifetime.rs"]
+#[path = "blind_tests/lifetime.rs"]
 mod lifetime;
 
 #[test]
-fn a_blind_transfer_uses_starting_authority_and_retires_only_the_transferor(
+fn a_blind_transfer_keeps_the_source_until_departure_and_connects_the_survivor(
 ) -> Result<(), ControlError> {
     let mut pair = Pair::new()?;
-    assert_eq!(
-        pair.control.channel(&pair.source.id)?.dialplan.context,
-        "routed"
-    );
+
     let refer = pair.request("200")?;
     let reference = refer.key();
     let transferred = pair.control.signal_at(
@@ -45,7 +42,7 @@ fn a_blind_transfer_uses_starting_authority_and_retires_only_the_transferor(
         })
         .ok_or(ControlError::Invalid("Missing transfer acceptance"))?;
     assert!(transferred.effects.iter().any(|effect| matches!(effect, Effect::DialBridge { parent, generation, peer: None } if parent == &pair.source && *generation == pair.bridge)));
-    assert!(transferred
+    assert!(!transferred
         .effects
         .iter()
         .any(|effect| matches!(effect, Effect::Release { key } if key == &pair.source)));
@@ -53,7 +50,10 @@ fn a_blind_transfer_uses_starting_authority_and_retires_only_the_transferor(
         .effects
         .iter()
         .any(|effect| matches!(effect, Effect::Release { key } if key == &pair.survivor)));
-    assert!(pair.control.channel(&pair.source.id).is_err());
+    assert_eq!(
+        pair.control.channel(&pair.source.id)?.state,
+        ChannelState::Up
+    );
     assert_eq!(
         pair.control.channel(&pair.survivor.id)?.state,
         ChannelState::Up
@@ -63,7 +63,7 @@ fn a_blind_transfer_uses_starting_authority_and_retires_only_the_transferor(
         .iter()
         .find_map(|effect| {
             if let Effect::Start { key, endpoint, .. } = effect {
-                assert_eq!(endpoint, "PJSIP/charlie");
+                assert_eq!(endpoint, "PJSIP/200");
                 Some(key.clone())
             } else {
                 None
@@ -138,9 +138,7 @@ fn missing_targets_leave_the_live_dial_and_its_cleanup_ownership_intact() -> Res
         pair.control.channel(&pair.survivor.id)?.state,
         ChannelState::Up
     );
-    let ended = pair
-        .control
-        .apply(Action::Hangup(pair.source.id.clone()), "hangup", 11)?;
+    let ended = pair.control.end_at(&pair.source.id, "hangup", 16, 11)?;
     assert!(ended
         .effects
         .iter()
@@ -181,9 +179,7 @@ fn stale_sources_and_authority_from_another_endpoint_cannot_detach_the_pair(
             pair.control.channel(&pair.survivor.id)?.state,
             ChannelState::Up
         );
-        let ended = pair
-            .control
-            .apply(Action::Hangup(pair.source.id.clone()), "hangup", 11)?;
+        let ended = pair.control.end_at(&pair.source.id, "hangup", 16, 11)?;
         assert!(ended
             .effects
             .iter()

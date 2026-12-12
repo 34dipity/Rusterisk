@@ -1,3 +1,6 @@
+use crate::{
+    CallKey, Control, ControlError, Effect, IncomingCall, IncomingTarget, Milestone, Signal,
+};
 use rsipstack::sip::{
     headers::{
         auth::{Algorithm, AuthQop},
@@ -8,9 +11,6 @@ use rsipstack::sip::{
 };
 use rusterisk_api::ChannelId;
 use rusterisk_config::Config;
-use rusterisk_server::{
-    CallKey, Control, ControlError, Effect, IncomingCall, IncomingTarget, Milestone, Signal,
-};
 use rusterisk_sip::{DialogRefer, Engine, SipEvent};
 use std::net::SocketAddr;
 
@@ -30,11 +30,22 @@ pub(super) struct Pair {
 
 impl Pair {
     pub fn new() -> Result<Self, ControlError> {
-        let config = Config::parse(
-            "[general]\nbindaddr=127.0.0.1\n", "[app]\ntype=user\npassword=test\n",
-            "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n[alice-auth]\ntype=auth\nusername=phone\npassword=password\n[bob-auth]\ntype=auth\nusername=bob\npassword=bob-password\n[charlie-auth]\ntype=auth\nusername=charlie\npassword=charlie-password\n[alice-aor]\ntype=aor\n[bob-aor]\ntype=aor\ncontact=sip:bob@127.0.0.1:5062\n[charlie-aor]\ntype=aor\ncontact=sip:charlie@127.0.0.1:5063\n[alice]\ntype=endpoint\ntransport=udp\nauth=alice-auth\naors=alice-aor\ncontext=internal\nallow=ulaw\n[bob]\ntype=endpoint\ntransport=udp\nauth=bob-auth\naors=bob-aor\ncontext=internal\nallow=ulaw\n[charlie]\ntype=endpoint\ntransport=udp\nauth=charlie-auth\naors=charlie-aor\ncontext=internal\nallow=ulaw\n",
-            "", "[internal]\nexten => 100,1,Goto(routed,100,1)\nexten => 200,1,Dial(PJSIP/charlie,5)\n[routed]\nexten => 100,1,Dial(PJSIP/bob,5)\nexten => 200,1,Hangup()\n",
-        ).map_err(failure)?;
+        let config = Config::from_toml(
+            r#"
+sip = "127.0.0.1:5060"
+[extensions.101]
+username = "phone"
+password = "password"
+[extensions.100]
+username = "bob"
+password = "bob-password"
+[extensions.200]
+username = "charlie"
+password = "charlie-password"
+timeout = 5
+"#,
+        )
+        .map_err(failure)?;
         let mut engine = Engine::new(config.clone(), [7; 32]);
         let peer: SocketAddr = "127.0.0.1:5061".parse().map_err(failure)?;
         let challenged = engine
@@ -101,7 +112,6 @@ impl Pair {
             return Err(ControlError::Invalid("Expected admitted caller"));
         };
         let mut control = Control::with_configuration(8, &config);
-        control.subscribe("calls")?;
         let id = ChannelId::try_from(id)?;
         control.incoming(
             IncomingCall {
@@ -115,7 +125,12 @@ impl Pair {
             "incoming",
         )?;
         let source = control.key(&id)?;
-        let started = control.start_dialplan(&source, config.dialplan.clone(), 1, "dial")?;
+        let started = control.ring_number(
+            &source,
+            rusterisk_config::Destination::Local("100".into()),
+            1,
+            "dial",
+        )?;
         let [Effect::Start { key: survivor, .. }] = started.effects.as_slice() else {
             return Err(ControlError::Invalid("Expected one Dial branch"));
         };

@@ -14,6 +14,8 @@ use std::collections::{BTreeMap, BTreeSet};
 mod attended;
 #[cfg(test)]
 mod attended_tests;
+#[cfg(test)]
+mod blind_tests;
 mod call_pairs;
 mod channel_slots;
 use channel_slots::ChannelSlots;

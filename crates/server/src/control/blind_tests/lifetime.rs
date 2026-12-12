@@ -1,7 +1,7 @@
 use super::support::Pair;
+use crate::{CallKey, ControlError, Effect, Milestone, Outcome, Signal};
 use rusterisk_api::ChannelState;
 use rusterisk_core::TransferToken;
-use rusterisk_server::{Action, CallKey, ControlError, Effect, Milestone, Outcome, Signal};
 use rusterisk_sip::{ReferFailure, ReferProgress};
 
 fn begin(pair: &mut Pair) -> Result<(TransferToken, CallKey), ControlError> {
@@ -64,7 +64,7 @@ fn final_progress(outcome: &Outcome) -> Vec<(TransferToken, ReferProgress)> {
 }
 
 #[test]
-fn target_failures_finish_once_before_current_dialplan_cleanup() -> Result<(), ControlError> {
+fn target_failures_finish_once_and_restore_both_original_calls() -> Result<(), ControlError> {
     for (cause, expected) in [
         (17, ReferFailure::Busy),
         (19, ReferFailure::Timeout),
@@ -88,13 +88,11 @@ fn target_failures_finish_once_before_current_dialplan_cleanup() -> Result<(), C
             pair.control.channel(&pair.survivor.id)?.state,
             ChannelState::Up
         );
-        let cleanup = pair.control.tick_dialplans(12, "dialplan cleanup")?;
-        assert!(final_progress(&cleanup).is_empty());
-        assert!(cleanup
-            .effects
-            .iter()
-            .any(|effect| matches!(effect, Effect::Release { key } if key == &pair.survivor)));
-        assert!(pair.control.channel(&pair.survivor.id).is_err());
+        assert!(failed.effects.iter().any(|effect| matches!(effect,Effect::DialBridge{parent,peer:Some(peer),generation} if parent==&pair.source && peer==&pair.survivor && *generation!=pair.bridge)));
+        assert_eq!(
+            pair.control.channel(&pair.source.id)?.state,
+            ChannelState::Up
+        );
         let late = pair.control.signal_at(
             Signal::Milestone {
                 key: target,
@@ -113,24 +111,25 @@ fn target_failures_finish_once_before_current_dialplan_cleanup() -> Result<(), C
 }
 
 #[test]
-fn target_deadlines_report_timeout_before_releasing_the_survivor() -> Result<(), ControlError> {
+fn target_deadlines_report_timeout_and_release_only_the_target() -> Result<(), ControlError> {
     let mut pair = Pair::new()?;
     let (token, target) = begin(&mut pair)?;
-    let pending = pair.control.tick_dialplans(5009, "before deadline")?;
+    let pending = pair.control.tick_numbers(5009, "before deadline")?;
     assert!(pending.effects.is_empty());
-    let expired = pair.control.tick_dialplans(5010, "deadline")?;
+    let expired = pair.control.tick_numbers(5010, "deadline")?;
     assert_eq!(
         final_progress(&expired),
         [(token, ReferProgress::Failed(ReferFailure::Timeout))]
     );
-    for ended in [&target, &pair.survivor] {
-        assert!(expired
-            .effects
-            .iter()
-            .any(|effect| matches!(effect, Effect::Release { key } if key == ended)));
-        assert!(pair.control.channel(&ended.id).is_err());
+    assert!(expired
+        .effects
+        .iter()
+        .any(|effect| matches!(effect, Effect::Release{key} if *key==target)));
+    assert!(pair.control.channel(&target.id).is_err());
+    for leg in [&pair.source, &pair.survivor] {
+        assert_eq!(pair.control.channel(&leg.id)?.state, ChannelState::Up);
     }
-    let repeated = pair.control.tick_dialplans(5011, "expired again")?;
+    let repeated = pair.control.tick_numbers(5011, "expired again")?;
     assert!(final_progress(&repeated).is_empty());
     Ok(())
 }
@@ -140,9 +139,9 @@ fn survivor_cancellation_releases_the_target_and_absorbs_late_answers() -> Resul
 {
     let mut pair = Pair::new()?;
     let (token, target) = begin(&mut pair)?;
-    let cancelled =
-        pair.control
-            .apply(Action::Hangup(pair.survivor.id.clone()), "cancelled", 11)?;
+    let cancelled = pair
+        .control
+        .end_at(&pair.survivor.id, "cancelled", 16, 11)?;
     assert_eq!(
         final_progress(&cancelled),
         [(token, ReferProgress::Failed(ReferFailure::Cancelled))]
