@@ -48,7 +48,7 @@ impl Control {
             .ring(&number)
             .ok_or(ControlError::NotFound("Number not found"))?;
         let wait = ForwardWait::new(group.members.len(), now, group.timeout).map_err(fork_error)?;
-        self.dispatch_forward(parent, number, wait, now, timestamp)
+        self.dispatch_forward(parent, number, wait, now, timestamp, usize::MAX)
     }
 
     fn dispatch_forward(
@@ -58,9 +58,10 @@ impl Control {
         wait: ForwardWait,
         now: u64,
         timestamp: &str,
+        room: usize,
     ) -> Result<Outcome, ControlError> {
         let (available, releasing) = self.forward_capacity();
-        match wait.decide(now, available, releasing, usize::MAX) {
+        match wait.decide(now, available, releasing, room) {
             ForwardAction::Wait(wait) => {
                 self.channels.require_key_mut(parent)?.pending_dial =
                     Some(PendingDial::Forward { number, wait });
@@ -90,34 +91,26 @@ impl Control {
             .by_slot()
             .filter_map(|entry| {
                 let pending = entry.pending_dial.as_ref()?;
-                let PendingDial::Forward { wait, .. } = pending else {
-                    return None;
-                };
                 match self.forward_wake(pending) {
                     Wake::At(deadline) if now < deadline => None,
                     Wake::Idle => None,
-                    Wake::Now | Wake::At(_) => Some((
-                        CallKey {
-                            id: entry.snapshot.id.clone(),
-                            generation: entry.call.generation(),
-                        },
-                        wait.required(),
-                    )),
+                    Wake::Now | Wake::At(_) => Some(CallKey {
+                        id: entry.snapshot.id.clone(),
+                        generation: entry.call.generation(),
+                    }),
                 }
             })
             .collect::<Vec<_>>();
         let mut outcome = Outcome::empty();
-        for (parent, invitations) in ready {
-            if invitations > room.saturating_sub(outcome.effects.len()) {
-                continue;
-            }
+        for parent in ready {
             let Some(entry) = self.channels.by_key_mut(&parent) else {
                 continue;
             };
             let Some(PendingDial::Forward { number, wait }) = entry.pending_dial.take() else {
                 return Err(ControlError::Conflict("Pending forward changed"));
             };
-            outcome.append(self.dispatch_forward(&parent, number, wait, now, timestamp)?);
+            let left = room.saturating_sub(outcome.effects.len());
+            outcome.append(self.dispatch_forward(&parent, number, wait, now, timestamp, left)?);
         }
         Ok(outcome)
     }

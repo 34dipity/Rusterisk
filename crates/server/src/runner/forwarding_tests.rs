@@ -139,6 +139,31 @@ fn caller_departure_drops_the_pending_forward_before_slot_reuse() -> Result<(), 
 }
 
 #[test]
+fn expiration_uses_cleanup_space_even_when_no_invitation_fits() -> Result<(), ControlError> {
+    let (mut runner, caller, _) = group()?;
+    runner.settle(15_000)?;
+    assert!(starts(&mut runner).is_empty());
+    for _ in 0..super::TURN_EFFECTS {
+        runner.emit_effect(crate::Effect::Ring {
+            key: caller.clone(),
+        })?;
+    }
+    runner.settle(30_000)?;
+    assert_eq!(runner.control.call_slots().active, 0);
+    assert_eq!(runner.control.call_slots().capacity_refusals, 1);
+    for _ in 0..super::TURN_EFFECTS {
+        assert!(matches!(
+            runner.take_effect(),
+            Some(crate::Effect::Ring { .. })
+        ));
+    }
+    assert!(matches!(runner.take_effect(), Some(crate::Effect::Release { key }) if key == caller));
+    assert_eq!(runner.wake()?, Wake::Idle);
+    assert!(runner.take_effect().is_none());
+    Ok(())
+}
+
+#[test]
 fn ending_a_routed_call_cancels_the_new_number_and_releases_the_old_phones(
 ) -> Result<(), ControlError> {
     use super::app_tests::desk;
