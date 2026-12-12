@@ -494,6 +494,46 @@ mod tests {
     }
 
     #[test]
+    fn a_late_cancel_cannot_discard_an_admitted_recording_after_hangup() -> Result<(), ControlError>
+    {
+        let mut runner = runner()?;
+        let (id, root) = pair(&mut runner, 0)?;
+        let mut reply = record(&mut runner, &id, 1000)?;
+        let Some(Effect::RecordMedia { owner, token, .. }) = runner.take_effect() else {
+            return Err(ControlError::Capacity);
+        };
+        runner.apply_signal(
+            Signal::RecordingAdmitted {
+                owner: owner.clone(),
+                token,
+                result: Ok(()),
+            },
+            1001,
+        )?;
+        assert!(matches!(reply.try_recv(), Ok(Ok(_))));
+        runner.apply_signal(
+            Signal::Terminated {
+                key: root,
+                cause: 16,
+            },
+            1002,
+        )?;
+        let cancelled = runner.control.cancel_recording_admission(&owner, token)?;
+        assert!(cancelled.effects.is_empty());
+        assert!(runner.control.recording_call(&owner, token).is_some());
+        runner.apply_signal(
+            Signal::RecordingFinished {
+                owner: owner.clone(),
+                token,
+                result: Ok(()),
+            },
+            1003,
+        )?;
+        assert!(runner.control.recording_call(&owner, token).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn admission_clock_overflow_fails_before_reserving_a_recording() -> Result<(), ControlError> {
         let mut runner = runner()?;
         let (id, _) = pair(&mut runner, 0)?;

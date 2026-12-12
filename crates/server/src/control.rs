@@ -649,7 +649,7 @@ impl Control {
                     outcome.append(self.end_transfer_participant(&key, timestamp, now)?);
                 }
                 TeardownStep::Recordings => {
-                    self.finish_owner_recordings(&MediaOwner::Channel(key.clone()));
+                    self.finish_call_recordings(&key);
                 }
                 TeardownStep::Dial => {
                     if let Some(mut dial) = entry.dial.take() {

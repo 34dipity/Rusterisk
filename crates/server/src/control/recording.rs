@@ -163,13 +163,13 @@ impl Control {
         Ok(outcome)
     }
 
-    pub(super) fn finish_owner_recordings(&mut self, owner: &MediaOwner) {
+    pub(super) fn finish_call_recordings(&mut self, key: &CallKey) {
         for entry in self
             .recordings
             .values_mut()
-            .filter(|entry| entry.owner == *owner)
+            .filter(|entry| entry.root == *key)
         {
-            if !matches!(entry.phase, Phase::Ending(_)) {
+            if matches!(entry.phase, Phase::Active) {
                 entry.phase = Phase::Ending(RecordingEnd::Finish);
             }
         }
