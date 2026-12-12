@@ -580,17 +580,8 @@ impl Control {
         let mut planned = Vec::with_capacity(destinations.len());
         let mut reserved = 0;
         for endpoint in destinations {
-            let mut selected = None;
-            for _ in 0..=self.capacity {
-                let generation = self.call_generation(reserved)?;
-                let id = ChannelId::try_from(format!("dial-{generation:016x}"))?;
-                if !self.channels.contains_key(&id) {
-                    selected = Some(CallKey { id, generation });
-                    break;
-                }
-            }
+            let key = self.fresh_call_key("dial", reserved)?;
             let resource = super::endpoint_resource(endpoint)?.to_owned();
-            let key = selected.ok_or(ControlError::Capacity)?;
             reserved |= 1 << key.handle().slot();
             let capsule = self.native_capsule(&key, settings_generation, endpoint)?;
             planned.push((key, endpoint, resource, capsule));
