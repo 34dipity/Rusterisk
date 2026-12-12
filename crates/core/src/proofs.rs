@@ -1232,7 +1232,7 @@ fn reference_lifetime(owner: u128, reverse: bool) -> Result<(), ProofFailure> {
 fn settings_references_preserve_their_generation_until_release() {
     let reverse: bool = kani::any();
     let result = reference_lifetime(kani::any(), reverse);
-    assert_eq!(result, Ok(()));
+    assert!(result.is_ok());
     kani::cover!(result.is_ok() && reverse);
     kani::cover!(result.is_ok() && !reverse);
 }
