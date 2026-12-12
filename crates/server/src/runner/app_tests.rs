@@ -57,6 +57,29 @@ fn offline_and_ordinary_calls_ring_immediately() -> Result<(), ControlError> {
 }
 
 #[test]
+fn an_outbound_permission_cannot_redirect_a_caller_to_a_trunk() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let mut events = connect(&mut runner)?;
+    runner.incoming_call(call("gateway", "5550100")?, 7)??;
+    let Ok(CallEvent::Incoming { call }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    assert_eq!(
+        runner.app_call(
+            &desk()?,
+            call.id,
+            super::CallCommand::Choose("901".into()),
+            8
+        ),
+        Err(ControlError::Forbidden)
+    );
+    assert_eq!(runner.wake()?, Wake::At(5007));
+    runner.settle(5007)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    Ok(())
+}
+
+#[test]
 fn an_embedded_runner_never_forgets_an_identifier_to_accept_more_calls() -> Result<(), ControlError>
 {
     let mut runner = office()?;

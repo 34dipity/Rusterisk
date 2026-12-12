@@ -401,11 +401,11 @@ impl Runner {
         if call.choice.as_ref() == Some(&destination) {
             return Ok(());
         }
-        if !self
-            .control
-            .phone_routes(&call.root)?
-            .app(&id.0)
-            .is_some_and(|app| app.destinations.contains(&destination))
+        let routes = self.control.phone_routes(&call.root)?;
+        if routes.ring(&destination).is_none()
+            || !routes
+                .app(&id.0)
+                .is_some_and(|app| app.destinations.contains(&destination))
         {
             return Err(ControlError::Forbidden);
         }

@@ -22,7 +22,7 @@ password = "line-pass"
 contact = "sip:line@127.0.0.1:5070"
 [applications.reception]
 password = "app-pass"
-destinations = ["102", "103"]
+destinations = ["102", "103", "901"]
 originate_from = ["101"]
 [[routes]]
 from = ["gateway"]
