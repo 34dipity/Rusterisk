@@ -47,6 +47,8 @@ mod resolver;
 pub(crate) mod sip_websocket;
 #[cfg(test)]
 mod stream_tests;
+#[cfg(test)]
+mod test_phone;
 mod transport;
 pub use sip_websocket::SipWebSocketPort;
 #[cfg(test)]
