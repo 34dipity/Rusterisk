@@ -40,8 +40,6 @@ mod reload;
 mod settings;
 #[cfg(test)]
 mod settings_tests;
-mod stasis;
-mod subscriptions;
 mod transfer;
 #[cfg(test)]
 mod transfer_tests;
@@ -409,8 +407,6 @@ pub struct Outcome {
     pub events: Vec<Event>,
     pub history: Vec<CallHistoryEvent>,
     pub(crate) handoffs: Vec<(CallKey, CallKey)>,
-    notices: Vec<subscriptions::Notice>,
-    ended_sources: Vec<subscriptions::EndedSource>,
 }
 
 impl Outcome {
@@ -422,8 +418,6 @@ impl Outcome {
             effects: Vec::new(),
             events: Vec::new(),
             history: Vec::new(),
-            notices: Vec::new(),
-            ended_sources: Vec::new(),
             handoffs: Vec::new(),
         }
     }
@@ -435,13 +429,10 @@ impl Outcome {
             effects: Vec::new(),
             events: Vec::new(),
             history: Vec::new(),
-            notices: Vec::new(),
-            ended_sources: Vec::new(),
             handoffs: Vec::new(),
         })
     }
     fn event(&mut self, application: &str, timestamp: &str, kind: EventKind) {
-        self.notice(timestamp, &kind);
         self.events.push(Event {
             application: application.into(),
             timestamp: timestamp.into(),
@@ -451,8 +442,6 @@ impl Outcome {
     fn optional_event(&mut self, application: Option<&str>, timestamp: &str, kind: EventKind) {
         if let Some(application) = application {
             self.event(application, timestamp, kind);
-        } else {
-            self.notice(timestamp, &kind);
         }
     }
 
@@ -461,8 +450,6 @@ impl Outcome {
         self.events.append(&mut other.events);
         self.history.append(&mut other.history);
         self.handoffs.append(&mut other.handoffs);
-        self.notices.append(&mut other.notices);
-        self.ended_sources.append(&mut other.ended_sources);
     }
 }
 
@@ -521,8 +508,6 @@ pub struct Control {
     channels: ChannelSlots,
     bridges: BTreeMap<ChannelId, BridgeEntry>,
     applications: BTreeMap<String, StasisApplication>,
-    event_filters: BTreeMap<StasisApplication, stasis::EventFilters>,
-    resource_subscriptions: BTreeMap<StasisApplication, rusterisk_core::ResourceSubscriptions<128>>,
     playbacks: BTreeMap<ChannelId, playback::PlaybackEntry>,
     settings: SettingsGenerations<CallSettings>,
     pending_configuration: Option<reload::PreparedConfiguration>,
@@ -637,8 +622,6 @@ impl Control {
             channels: ChannelSlots::default(),
             bridges: BTreeMap::new(),
             applications: BTreeMap::new(),
-            event_filters: BTreeMap::new(),
-            resource_subscriptions: BTreeMap::new(),
             playbacks: BTreeMap::new(),
             settings: SettingsGenerations::new(settings, uuid::Uuid::new_v4().as_u128()),
             pending_configuration: None,
@@ -684,36 +667,6 @@ impl Control {
             .checked_add(1)
             .ok_or(ControlError::Capacity)?;
         Ok(self.generation)
-    }
-
-    pub fn subscribe(&mut self, name: &str) -> Result<(), ControlError> {
-        ChannelId::try_from(name.to_owned())?;
-        if self.applications.contains_key(name) {
-            return Ok(());
-        }
-        if self.applications.len() >= 32 {
-            return Err(ControlError::Capacity);
-        }
-        let application = StasisApplication::new(self.generation()?);
-        self.applications.insert(name.into(), application);
-        Ok(())
-    }
-
-    pub fn unsubscribe(&mut self, name: &str, timestamp: &str) -> Result<Outcome, ControlError> {
-        let Some(application) = self.applications.get(name).copied() else {
-            return Ok(Outcome::empty());
-        };
-        let ids: Vec<ChannelId> = self.channels.iter().filter(|(_, entry)| matches!(entry.call.stasis(), StasisMembership::Pending(current) | StasisMembership::Entered(current) if current == application)).map(|(id, _)| id.clone()).collect();
-        let mut outcome = Outcome::empty();
-        for id in ids {
-            if self.channels.contains_key(&id) {
-                outcome.append(self.end(&id, timestamp, 16)?);
-            }
-        }
-        self.applications.remove(name);
-        self.event_filters.remove(&application);
-        self.resource_subscriptions.remove(&application);
-        Ok(outcome)
     }
 
     pub fn key(&self, id: &ChannelId) -> Result<CallKey, ControlError> {
@@ -809,12 +762,6 @@ impl Control {
                         now,
                     )?);
                     outcome.append(self.end_transfer_participant(&key, timestamp, now)?);
-                    outcome
-                        .ended_sources
-                        .push(subscriptions::EndedSource::Channel {
-                            key: key.clone(),
-                            endpoint: entry.endpoint.clone(),
-                        });
                 }
                 TeardownStep::Recordings => {
                     self.finish_owner_recordings(&MediaOwner::Channel(key.clone()));
@@ -938,16 +885,8 @@ impl Control {
                 self.early_media_prepared(key, token, result)
             }
             Signal::EndpointContact { key, presence } => {
-                let mut outcome = Outcome::empty();
-                if self.endpoints.observe(&key, presence) {
-                    outcome.notice(
-                        timestamp,
-                        &EventKind::EndpointStateChange {
-                            endpoint: self.endpoint("PJSIP", &key.resource)?,
-                        },
-                    );
-                }
-                Ok(outcome)
+                self.endpoints.observe(&key, presence);
+                Ok(Outcome::empty())
             }
             Signal::PeerDirection { key, direction } => {
                 let mut outcome = Outcome::empty();
