@@ -46,6 +46,10 @@ name = "digits"
 path = "../tests/digits.rs"
 
 [[test]]
+name = "forward_wait"
+path = "../tests/forward_wait.rs"
+
+[[test]]
 name = "media_tasks"
 path = "../tests/media_tasks.rs"
 

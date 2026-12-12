@@ -10,6 +10,7 @@ mod dial_fork;
 mod digit_admission;
 mod digit_sequence;
 mod digits;
+mod forward_wait;
 mod media_tasks;
 mod origin_admission;
 mod owned_call_pair;
@@ -32,6 +33,7 @@ pub use dial_fork::{
 pub use digit_admission::{DtmfCommand, DtmfOutbox, DtmfToken};
 pub use digit_sequence::{DtmfError, DtmfSequence, DtmfTiming, DtmfTone};
 pub use digits::DtmfDigit;
+pub use forward_wait::{ForwardAction, ForwardWait};
 pub use media_tasks::{MediaTaskError, MediaTaskKind, MediaTaskState, MediaTaskToken, MediaTasks};
 pub use origin_admission::{OriginAction, OriginRecord, OriginReservation};
 pub use owned_call_pair::{CallPairDecision, CallPairError, CallPairState, OwnedCallPair};
