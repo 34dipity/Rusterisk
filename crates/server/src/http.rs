@@ -13,6 +13,7 @@ use rusterisk_api::{ChannelId, InvalidMediaUri, MediaUri};
 use rusterisk_core::{DtmfTiming, MuteDirection, RecordingControl};
 use serde_json::Value;
 use std::collections::BTreeMap;
+mod calls;
 mod configuration;
 mod diagnosis;
 mod external_media;
@@ -45,6 +46,7 @@ pub(crate) fn with_management(
     media: Option<crate::media::MediaPort>,
 ) -> Router {
     application
+        .merge(calls::router(controller.clone()))
         .merge(storage::router(controller.clone()))
         .merge(configuration::router(controller.clone()))
         .merge(observation::router(controller.clone()))

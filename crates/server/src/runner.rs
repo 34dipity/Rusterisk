@@ -11,6 +11,7 @@ use subtle::ConstantTimeEq;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 mod answer;
+mod applications;
 mod call_lifetime;
 #[cfg(test)]
 mod clock_tests;
@@ -99,6 +100,11 @@ impl Credentials {
 }
 
 enum Request {
+    AppEvents {
+        credentials: Credentials,
+        reply:
+            oneshot::Sender<Result<mpsc::Receiver<rusterisk_api::calls::CallEvent>, ControlError>>,
+    },
     ObserveCalls {
         credentials: Credentials,
         origin: Option<String>,
@@ -224,6 +230,7 @@ pub struct Runner {
     shutdown: watch::Receiver<bool>,
     stop: watch::Sender<bool>,
     reload: reload::ReloadCoordinator,
+    apps: applications::Applications,
     subscribers: BTreeMap<String, Subscriber>,
     sessions: BTreeMap<u64, Session>,
     subscription_generation: u64,
@@ -302,6 +309,7 @@ impl Controller {
                 stop: shutdown,
                 reload: reload::ReloadCoordinator::new(reload_receiver, directory_reload_receiver),
                 subscribers: BTreeMap::new(),
+                apps: applications::Applications::default(),
                 observations: tokio::sync::broadcast::channel(128).0,
                 sessions: BTreeMap::new(),
                 subscription_generation: 0,
@@ -668,6 +676,11 @@ impl Runner {
 
     fn request(&mut self, request: Request, now_ms: u64) -> Result<(), ControlError> {
         match request {
+            Request::AppEvents { credentials, reply } => {
+                if reply.send(self.open_app(&credentials)).is_err() {
+                    tracing::debug!("Call event receiver disconnected");
+                }
+            }
             Request::ObserveCalls {
                 credentials,
                 origin,
