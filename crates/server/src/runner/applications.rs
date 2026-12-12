@@ -142,6 +142,11 @@ impl Applications {
         Ok(())
     }
 
+    pub(super) fn reserve_offer(&self, route: &CallRoute) -> Option<mpsc::OwnedPermit<CallEvent>> {
+        let app = &route.delegation.as_ref()?.name;
+        self.streams.get(app)?.clone().try_reserve_owned().ok()
+    }
+
     pub(super) fn send(&mut self, app: &str, event: CallEvent) -> bool {
         if self
             .streams
@@ -477,6 +482,7 @@ impl Runner {
         key: &CallKey,
         source: String,
         route: CallRoute,
+        offer: Option<mpsc::OwnedPermit<CallEvent>>,
         now: u64,
         timestamp: &str,
     ) -> Result<Outcome, ControlError> {
@@ -498,15 +504,14 @@ impl Runner {
             destination: None,
         };
         let application = delegation.name;
-        let connected = self.apps.send(
-            &application,
-            CallEvent::Incoming {
+        let connected = offer.is_some();
+        let outcome = if let Some(permit) = offer {
+            permit.send(CallEvent::Incoming {
                 call: snapshot.clone(),
-            },
-        );
-        let outcome = if connected {
+            });
             Outcome::empty()
         } else {
+            self.apps.streams.remove(&application);
             self.control
                 .ring_number(key, route.destination.clone(), now, timestamp)?
         };

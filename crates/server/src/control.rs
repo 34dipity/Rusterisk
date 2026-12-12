@@ -432,13 +432,22 @@ impl Control {
         incoming: IncomingCall,
         timestamp: &str,
     ) -> Result<Outcome, ControlError> {
+        self.incoming_with_invitations(incoming, 0, timestamp)
+    }
+
+    pub(crate) fn incoming_with_invitations(
+        &mut self,
+        incoming: IncomingCall,
+        invitations: usize,
+        timestamp: &str,
+    ) -> Result<Outcome, ControlError> {
         let id = &incoming.id;
         if self.channels.contains_key(id) {
             return Err(ControlError::Conflict(
                 "Channel with given unique ID already exists",
             ));
         }
-        self.require_call_slots(1)?;
+        self.require_call_slots(1 + invitations)?;
         ChannelId::try_from(incoming.endpoint.clone())?;
         if incoming.caller.len() > 128
             || incoming.extension.is_empty()

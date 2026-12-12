@@ -736,7 +736,9 @@ impl Runner {
             .phone_routes()
             .lookup(&call.endpoint, &call.extension)
             .ok_or(ControlError::NotFound("Number not found"))?;
+        let offer = self.apps.reserve_offer(&route);
         let invitations = match &route.destination {
+            Destination::Local(_) if offer.is_some() => 0,
             Destination::Local(number) => self
                 .config
                 .phone_routes()
@@ -752,9 +754,11 @@ impl Runner {
         let id = call.id.clone();
         let source = call.endpoint.clone();
         let timestamp = timestamp();
-        let mut outcome = self.control.incoming(call, &timestamp)?;
+        let mut outcome = self
+            .control
+            .incoming_with_invitations(call, invitations, &timestamp)?;
         let key = self.control.key(&id)?;
-        match self.route_call(&key, source, route, now_ms, &timestamp) {
+        match self.route_call(&key, source, route, offer, now_ms, &timestamp) {
             Ok(executed) => outcome.append(executed),
             Err(error) => {
                 outcome.append(self.control.hangup(&key, &timestamp, now_ms)?);

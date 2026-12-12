@@ -80,6 +80,51 @@ fn incoming_routes_never_use_the_space_reserved_for_cleanup() -> Result<(), Cont
 }
 
 #[test]
+fn a_refused_group_leaves_no_parent_to_release() -> Result<(), ControlError> {
+    for number in ["5550100", "5550101"] {
+        let config = rusterisk_config::Config::from_toml(super::number_tests::OFFICE)
+            .map_err(ControlError::Configuration)?;
+        let mut runner = crate::Controller::new(config, 2).1.compose();
+        assert!(matches!(
+            runner.incoming_call(call("gateway", number)?, 0)?,
+            Err(ControlError::Capacity)
+        ));
+        let slots = runner.control.call_slots();
+        assert_eq!(slots.active, 0);
+        assert_eq!(slots.awaiting_release, 0);
+        assert_eq!(slots.capacity_refusals, 1);
+        assert!(runner.take_effect().is_none());
+        runner.incoming_call(call("101", "102")?, 1)??;
+        assert_eq!(starts(&mut runner).len(), 1);
+    }
+    Ok(())
+}
+
+#[test]
+fn an_app_offer_needs_only_the_incoming_slot_until_the_app_chooses() -> Result<(), ControlError> {
+    let config = rusterisk_config::Config::from_toml(super::number_tests::OFFICE)
+        .map_err(ControlError::Configuration)?;
+    let mut runner = crate::Controller::new(config, 4).1.compose();
+    let first = runner.incoming_call(call("101", "102")?, 0)??;
+    starts(&mut runner);
+    fill(&mut runner, &first, TURN_EFFECTS)?;
+    let mut stream = runner.open_app(&desk()?)?;
+    assert!(matches!(stream.try_recv(), Ok(CallEvent::Snapshot { .. })));
+    let mut incoming = call("gateway", "5550100")?;
+    incoming.id = "second".to_owned().try_into()?;
+    runner.incoming_call(incoming, 1)??;
+    let Ok(CallEvent::Incoming { call }) = stream.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    assert_eq!(runner.control.call_slots().active, 3);
+    assert!(starts(&mut runner).is_empty());
+    runner.app_call(&desk()?, call.id, CallCommand::Choose("102".into()), 2)?;
+    assert_eq!(starts(&mut runner).len(), 1);
+    assert_eq!(runner.control.call_slots().active, 4);
+    Ok(())
+}
+
+#[test]
 fn a_full_turn_refuses_origination_without_stopping_existing_calls() -> Result<(), ControlError> {
     let mut runner = office()?;
     let first = runner.incoming_call(call("101", "102")?, 0)??;
