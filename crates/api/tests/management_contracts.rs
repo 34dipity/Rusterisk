@@ -271,6 +271,18 @@ fn endpoint_watches_use_one_name_and_the_current_diagnostic_types() {
     );
     let document = management_openapi();
     let schemas = &document["components"]["schemas"];
+    for path in [
+        rusterisk_api::observation::CHANNEL_PATH,
+        rusterisk_api::observation::ENDPOINT_PATH,
+    ] {
+        let stream = &document["paths"][path]["get"]["responses"]["200"]["content"]
+            [rusterisk_api::observation::CONTENT_TYPE];
+        assert_eq!(
+            stream["itemSchema"]["$ref"],
+            "#/components/schemas/WatchRecord"
+        );
+        assert!(stream.get("x-ndjson-item").is_none());
+    }
     let watch = schemas["WatchRecord"].to_string();
     for name in ["ChannelDiagnosis", "EndpointDiagnosis", "WatchChange"] {
         assert!(watch.contains(name), "{watch}");

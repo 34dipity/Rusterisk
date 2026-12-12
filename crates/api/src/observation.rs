@@ -50,6 +50,17 @@ pub(super) fn describe(paths: &mut serde_json::Map<String, serde_json::Value>) {
         let parameters: Vec<_> = super::path_parameters(path)
             .map(|name| json!({"name":name,"in":"path","required":true,"schema":{"type":"string"}}))
             .collect();
-        paths.insert(path.into(),json!({"servers":super::json_array([json!({"url":"/"})]),"get":{"operationId":id,"parameters":parameters,"security":super::json_array([json!({"basicAuth":super::json_array([])})]),"responses":{"200":{"description":"Stream of timestamped call observations","content":{(CONTENT_TYPE):{"schema":{"type":"string"},"x-ndjson-item":{"$ref":"#/components/schemas/WatchRecord"}}}}}}}));
+        paths.insert(path.into(), json!({
+            "servers": super::json_array([json!({"url": "/"})]),
+            "get": {
+                "operationId": id,
+                "parameters": parameters,
+                "security": super::json_array([json!({"basicAuth": super::json_array([])})]),
+                "responses": {"200": {
+                    "description": "Stream of timestamped call observations",
+                    "content": {(CONTENT_TYPE): {"itemSchema": {"$ref": "#/components/schemas/WatchRecord"}}}
+                }}
+            }
+        }));
     }
 }
