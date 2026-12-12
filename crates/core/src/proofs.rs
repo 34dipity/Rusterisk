@@ -1,11 +1,11 @@
 use crate::{
     AttendedStart, AttendedTransfer, AudioGate, Call, CallEvent, CallPairDecision, CallPairError,
     CallPairState, CallState, ConnectionClaim, CoreError, DestinationAction, DestinationEvent,
-    DestinationWait, DialFork, DialForkError, DialForkOutcome, DialForkState, DialToken, DtmfDigit,
-    DtmfError, DtmfSequence, DtmfTiming, MediaConnection, MediaState, MediaTaskError,
-    MediaTaskKind, MediaTaskState, MediaTasks, MuteDirection, OwnedCallPair, PeerMediaDirection,
-    SettingsError, SettingsLifetimes, Transfer, TransferDecision, TransferError, TransferOutcome,
-    TransferState, TransferToken, Transition, Wake,
+    DestinationWait, DialFork, DialForkDecision, DialForkError, DialForkOutcome, DialForkState,
+    DialToken, DtmfDigit, DtmfError, DtmfSequence, DtmfTiming, MediaConnection, MediaState,
+    MediaTaskError, MediaTaskKind, MediaTaskState, MediaTasks, MuteDirection, OwnedCallPair,
+    PeerMediaDirection, SettingsError, SettingsLifetimes, Transfer, TransferDecision,
+    TransferError, TransferOutcome, TransferState, TransferToken, Transition, Wake,
 };
 
 #[derive(Clone, Copy, kani::Arbitrary)]
@@ -1532,6 +1532,96 @@ fn dial_replies_cannot_cross_calls_or_destinations() {
     kani::cover!(generation == other_call && sequence != other_dial && branch < count);
     kani::cover!(reply == token && branch == count);
     kani::cover!(reply == token && branch == 15 && answered.is_ok());
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, kani::Arbitrary)]
+enum DialStep {
+    Answer,
+    Failure,
+    Tick,
+    Cancel,
+}
+
+fn owned_phones(state: DialForkState) -> u16 {
+    match state {
+        DialForkState::Dialing { pending } => pending,
+        DialForkState::Bridged { winner } => 1 << winner,
+        DialForkState::Ended => 0,
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn dial_steps_decide_once_and_release_exactly_the_other_phones() {
+    let token = DialToken::new(kani::any(), kani::any());
+    let count = 1 + kani::any::<u8>() % 16;
+    let branch = kani::any::<u8>() % count;
+    let bit = 1_u16 << branch;
+    let state = arbitrary_dial_state(count);
+    let deadline: Option<u64> = kani::any();
+    let now: u64 = kani::any();
+    let mut fork = DialFork::proof_state(token, count, deadline, state);
+    let step: DialStep = kani::any();
+    let decision = match step {
+        DialStep::Answer => fork.answer(token, branch, now),
+        DialStep::Failure => fork.failed(token, branch, now),
+        DialStep::Cancel => Ok(fork.cancel()),
+        DialStep::Tick => Ok(fork.tick(now)),
+    };
+
+    let owned = owned_phones(state);
+    let dialing = matches!(state, DialForkState::Dialing { .. });
+    let reply = matches!(step, DialStep::Answer | DialStep::Failure);
+    let expires = dialing && deadline.is_some_and(|limit| now >= limit);
+    let loses_last = step == DialStep::Failure && owned == bit;
+    let (after, outcome) = if step == DialStep::Cancel && owned != 0 {
+        (DialForkState::Ended, DialForkOutcome::End)
+    } else if expires || (dialing && loses_last) {
+        (DialForkState::Ended, DialForkOutcome::Continue)
+    } else if loses_last {
+        (DialForkState::Ended, DialForkOutcome::End)
+    } else if dialing && owned & bit != 0 && step == DialStep::Answer {
+        (
+            DialForkState::Bridged { winner: branch },
+            DialForkOutcome::Connect { winner: branch },
+        )
+    } else if dialing && step == DialStep::Failure {
+        (
+            DialForkState::Dialing {
+                pending: owned & !bit,
+            },
+            DialForkOutcome::Pending,
+        )
+    } else {
+        (state, DialForkOutcome::Pending)
+    };
+    let retained = owned_phones(after);
+    let observed = if reply { bit } else { 0 };
+    let release = (owned | observed) & !retained;
+    assert_eq!(decision, Ok(DialForkDecision { release, outcome }));
+    assert_eq!(fork, DialFork::proof_state(token, count, deadline, after));
+    assert_eq!(retained & !owned, 0);
+    assert_eq!(retained & release, 0);
+    assert_eq!(retained == 0, after == DialForkState::Ended);
+    let waiting = matches!(after, DialForkState::Dialing { .. });
+    let expected = if waiting {
+        deadline.map_or(Wake::Idle, Wake::At)
+    } else {
+        Wake::Idle
+    };
+    assert_eq!(fork.wake(), expected);
+
+    kani::cover!(owned == u16::MAX && retained == 0x8000 && release == 0x7fff);
+    kani::cover!(dialing && owned & bit == 0 && step == DialStep::Answer && waiting);
+    kani::cover!(dialing && deadline == Some(now) && step == DialStep::Answer && retained == 0);
+    kani::cover!(dialing && loses_last && !expires);
+    kani::cover!(step == DialStep::Cancel && dialing && release == 0x8081);
+    kani::cover!(state == DialForkState::Bridged { winner: branch } && step == DialStep::Answer);
+    kani::cover!(
+        matches!(state, DialForkState::Bridged { .. }) && step == DialStep::Answer && release != 0
+    );
+    kani::cover!(!dialing && loses_last);
+    kani::cover!(state == DialForkState::Ended && step == DialStep::Answer);
 }
 
 #[kani::proof]

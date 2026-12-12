@@ -53,6 +53,7 @@ fn native_proofs_check_competing_phones_and_late_replies() -> Result<(), ProofEr
     requires(&[
         "proofs::dial_capacity_and_clock_determine_initial_ownership",
         "proofs::dial_replies_cannot_cross_calls_or_destinations",
+        "proofs::dial_steps_decide_once_and_release_exactly_the_other_phones",
     ])
 }
 

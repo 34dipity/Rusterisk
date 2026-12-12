@@ -71,6 +71,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         5,
     ),
     ("proofs::dial_replies_cannot_cross_calls_or_destinations", 4),
+    (
+        "proofs::dial_steps_decide_once_and_release_exactly_the_other_phones",
+        9,
+    ),
 ];
 
 pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {
