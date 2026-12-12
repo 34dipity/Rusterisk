@@ -14,14 +14,6 @@ exclude = ["tests/**", "examples/**"]
 name = "call"
 test = true
 
-[[example]]
-name = "external_audio"
-test = true
-
-[[example]]
-name = "browser_bridge"
-test = true
-
 [dependencies]
 rusterisk-api = { version = "0.2.0", path = "../api" }
 rusterisk-core = { version = "0.2.0", path = "../core" }
