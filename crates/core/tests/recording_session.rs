@@ -54,3 +54,21 @@ fn only_the_first_stop_decides_whether_storage_reports_to_the_app() {
         );
     }
 }
+
+#[test]
+fn storage_can_refuse_only_before_its_first_acknowledgement() {
+    for cancelled in [false, true] {
+        let mut session = RecordingSession::new(CallHandle::new(7));
+        assert!(session.accepts_refusal());
+        if cancelled {
+            assert!(session.end(RecordingEnd::Cancel));
+            assert!(session.accepts_refusal());
+        }
+        session.admit();
+        assert!(!session.accepts_refusal());
+        assert_eq!(session.ending(), cancelled);
+        assert_eq!(session.end(RecordingEnd::Finish), !cancelled);
+        assert!(!session.accepts_refusal());
+        assert_eq!(session.finish(), (!cancelled).then_some(CallHandle::new(7)));
+    }
+}
