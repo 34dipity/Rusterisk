@@ -67,12 +67,6 @@ adr = "docs/adr/wake-each-task-at-its-earliest-deadline.md"
 rationale = "Send the heartbeat of one signaling WebSocket connection."
 
 [[timers]]
-path = "crates/server/src/websocket.rs"
-item = "events"
-adr = "docs/adr/wake-each-task-at-its-earliest-deadline.md"
-rationale = "Send the heartbeat of one event WebSocket connection."
-
-[[timers]]
 path = "crates/client/src/session.rs"
 item = "run"
 adr = "docs/adr/wake-each-task-at-its-earliest-deadline.md"
