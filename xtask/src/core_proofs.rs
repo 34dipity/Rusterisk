@@ -369,6 +369,7 @@ enum HarnessStatus {
 }
 #[derive(Deserialize)]
 struct Check {
+    id: usize,
     status: CheckStatus,
     category: String,
 }
@@ -430,7 +431,10 @@ pub fn validate_results(bytes: &[u8]) -> Result<(), ProofError> {
         }
         let mut assertion = false;
         let mut covered = 0;
-        for check in result.checks {
+        for (index, check) in result.checks.into_iter().enumerate() {
+            if check.id != index + 1 {
+                return Err(ProofError::Results);
+            }
             if check.category == "cover"
                 && !matches!(check.status, CheckStatus::Satisfied | CheckStatus::Covered)
             {

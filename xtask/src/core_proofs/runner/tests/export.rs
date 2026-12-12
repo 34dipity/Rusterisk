@@ -7,9 +7,9 @@ pub fn report(scope: &[(&str, usize)]) -> Value {
     for &(name, goals) in scope {
         cbmc.push(json!({"harness_id": name, "configuration": {"solver": "kissat"}}));
         let mut checks = Vec::new();
-        checks.push(json!({"category": "assertion", "status": "Success"}));
-        for _ in 0..goals {
-            checks.push(json!({"category": "cover", "status": "Satisfied"}));
+        checks.push(json!({"id": 1, "category": "assertion", "status": "Success"}));
+        for index in 0..goals {
+            checks.push(json!({"id": index + 2, "category": "cover", "status": "Satisfied"}));
         }
         results.push(json!({"harness_id": name, "status": "Success", "checks": checks}));
     }

@@ -226,23 +226,29 @@ fn complete() -> serde_json::Value {
 }
 
 fn report_for(selected: &[&str]) -> Result<Vec<u8>, ProofError> {
+    let scope: Vec<_> = HARNESS_COVERS
+        .iter()
+        .copied()
+        .filter(|(name, _)| selected.contains(name))
+        .collect();
+    assert_eq!(scope.len(), selected.len());
+    serde_json::to_vec(&export::report(&scope)).map_err(ProofError::Json)
+}
+
+#[test]
+fn repeating_one_reached_goal_cannot_stand_in_for_another() -> Result<(), ProofError> {
     let mut report = complete();
-    for path in ["/cbmc", "/verification_results/results"] {
-        let entries = report
-            .pointer_mut(path)
-            .and_then(serde_json::Value::as_array_mut)
-            .ok_or(ProofError::Results)?;
-        entries.retain(|entry| {
-            entry["harness_id"]
-                .as_str()
-                .is_some_and(|name| selected.contains(&name))
-        });
-        assert_eq!(entries.len(), selected.len());
-    }
-    for field in ["total_harnesses", "executed", "successful"] {
-        report["verification_results"]["summary"][field] = selected.len().into();
-    }
-    serde_json::to_vec(&report).map_err(ProofError::Json)
+    let checks = report
+        .pointer_mut("/verification_results/results/0/checks")
+        .and_then(serde_json::Value::as_array_mut)
+        .ok_or(ProofError::Results)?;
+    let [_, first, second, ..] = checks.as_mut_slice() else {
+        return Err(ProofError::Results);
+    };
+    *second = first.clone();
+    let bytes = serde_json::to_vec(&report).map_err(ProofError::Json)?;
+    assert!(validate_results(&bytes).is_err());
+    Ok(())
 }
 
 #[test]
