@@ -148,3 +148,13 @@ fn app_media_changes_require_a_caught_mutation_of_their_own() -> Result<(), Assu
         &["CallBinding.*::media_permitted"],
     )
 }
+
+#[test]
+fn a_handoff_needs_a_caught_change_to_the_channel_match() -> Result<(), AssuranceError> {
+    require_scope(
+        "src/call_binding.rs",
+        "CallBinding<K>::handoff",
+        "app call handoff",
+        &["CallBinding.*::handoff"],
+    )
+}
