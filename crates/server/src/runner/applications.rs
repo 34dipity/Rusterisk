@@ -36,11 +36,16 @@ pub(super) enum CallPreparation {
 }
 
 struct LiveCall {
-    request: Option<CallRequest>,
-    choice: Option<String>,
     root: CallKey,
     snapshot: CallSnapshot,
-    pending: Option<PendingChoice>,
+    route: AppRoute,
+}
+
+enum AppRoute {
+    Originated,
+    Waiting(PendingChoice),
+    Chosen(String),
+    Fallback,
 }
 
 struct PendingChoice {
@@ -97,8 +102,8 @@ impl Applications {
         reservation: OriginReservation,
     ) -> OriginAction<&CallSnapshot> {
         let record = match self.active.get(id) {
-            Some(call) if call.request.is_none() => OriginRecord::Incoming,
-            Some(call) => started(&call.snapshot),
+            Some(call) if matches!(call.route, AppRoute::Originated) => started(&call.snapshot),
+            Some(_) => OriginRecord::Incoming,
             None => match self.saved(id) {
                 None => OriginRecord::Missing,
                 Some(SavedOrigin::Deferred { request, .. }) => {
@@ -118,7 +123,7 @@ impl Applications {
             + self
                 .active
                 .values()
-                .filter(|call| call.request.is_some())
+                .filter(|call| matches!(call.route, AppRoute::Originated))
                 .count()
     }
 
@@ -137,7 +142,10 @@ impl Applications {
     pub(super) fn wake(&self) -> Wake {
         self.active
             .values()
-            .filter_map(|call| call.pending.as_ref())
+            .filter_map(|call| match &call.route {
+                AppRoute::Waiting(pending) => Some(pending),
+                AppRoute::Chosen(_) | AppRoute::Fallback | AppRoute::Originated => None,
+            })
             .fold(Wake::Idle, |wake, request| {
                 wake.earliest(request.wait.wake())
             })
@@ -181,7 +189,7 @@ impl Applications {
             .collect::<Vec<_>>();
         for id in ended {
             if let Some(mut call) = self.active.remove(&id) {
-                if let Some(mut pending) = call.pending.take() {
+                if let AppRoute::Waiting(pending) = &mut call.route {
                     if pending.wait.observe(0, DestinationEvent::Cancelled)
                         != DestinationAction::Ignore
                     {
@@ -191,7 +199,7 @@ impl Applications {
                     }
                 }
                 call.snapshot.state = CallState::Ended;
-                if call.request.is_some() {
+                if matches!(call.route, AppRoute::Originated) {
                     self.remember(&id.0, SavedOrigin::Finished(call.snapshot.clone()));
                 }
                 self.send(
@@ -482,8 +490,8 @@ impl Runner {
         let snapshot = CallSnapshot {
             id: id.1.clone(),
             from: request.from.clone(),
-            number: request.number.clone(),
-            caller: request.from.clone(),
+            number: request.number,
+            caller: request.from,
             destination: None,
             state: CallState::Calling,
         };
@@ -492,9 +500,7 @@ impl Runner {
             LiveCall {
                 root,
                 snapshot,
-                request: Some(request),
-                choice: None,
-                pending: None,
+                route: AppRoute::Originated,
             },
         );
         let call = self
@@ -519,7 +525,7 @@ impl Runner {
             .active
             .get(id)
             .ok_or(ControlError::NotFound("Call not found"))?;
-        if call.choice.as_ref() == Some(&destination) {
+        if matches!(&call.route, AppRoute::Chosen(number) if number == &destination) {
             return Ok(());
         }
         let routes = self.control.phone_routes(&call.root)?;
@@ -607,14 +613,16 @@ impl Runner {
         self.apps.active.insert(
             (application, id),
             LiveCall {
-                request: None,
-                choice: None,
                 root: key.clone(),
                 snapshot,
-                pending: connected.then(|| PendingChoice {
-                    wait: DestinationWait::new(now, delegation.timeout),
-                    fallback: fallback.clone(),
-                }),
+                route: if connected {
+                    AppRoute::Waiting(PendingChoice {
+                        wait: DestinationWait::new(now, delegation.timeout),
+                        fallback: fallback.clone(),
+                    })
+                } else {
+                    AppRoute::Fallback
+                },
             },
         );
         Ok(outcome)
@@ -627,7 +635,9 @@ impl Runner {
             .active
             .iter_mut()
             .filter_map(|(id, call)| {
-                let pending = call.pending.as_mut()?;
+                let AppRoute::Waiting(pending) = &mut call.route else {
+                    return None;
+                };
                 pending
                     .wait
                     .queue_fallback_if_due(now, self.apps.streams.contains_key(&id.0))
@@ -653,10 +663,9 @@ impl Runner {
             .active
             .get_mut(id)
             .ok_or(ControlError::NotFound("Call not found"))?;
-        let pending = call
-            .pending
-            .as_mut()
-            .ok_or(ControlError::Conflict("Destination already decided"))?;
+        let AppRoute::Waiting(pending) = &mut call.route else {
+            return Err(ControlError::Conflict("Destination already decided"));
+        };
         if choice.is_some() && pending.wait.fallback_queued() {
             return Err(ControlError::Conflict("Destination already decided"));
         }
@@ -675,15 +684,14 @@ impl Runner {
                 Ok(())
             };
         }
-        let destination = match choice {
+        let destination = match &choice {
             Some(number) => {
                 self.control.require_call_slots(invitations)?;
                 if pending.wait.observe(now, DestinationEvent::Choice) != DestinationAction::Accept
                 {
                     return Err(ControlError::Conflict("Destination already decided"));
                 }
-                call.choice = Some(number.clone());
-                number
+                number.clone()
             }
             None => {
                 if pending.wait.observe(now, DestinationEvent::Tick) != DestinationAction::Fallback
@@ -693,7 +701,7 @@ impl Runner {
                 pending.fallback.clone()
             }
         };
-        call.pending = None;
+        call.route = choice.map_or(AppRoute::Fallback, AppRoute::Chosen);
         let key = call.root.clone();
         let timestamp = super::timestamp();
         let mut outcome = match self.control.ring_number(
