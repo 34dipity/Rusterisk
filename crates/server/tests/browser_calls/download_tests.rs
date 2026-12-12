@@ -1,55 +1,42 @@
-#[path = "../../../client/tests/support/native_server.rs"]
-mod native_server;
-
-use super::{failure, recording};
-use rusterisk_client::{
-    api::{EventKind, LiveRecording, RecordingState},
-    Error,
-};
+use super::{failure, recording, BrowserBackend};
 use rusterisk_media::Frame;
 use rusterisk_server::ControlError;
 use rusterisk_storage::Recorder;
 use std::path::{Path, PathBuf};
 
 #[test]
-fn only_the_named_finished_recording_allows_the_download() -> Result<(), ControlError> {
-    let known = rusterisk_client::RecordingName::try_from("browser-known".to_owned())?;
-    let other = rusterisk_client::RecordingName::try_from("another-recording".to_owned())?;
-    let recording = |name: &rusterisk_client::RecordingName, state| LiveRecording {
-        name: name.clone(),
-        format: "wav".into(),
-        state,
-        target_uri: "bridge:browser-mix".into(),
-        duration: None,
-        talking_duration: None,
-        silence_duration: None,
-        cause: None,
-    };
-    let finished = |name, state| EventKind::RecordingFinished {
-        recording: recording(name, state),
-    };
-    assert!(super::driver::recording_complete(&finished(
-        &known,
-        RecordingState::Done
-    ))?);
-    assert!(!super::driver::recording_complete(&finished(
-        &other,
-        RecordingState::Done
-    ))?);
-    assert!(
-        super::driver::recording_complete(&finished(&known, RecordingState::Canceled)).is_err()
-    );
-    assert!(
-        super::driver::recording_complete(&EventKind::RecordingFailed {
-            recording: recording(&known, RecordingState::Failed),
+fn only_the_named_finished_reference_recording_permits_download() -> Result<(), ControlError> {
+    let event = |kind: &str, name: &str, state: &str| {
+        serde_json::json!({
+            "type":kind, "recording": {"name":name,"format":"wav","state":state}
         })
-        .is_err()
-    );
+    };
+    use super::driver::recording_complete;
+    assert!(recording_complete(&event(
+        "RecordingFinished",
+        "browser-known",
+        "done"
+    ))?);
+    assert!(!recording_complete(&event(
+        "RecordingFinished",
+        "another",
+        "done"
+    ))?);
+    assert!(recording_complete(&event("RecordingFailed", "browser-known", "failed")).is_err());
+    assert!(recording_complete(&event("RecordingFinished", "browser-known", "canceled")).is_err());
     Ok(())
 }
 
-fn client_failure(error: impl std::fmt::Display) -> Error {
-    Error::Io(std::io::Error::other(error.to_string()))
+async fn download(root: &Path, destination: &Path) -> Result<(), ControlError> {
+    let config = super::settings("127.0.0.1:3000".parse().map_err(failure)?)?;
+    let server = super::Server::bind(config, 8, root.to_owned()).await?;
+    let address = server.local_addr()?;
+    let controller = server.controller();
+    let task = tokio::spawn(server.run());
+    let operation =
+        super::download_recording(BrowserBackend::Rusterisk, address, destination).await;
+    controller.shutdown();
+    super::combine(operation, super::joined(task).await)
 }
 
 fn saved(root: &Path, both: bool) -> Result<PathBuf, ControlError> {
@@ -74,27 +61,16 @@ fn saved(root: &Path, both: bool) -> Result<PathBuf, ControlError> {
 }
 
 #[tokio::test]
-async fn downloaded_browser_recording_uses_ari_bytes_in_an_owned_directory(
-) -> Result<(), ControlError> {
+async fn downloaded_browser_recording_matches_the_native_archive() -> Result<(), ControlError> {
     let source = tempfile::tempdir().map_err(failure)?;
     let destination = tempfile::tempdir().map_err(failure)?;
     let original = saved(source.path(), true)?;
     let expected = std::fs::read(original).map_err(failure)?;
     let downloaded = destination.path().join("browser-known.wav");
-    native_server::run(
-        source.path(),
-        "browser-download",
-        async |client, _session, _application, _callback, _address| {
-            super::download_recording(client, &downloaded)
-                .await
-                .map_err(client_failure)?;
-            recording(&downloaded).map_err(client_failure)?;
-            assert_eq!(std::fs::read(&downloaded)?, expected);
-            Ok(())
-        },
-    )
-    .await
-    .map_err(failure)
+    download(source.path(), &downloaded).await?;
+    recording(&downloaded)?;
+    assert_eq!(std::fs::read(&downloaded).map_err(failure)?, expected);
+    Ok(())
 }
 
 #[tokio::test]
@@ -107,19 +83,8 @@ async fn rejected_browser_downloads_do_not_publish_missing_or_one_sender_audio(
             saved(source.path(), false)?;
         }
         let downloaded = destination.path().join("browser-known.wav");
-        native_server::run(
-            source.path(),
-            "browser-download",
-            async |client, _session, _application, _callback, _address| {
-                assert!(super::download_recording(client, &downloaded)
-                    .await
-                    .is_err());
-                assert!(!downloaded.exists());
-                Ok(())
-            },
-        )
-        .await
-        .map_err(failure)?;
+        assert!(download(source.path(), &downloaded).await.is_err());
+        assert!(!downloaded.exists());
     }
     Ok(())
 }

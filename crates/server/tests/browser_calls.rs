@@ -171,23 +171,20 @@ async fn browser(
     combine(operation, joined(serving).await)
 }
 
+fn settings(ui: SocketAddr) -> Result<Config, ControlError> {
+    let sample = include_str!("../../../examples/browser/config/rusterisk.toml")
+        .replace("127.0.0.1:3000", &ui.to_string());
+    let recording = include_str!("../../../examples/browser/tests/recording.toml");
+    Config::from_toml(&format!("http = \"127.0.0.1:0\"\n{sample}\n{recording}")).map_err(failure)
+}
+
 async fn rusterisk(
     root: &Path,
     app: axum::Router,
     listener: TcpListener,
 ) -> Result<(), ControlError> {
     let ui = listener.local_addr().map_err(failure)?;
-    let mut config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        &format!(
-            "[general]\nallowed_origins=http://{ui}\n[app]\ntype=user\npassword=test-password\n"
-        ),
-        include_str!("../../../examples/browser/config/pjsip.conf"),
-        "",
-        include_str!("../../../examples/browser/config/extensions.conf"),
-    )
-    .map_err(failure)?;
-    config.http.bind.set_port(0);
+    let mut config = settings(ui)?;
     config.rtp.start = 0;
     config.rtp.end = 0;
     let storage = tempfile::tempdir().map_err(failure)?;
