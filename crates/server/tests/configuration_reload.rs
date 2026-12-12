@@ -347,6 +347,45 @@ async fn a_read_only_account_cannot_publish_new_phone_settings() -> Result<(), C
     fixture.finish(result).await
 }
 
+#[tokio::test]
+async fn directory_reload_preserves_the_registration_realm() -> Result<(), ControlError> {
+    let mut fixture = Fixture::new(Source::Directory).await?;
+    let result = async {
+        let realm = registration_realm(fixture.sip).await?;
+        fixture.connect().await?;
+        fixture.replace_files(REPLACEMENT)?;
+        fixture
+            .request(Method::POST, RELOAD, Some(OLD), "")
+            .await?
+            .status(StatusCode::NO_CONTENT)?;
+        verify(
+            registration_realm(fixture.sip).await? == realm,
+            "Reload changed the phone realm",
+        )
+    }
+    .await;
+    fixture.finish(result).await
+}
+
+#[tokio::test]
+async fn embedded_reload_preserves_the_registration_realm() -> Result<(), ControlError> {
+    let fixture = Fixture::new(Source::Embedded).await?;
+    let result = async {
+        let realm = registration_realm(fixture.sip).await?;
+        fixture.replace_files(REPLACEMENT)?;
+        fixture
+            .controller
+            .reload(Config::load(&fixture.config_directory).map_err(failure)?)
+            .await?;
+        verify(
+            registration_realm(fixture.sip).await? == realm,
+            "Reload changed the phone realm",
+        )
+    }
+    .await;
+    fixture.finish(result).await
+}
+
 async fn registration_realm(target: SocketAddr) -> Result<String, ControlError> {
     use rsipstack::sip::{headers::typed::WwwAuthenticate, HeadersExt};
     let socket = tokio::net::UdpSocket::bind("127.0.0.1:0")

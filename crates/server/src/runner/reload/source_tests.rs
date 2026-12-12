@@ -343,7 +343,7 @@ async fn directory_requests_use_current_credentials_origin_and_write_permission(
 async fn phone_route_preparation_does_not_require_a_storage_worker() -> Result<(), ControlError> {
     let config = Config::from_toml("sip = \"127.0.0.1:0\"\n[extensions.101]\npassword = \"test\"")
         .map_err(failure)?;
-    let replacement =
+    let mut replacement =
         Config::from_toml("sip = \"127.0.0.1:0\"\n[extensions.102]\npassword = \"other\"")
             .map_err(failure)?;
     let (controller, runner, _effects) = Controller::new(config.clone(), 4);
@@ -359,7 +359,7 @@ async fn phone_route_preparation_does_not_require_a_storage_worker() -> Result<(
     let result = bounded(async {
         let services = signaling
             .control_for_test()
-            .check_replacement(&replacement)?;
+            .check_replacement(&mut replacement)?;
         let prepared = super::prepare(replacement, services).await?;
         let routes = prepared.config.phone_routes();
         require(

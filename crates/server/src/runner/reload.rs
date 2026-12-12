@@ -365,8 +365,8 @@ impl Runner {
         if request.reply.is_closed() {
             return;
         }
-        let replacement = request.replacement;
-        let result = self.check_replacement(&replacement);
+        let mut replacement = request.replacement;
+        let result = self.check_replacement(&mut replacement);
         let native = match result {
             Ok(services) => services,
             Err(error) => return respond(request.reply, Err(error)),
@@ -403,7 +403,10 @@ impl Runner {
             .begin_loading(directory, request.reply, Config::load);
     }
 
-    fn check_replacement(&self, replacement: &Config) -> Result<NativePreparation, ControlError> {
+    fn check_replacement(
+        &self,
+        replacement: &mut Config,
+    ) -> Result<NativePreparation, ControlError> {
         if self.reload.busy() {
             return Err(ControlError::Capacity);
         }
@@ -412,8 +415,11 @@ impl Runner {
 
     fn preparation_services(
         &self,
-        replacement: &Config,
+        replacement: &mut Config,
     ) -> Result<NativePreparation, ControlError> {
+        if let Some(storage) = &self.storage {
+            replacement.bind_phone_realm(storage.port.phone_realm_id());
+        }
         replacement
             .validate_runtime()
             .map_err(ControlError::Configuration)?;
@@ -453,11 +459,11 @@ impl Runner {
             };
             return self.abort_reload(cancelled);
         }
-        let config = match result {
+        let mut config = match result {
             Ok(config) => config,
             Err(error) => return self.abort_reload(error),
         };
-        let native = match self.preparation_services(&config) {
+        let native = match self.preparation_services(&mut config) {
             Ok(services) => services,
             Err(error) => return self.abort_reload(error),
         };
