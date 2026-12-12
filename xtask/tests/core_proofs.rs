@@ -541,6 +541,23 @@ fn macro_arguments_cannot_narrow_the_proof_domain() {
 }
 
 #[test]
+fn conditional_attributes_cannot_substitute_a_different_proof() {
+    let source = include_str!("../../crates/core/src/proofs.rs");
+    for attribute in [
+        "#[cfg_attr(kani, kani::stub(real, replacement))]",
+        "#[cfg_attr(kani, kani::should_panic)]",
+        "#[cfg_attr(kani, kani::proof)]",
+        "#[cfg(any())]",
+    ] {
+        let changed = source.replacen("#[kani::proof]", &format!("{attribute}\n#[kani::proof]"), 1);
+        assert!(
+            matches!(validate_harnesses(&changed), Err(ProofError::Harnesses)),
+            "{attribute}"
+        );
+    }
+}
+
+#[test]
 fn dropping_one_terminal_cover_fails_before_the_verifier_starts() {
     let source = include_str!("../../crates/core/src/proofs.rs");
     let reduced = source.replacen("kani::cover!(transition_mode);", "", 1);

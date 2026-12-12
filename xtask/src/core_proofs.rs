@@ -645,6 +645,11 @@ impl<'ast> syn::visit::Visit<'ast> for HarnessBody {
         self.forbidden |= forbidden_proof_ident(ident);
     }
 
+    fn visit_attribute(&mut self, attribute: &'ast syn::Attribute) {
+        self.forbidden |= attribute.path().is_ident("cfg") || attribute.path().is_ident("cfg_attr");
+        syn::visit::visit_attribute(self, attribute);
+    }
+
     fn visit_item_mod(&mut self, _: &'ast syn::ItemMod) {
         self.forbidden = true;
     }
