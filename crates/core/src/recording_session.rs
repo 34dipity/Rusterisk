@@ -58,6 +58,12 @@ impl RecordingSession {
         true
     }
 
+    pub fn release(&mut self) {
+        if matches!(self.phase, Phase::Active) {
+            self.phase = Phase::Ending(RecordingEnd::Finish);
+        }
+    }
+
     pub fn finish(self) -> Option<CallHandle> {
         match self.phase {
             Phase::Active | Phase::Ending(RecordingEnd::Finish) => Some(self.recipient),
