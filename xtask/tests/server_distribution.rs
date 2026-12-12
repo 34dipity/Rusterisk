@@ -57,13 +57,8 @@ fn server_candidates_bind_five_native_targets_to_the_expected_archive_and_execut
                 "README.md",
                 "LICENSE-MIT",
                 "LICENSE-APACHE",
-                "config/http.conf",
-                "config/ari.conf",
-                "config/pjsip.conf",
-                "config/rtp.conf",
-                "config/extensions.conf",
-                "config/test-line-pjsip.conf",
-                "config/test-line-extensions.conf",
+                "config/rusterisk.toml",
+                "office/rusterisk.toml",
             ]
         );
     }

@@ -112,13 +112,11 @@ impl ServerPayload {
             },
             file("LICENSE-MIT", &mut read)?,
             file("LICENSE-APACHE", &mut read)?,
-            file("config/http.conf", &mut read)?,
-            file("config/ari.conf", &mut read)?,
-            file("config/pjsip.conf", &mut read)?,
-            file("config/rtp.conf", &mut read)?,
-            file("config/extensions.conf", &mut read)?,
-            file("config/test-line-pjsip.conf", &mut read)?,
-            file("config/test-line-extensions.conf", &mut read)?,
+            file("config/rusterisk.toml", &mut read)?,
+            File {
+                path: "office/rusterisk.toml",
+                bytes: input("examples/office/rusterisk.toml", &mut read)?,
+            },
         ];
         Ok(Self { name, files })
     }

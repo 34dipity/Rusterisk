@@ -14,13 +14,8 @@ fn inputs() -> BTreeMap<&'static str, Vec<u8>> {
         "docs/server-distribution.md",
         "LICENSE-MIT",
         "LICENSE-APACHE",
-        "config/http.conf",
-        "config/ari.conf",
-        "config/pjsip.conf",
-        "config/rtp.conf",
-        "config/extensions.conf",
-        "config/test-line-pjsip.conf",
-        "config/test-line-extensions.conf",
+        "config/rusterisk.toml",
+        "examples/office/rusterisk.toml",
     ]
     .into_iter()
     .map(|path| (path, format!("source bytes for {path}\n").into_bytes()))
@@ -64,7 +59,7 @@ fn server_payload_captures_exact_license_configuration_documentation_and_binary_
         captured.get("bin/rusterisk-cli").copied(),
         Some(cli.as_slice())
     );
-    assert_eq!(captured.len(), 12);
+    assert_eq!(captured.len(), 7);
     assert_eq!(
         captured.get("bin/rusterisk").copied(),
         Some(binary.as_slice())
@@ -78,17 +73,14 @@ fn server_payload_captures_exact_license_configuration_documentation_and_binary_
         source.get("docs/server-distribution.md").map(Vec::as_slice)
     );
     for path in [
-        "config/http.conf",
-        "config/ari.conf",
-        "config/pjsip.conf",
-        "config/rtp.conf",
-        "config/extensions.conf",
-        "config/test-line-pjsip.conf",
-        "config/test-line-extensions.conf",
+        "config/rusterisk.toml",
+        "examples/office/rusterisk.toml",
         "LICENSE-APACHE",
     ] {
         assert_eq!(
-            captured.get(path).copied(),
+            captured
+                .get(path.strip_prefix("examples/").unwrap_or(path))
+                .copied(),
             source.get(path).map(Vec::as_slice),
             "{path}"
         );

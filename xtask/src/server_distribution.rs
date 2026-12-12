@@ -114,7 +114,7 @@ impl fmt::Display for CandidateNameError {
 
 impl std::error::Error for CandidateNameError {}
 
-pub(crate) const SERVER_FILE_COUNT: usize = 12;
+pub(crate) const SERVER_FILE_COUNT: usize = 7;
 
 impl ServerTarget {
     pub const ALL: [Self; 5] = [
@@ -180,13 +180,8 @@ impl ServerTarget {
             "README.md",
             "LICENSE-MIT",
             "LICENSE-APACHE",
-            "config/http.conf",
-            "config/ari.conf",
-            "config/pjsip.conf",
-            "config/rtp.conf",
-            "config/extensions.conf",
-            "config/test-line-pjsip.conf",
-            "config/test-line-extensions.conf",
+            "config/rusterisk.toml",
+            "office/rusterisk.toml",
         ]
     }
 }
