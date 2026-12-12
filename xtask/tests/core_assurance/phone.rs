@@ -158,3 +158,13 @@ fn a_handoff_needs_a_caught_change_to_the_channel_match() -> Result<(), Assuranc
         &["CallBinding.*::handoff"],
     )
 }
+
+#[test]
+fn playback_order_needs_a_caught_change_to_the_queue_selection() -> Result<(), AssuranceError> {
+    require_scope(
+        "src/media_tasks.rs",
+        "MediaTasks::next_playback",
+        "playback order",
+        &["MediaTasks::next_playback"],
+    )
+}
