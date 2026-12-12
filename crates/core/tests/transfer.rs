@@ -30,7 +30,6 @@ fn transfer_detaches_only_the_current_answered_pair_and_preserves_call_media() -
         assert_eq!(after.media(), before.media());
         assert_eq!(after.media_connection(), before.media_connection());
         assert_eq!(after.audio_gate(), before.audio_gate());
-        assert_eq!(after.stasis(), before.stasis());
     }
     assert_eq!(start.transfer.state(), TransferState::Proceeding);
     assert_eq!(

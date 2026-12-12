@@ -22,7 +22,6 @@ mod recording_silence;
 mod recording_stop_keys;
 mod resource_subscriptions;
 mod settings_lifetimes;
-mod stasis;
 mod transfer;
 mod wake;
 pub use attended_transfer::{AttendedStart, AttendedTransfer};
@@ -48,7 +47,6 @@ pub use settings_lifetimes::{
     SettingsCandidate, SettingsError, SettingsGeneration, SettingsLifetimes, SettingsPublication,
     SettingsReference, SettingsSlot,
 };
-pub use stasis::{StasisApplication, StasisMembership};
 pub use transfer::{
     Transfer, TransferDecision, TransferError, TransferOutcome, TransferStart, TransferState,
     TransferToken,
@@ -161,9 +159,6 @@ pub enum CoreError {
     NotHeld,
     AlreadyBridged,
     WrongBridge,
-    StasisConflict,
-    WrongStasisApplication,
-    NotInStasis,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,7 +171,6 @@ pub struct Call {
     mute: AudioGate,
     peer_direction: PeerMediaDirection,
     bridge: Option<u64>,
-    stasis: StasisMembership,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,7 +204,6 @@ impl Call {
             mute: AudioGate::Open,
             peer_direction: PeerMediaDirection::SendReceive,
             bridge: None,
-            stasis: StasisMembership::Outside,
         }
     }
 
@@ -344,7 +337,6 @@ impl Call {
                 self.connection_claim = ConnectionClaim::Released;
                 self.mute = AudioGate::Closed;
                 self.bridge = None;
-                self.stasis = StasisMembership::Released;
                 Transition::Release
             }
             (CallState::Down, CallEvent::Ring) => {

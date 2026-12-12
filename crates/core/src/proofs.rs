@@ -4,8 +4,8 @@ use crate::{
     DestinationWait, DialFork, DialForkError, DialForkOutcome, DialToken, DtmfDigit, DtmfError,
     DtmfSequence, DtmfTiming, MediaConnection, MediaState, MediaTaskError, MediaTaskKind,
     MediaTaskState, MediaTasks, MuteDirection, OwnedCallPair, PeerMediaDirection, SettingsError,
-    SettingsLifetimes, StasisApplication, StasisMembership, Transfer, TransferDecision,
-    TransferError, TransferOutcome, TransferState, TransferToken, Transition, Wake,
+    SettingsLifetimes, Transfer, TransferDecision, TransferError, TransferOutcome, TransferState,
+    TransferToken, Transition, Wake,
 };
 
 #[derive(Clone, Copy, kani::Arbitrary)]
@@ -24,9 +24,6 @@ enum Input {
     Unmute,
     Join,
     Leave,
-    ReserveStasis,
-    EnterStasis,
-    LeaveStasis,
     PeerInactive,
 }
 
@@ -67,7 +64,6 @@ impl SymbolicPeerDirection {
 }
 
 fn input(call: Call, operation: Input) -> Call {
-    let app = StasisApplication::new(1);
     let result = match operation {
         Input::Ring => Ok(call.apply(CallEvent::Ring).call()),
         Input::AdmitEarly => {
@@ -83,7 +79,6 @@ fn input(call: Call, operation: Input) -> Call {
                     assert_eq!(early.mute, call.mute);
                     assert_eq!(early.peer_direction(), call.peer_direction());
                     assert_eq!(early.bridge(), call.bridge());
-                    assert_eq!(early.stasis(), call.stasis());
                     assert_eq!(early.audio_gate(), AudioGate::Closed);
                     assert_eq!(
                         early.generated_audio_gate(),
@@ -123,9 +118,6 @@ fn input(call: Call, operation: Input) -> Call {
         Input::Unmute => call.unmute(MuteDirection::Both),
         Input::Join => call.join(1),
         Input::Leave => call.leave(1),
-        Input::ReserveStasis => call.reserve_stasis(app),
-        Input::EnterStasis => call.enter_stasis(app),
-        Input::LeaveStasis => call.leave_stasis(app),
         Input::PeerInactive => call.with_peer_direction(PeerMediaDirection::Inactive),
     };
     match result {
@@ -137,10 +129,7 @@ fn input(call: Call, operation: Input) -> Call {
             | CoreError::NotRinging
             | CoreError::NotHeld
             | CoreError::AlreadyBridged
-            | CoreError::WrongBridge
-            | CoreError::StasisConflict
-            | CoreError::WrongStasisApplication
-            | CoreError::NotInStasis,
+            | CoreError::WrongBridge,
         ) => call,
     }
 }
@@ -154,7 +143,6 @@ fn assert_terminal_release(call: Call, generation: u64) {
     assert_eq!(call.audio_gate(), AudioGate::Closed);
     assert_eq!(call.generated_audio_gate(), AudioGate::Closed);
     assert_eq!(call.bridge(), None);
-    assert_eq!(call.stasis(), StasisMembership::Released);
 }
 
 #[kani::proof]
@@ -375,7 +363,7 @@ fn transfer_proof_call(
     generation: u64,
     state: TransferCallState,
     bridge: Option<u64>,
-    flags: [bool; 5],
+    flags: [bool; 4],
 ) -> Result<Call, CoreError> {
     let mut call = Call::outgoing(generation);
     call = match state {
@@ -395,9 +383,6 @@ fn transfer_proof_call(
             call = call.mute(MuteDirection::Both)?;
         }
         if flags[3] {
-            call = call.enter_stasis(StasisApplication::new(generation))?;
-        }
-        if flags[4] {
             call = call.claim_connection()?;
         }
         if let Some(bridge) = bridge {
@@ -414,13 +399,13 @@ fn transfer_completion_is_absorbing() {
     let other_generation: u64 = kani::any();
     let token = TransferToken::new(kani::any());
     let other = TransferToken::new(kani::any());
-    let Ok(left) = transfer_proof_call(generation, TransferCallState::Up, Some(1), [false; 5])
+    let Ok(left) = transfer_proof_call(generation, TransferCallState::Up, Some(1), [false; 4])
     else {
         assert!(false, "transferor construction failed");
         return;
     };
     let Ok(right) =
-        transfer_proof_call(other_generation, TransferCallState::Up, Some(1), [false; 5])
+        transfer_proof_call(other_generation, TransferCallState::Up, Some(1), [false; 4])
     else {
         assert!(false, "transferee construction failed");
         return;
@@ -481,13 +466,13 @@ fn transfer_observations_stay_in_their_generation() {
     let other_generation: u64 = kani::any();
     let token = TransferToken::new(kani::any());
     let other = TransferToken::new(kani::any());
-    let Ok(left) = transfer_proof_call(generation, TransferCallState::Up, Some(1), [false; 5])
+    let Ok(left) = transfer_proof_call(generation, TransferCallState::Up, Some(1), [false; 4])
     else {
         assert!(false, "transferor construction failed");
         return;
     };
     let Ok(right) =
-        transfer_proof_call(other_generation, TransferCallState::Up, Some(1), [false; 5])
+        transfer_proof_call(other_generation, TransferCallState::Up, Some(1), [false; 4])
     else {
         assert!(false, "transferee construction failed");
         return;
@@ -587,7 +572,6 @@ fn transfer_detachment_preserves_live_calls() {
                 assert_eq!(after.audio_gate(), before.audio_gate());
                 assert_eq!(after.generated_audio_gate(), before.generated_audio_gate());
                 assert_eq!(after.peer_direction(), before.peer_direction());
-                assert_eq!(after.stasis(), before.stasis());
             }
             assert_eq!(start.transfer.state(), TransferState::Proceeding);
         }
@@ -600,7 +584,6 @@ fn transfer_detachment_preserves_live_calls() {
 }
 
 fn attended_arbitrary_call() -> Call {
-    let application = StasisApplication::new(kani::any());
     Call {
         generation: kani::any(),
         state: match kani::any::<u8>() {
@@ -639,12 +622,6 @@ fn attended_arbitrary_call() -> Call {
             _ => PeerMediaDirection::Inactive,
         },
         bridge: kani::any(),
-        stasis: match kani::any::<u8>() {
-            0 => StasisMembership::Outside,
-            1 => StasisMembership::Pending(application),
-            2 => StasisMembership::Entered(application),
-            _ => StasisMembership::Released,
-        },
     }
 }
 

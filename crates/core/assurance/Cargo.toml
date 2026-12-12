@@ -98,10 +98,6 @@ name = "settings_provenance"
 path = "../tests/settings_provenance.rs"
 
 [[test]]
-name = "stasis_ownership"
-path = "../tests/stasis_ownership.rs"
-
-[[test]]
 name = "transfer"
 path = "../tests/transfer.rs"
 
