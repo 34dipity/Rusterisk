@@ -59,6 +59,12 @@ It then moves the connected phones in turn.
 Moving both phones to a different bridge leaves the original bridge disconnected.
 The server tests cover [dialed calls](../crates/server/src/control/attended_tests/handoff.rs) and [transferred pairs](../crates/server/src/control/call_pairs/tests.rs).
 
+The [recording proof](../crates/core/src/proofs/recording.rs) starts in each of the five [session states](../crates/core/src/recording_session.rs).
+It checks admission, refusal, saving, cancellation, and phone release from each state.
+A separate goal tests whether each of the 25 combinations is reachable.
+The proof checks whether the result identifies the original channel generation.
+The [server tests](../crates/server/src/runner/app_tests/recording_results.rs) check delivery after a transfer and rejection of duplicate results.
+
 Each result covers the modeled states and the stated loop bounds.
 The [phone command checks](adr/check-every-key-in-a-phone-command.md) use an unwinding bound of 33 for 32 keys and the loop exit.
 The [settings table check](../crates/core/src/proofs/settings.rs) uses an unwinding bound of 66 for 65 slots and the loop exit.
