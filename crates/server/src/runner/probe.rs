@@ -10,6 +10,39 @@ pub(crate) enum ProbeState {
     Ended(u16),
 }
 
+pub(crate) struct ProbeLease {
+    pub key: CallKey,
+    pub progress: watch::Receiver<ProbeState>,
+    _closure: super::ClosureNotice,
+}
+
+impl super::Controller {
+    pub(crate) async fn start_probe(
+        &self,
+        credentials: super::Credentials,
+        origin: Option<String>,
+        number: String,
+        seconds: u16,
+    ) -> Result<ProbeLease, ControlError> {
+        let (reply, response) = tokio::sync::oneshot::channel();
+        self.requests
+            .try_send(super::Request::Probe {
+                credentials,
+                origin,
+                number,
+                seconds,
+                reply,
+            })
+            .map_err(ControlError::queue)?;
+        let (key, progress) = self.receive(response).await?;
+        Ok(ProbeLease {
+            key,
+            progress,
+            _closure: self.closures.notice(),
+        })
+    }
+}
+
 impl Runner {
     pub(super) fn probe(
         &mut self,

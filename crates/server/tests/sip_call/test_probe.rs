@@ -1,8 +1,10 @@
-use super::{answer, credentials, failure, id, late_answer, matching_event, transfer_peer::Peer};
+use super::{
+    answer, failure, late_answer, registration::register, transfer_peer::Peer, wire::finish_bye,
+};
 use rsipstack::sip::{HeadersExt, Method};
-use rusterisk_api::{ChannelState, EventKind};
+use rusterisk_client::{CallId, CallRequest, CallState, Client};
 use rusterisk_config::{Codec, Config};
-use rusterisk_server::{runtime::Server, Action, ControlError};
+use rusterisk_server::{runtime::Server, ControlError};
 use rusterisk_sip::Session;
 use rusterisk_test_support::Wait;
 use serde_json::Value;
@@ -10,6 +12,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scenario {
+    ReadOnly,
     Echo,
     Busy,
     Unanswered,
@@ -54,7 +57,7 @@ async fn audio(peer: &Peer, scenario: Scenario) -> Result<(), ControlError> {
             Scenario::Echo => {}
             Scenario::Wrong => packet[12..].fill(0x90),
             Scenario::Silent => packet[12..].fill(0xff),
-            Scenario::Busy | Scenario::Unanswered | Scenario::Interrupt => {
+            Scenario::Busy | Scenario::Unanswered | Scenario::Interrupt | Scenario::ReadOnly => {
                 return Err(ControlError::Invalid("Unexpected media scenario"))
             }
         }
@@ -131,57 +134,165 @@ async fn probe(scenario: Scenario) -> Result<(), ControlError> {
     let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let peer = Peer::bind(ip, ip).await?;
     let keep = Peer::bind(ip, ip).await?;
-    let mut sip="[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n[auth]\ntype=auth\nusername=phone\npassword=test-password\n".to_owned();
-    for (name, address) in [("echo", peer.contact()?), ("keep", keep.contact()?)] {
-        sip.push_str(&format!("[{name}]\ntype=aor\ncontact=sip:phone@{address}\n[{name}]\ntype=endpoint\ntransport=udp\nauth=auth\naors={name}\nallow=ulaw\n"));
-    }
-    let mut config=Config::parse("[general]\nbindaddr=127.0.0.1\n","[app]\ntype=user\npassword=test-password\n[reader]\ntype=user\nread_only=yes\npassword=read\n",&sip,"","").map_err(failure)?;
-    config.http.bind.set_port(0);
-    config.rtp.start = 0;
-    config.rtp.end = 0;
+    let other = Peer::bind(ip, ip).await?;
+    let config = Config::from_toml(&format!(
+        r#"
+sip = "127.0.0.1:0"
+http = "127.0.0.1:0"
+[management]
+username = "app"
+password = "test-password"
+read_only = {}
+[extensions.101]
+password = "echo-password"
+[extensions.102]
+password = "keep-password"
+[extensions.103]
+password = "other-password"
+[trunks.gateway]
+username = "line"
+password = "line-password"
+contact = "sip:line@127.0.0.1:5070"
+[applications.keep]
+password = "keep-app-password"
+originate_from = ["102"]
+destinations = ["103"]
+"#,
+        scenario == Scenario::ReadOnly
+    ))
+    .map_err(failure)?;
     let root = tempfile::tempdir().map_err(failure)?;
     let server = Server::bind(config, 8, root.path().into()).await?;
     let address: SocketAddr = server.local_addr()?;
+    let sip = server.sip_listeners()?[0].1;
     let controller = server.controller();
     let run = tokio::spawn(server.run());
-    let result=async {
-        let mut app=controller.subscribe(credentials()?,None,"keep-app".into()).await?;
-        let keep_id=id("keep-leg")?;
-        controller.execute(credentials()?,None,Action::Originate{id:keep_id.clone(),endpoint:"PJSIP/keep".into(),app:"keep-app".into(),args:Vec::new(),caller:String::new(),timeout:20}).await?;
-        let _remote=answer(&keep.signal,&keep.audio).await?;
-        matching_event(&mut app.events,|e|matches!(e,EventKind::StasisStart{channel,..} if channel.id==keep_id && channel.state==ChannelState::Up)).await?;
-        let client=reqwest::Client::builder().no_proxy().timeout(Wait::Scenario.duration()).build().map_err(failure)?;
-        let limit=if scenario==Scenario::Interrupt{6}else{2};
-        let url=format!("http://{address}/rusterisk/test-calls/PJSIP/echo?deadline_seconds={limit}");
-        assert_eq!(client.post(&url).basic_auth("reader",Some("read")).send().await.map_err(failure)?.status(),403);
-        if scenario==Scenario::Interrupt {interrupt(&client,&url,&peer).await?;} else {
-            let request=async {
-                let reply=client.post(&url).basic_auth("app",Some("test-password")).send().await.map_err(failure)?;
-                assert_eq!(reply.status(),200);
-                Ok::<Value,ControlError>(serde_json::from_slice(&reply.bytes().await.map_err(failure)?)?)
+    let result = Wait::Scenario
+        .bounded(async {
+            let client = reqwest::Client::builder()
+                .no_proxy()
+                .timeout(Wait::Scenario.duration())
+                .build()
+                .map_err(failure)?;
+            let limit = if scenario == Scenario::Interrupt {
+                6
+            } else {
+                2
             };
-            tokio::pin!(request);
-            let result=tokio::select!{out=&mut request=>out?,done=audio(&peer,scenario)=>{done?;request.await?}};
-            let (outcome,answered)=match scenario {
-                Scenario::Echo=>("verified",true),Scenario::Busy=>("busy",false),Scenario::Unanswered=>("no_answer",false),Scenario::Wrong=>("signal_mismatch",true),Scenario::Silent=>("silent",true),Scenario::Interrupt=>return Err(ControlError::Invalid("Unexpected completion")),
-            };
-            assert_eq!(result["outcome"],outcome);
-            assert_eq!(result["accepted"],true);
-            assert_eq!(result["answered"],answered);
-            assert_eq!(result["signal_verified"],scenario==Scenario::Echo);
-        }
-        Wait::Ready.bounded(async {
-            loop {
-                let calls=controller.execute(credentials()?,None,Action::ListChannels).await?.body.ok_or(ControlError::Capacity)?;
-                if let Some([one])=calls.as_array().map(Vec::as_slice){assert_eq!(one["id"],"keep-leg");assert_eq!(one["state"],"Up");break;}
-
+            let url =
+                format!("http://{address}/rusterisk/test-calls/PJSIP/101?deadline_seconds={limit}");
+            let test = |url: &str| client.post(url).basic_auth("app", Some("test-password"));
+            if scenario == Scenario::ReadOnly {
+                assert_eq!(test(&url).send().await.map_err(failure)?.status(), 403);
+                return Ok(());
             }
-            let bridges=controller.execute(credentials()?,None,Action::ListBridges).await?.body.ok_or(ControlError::Capacity)?;
-            assert_eq!(bridges.as_array().map(Vec::len),Some(0));
-            Ok::<(),ControlError>(())
-        }).await.map_err(failure)??;
-        Ok(())
-    }.await;
+            assert_eq!(
+                test(&url.replace("/101?", "/gateway?"))
+                    .send()
+                    .await
+                    .map_err(failure)?
+                    .status(),
+                404
+            );
+            for (phone, number, password) in [
+                (&peer, "101", "echo-password"),
+                (&keep, "102", "keep-password"),
+                (&other, "103", "other-password"),
+            ] {
+                register(
+                    &phone.signal,
+                    sip,
+                    phone.contact()?,
+                    number,
+                    password,
+                    1,
+                    120,
+                )
+                .await?;
+            }
+            let app = Client::new(&format!("http://{address}"), "keep", "keep-app-password")
+                .map_err(failure)?;
+            let id = CallId::try_from("keep-call".to_owned())?;
+            app.originate(
+                &id,
+                &CallRequest {
+                    from: "102".into(),
+                    number: "103".into(),
+                },
+            )
+            .await
+            .map_err(failure)?;
+            use rusterisk_media::{AudioFormat, RtpSender};
+            let mut left = super::AudioPeer {
+                socket: &keep.audio,
+                target: answer(&keep.signal, &keep.audio).await?,
+                sender: RtpSender::new(AudioFormat::Pcmu, 0, [7; 10]).map_err(failure)?,
+                sample: 4000,
+            };
+            let mut right = super::AudioPeer {
+                socket: &other.audio,
+                target: answer(&other.signal, &other.audio).await?,
+                sender: RtpSender::new(AudioFormat::Pcmu, 0, [8; 10]).map_err(failure)?,
+                sample: -7000,
+            };
+            super::exchange(&mut left, &mut right, (-7000, 4000)).await?;
+            if scenario == Scenario::Interrupt {
+                interrupt(&client, &url, &peer).await?;
+            } else {
+                let request = async {
+                    let reply = client
+                        .post(&url)
+                        .basic_auth("app", Some("test-password"))
+                        .send()
+                        .await
+                        .map_err(failure)?;
+                    assert_eq!(reply.status(), 200);
+                    Ok::<Value, ControlError>(serde_json::from_slice(
+                        &reply.bytes().await.map_err(failure)?,
+                    )?)
+                };
+                tokio::pin!(request);
+                let result = tokio::select! {
+                    out = &mut request => out?,
+                    done = audio(&peer,scenario) => {
+                        done?;
+                        request.await?
+                    }
+                };
+                let (outcome, answered) = match scenario {
+                    Scenario::Echo => ("verified", true),
+                    Scenario::Busy => ("busy", false),
+                    Scenario::Unanswered => ("no_answer", false),
+                    Scenario::Wrong => ("signal_mismatch", true),
+                    Scenario::Silent => ("silent", true),
+                    Scenario::Interrupt | Scenario::ReadOnly => {
+                        return Err(ControlError::Invalid("Unexpected completion"))
+                    }
+                };
+                assert_eq!(result["outcome"], outcome);
+                assert_eq!(result["accepted"], true);
+                assert_eq!(result["answered"], answered);
+                assert_eq!(result["signal_verified"], scenario == Scenario::Echo);
+            }
+            left.sample = -3000;
+            right.sample = 8000;
+            super::exchange(&mut left, &mut right, (8000, -3000)).await?;
+            assert_eq!(
+                app.call(&id).await.map_err(failure)?.state,
+                CallState::Connected
+            );
+            app.end_call(&id).await.map_err(failure)?;
+            finish_bye(&keep.signal).await?;
+            finish_bye(&other.signal).await?;
+            Wait::Ready
+                .bounded(controller.wait_until_idle())
+                .await
+                .map_err(failure)??;
+            Ok(())
+        })
+        .await
+        .map_err(failure)
+        .and_then(std::convert::identity);
     controller.shutdown();
     run.await.map_err(failure)??;
     result
@@ -190,6 +301,7 @@ async fn probe(scenario: Scenario) -> Result<(), ControlError> {
 #[tokio::test]
 async fn test_calls_verify_echo_and_retire_only_the_nominated_call() -> Result<(), ControlError> {
     for scenario in [
+        Scenario::ReadOnly,
         Scenario::Echo,
         Scenario::Busy,
         Scenario::Unanswered,

@@ -1,7 +1,8 @@
-use super::{credentials, error, id, parameters};
+use super::{credentials, error, parameters};
 use crate::{
     media::{MediaPort, ProbeProgress},
-    Action, ControlError, Controller, Credentials, Subscription,
+    runner::{ProbeLease, ProbeState},
+    ControlError, Controller,
 };
 use axum::{
     body::{Body, Bytes},
@@ -12,9 +13,8 @@ use axum::{
     Router,
 };
 use futures_util::StreamExt;
-use rusterisk_api::{
-    test_call::{TestCallOutcome as Outcome, TestCallResult, DEFAULT_SECONDS, MAX_SECONDS, PATH},
-    ChannelId, ChannelState, EventKind,
+use rusterisk_api::test_call::{
+    TestCallOutcome as Outcome, TestCallResult, DEFAULT_SECONDS, MAX_SECONDS, PATH,
 };
 use std::{collections::BTreeMap, time::Duration};
 use tokio::time::{timeout_at, Instant};
@@ -26,58 +26,25 @@ pub(super) fn router(controller: Controller, media: Option<MediaPort>) -> Router
 }
 
 struct Probe {
-    controller: Controller,
     media: MediaPort,
-    credentials: Credentials,
-    origin: Option<String>,
-    subscription: Subscription,
-    channel: ChannelId,
-    endpoint: String,
-    seconds: u16,
+    lease: ProbeLease,
     deadline: Instant,
 }
 
 impl Probe {
     async fn run(mut self) -> TestCallResult {
         let mut result = TestCallResult {
-            channel_id: self.channel.clone(),
-            accepted: false,
+            channel_id: self.lease.key.id.clone(),
+            accepted: true,
             answered: false,
             signal_verified: false,
             outcome: Outcome::NotAccepted,
         };
-        let operation = Action::Originate {
-            id: self.channel.clone(),
-            endpoint: self.endpoint.clone(),
-            app: self.subscription.application.clone(),
-            args: Vec::new(),
-            caller: String::new(),
-            timeout: self.seconds.into(),
-        };
-        if !matches!(
-            timeout_at(
-                self.deadline,
-                self.controller
-                    .execute(self.credentials.clone(), self.origin.clone(), operation)
-            )
-            .await,
-            Ok(Ok(_))
-        ) {
-            return result;
-        }
-        result.accepted = true;
         loop {
-            let Ok(Some(event)) = timeout_at(self.deadline, self.subscription.events.recv()).await
-            else {
-                result.outcome = Outcome::NoAnswer;
-                return result;
-            };
-            if matches!(&event.kind,EventKind::StasisStart{channel,..} if channel.id==self.channel && channel.state==ChannelState::Up)
-            {
-                break;
-            }
-            if let EventKind::ChannelDestroyed { channel, cause, .. } = event.kind {
-                if channel.id == self.channel {
+            match *self.lease.progress.borrow_and_update() {
+                ProbeState::Calling => {}
+                ProbeState::Answered => break,
+                ProbeState::Ended(cause) => {
                     result.outcome = match cause {
                         17 => Outcome::Busy,
                         18 | 19 => Outcome::NoAnswer,
@@ -86,22 +53,16 @@ impl Probe {
                     return result;
                 }
             }
+            if !matches!(
+                timeout_at(self.deadline, self.lease.progress.changed()).await,
+                Ok(Ok(()))
+            ) {
+                result.outcome = Outcome::NoAnswer;
+                return result;
+            }
         }
         result.answered = true;
-        let key = timeout_at(
-            self.deadline,
-            self.controller.observed_channel(
-                self.credentials.clone(),
-                self.origin.clone(),
-                self.channel.clone(),
-            ),
-        )
-        .await;
-        let Ok(Ok((key, _))) = key else {
-            result.outcome = Outcome::CallEnded;
-            return result;
-        };
-        let Ok(mut audio) = self.media.test_signal(key) else {
+        let Ok(mut audio) = self.media.test_signal(self.lease.key.clone()) else {
             result.outcome = Outcome::MediaUnavailable;
             return result;
         };
@@ -110,12 +71,14 @@ impl Probe {
                 break Outcome::Verified;
             }
             tokio::select! {
-                changed=audio.changed()=>if changed.is_err(){break Outcome::CallEnded;},
-                event=self.subscription.events.recv()=>match event{
-                    Some(event) if matches!(event.kind,EventKind::ChannelDestroyed{ref channel,..} if channel.id==self.channel)=>break Outcome::CallEnded,
-                    None=>break Outcome::CallEnded,Some(_)=>{}
+                biased;
+                _deadline = tokio::time::sleep_until(self.deadline) => break match *audio.borrow() {
+                    ProbeProgress::Silent => Outcome::Silent,
+                    ProbeProgress::OtherAudio => Outcome::SignalMismatch,
+                    ProbeProgress::Verified => Outcome::Verified,
                 },
-                _deadline=tokio::time::sleep_until(self.deadline)=>break match *audio.borrow(){ProbeProgress::Silent=>Outcome::Silent,ProbeProgress::OtherAudio=>Outcome::SignalMismatch,ProbeProgress::Verified=>Outcome::Verified},
+                changed = audio.changed() => if changed.is_err() { break Outcome::CallEnded; },
+                _progress = self.lease.progress.changed() => break Outcome::CallEnded,
             }
         };
         result.signal_verified = result.outcome == Outcome::Verified;
@@ -156,31 +119,12 @@ async fn start(
         }
         let deadline = Instant::now() + Duration::from_secs(u64::from(seconds));
         let media = media.ok_or(ControlError::Unsupported)?;
-        controller
-            .execute(
-                auth.clone(),
-                origin.clone(),
-                Action::GetEndpoint {
-                    technology,
-                    resource: resource.clone(),
-                },
-            )
-            .await?;
-        let suffix = uuid::Uuid::new_v4().simple();
-        let name = format!("probe-app-{suffix}");
-        let channel = id(&format!("probe-{suffix}"))?;
-        let subscription = controller
-            .subscribe(auth.clone(), origin.clone(), name)
+        let lease = controller
+            .start_probe(auth, origin, resource, seconds)
             .await?;
         Ok(Probe {
-            controller,
             media,
-            credentials: auth,
-            origin,
-            subscription,
-            channel,
-            endpoint: format!("PJSIP/{resource}"),
-            seconds,
+            lease,
             deadline,
         })
     }

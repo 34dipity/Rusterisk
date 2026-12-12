@@ -41,7 +41,7 @@ mod native_start;
 mod number_tests;
 mod observed_channel;
 mod probe;
-pub(crate) use probe::ProbeState;
+pub(crate) use probe::{ProbeLease, ProbeState};
 
 pub(crate) use diagnosis::Target as DiagnosisTarget;
 mod recording_admission;
@@ -102,6 +102,13 @@ impl Credentials {
 }
 
 enum Request {
+    Probe {
+        credentials: Credentials,
+        origin: Option<String>,
+        number: String,
+        seconds: u16,
+        reply: oneshot::Sender<Result<(CallKey, watch::Receiver<ProbeState>), ControlError>>,
+    },
     AppMedia {
         credentials: Credentials,
         id: rusterisk_api::calls::CallId,
@@ -718,6 +725,22 @@ impl Runner {
 
     fn request(&mut self, request: Request, now_ms: u64) -> Result<(), ControlError> {
         match request {
+            Request::Probe {
+                credentials,
+                origin,
+                number,
+                seconds,
+                reply,
+            } => {
+                if !reply.is_closed() {
+                    let result = self
+                        .authorize(&credentials, origin.as_deref(), false)
+                        .and_then(|()| self.probe(&number, seconds, now_ms));
+                    if reply.send(result).is_err() {
+                        tracing::debug!("Test call requester disconnected");
+                    }
+                }
+            }
             Request::EndCall {
                 credentials,
                 id,
