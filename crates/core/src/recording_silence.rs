@@ -41,6 +41,7 @@ impl RecordingSilence {
                 if self.maximum_milliseconds == 0 || (silent && milliseconds == 0) {
                     return false;
                 }
+                let active = raw.saturating_sub(*paused);
                 *raw = if silent {
                     raw.saturating_add(milliseconds)
                 } else {
@@ -52,11 +53,11 @@ impl RecordingSilence {
                         *raw
                     }
                     RecordingGate::Open | RecordingGate::Silent => {
-                        if *raw > *paused {
-                            *raw - *paused
+                        if silent {
+                            active.saturating_add(milliseconds)
                         } else {
                             *paused = 0;
-                            *raw
+                            0
                         }
                     }
                 };

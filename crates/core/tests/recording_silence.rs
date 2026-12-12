@@ -39,3 +39,11 @@ fn zero_elapsed_silence_preserves_the_paused_prefix_after_resume() {
     assert!(!silence.observe(40, true, RecordingGate::Open));
     assert_eq!(silence.trailing_milliseconds(), 40);
 }
+
+#[test]
+fn paused_time_never_shortens_a_resumed_run_at_clock_saturation() {
+    let mut silence = RecordingSilence::new(1);
+    assert!(!silence.observe(800, true, RecordingGate::Paused));
+    assert!(silence.observe(u64::MAX, true, RecordingGate::Open));
+    assert_eq!(silence.trailing_milliseconds(), u64::MAX);
+}
