@@ -70,6 +70,11 @@ impl From<std::io::Error> for WorkerError {
 }
 
 enum Command {
+    ReserveCall {
+        app: String,
+        id: rusterisk_api::calls::CallId,
+        reply: oneshot::Sender<Result<bool, StorageError>>,
+    },
     Observation {
         reply: oneshot::Sender<Result<rusterisk_api::diagnosis::StorageObservation, StorageError>>,
     },
@@ -147,6 +152,16 @@ impl StoragePort {
             })?;
         self.wake();
         Ok(())
+    }
+
+    pub(crate) async fn reserve_call(
+        &self,
+        app: String,
+        id: rusterisk_api::calls::CallId,
+    ) -> Result<bool, WorkerError> {
+        let (reply, response) = oneshot::channel();
+        self.send(Command::ReserveCall { app, id, reply })?;
+        receive(response).await
     }
 
     pub async fn start_call(&self, id: ChannelId, timestamp: &str) -> Result<(), WorkerError> {
@@ -262,6 +277,11 @@ fn command(
     command: Command,
 ) {
     match command {
+        Command::ReserveCall { app, id, reply } => {
+            if !reply.is_closed() {
+                respond(reply, store.reserve_call(&app, &id));
+            }
+        }
         Command::Observation { reply } => respond(reply, Ok(recordings.observation())),
         Command::History { changes, reply } => {
             if !reply.is_closed() {

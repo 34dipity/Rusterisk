@@ -88,6 +88,49 @@ async fn app_events_require_header_credentials_and_start_with_a_line_of_current_
 }
 
 #[tokio::test]
+async fn restarting_with_the_same_store_never_redials_an_existing_request() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    for expected in [StatusCode::OK, StatusCode::CONFLICT] {
+        let (port, worker) =
+            rusterisk_server::storage::StorageWorker::start(directory.path().to_owned())
+                .await
+                .map_err(io::Error::other)?;
+        let config = Config::from_toml(SETTINGS).map_err(io::Error::other)?;
+        let (controller, runner, mut effects) = Controller::new(config, 8);
+        let app = router(controller.clone());
+        let running = tokio::spawn(runner.with_storage(port).map_err(io::Error::other)?.run());
+        let originate = |body| request(&app, "PUT", "/calls/restart", "desk:desk-pass", body);
+        if expected == StatusCode::OK {
+            assert_eq!(
+                originate(r#"{"from":"101","number":"901"}"#)
+                    .await?
+                    .status(),
+                StatusCode::FORBIDDEN
+            );
+        }
+        for _ in 0..2 {
+            assert_eq!(originate(DIAL).await?.status(), expected);
+        }
+        if expected == StatusCode::OK {
+            assert!(matches!(
+                effects.try_recv(),
+                Ok(rusterisk_server::Effect::Start { .. })
+            ));
+        }
+        assert!(effects.try_recv().is_err());
+        controller.shutdown();
+        Wait::Shutdown
+            .bounded(running)
+            .await
+            .map_err(io::Error::other)?
+            .map_err(io::Error::other)?
+            .map_err(io::Error::other)?;
+        worker.close().await.map_err(io::Error::other)?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_delayed_retry_after_hangup_never_rings_the_origin_again() -> io::Result<()> {
     let config = Config::from_toml(SETTINGS).map_err(io::Error::other)?;
     let (controller, runner, mut effects) = Controller::new(config, 8);

@@ -17,6 +17,7 @@ pub(super) struct Applications {
 pub(crate) enum CallCommand {
     Get,
     Originate(CallRequest),
+    Replay(CallRequest),
     Choose(String),
 }
 
@@ -160,6 +161,27 @@ impl Controller {
         id: CallId,
         command: CallCommand,
     ) -> Result<CallSnapshot, ControlError> {
+        let mut command = command;
+        if let CallCommand::Originate(request) = &command {
+            let (reply, receiver) = oneshot::channel();
+            self.requests
+                .try_send(Request::PrepareCall {
+                    credentials: credentials.clone(),
+                    id: id.clone(),
+                    request: request.clone(),
+                    reply,
+                })
+                .map_err(ControlError::queue)?;
+            if let Some(port) = self.receive(receiver).await? {
+                if !port
+                    .reserve_call(credentials.username.clone(), id.clone())
+                    .await
+                    .map_err(super::stored_recording_error)?
+                {
+                    command = CallCommand::Replay(request.clone());
+                }
+            }
+        }
         let (reply, receiver) = oneshot::channel();
         self.requests
             .try_send(Request::AppCall {
@@ -222,6 +244,20 @@ impl Runner {
         self.publish(&mut outcome)
     }
 
+    pub(super) fn prepare_call(
+        &self,
+        credentials: &Credentials,
+        id: CallId,
+        request: &CallRequest,
+    ) -> Result<Option<super::StoragePort>, ControlError> {
+        self.authorize_app(credentials)?;
+        let key = (credentials.username.clone(), id);
+        if !self.apps.active.contains_key(&key) && !self.apps.finished.contains_key(&key) {
+            self.origin_route(&key.0, request)?;
+        }
+        Ok(self.storage.as_ref().map(|services| services.port.clone()))
+    }
+
     pub(super) fn app_call(
         &mut self,
         credentials: &Credentials,
@@ -231,16 +267,20 @@ impl Runner {
     ) -> Result<CallSnapshot, ControlError> {
         self.authorize_app(credentials)?;
         let id = (credentials.username.clone(), id);
+        let replay = matches!(command, CallCommand::Replay(_));
         match command {
             CallCommand::Get => {}
             CallCommand::Choose(destination) => self.choose_destination(&id, destination, now)?,
-            CallCommand::Originate(request) => {
+            CallCommand::Originate(request) | CallCommand::Replay(request) => {
                 if let Some(call) = self.apps.finished.get(&id) {
                     return if call.from == request.from && call.number == request.number {
                         Ok(call.clone())
                     } else {
                         Err(ControlError::Conflict("Call identifier already in use"))
                     };
+                }
+                if replay && !self.apps.active.contains_key(&id) {
+                    return Err(ControlError::Conflict("Call identifier already used"));
                 }
                 self.originate(&id, request, now)?;
             }
@@ -250,6 +290,27 @@ impl Runner {
             .get(&id)
             .map(|call| call.snapshot.clone())
             .ok_or(ControlError::NotFound("Call not found"))
+    }
+
+    fn origin_route(
+        &self,
+        name: &str,
+        request: &CallRequest,
+    ) -> Result<(Destination, u16), ControlError> {
+        let routes = self.config.phone_routes().ok_or(ControlError::Forbidden)?;
+        let app = routes.app(name).ok_or(ControlError::Forbidden)?;
+        if !app.originate_from.contains(&request.from)
+            || !app.destinations.contains(&request.number)
+        {
+            return Err(ControlError::Forbidden);
+        }
+        let destination = routes
+            .lookup(&request.from, &request.number)
+            .filter(|route| route.delegation.is_none())
+            .ok_or(ControlError::Forbidden)?
+            .destination;
+        let origin = routes.ring(&request.from).ok_or(ControlError::Forbidden)?;
+        Ok((destination, origin.timeout))
     }
 
     fn originate(
@@ -265,29 +326,13 @@ impl Runner {
                 Err(ControlError::Conflict("Call identifier already in use"))
             };
         }
-        let routes = self.config.phone_routes().ok_or(ControlError::Forbidden)?;
-        let app = routes.app(&id.0).ok_or(ControlError::Forbidden)?;
-        if !app.originate_from.contains(&request.from)
-            || !app.destinations.contains(&request.number)
-        {
-            return Err(ControlError::Forbidden);
-        }
+        let (destination, timeout) = self.origin_route(&id.0, &request)?;
         if self.admissions_paused() || self.effect_room() == 0 {
             return Err(ControlError::Capacity);
         }
-        let destination = routes
-            .lookup(&request.from, &request.number)
-            .filter(|route| route.delegation.is_none())
-            .ok_or(ControlError::Forbidden)?
-            .destination;
-        let origin = routes.ring(&request.from).ok_or(ControlError::Forbidden)?;
-        let (root, mut outcome) = self.control.call_origin(
-            &request,
-            destination,
-            origin.timeout,
-            now,
-            &super::timestamp(),
-        )?;
+        let (root, mut outcome) =
+            self.control
+                .call_origin(&request, destination, timeout, now, &super::timestamp())?;
         let snapshot = CallSnapshot {
             id: id.1.clone(),
             from: request.from.clone(),

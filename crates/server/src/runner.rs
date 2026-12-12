@@ -103,6 +103,12 @@ impl Credentials {
 }
 
 enum Request {
+    PrepareCall {
+        credentials: Credentials,
+        id: rusterisk_api::calls::CallId,
+        request: rusterisk_api::calls::CallRequest,
+        reply: oneshot::Sender<Result<Option<StoragePort>, ControlError>>,
+    },
     EndCall {
         credentials: Credentials,
         id: rusterisk_api::calls::CallId,
@@ -701,6 +707,19 @@ impl Runner {
                     .is_err()
                 {
                     tracing::debug!("Hangup requester disconnected");
+                }
+            }
+            Request::PrepareCall {
+                credentials,
+                id,
+                request,
+                reply,
+            } => {
+                if reply
+                    .send(self.prepare_call(&credentials, id, &request))
+                    .is_err()
+                {
+                    tracing::debug!("Call requester disconnected");
                 }
             }
             Request::AppCall {
