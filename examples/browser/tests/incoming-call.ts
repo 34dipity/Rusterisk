@@ -1,7 +1,25 @@
+export interface CallCommand {
+	path: string;
+	method: "POST" | "PUT";
+	body?: Readonly<Record<string, string>>;
+}
+
+export function recordingCommand(
+	id: string,
+	operation: "record" | "stop_recording",
+): CallCommand {
+	return {
+		path: `calls/${encodeURIComponent(id)}/media`,
+		method: "POST",
+		body: { operation, name: "browser-known" },
+	};
+}
+
 export function incomingCall(
 	server: string | undefined,
 	caseTimeoutMilliseconds: number,
-): string {
+	id: string,
+): CallCommand {
 	const target = server ?? "rusterisk";
 	if (target !== "rusterisk" && target !== "asterisk") {
 		throw new Error("Unknown browser verification server.");
@@ -13,12 +31,18 @@ export function incomingCall(
 		seconds > 3600
 	)
 		throw new Error("Invalid incoming call timeout for the browser case.");
+	if (target === "rusterisk")
+		return {
+			path: `calls/${encodeURIComponent(id)}/destination`,
+			method: "PUT",
+			body: { destination: "102" },
+		};
 	const query = new URLSearchParams({
-		endpoint: target === "asterisk" ? "PJSIP/bob" : "PJSIP/bob-endpoint",
+		endpoint: "PJSIP/bob",
 		app: "calls",
 		channelId: "browser-incoming",
 		callerId: "100",
 		timeout: String(seconds),
 	});
-	return `channels?${query.toString()}`;
+	return { path: `channels?${query.toString()}`, method: "POST" };
 }

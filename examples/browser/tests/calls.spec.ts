@@ -12,6 +12,7 @@ import { browserFailure, launchBrowser } from "./browser.ts";
 import { BrowserProcesses, usingBrowsers } from "./browser-lifetime.ts";
 import type { BrowserProcess } from "./browser-process.ts";
 import { usingCallChannels } from "./call-channels.ts";
+import { callIds, incoming } from "./call-events.ts";
 import { captureCheckpoint } from "./capture-checkpoint.ts";
 import {
 	type CaptureState,
@@ -25,7 +26,13 @@ import {
 	FirstCallObservations,
 	withFirstCallObservations,
 } from "./first-call-observations.ts";
-import { incomingCall } from "./incoming-call.ts";
+import {
+	type CallCommand,
+	incomingCall,
+	recordingCommand,
+} from "./incoming-call.ts";
+
+const reference = process.env.RUSTERISK_BROWSER_SERVER === "asterisk";
 
 function target(name: string): string {
 	const value = process.env[name];
@@ -43,15 +50,20 @@ function phase<T>(
 }
 
 async function command(
-	path: string,
+	request: string | CallCommand,
 	method: "GET" | "POST" | "DELETE" = "POST",
 ): Promise<Response> {
+	const path = typeof request === "string" ? request : request.path;
+	const data = typeof request === "string" ? undefined : request.body;
+	const login = reference ? "app" : "calls";
 	const response = await fetch(new URL(path, target("RUSTERISK_BROWSER_API")), {
-		method,
+		method: typeof request === "string" ? method : request.method,
 		headers: {
-			Authorization: `Basic ${Buffer.from("app:test-password").toString("base64")}`,
+			Authorization: `Basic ${Buffer.from(`${login}:test-password`).toString("base64")}`,
+			...(data && { "Content-Type": "application/json" }),
 		},
-		signal: AbortSignal.timeout(4000),
+		...(data && { body: JSON.stringify(data) }),
+		signal: AbortSignal.timeout(path === "events" ? 12000 : 4000),
 	});
 	assert.ok(
 		response.ok || (method === "DELETE" && response.status === 404),
@@ -61,6 +73,7 @@ async function command(
 }
 
 async function channelIds(): Promise<readonly string[]> {
+	if (!reference) return callIds(await command("events", "GET"));
 	const response = await command("channels", "GET");
 	const value: unknown = await response.json();
 	if (!Array.isArray(value) || value.length > 8)
@@ -97,7 +110,10 @@ function usingBrowserCalls(
 		{
 			list: channelIds,
 			hangup: async (id: string): Promise<void> => {
-				await command(`channels/${encodeURIComponent(id)}`, "DELETE");
+				await command(
+					`${reference ? "channels" : "calls"}/${encodeURIComponent(id)}`,
+					"DELETE",
+				);
 			},
 			requireEmpty,
 		},
@@ -267,6 +283,17 @@ test("actual outgoing and incoming browser calls exchange known audio and save a
 		}
 		await connect(first, "alice");
 		await connect(second, "bob");
+		const routeToBob = async (call: string): Promise<void> => {
+			const response = await command(
+				incomingCall(
+					process.env.RUSTERISK_BROWSER_SERVER,
+					test.info().timeout,
+					call,
+				),
+			);
+			await response.body?.cancel();
+			callObservations.mark("bobOriginateHttpAccepted");
+		};
 		const id = await phase(
 			"Alice: acquire native microphone audio and send the outgoing call",
 			async (): Promise<string> => {
@@ -275,8 +302,15 @@ test("actual outgoing and incoming browser calls exchange known audio and save a
 				await first
 					.getByLabel("Destination SIP address")
 					.fill("sip:100@localhost");
-				callObservations.start();
-				await first.getByRole("button", { name: "Call", exact: true }).click();
+				const dial = async (): Promise<void> => {
+					callObservations.start();
+					await first
+						.getByRole("button", { name: "Call", exact: true })
+						.click();
+				};
+				if (!reference)
+					return incoming(await command("events", "GET"), dial, routeToBob);
+				await dial();
 				let id: string | undefined;
 				await captureCheckpoint(
 					(): Promise<CaptureState> => captureState(first),
@@ -294,30 +328,25 @@ test("actual outgoing and incoming browser calls exchange known audio and save a
 			},
 			12000,
 		);
-		await phase(
-			"Alice: answer the outgoing SIP call",
-			async (): Promise<void> => {
-				await command(`channels/${encodeURIComponent(id)}/answer`);
-				await captureCheckpoint(
-					(): Promise<CaptureState> => captureState(first),
-					async (): Promise<void> => {
-						await expect(first.locator("#call-status")).toHaveText(
-							"Call answered",
-						);
-					},
-				);
-			},
-		);
+		if (reference)
+			await phase(
+				"Alice: answer the outgoing SIP call",
+				async (): Promise<void> => {
+					await command(`channels/${encodeURIComponent(id)}/answer`);
+					await captureCheckpoint(
+						(): Promise<CaptureState> => captureState(first),
+						async (): Promise<void> => {
+							await expect(first.locator("#call-status")).toHaveText(
+								"Call answered",
+							);
+						},
+					);
+				},
+			);
 		await phase(
 			"Bob: receive the incoming SIP call",
 			async (): Promise<void> => {
-				await command(
-					incomingCall(
-						process.env.RUSTERISK_BROWSER_SERVER,
-						test.info().timeout,
-					),
-				);
-				callObservations.mark("bobOriginateHttpAccepted");
+				if (reference) await routeToBob(id);
 				await expect(
 					second.getByRole("button", { name: "Answer", exact: true }),
 				).toBeEnabled();
@@ -353,12 +382,17 @@ test("actual outgoing and incoming browser calls exchange known audio and save a
 						);
 					},
 				);
+				await expect(first.locator("#call-status")).toHaveText("Call answered");
 				callObservations.mark("bothBrowsersAnswered");
 			},
 		);
 		await phase(
-			"Bridge both answered calls and start the native recording",
+			"Start recording the answered call",
 			async (): Promise<void> => {
+				if (!reference) {
+					await command(recordingCommand(id, "record"));
+					return;
+				}
 				await command("bridges?bridgeId=browser-mix&type=mixing");
 				await command(
 					`bridges/browser-mix/addChannel?channel=${encodeURIComponent(id)},browser-incoming`,
@@ -380,16 +414,21 @@ test("actual outgoing and incoming browser calls exchange known audio and save a
 			async (): Promise<void> => {
 				assert.equal(await captureAttempts(first), 1);
 				assert.equal(await captureAttempts(second), 2);
-				await command("recordings/live/browser-known/stop");
+				await command(
+					reference
+						? "recordings/live/browser-known/stop"
+						: recordingCommand(id, "stop_recording"),
+				);
 			},
 		);
 		for (const page of [first, second]) {
 			await phase(
 				"End the call, release microphone tracks, and disconnect",
 				async (): Promise<void> => {
-					await page
-						.getByRole("button", { name: "End call", exact: true })
-						.click();
+					if (reference || page === first)
+						await page
+							.getByRole("button", { name: "End call", exact: true })
+							.click();
 					await expect(page.locator("#call-status")).toHaveText(
 						"No active call",
 					);
