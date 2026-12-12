@@ -7,12 +7,11 @@ use rsipstack::sip::{
     services::DigestGenerator,
     HeadersExt, Method, Response, SipMessage, Uri,
 };
-use rusterisk_api::{ChannelId, ChannelState, Event, EventKind};
 use rusterisk_config::Codec;
-use rusterisk_server::{rtp::SocketPair, Action, ControlError, Controller, Credentials};
+use rusterisk_server::{rtp::SocketPair, ControlError};
 use rusterisk_sip::{Direction, Session, SessionSecurity};
 use std::net::SocketAddr;
-use tokio::{net::UdpSocket, sync::mpsc};
+use tokio::net::UdpSocket;
 
 fn invite(peer: SocketAddr, body: &str, sequence: u32, authorization: &str) -> String {
     format!("INVITE sip:100@localhost SIP/2.0\r\nVia: SIP/2.0/UDP {peer};branch=z9hG4bK-rtp-{sequence};rport\r\nFrom: <sip:device@localhost>;tag=device\r\nTo: <sip:100@localhost>\r\nCall-ID: rtp-incoming\r\nCSeq: {sequence} INVITE\r\nContact: <sip:phone@{peer}>\r\nMax-Forwards: 70\r\n{authorization}Content-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{body}", body.len())
@@ -61,10 +60,7 @@ pub(super) async fn answer_device(
     signal: &UdpSocket,
     audio: &SocketPair,
     target: SocketAddr,
-    controller: &Controller,
-    credentials: &Credentials,
-    events: &mut mpsc::Receiver<Event>,
-) -> Result<(ChannelId, SocketAddr), ControlError> {
+) -> Result<SocketAddr, ControlError> {
     let local = audio.local_addr().map_err(failure)?;
     let body = Session {
         remote: local,
@@ -112,17 +108,6 @@ pub(super) async fn answer_device(
         .send_to(invite(peer, &body, 2, &authorization).as_bytes(), target)
         .await
         .map_err(failure)?;
-    let id = loop {
-        if let EventKind::StasisStart { channel, .. } =
-            events.recv().await.ok_or(ControlError::Capacity)?.kind
-        {
-            assert_eq!(channel.state, ChannelState::Ring);
-            break channel.id;
-        }
-    };
-    controller
-        .execute(credentials.clone(), None, Action::Answer(id.clone()))
-        .await?;
     let answered = loop {
         let response = response(signal, target).await?;
         if response.status_code.code() >= 200 {
@@ -132,14 +117,5 @@ pub(super) async fn answer_device(
     assert_eq!(answered.status_code.code(), 200);
     let audio = destination(&answered.body)?;
     ack(signal, target, &answered, 2).await?;
-    loop {
-        if let EventKind::ChannelStateChange { channel } =
-            events.recv().await.ok_or(ControlError::Capacity)?.kind
-        {
-            if channel.id == id && channel.state == ChannelState::Up {
-                break;
-            }
-        }
-    }
-    Ok((id, audio))
+    Ok(audio)
 }

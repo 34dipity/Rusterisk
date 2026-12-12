@@ -1,11 +1,10 @@
 use rsipstack::sip::{HeadersExt, Method, SipMessage};
-use rusterisk_api::{ChannelId, ChannelState, EventKind};
-use rusterisk_config::{Codec, Config};
+use rusterisk_client::CallEvent;
+use rusterisk_config::{Codec, Dtmf};
+#[path = "call_api/phones.rs"]
+mod phones;
 use rusterisk_media::{mulaw_decode, AudioFormat, Frame, RtpPacket, RtpSender};
-use rusterisk_server::{
-    media::MediaHub, rtp::SocketPair, signaling::Signaling, Action, ControlError, Controller,
-    Credentials,
-};
+use rusterisk_server::{rtp::SocketPair, ControlError};
 use rusterisk_sip::Session;
 use rusterisk_test_support::Wait;
 use std::{
@@ -130,127 +129,40 @@ async fn bridge_calls(origin: CallOrigin) -> Result<(), ControlError> {
         SocketPair::bind(Ipv4Addr::LOCALHOST.into(), 0, 0).map_err(failure)?,
         SocketPair::bind(Ipv4Addr::LOCALHOST.into(), 0, 0).map_err(failure)?,
     ];
-    let mut sip = "[udp]\ntype=transport\nprotocol=udp\nbind=0.0.0.0:0\n[auth]\ntype=auth\nusername=phone\npassword=test-password\n".to_owned();
-    for (name, signal) in ["left", "right"].into_iter().zip(&signals) {
-        sip.push_str(&format!("[{name}-aor]\ntype=aor\ncontact=sip:phone@{}\n[{name}]\ntype=endpoint\ntransport=udp\nauth=auth\naors={name}-aor\nallow=ulaw\ndtmf_mode=info\ncontext=internal\n", signal.local_addr().map_err(failure)?));
-    }
-    let mut config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test-password\n",
-        &sip,
-        "",
-        "[internal]\nexten => 100,1,Stasis(calls)\n",
+    let phones = phones::Phones::start(
+        &signals,
+        Ipv4Addr::UNSPECIFIED,
+        false,
+        Dtmf::Info,
+        &[Codec::Pcmu],
     )
-    .map_err(failure)?;
-    config.rtp.start = 0;
-    config.rtp.end = 0;
-    let (controller, runner, _effects) = Controller::new(config.clone(), 4);
-    let (media, hub, notices) = MediaHub::new(4);
-    let signaling = Signaling::bind(config, controller.clone(), runner, media, notices).await?;
-    let mut target = signaling
-        .listeners()?
-        .first()
-        .ok_or(ControlError::Invalid("Missing SIP listener"))?
-        .1;
-    target.set_ip(Ipv4Addr::LOCALHOST.into());
-    let hub = tokio::spawn(hub.run(controller.shutdown_signal()));
-    let signaling = tokio::spawn(signaling.run(controller.shutdown_signal()));
-    let result = Wait::Scenario
-        .bounded(async {
-            let credentials = Credentials::new("app".into(), "test-password".into())?;
-            let mut events = controller
-                .subscribe(credentials.clone(), None, "calls".into())
-                .await?;
-            let mut ids = Vec::with_capacity(2);
-            let mut targets = Vec::with_capacity(2);
-            for (index, name) in ["left", "right"].into_iter().enumerate() {
-                if index == 0 && matches!(origin, CallOrigin::Device) {
-                    let (id, target) = incoming::answer_device(
-                        &signals[index],
-                        &audio[index],
-                        target,
-                        &controller,
-                        &credentials,
-                        &mut events.events,
-                    )
-                    .await?;
-                    ids.push(id);
-                    targets.push(target);
-                    continue;
+    .await?;
+    let result = Wait::Scenario.bounded(async {
+            let (id, first, second)=match origin {
+                CallOrigin::Device=>{
+                    let mut events = phones.client.events().await.map_err(failure)?;
+                    assert!(matches!(events.next().await.map_err(failure)?,Some(CallEvent::Snapshot{calls}) if calls.is_empty()));
+                    let (first,id,second)=tokio::try_join!(
+                        incoming::answer_device(&signals[0], &audio[0], phones.target),
+                        phones.choose(&mut events),
+                        answer(&signals[1], &audio[1])
+                    )?;
+                    (id,first,second)
                 }
-                let id = ChannelId::try_from(name.to_owned())?;
-                controller
-                    .execute(
-                        credentials.clone(),
-                        None,
-                        Action::Originate {
-                            id: id.clone(),
-                            endpoint: format!("PJSIP/{name}"),
-                            app: "calls".into(),
-                            args: Vec::new(),
-                            caller: "100".into(),
-                            timeout: 3,
-                        },
-                    )
-                    .await?;
-                targets.push(answer(&signals[index], &audio[index]).await?);
-                loop {
-                    if let EventKind::StasisStart { channel, .. } = events
-                        .events
-                        .recv()
-                        .await
-                        .ok_or(ControlError::Capacity)?
-                        .kind
-                    {
-                        if channel.id == id {
-                            assert_eq!(channel.state, ChannelState::Up);
-                            break;
-                        }
-                    }
+                CallOrigin::Controller=>{
+                    let id = phones.dial().await?;
+                    (id,answer(&signals[0], &audio[0]).await?,answer(&signals[1], &audio[1]).await?)
                 }
-                ids.push(id);
-            }
-            let bridge = ChannelId::try_from("rtp-route-bridge".to_owned())?;
-            controller
-                .execute(
-                    credentials.clone(),
-                    None,
-                    Action::CreateBridge {
-                        id: bridge.clone(),
-                        name: "RTP routes".into(),
-                    },
-                )
-                .await?;
-            controller
-                .execute(
-                    credentials.clone(),
-                    None,
-                    Action::AddChannels {
-                        bridge: bridge.clone(),
-                        channels: ids.clone(),
-                    },
-                )
-                .await?;
-            exchange(&audio, &targets).await?;
-            for id in ids {
-                controller
-                    .execute(credentials.clone(), None, Action::Hangup(id))
-                    .await?;
-            }
-            controller
-                .execute(credentials, None, Action::DestroyBridge(bridge))
-                .await?;
+            };
+            exchange(&audio,&[first,second]).await?;
+            phones.client.end_call(&id).await.map_err(failure)?;
             Ok::<(), ControlError>(())
         })
         .await
         .map_err(failure);
-    controller.shutdown();
-    let signaling = signaling.await.map_err(failure);
-    let hub = hub.await.map_err(failure);
+    let stopped = phones.stop().await;
     result??;
-    signaling??;
-    hub?.map_err(failure)?;
-    Ok(())
+    stopped
 }
 
 #[tokio::test]
