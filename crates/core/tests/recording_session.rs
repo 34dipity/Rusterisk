@@ -1,4 +1,4 @@
-use rusterisk_core::{CallHandle, RecordingSession};
+use rusterisk_core::{CallHandle, RecordingEnd, RecordingSession};
 
 #[test]
 fn an_unconfirmed_recording_has_no_recipient() {
@@ -19,4 +19,19 @@ fn the_admission_acknowledgement_names_the_initial_call_generation() {
         assert!(!session.ending());
         assert_eq!(session.finish(), Some(recipient));
     }
+}
+
+#[test]
+fn cancelling_before_admission_excludes_every_later_result() {
+    let mut session = RecordingSession::new(CallHandle::new(1));
+    assert!(!session.end(RecordingEnd::Finish));
+    assert!(session.pending());
+    assert!(!session.ending());
+    assert!(session.end(RecordingEnd::Cancel));
+    session.admit();
+    assert!(!session.pending());
+    assert!(session.ending());
+    assert!(!session.end(RecordingEnd::Cancel));
+    assert!(!session.end(RecordingEnd::Finish));
+    assert_eq!(session.finish(), None);
 }
