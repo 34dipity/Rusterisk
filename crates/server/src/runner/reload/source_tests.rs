@@ -427,3 +427,48 @@ async fn a_settings_barrier_keeps_an_earlier_destination_decision() -> Result<()
     assert!(starts(&mut runner).is_empty());
     Ok(())
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_settings_barrier_defers_invitations_but_keeps_the_app_deadline(
+) -> Result<(), ControlError> {
+    use super::super::{
+        app_tests::desk,
+        number_tests::{call, office, starts},
+        CallCommand,
+    };
+    use rusterisk_api::calls::CallEvent;
+
+    let mut runner = office()?;
+    let mut events = runner.open_app(&desk()?)?;
+    assert!(matches!(events.try_recv(), Ok(CallEvent::Snapshot { .. })));
+    runner.incoming_call(call("gateway", "5550100")?, 0)??;
+    let Ok(CallEvent::Incoming { call }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    let mut caller = pause_admissions(&mut runner);
+    let choose = |runner: &mut Runner, now| {
+        runner.app_call(
+            &desk()?,
+            call.id.clone(),
+            CallCommand::Choose("102".into()),
+            now,
+        )
+    };
+    assert!(matches!(
+        choose(&mut runner, 4_999),
+        Err(ControlError::Capacity)
+    ));
+    assert!(matches!(
+        choose(&mut runner, 5_000),
+        Err(ControlError::Conflict(_))
+    ));
+    assert_eq!(runner.control.call_slots().active, 1);
+    assert!(starts(&mut runner).is_empty());
+    runner.finish_replacement()?;
+    caller.try_recv().map_err(failure)??;
+    runner.settle(5_000)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    runner.settle(5_001)?;
+    assert!(starts(&mut runner).is_empty());
+    Ok(())
+}
