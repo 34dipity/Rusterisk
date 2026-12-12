@@ -59,6 +59,38 @@ fn invalid_settings_identify_the_source_without_repeating_secrets() -> io::Resul
 }
 
 #[test]
+fn excess_phone_group_and_app_names_point_to_the_rejected_table() -> io::Result<()> {
+    for (name, options) in [
+        ("extensions", "password='sample'"),
+        ("groups", "members=['101']"),
+        ("applications", "password='sample'\ndestinations=['101']"),
+    ] {
+        let mut source = String::from("[extensions.101]\npassword='phone'\n");
+        let entry = |index| {
+            let key = if name == "applications" {
+                format!("app{index}")
+            } else {
+                format!("{index}")
+            };
+            format!("[{name}.{key}]\n{options}\n")
+        };
+        let count = if name == "extensions" { 63 } else { 64 };
+        for index in (201..201 + count).rev() {
+            source.push_str(&entry(index));
+        }
+        Config::from_toml(&source).map_err(io::Error::other)?;
+        let line = source.lines().count() + 1;
+        source.push_str(&entry(200));
+        let error = Config::from_toml(&source)
+            .err()
+            .ok_or_else(|| io::Error::other("limit exceeded"))?;
+        assert_eq!(error.line, line, "{name}: {error}");
+        assert!(error.reason.contains("64"));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_registration_address_can_differ_from_the_digest_login_and_number() -> io::Result<()> {
     let phone = PHONES.replace(
         "[extensions.101]",

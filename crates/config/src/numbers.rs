@@ -36,9 +36,7 @@ impl PhoneRoutes {
 
     fn compile(settings: &Settings, source: &Source<'_>) -> Result<Self, ConfigError> {
         let extensions: BTreeSet<_> = settings.extensions.keys().cloned().collect();
-        if settings.groups.len() > 64 {
-            return Err(source.error(0, "too many ring groups"));
-        }
+        source.limit(&settings.groups, 64, "ring groups")?;
         let mut rings = BTreeMap::new();
         for (name, phone) in &settings.extensions {
             let phone = phone.get_ref();
@@ -355,7 +353,8 @@ impl Config {
             let position = error.span().map_or(0, |span| span.start);
             source.error(position, "invalid TOML or unsupported setting")
         })?;
-        if settings.extensions.is_empty() || settings.extensions.len() > 64 {
+        source.limit(&settings.extensions, 64, "extensions")?;
+        if settings.extensions.is_empty() {
             return Err(source.error(0, "provide 1 to 64 extensions"));
         }
         let mut config = Config {

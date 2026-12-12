@@ -109,9 +109,7 @@ impl PhoneRoutes {
         settings: &Settings,
         source: &Source<'_>,
     ) -> Result<(), ConfigError> {
-        if settings.applications.len() > 64 {
-            return Err(source.error(0, "too many apps"));
-        }
+        source.limit(&settings.applications, 64, "apps")?;
         for (name, entry) in &settings.applications {
             let app = entry.get_ref();
             let password = app.password.get_ref();
