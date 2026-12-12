@@ -59,6 +59,13 @@ It then moves the connected phones in turn.
 Moving both phones to a different bridge leaves the original bridge disconnected.
 The server tests cover [dialed calls](../crates/server/src/control/attended_tests/handoff.rs) and [transferred pairs](../crates/server/src/control/call_pairs/tests.rs).
 
+The [handoff proof](../crates/core/src/proofs/calls.rs) models each phone with two independent 64-bit values for its name and channel generation.
+The [call binding](../crates/core/src/call_binding.rs) compares the entire key for equality.
+The proof checks a handoff, a second request, and an optional rollback.
+It varies the three [media settings](adr/keep-app-media-settings-through-call-handoffs.md) and checks the original recipient of an admitted recording.
+The [server tests](../crates/server/src/runner/app_tests/media_settings.rs) check all eight combinations with actual phone settings.
+The [transfer test](../crates/server/tests/sip_transfer/recording_handoff.rs) reloads settings before a consultation and checks the recording request after a second transfer.
+
 The [recording proof](../crates/core/src/proofs/recording.rs) starts in each of the five [session states](../crates/core/src/recording_session.rs).
 It checks admission, refusal, saving, cancellation, and phone release from each state.
 A separate goal tests whether each of the 25 combinations is reachable.
