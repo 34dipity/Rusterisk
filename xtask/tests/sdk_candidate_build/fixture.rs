@@ -80,11 +80,7 @@ repository = "https://github.com/P4suta/Rusterisk"
         "style.css",
         "src/main.ts",
         "tests/call.spec.ts",
-        "config/http.conf",
-        "config/ari.conf",
-        "config/pjsip.conf",
-        "config/rtp.conf",
-        "config/extensions.conf",
+        "config/rusterisk.toml",
     ] {
         write(root, &format!("examples/browser/{path}"), b"fixture")?;
     }
