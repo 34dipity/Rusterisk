@@ -120,6 +120,7 @@ impl Image {
             Entry::directory("opt/rusterisk/", 65532),
             Entry::directory("opt/rusterisk/bin/", 65532),
             Entry::directory("opt/rusterisk/config/", 65532),
+            Entry::directory("opt/rusterisk/office/", 65532),
             Entry::directory("opt/rusterisk/data/", 65532),
         ]
         .to_vec();

@@ -183,6 +183,7 @@ fn application<R: Read>(
                     | "opt/rusterisk"
                     | "opt/rusterisk/bin"
                     | "opt/rusterisk/config"
+                    | "opt/rusterisk/office"
                     | "opt/rusterisk/data"
             ) || header.size()? != 0
                 || header.mode()? != 0o755

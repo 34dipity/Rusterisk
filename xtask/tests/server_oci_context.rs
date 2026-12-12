@@ -84,7 +84,8 @@ fn image_contexts_copy_only_verified_candidate_bytes_and_remove_owned_files(
         assert!(ServerOciContext::create(&candidate, &destination).is_err());
         for (relative, changed) in [
             ("Dockerfile", b"FROM unpinned\n".as_slice()),
-            ("payload/config/http.conf", b"changed".as_slice()),
+            ("payload/config/rusterisk.toml", b"changed".as_slice()),
+            ("payload/office/rusterisk.toml", b"changed".as_slice()),
         ] {
             let path = destination.join(relative);
             let original = std::fs::read(&path)?;
