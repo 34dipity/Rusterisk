@@ -49,7 +49,7 @@ impl ServerCandidate {
             target: self.name().target(),
         };
         let operation = (|| {
-            for directory in ["bin", "config"] {
+            for directory in ["bin", "config", "office"] {
                 std::fs::create_dir(destination.join(directory))?;
             }
             for (relative, bytes) in self.files() {
