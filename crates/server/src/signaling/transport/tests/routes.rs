@@ -109,14 +109,8 @@ async fn captured_routes_reject_peer_changes_and_oversize_packets_before_deliver
 #[tokio::test]
 async fn captured_datagram_routes_preserve_the_listener_and_remote_address(
 ) -> Result<(), ControlError> {
-    let mut config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n",
-        "",
-        "",
-    )
-    .map_err(failure)?;
+    let mut config = Config::from_toml("sip = '127.0.0.1:0'\n[extensions.101]\npassword = 'test'")
+        .map_err(failure)?;
     let mut network = Network::bind(&mut config).await?;
     let listener = network.local_addr(0)?;
     let receiver = UdpSocket::bind("127.0.0.1:0").await.map_err(failure)?;

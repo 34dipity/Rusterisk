@@ -19,14 +19,8 @@ fn failure(error: impl std::fmt::Display) -> ControlError {
 #[tokio::test]
 async fn direction_answers_wait_for_the_current_transport_and_ignore_cached_retries(
 ) -> Result<(), ControlError> {
-    let config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test-password\n",
-        "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n",
-        "",
-        "",
-    )
-    .map_err(failure)?;
+    let config = Config::from_toml("sip = '127.0.0.1:0'\n[extensions.101]\npassword = 'test'")
+        .map_err(failure)?;
     let (controller, runner, _effects) = Controller::new(config.clone(), 1);
     let (media, hub, notices) = MediaHub::new(1);
     let mut signaling =
