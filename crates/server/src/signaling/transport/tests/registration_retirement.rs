@@ -29,12 +29,10 @@ fn require(condition: bool, message: &'static str) -> Result<(), ControlError> {
 }
 
 fn configuration() -> Result<Config, ControlError> {
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        "[stream]\ntype=transport\nprotocol=tcp\nbind=127.0.0.1:0\n[account]\ntype=auth\nusername=account\npassword=sample\n[provider]\ntype=registration\ntransport=stream\noutbound_auth=account\nserver_uri=sip:127.0.0.1:5061\\;transport=tcp\nclient_uri=sip:account@provider.example\nmax_random_initial_delay=0\n",
-        "", "",
-    ).map_err(failure)
+    crate::signaling::registrations::tests::stream_registration(
+        rusterisk_config::Protocol::Tcp,
+        "sip:127.0.0.1:5061;transport=tcp",
+    )
 }
 
 fn request(bytes: &[u8]) -> Result<Request, ControlError> {

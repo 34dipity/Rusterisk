@@ -47,7 +47,7 @@ pub(super) fn config(peers: &[&str], delay: u32) -> Result<Config, ControlError>
     Ok(config)
 }
 
-fn stream_registration(
+pub(in crate::signaling) fn stream_registration(
     protocol: rusterisk_config::Protocol,
     uri: &str,
 ) -> Result<Config, ControlError> {

@@ -33,7 +33,7 @@ mod resolution;
 mod retiring;
 mod retry;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 pub(super) struct Registrations {
     clients: Vec<Client>,
