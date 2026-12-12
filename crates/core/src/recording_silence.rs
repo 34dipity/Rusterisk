@@ -38,7 +38,7 @@ impl RecordingSilence {
                 paused,
                 effective,
             } => {
-                if self.maximum_milliseconds == 0 {
+                if self.maximum_milliseconds == 0 || (silent && milliseconds == 0) {
                     return false;
                 }
                 *raw = if silent {
