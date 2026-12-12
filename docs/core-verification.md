@@ -38,6 +38,15 @@ An existing reservation with no recorded request prevents another call.
 The [server tests](../crates/server/src/runner/turn_capacity_tests.rs) exercise actual storage and a competing incoming call.
 The [retry tests](../crates/server/src/runner/applications/origin_tests.rs) cover delivery, cancellation, and cache eviction.
 
+The [forwarding checks](../crates/core/src/proofs/forwarding.rs) keep the original ring deadline through two attempts.
+They vary the start time, timeout, group size, free slots, retiring slots, and space for invitations.
+A group can start only if all phones fit before expiry.
+The first check compares the slot calculation with addition in a wider integer type.
+The second models a late app choice while an entire group waits for release.
+It follows the admitted group through an answer and cancellation.
+On cancellation, the checks account for each phone exactly once across the answer and cleanup.
+The [turn tests](../crates/server/src/runner/turn_capacity_tests.rs) check the server's actual queue limits.
+
 Each result covers the modeled states and the stated loop bounds.
 The [phone command checks](adr/check-every-key-in-a-phone-command.md) use an unwinding bound of 33 for 32 keys and the loop exit.
 The [settings table check](../crates/core/src/proofs/settings.rs) uses an unwinding bound of 66 for 65 slots and the loop exit.
