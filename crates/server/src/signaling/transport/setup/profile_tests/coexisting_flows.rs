@@ -1,14 +1,15 @@
 use super::{failure, Fixture as TransportFixture};
 use crate::{
     encryption::{TlsClientContext, TlsContext},
+    runner::AppStream,
+    signaling::test_phone,
     signaling::{
         resolver::ResolvedTarget,
         transport::{ConnectionAdmission, ConnectionKey, ConnectionSetup, Input, SetupLifetime},
     },
-    ControlError, Controller, Credentials, IncomingCall, IncomingTarget, Subscription,
+    ControlError, Controller,
 };
-use rusterisk_api::ChannelId;
-use rusterisk_config::{Config, Protocol, TlsFiles};
+use rusterisk_config::{Protocol, TlsFiles};
 use rusterisk_sip::{Datagram, SipStreamDecoder, StaticTarget, StreamItem};
 use std::{net::SocketAddr, num::NonZeroU64, path::Path};
 use tokio::{
@@ -80,7 +81,7 @@ struct Fixture {
     transport: TransportFixture,
     controller: Controller,
     runner: JoinHandle<Result<(), ControlError>>,
-    subscription: Option<Subscription>,
+    subscription: Option<AppStream>,
     effects: tokio::sync::mpsc::Receiver<crate::Effect>,
     peer: TcpListener,
     old_server: TlsContext,
@@ -102,14 +103,7 @@ impl Fixture {
         *client = old_client;
         transport.changed = new_client;
         let peer = TcpListener::bind("127.0.0.1:0").await.map_err(failure)?;
-        let config = Config::parse(
-            "[general]\nbindaddr=127.0.0.1\n",
-            "[app]\ntype=user\npassword=test\n",
-            "",
-            "",
-            "",
-        )
-        .map_err(failure)?;
+        let config = test_phone::configuration(Protocol::Udp, None)?;
         let (controller, runner, effects) = Controller::new(config, 4);
         let runner = tokio::spawn(runner.run());
         let mut fixture = Self {
@@ -124,11 +118,7 @@ impl Fixture {
         };
         let subscribed = fixture
             .controller
-            .subscribe(
-                Credentials::new("app".into(), "test".into())?,
-                None,
-                "app".into(),
-            )
+            .app_events(test_phone::credentials()?)
             .await;
         match subscribed {
             Ok(subscription) => {
@@ -153,17 +143,7 @@ impl Fixture {
     ) -> Result<VerifiedFlow, ControlError> {
         let call = self
             .controller
-            .incoming(IncomingCall {
-                id: ChannelId::try_from(name.to_owned())?,
-                endpoint: "phone".into(),
-                caller: "100".into(),
-                context: "internal".into(),
-                extension: "100".into(),
-                target: IncomingTarget::Stasis {
-                    application: "app".into(),
-                    arguments: Vec::new(),
-                },
-            })
+            .incoming(test_phone::incoming(name)?)
             .await?;
         let lease = self.controller.call_lifetime(call).await?;
         let setup = self.transport.network.reserve_setup(0, generation)?;

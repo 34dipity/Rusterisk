@@ -124,3 +124,14 @@ pub(super) fn tls(
     config.transports[0].ca_list_file = Some(ca.to_string_lossy().into());
     Ok(config)
 }
+
+pub(super) fn incoming(name: &str) -> Result<crate::IncomingCall, ControlError> {
+    Ok(crate::IncomingCall {
+        id: rusterisk_api::ChannelId::try_from(name.to_owned())?,
+        endpoint: "101".into(),
+        caller: "displayed-caller".into(),
+        context: "101".into(),
+        extension: "100".into(),
+        target: crate::IncomingTarget::Dialplan,
+    })
+}
