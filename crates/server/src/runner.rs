@@ -536,7 +536,6 @@ impl Runner {
                     | Effect::Ring { .. }
                     | Effect::Start { .. }
                     | Effect::Release { .. }
-                    | Effect::Bridge { .. }
                     | Effect::ReleaseBridge { .. }
                     | Effect::DialBridge { .. } => None,
                 });

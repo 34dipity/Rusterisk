@@ -182,7 +182,6 @@ fn effect_call(effect: &Effect) -> Option<&CallKey> {
         | Effect::Release { key } => Some(key),
         Effect::ControlRecording { .. }
         | Effect::ControlPlayback { .. }
-        | Effect::Bridge { .. }
         | Effect::ReleaseBridge { .. }
         | Effect::DialBridge { .. } => None,
     }
@@ -1114,14 +1113,6 @@ impl Signaling {
                     self.transmit(call.listener, output.datagrams).await?;
                 }
                 self.order(Order::Release(key))?;
-            }
-            Effect::Bridge {
-                id,
-                generation,
-                channels,
-            } => {
-                tracing::debug!(bridge = %id, generation, "bridge membership changed");
-                self.order(Order::bridge(generation, channels).map_err(failure)?)?;
             }
             Effect::ReleaseBridge { generation } => self.order(Order::ReleaseBridge(generation))?,
             Effect::DialBridge {

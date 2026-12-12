@@ -96,7 +96,6 @@ pub enum TeardownStep {
     Participants,
     Recordings,
     Dial,
-    Bridge,
     Media,
 }
 
@@ -114,8 +113,7 @@ impl Iterator for Teardown {
             TeardownStep::Admissions => Some(TeardownStep::Participants),
             TeardownStep::Participants => Some(TeardownStep::Recordings),
             TeardownStep::Recordings => Some(TeardownStep::Dial),
-            TeardownStep::Dial => Some(TeardownStep::Bridge),
-            TeardownStep::Bridge => Some(TeardownStep::Media),
+            TeardownStep::Dial => Some(TeardownStep::Media),
             TeardownStep::Media => None,
         };
         Some(step)

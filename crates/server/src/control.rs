@@ -1,6 +1,6 @@
 use crate::media::{PlaybackControl, RecordingEnd};
 use rusterisk_api::{
-    Bridge, Caller, Channel, ChannelId, ChannelState, Dialplan, MediaUri, RecordingOptions,
+    Caller, Channel, ChannelId, ChannelState, Dialplan, MediaUri, RecordingOptions,
 };
 use rusterisk_core::{
     AudioGate, Call, CallEvent, CallState, ContactPresence, DtmfCommand, DtmfError, DtmfOutbox,
@@ -283,11 +283,6 @@ pub enum Effect {
     Release {
         key: CallKey,
     },
-    Bridge {
-        id: ChannelId,
-        generation: u64,
-        channels: Vec<CallKey>,
-    },
     ReleaseBridge {
         generation: u64,
     },
@@ -428,18 +423,11 @@ fn endpoint_resource(destination: &str) -> Result<&str, ControlError> {
         .map_err(|_| ControlError::Invalid("Invalid PJSIP dial resource"))
 }
 
-struct BridgeEntry {
-    token: u64,
-    snapshot: Bridge,
-    media_tasks: MediaTasks,
-}
-
 pub struct Control {
     capacity: usize,
     call_capacity_refusals: u64,
     generation: u64,
     channels: ChannelSlots,
-    bridges: BTreeMap<ChannelId, BridgeEntry>,
     playbacks: BTreeMap<MediaTaskToken, playback::PlaybackEntry>,
     settings: SettingsGenerations<CallSettings>,
     pending_configuration: Option<reload::PreparedConfiguration>,
@@ -551,7 +539,6 @@ impl Control {
             call_capacity_refusals: 0,
             generation: 0,
             channels: ChannelSlots::default(),
-            bridges: BTreeMap::new(),
             playbacks: BTreeMap::new(),
             settings: SettingsGenerations::new(settings, uuid::Uuid::new_v4().as_u128()),
             pending_configuration: None,
@@ -622,12 +609,6 @@ impl Control {
             .map(|entry| &entry.snapshot)
             .ok_or(ControlError::NotFound("Channel not found"))
     }
-    pub fn bridge(&self, id: &ChannelId) -> Result<&Bridge, ControlError> {
-        self.bridges
-            .get(id)
-            .map(|entry| &entry.snapshot)
-            .ok_or(ControlError::NotFound("Bridge not found"))
-    }
 
     pub(crate) fn hangup(
         &mut self,
@@ -691,33 +672,6 @@ impl Control {
                 TeardownStep::Dial => {
                     if let Some(mut dial) = entry.dial.take() {
                         outcome.append(self.cancel_dial(&mut dial, timestamp)?);
-                    }
-                }
-                TeardownStep::Bridge => {
-                    if let Some(token) = entry.call.bridge() {
-                        for bridge in self
-                            .bridges
-                            .values_mut()
-                            .filter(|bridge| bridge.token == token)
-                        {
-                            bridge.snapshot.channels.retain(|value| value != id);
-                            let keys = bridge
-                                .snapshot
-                                .channels
-                                .iter()
-                                .filter_map(|id| {
-                                    self.channels.get(id).map(|member| CallKey {
-                                        id: id.clone(),
-                                        generation: member.call.generation(),
-                                    })
-                                })
-                                .collect();
-                            outcome.effects.push(Effect::Bridge {
-                                id: bridge.snapshot.id.clone(),
-                                generation: bridge.token,
-                                channels: keys,
-                            });
-                        }
                     }
                 }
                 TeardownStep::Media => {

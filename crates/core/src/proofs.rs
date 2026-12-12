@@ -1396,7 +1396,6 @@ fn media_release_follows_every_teardown_step() {
         TeardownStep::Participants,
         TeardownStep::Recordings,
         TeardownStep::Dial,
-        TeardownStep::Bridge,
         TeardownStep::Media,
     ];
     for step in expected.iter().take(usize::from(prefix)) {

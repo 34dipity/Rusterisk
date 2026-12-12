@@ -21,7 +21,6 @@ fn only_a_completed_teardown_and_matching_media_acknowledgement_release_a_slot(
         TeardownStep::Participants,
         TeardownStep::Recordings,
         TeardownStep::Dial,
-        TeardownStep::Bridge,
         TeardownStep::Media,
     ] {
         assert!(!table.acknowledge(first));

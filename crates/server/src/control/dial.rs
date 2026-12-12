@@ -238,11 +238,7 @@ impl Control {
             let Some(entry) = self.channels.by_handle(key.handle()) else {
                 continue;
             };
-            let managed_bridge = entry
-                .call
-                .bridge()
-                .is_some_and(|token| self.bridges.values().any(|bridge| bridge.token == token));
-            effects += 1 + usize::from(managed_bridge) + self.transfer_terminal_effects(&key);
+            effects += 1 + self.transfer_terminal_effects(&key);
             if let Some(peer) = self.paired_peer(&key) {
                 effects += 1;
                 if self.key(&peer.id).is_ok_and(|current| current == peer)

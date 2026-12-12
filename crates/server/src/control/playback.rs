@@ -18,12 +18,7 @@ impl Control {
                 .by_handle_mut(key.handle())
                 .map(|entry| &mut entry.media_tasks)
                 .ok_or(ControlError::NotFound("Channel not found")),
-            MediaOwner::Bridge { id, generation } => self
-                .bridges
-                .get_mut(id)
-                .filter(|entry| entry.token == *generation)
-                .map(|entry| &mut entry.media_tasks)
-                .ok_or(ControlError::NotFound("Bridge not found")),
+            MediaOwner::Bridge { .. } => Err(ControlError::Unsupported),
         }
     }
 

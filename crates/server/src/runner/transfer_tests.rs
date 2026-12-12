@@ -237,8 +237,7 @@ async fn shutdown_keeps_every_transfer_final_and_release_with_a_full_effect_chan
                 assert_eq!(key, survivor);
                 rings += 1;
             }
-            Effect::Bridge { .. }
-            | Effect::Gate { .. }
+            Effect::Gate { .. }
             | Effect::ReferProgress { .. }
             | Effect::RejectRefer { .. }
             | Effect::ControlRecording { .. }
