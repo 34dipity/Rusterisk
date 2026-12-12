@@ -31,3 +31,63 @@ fn lookup_matches_domain_slot_and_generation_at_full_capacity() {
     kani::cover!(probe == SettingsLifetimes::CAPACITY);
     kani::cover!(probe == usize::MAX && owner == domain && current == revision);
 }
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn a_retained_generation_survives_publication_from_any_settings_slot() {
+    let index = usize::from(kani::any::<u8>()) % SettingsLifetimes::CAPACITY;
+    let owner: u128 = kani::any();
+    let revision = sequence();
+    let current = SettingsGeneration::proof_key(owner, revision, index);
+    let mut settings = SettingsLifetimes::lookup_state(current);
+    let Ok(reference) = settings.retain(current) else {
+        assert!(false, "the published generation must be available");
+        return;
+    };
+    let prepared = settings.prepare();
+    let Some(next) = revision.checked_add(1) else {
+        assert!(prepared == Err(SettingsError::Capacity));
+        assert!(matches!(
+            settings.retain_unpublished(),
+            Err(SettingsError::Capacity)
+        ));
+        assert!(settings.current() == current);
+        assert!(settings.release(reference) == Ok(None));
+        assert!(settings.slot(current).map(|slot| slot.index()) == Ok(index));
+        kani::cover!(index == 64);
+        return;
+    };
+    let Ok(candidate) = prepared else {
+        assert!(false, "an empty slot must accept the next generation");
+        return;
+    };
+    assert!(candidate.follows(current));
+    assert!(settings.prepare() == Err(SettingsError::Capacity));
+    assert!(matches!(
+        settings.retain_unpublished(),
+        Err(SettingsError::Capacity)
+    ));
+    assert!(settings.current() == current);
+    let Ok(publication) = settings.commit(candidate) else {
+        assert!(false, "the prepared replacement must commit");
+        return;
+    };
+    let slot = publication.slot();
+    let successor = SettingsGeneration::proof_key(owner, next, slot.index());
+    assert!(slot.index() != index);
+    assert!(publication.generation() == successor);
+    assert!(publication.retired_slot().is_none());
+    assert!(settings.current() == successor);
+    assert!(settings.slot(current).map(|slot| slot.index()) == Ok(index));
+    assert!(
+        settings
+            .release(reference)
+            .map(|retired| retired.map(|entry| entry.index()))
+            == Ok(Some(index))
+    );
+    assert!(settings.slot(current) == Err(SettingsError::UnknownGeneration));
+    assert!(settings.slot(successor) == Ok(slot));
+    kani::cover!(index == 0 && slot.index() == 1);
+    kani::cover!(index == 64 && slot.index() == 0);
+    kani::cover!(next == NonZeroU64::MAX);
+}

@@ -204,6 +204,14 @@ fn native_proofs_require_the_matching_teardown_slot() -> Result<(), ProofError> 
 }
 
 #[test]
+fn native_proofs_protect_every_retained_settings_slot_across_publication() -> Result<(), ProofError>
+{
+    requires(&[
+        "proofs::settings::a_retained_generation_survives_publication_from_any_settings_slot",
+    ])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     requires(&WAKE_HARNESSES)
 }
