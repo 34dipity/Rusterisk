@@ -62,6 +62,25 @@ fn settings_harnesses_require_their_exact_transition_bounds() -> Result<(), Proo
 }
 
 #[test]
+fn each_proof_requires_one_unambiguous_loop_bound() {
+    let source = include_str!("../../../crates/core/src/proofs.rs");
+    for extra in [
+        "#[kani::unwind(1)]",
+        "#[kani::unwind(999)]",
+        "#[kani::unwind(unknown)]",
+    ] {
+        let changed = source.replacen("#[kani::proof]", &format!("{extra}\n#[kani::proof]"), 1);
+        assert!(
+            matches!(
+                super::validate_harnesses(&changed),
+                Err(ProofError::Harnesses)
+            ),
+            "{extra}"
+        );
+    }
+}
+
+#[test]
 fn full_phone_commands_require_all_positions_and_the_loop_exit() -> Result<(), ProofError> {
     for name in COMMANDS {
         checked_bound(name, 33)?;

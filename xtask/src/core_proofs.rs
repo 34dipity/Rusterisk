@@ -878,20 +878,19 @@ fn validate_item(
             "proofs::settings::a_full_table_commits_only_into_the_slot_that_lost_its_last_reference" => Some(66),
             _ => None,
         };
-        let bounded = function.attrs.iter().any(|attribute| {
-            kani_attribute(attribute, "unwind")
-                && attribute
-                    .parse_args::<syn::LitInt>()
-                    .ok()
-                    .is_some_and(|value| {
-                        value.base10_parse::<u16>().is_ok_and(|bound| {
-                            required_bound.map_or_else(
-                                || (1..=32).contains(&bound),
-                                |expected| bound == expected,
-                            )
-                        })
-                    })
-        });
+        let mut bounds = function
+            .attrs
+            .iter()
+            .filter(|attribute| kani_attribute(attribute, "unwind"));
+        let bounded = bounds
+            .next()
+            .and_then(|attribute| attribute.parse_args::<syn::LitInt>().ok())
+            .and_then(|value| value.base10_parse::<u16>().ok())
+            .is_some_and(|bound| {
+                required_bound
+                    .map_or_else(|| (1..=32).contains(&bound), |expected| bound == expected)
+            })
+            && bounds.next().is_none();
         let mut body = HarnessBody::default();
         body.visit_block(&function.block);
         if !bounded
