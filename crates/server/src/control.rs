@@ -1,7 +1,5 @@
 use crate::media::{PlaybackControl, RecordingEnd};
-use rusterisk_api::{
-    Caller, Channel, ChannelId, ChannelState, Dialplan, MediaUri, RecordingOptions,
-};
+use rusterisk_api::{ChannelId, ChannelState, MediaUri, RecordingOptions};
 use rusterisk_core::{
     AudioGate, Call, CallEvent, CallState, ContactPresence, DtmfCommand, DtmfError, DtmfOutbox,
     DtmfToken, MediaState, MediaTaskError, MediaTaskToken, MediaTasks, PeerMediaDirection,
@@ -400,10 +398,20 @@ impl Outcome {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ChannelSnapshot {
+    id: ChannelId,
+    pub(crate) state: ChannelState,
+    pub(crate) from: String,
+    pub(crate) caller: String,
+    pub(crate) number: String,
+    pub(crate) creationtime: String,
+}
+
 struct ChannelEntry {
     call: Call,
     endpoint: String,
-    snapshot: Channel,
+    snapshot: ChannelSnapshot,
     deadline: Option<u64>,
     dtmf: Option<DtmfOutbox>,
     dial: Option<dial::DialBranches>,
@@ -463,26 +471,13 @@ impl Control {
         }
         let generation = self.call_generation(0)?;
         let call = Call::incoming(generation).apply(CallEvent::Ring).call();
-        let snapshot = Channel {
+        let snapshot = ChannelSnapshot {
             id: incoming.id.clone(),
-            name: format!("PJSIP/{}-{generation:08x}", incoming.endpoint),
             state: ChannelState::Ring,
-            accountcode: String::new(),
-            caller: Caller {
-                name: String::new(),
-                number: incoming.caller,
-            },
-            connected: Caller::default(),
-            dialplan: Dialplan {
-                context: incoming.endpoint.clone(),
-                exten: incoming.extension,
-                priority: 1,
-                app_name: String::new(),
-                app_data: String::new(),
-            },
+            from: incoming.endpoint.clone(),
+            caller: incoming.caller,
+            number: incoming.extension,
             creationtime: timestamp.into(),
-            language: "en".into(),
-            channelvars: None,
         };
         let mut outcome = Outcome::empty();
         outcome.history.push(CallHistoryEvent::Started {
@@ -603,7 +598,7 @@ impl Control {
         self.channels.acknowledge(key)
     }
 
-    pub fn channel(&self, id: &ChannelId) -> Result<&Channel, ControlError> {
+    pub(crate) fn channel(&self, id: &ChannelId) -> Result<&ChannelSnapshot, ControlError> {
         self.channels
             .get(id)
             .map(|entry| &entry.snapshot)

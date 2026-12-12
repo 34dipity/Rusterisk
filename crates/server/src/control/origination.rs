@@ -1,5 +1,5 @@
-use super::{CallKey, ChannelEntry, Control, ControlError, Effect, Outcome};
-use rusterisk_api::{calls::CallRequest, Caller, Channel, ChannelId, ChannelState, Dialplan};
+use super::{CallKey, ChannelEntry, ChannelSnapshot, Control, ControlError, Effect, Outcome};
+use rusterisk_api::{calls::CallRequest, ChannelId, ChannelState};
 use rusterisk_core::{Call, MediaTasks};
 
 impl Control {
@@ -24,26 +24,13 @@ impl Control {
         let endpoint = format!("PJSIP/{}", request.from);
         let profile = self.settings.current();
         let capsule = self.native_capsule(&key, profile, &endpoint)?;
-        let snapshot = Channel {
+        let snapshot = ChannelSnapshot {
             id: id.clone(),
-            name: format!("{endpoint}-{generation:08x}"),
             state: ChannelState::Down,
-            accountcode: String::new(),
-            caller: Caller {
-                name: String::new(),
-                number: request.from.clone(),
-            },
-            connected: Caller::default(),
-            dialplan: Dialplan {
-                context: request.from.clone(),
-                exten: request.number.clone(),
-                priority: 1,
-                app_name: String::new(),
-                app_data: String::new(),
-            },
+            from: request.from.clone(),
+            caller: request.from.clone(),
+            number: request.number.clone(),
             creationtime: timestamp.into(),
-            language: "en".into(),
-            channelvars: None,
         };
         self.channels.insert(
             id,

@@ -52,9 +52,7 @@ impl Control {
         let channels = self
             .channels
             .iter()
-            .filter(|(_, entry)| {
-                entry.snapshot.dialplan.context == from && entry.snapshot.dialplan.exten == number
-            })
+            .filter(|(_, entry)| entry.snapshot.from == from && entry.snapshot.number == number)
             .map(|(id, _)| id.clone())
             .collect();
         let settings = self.settings.get(self.settings.current())?;

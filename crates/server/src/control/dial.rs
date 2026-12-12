@@ -1,5 +1,5 @@
-use super::{CallKey, ChannelEntry, Control, ControlError, Effect, Outcome};
-use rusterisk_api::{Channel, ChannelId, ChannelState};
+use super::{CallKey, ChannelEntry, ChannelSnapshot, Control, ControlError, Effect, Outcome};
+use rusterisk_api::{ChannelId, ChannelState};
 use rusterisk_config::{Destination, PhoneRoutes};
 use rusterisk_core::{
     Call, CallState, DialFailure, DialFork, DialForkError, DialForkOutcome, DialForkState,
@@ -78,7 +78,7 @@ impl Control {
         let dial = entry.dial.as_ref()?;
         let number = match &dial.destination {
             Destination::Local(number) => number,
-            Destination::Trunk { .. } => &entry.snapshot.dialplan.exten,
+            Destination::Trunk { .. } => &entry.snapshot.number,
         };
         let state = match dial.fork.state() {
             DialForkState::Dialing { .. } => State::Ringing,
@@ -461,13 +461,11 @@ impl Control {
             return Ok(outcome);
         }
         let parent_call = entry.call;
-        let parent_caller = entry.snapshot.caller.clone();
         let peer_entry = self
             .channels
             .by_handle(peer.handle())
             .ok_or(ControlError::Conflict("Dial peer disappeared"))?;
         let peer_call = peer_entry.call;
-        let peer_caller = peer_entry.snapshot.caller.clone();
         let token = self.generation()?;
         let parent_call = parent_call.join(token)?;
         let peer_call = peer_call.join(token)?;
@@ -476,7 +474,6 @@ impl Control {
             .by_handle_mut(parent.handle())
             .ok_or(ControlError::NotFound("Channel not found"))?;
         parent_entry.call = parent_call;
-        parent_entry.snapshot.connected = peer_caller;
         parent_entry
             .dial
             .as_mut()
@@ -487,7 +484,6 @@ impl Control {
             .by_handle_mut(peer.handle())
             .ok_or(ControlError::NotFound("Channel not found"))?;
         peer_entry.call = peer_call;
-        peer_entry.snapshot.connected = parent_caller;
         outcome.effects.push(Effect::DialBridge {
             parent: parent.clone(),
             generation: token,
@@ -683,23 +679,13 @@ impl Control {
         for ((key, endpoint, resource, capsule), settings) in retained {
             let id = key.id.clone();
             let generation = key.generation;
-            let child = Channel {
+            let child = ChannelSnapshot {
                 id: id.clone(),
-                name: format!("{endpoint}-{generation:08x}"),
                 state: ChannelState::Down,
-                accountcode: snapshot.accountcode.clone(),
+                from: snapshot.from.clone(),
                 caller: snapshot.caller.clone(),
-                connected: snapshot.connected.clone(),
-                dialplan: rusterisk_api::Dialplan {
-                    context: snapshot.dialplan.context.clone(),
-                    exten: snapshot.dialplan.exten.clone(),
-                    priority: 1,
-                    app_name: String::new(),
-                    app_data: String::new(),
-                },
+                number: snapshot.number.clone(),
                 creationtime: timestamp.into(),
-                language: snapshot.language.clone(),
-                channelvars: None,
             };
             self.channels.insert(
                 id,
@@ -721,7 +707,7 @@ impl Control {
                 key: key.clone(),
                 settings: settings_generation,
                 endpoint: endpoint.clone(),
-                caller: snapshot.caller.number.clone(),
+                caller: snapshot.caller.clone(),
             });
             outcome.history.push(super::CallHistoryEvent::Started {
                 key: key.clone(),

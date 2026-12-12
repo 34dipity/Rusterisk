@@ -486,8 +486,8 @@ impl Runner {
         let snapshot = CallSnapshot {
             id: id.clone(),
             from: source,
-            caller: channel.caller.number.clone(),
-            number: channel.dialplan.exten.clone(),
+            caller: channel.caller.clone(),
+            number: channel.number.clone(),
             state: CallState::AwaitingDestination,
             destination: None,
         };
