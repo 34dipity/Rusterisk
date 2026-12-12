@@ -501,7 +501,12 @@ impl Config {
             }
             crate::registration_uri::ContactTarget::parse(trunk.contact.get_ref())
                 .and_then(|target| target.for_transport(Protocol::Udp))
-                .map_err(|_| source.error(trunk.contact.span().start, "invalid trunk contact"))?;
+                .map_err(|issue| {
+                    source.error(
+                        trunk.contact.span().start,
+                        &format!("invalid trunk contact: {issue}"),
+                    )
+                })?;
             config.add_endpoint(
                 &source,
                 name.clone(),
