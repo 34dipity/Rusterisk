@@ -177,3 +177,46 @@ fn recording_stop_keys_accept_only_the_configured_events() {
     kani::cover!(event == 11 && !RecordingStopKey::Star.accepts(digit));
     kani::cover!(event == 15 && RecordingStopKey::Any.accepts(digit));
 }
+
+fn finish_from_sender(
+    owner: u64,
+    sender: Option<u64>,
+    later: bool,
+) -> Result<(), crate::DtmfError> {
+    use crate::{CallHandle, DtmfOutbox, DtmfTiming};
+    let timing = DtmfTiming::new(0, 100, 100, 0)?;
+    let digits = [DtmfDigit::Zero];
+    let mut receiver = DtmfOutbox::for_call(CallHandle::new(owner), 1)?;
+    let mut source = match sender {
+        Some(call) => DtmfOutbox::for_call(CallHandle::new(call), 1)?,
+        None => DtmfOutbox::new(1)?,
+    };
+    if later {
+        let first = source.admit(&digits, timing)?.token;
+        assert!(source.finish(first));
+    }
+    let pending = receiver.admit(&digits, timing)?.token;
+    let notice = source.admit(&digits, timing)?.token;
+    let matches = sender == Some(owner) && !later;
+    assert!((pending == notice) == matches);
+    assert!(receiver.finish(notice) == matches);
+    assert!(receiver.finish(pending) != matches);
+    assert!(!receiver.finish(notice));
+    assert!(!receiver.finish(pending));
+    Ok(())
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn tone_completions_require_both_the_call_generation_and_sequence() {
+    let owner: u64 = kani::any();
+    let sender: Option<u64> = kani::any();
+    let later: bool = kani::any();
+    let completed = finish_from_sender(owner, sender, later);
+    assert!(completed.is_ok());
+    kani::cover!(sender == Some(owner) && !later);
+    kani::cover!(sender == Some(owner) && later);
+    kani::cover!(sender == Some(1) && owner == 65 && !later);
+    kani::cover!(sender.is_none() && owner == 0 && !later);
+    kani::cover!(sender == Some(u64::MAX) && owner == 0 && !later);
+}

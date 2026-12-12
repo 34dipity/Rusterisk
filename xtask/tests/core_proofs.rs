@@ -233,6 +233,11 @@ fn native_proofs_cover_the_start_and_end_of_media_ownership() -> Result<(), Proo
 }
 
 #[test]
+fn native_proofs_reject_completions_from_the_wrong_call_or_sequence() -> Result<(), ProofError> {
+    requires(&["proofs::digits::tone_completions_require_both_the_call_generation_and_sequence"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     requires(&WAKE_HARNESSES)
 }
