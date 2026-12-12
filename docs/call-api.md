@@ -1,0 +1,124 @@
+# Route one number through an app
+
+Use the call API when an app needs to choose who answers a particular number or place calls.
+The phone server handles ordinary numbers without consulting the app.
+The [Rust client](rust-client.md) uses the same API.
+
+## Delegate an incoming number
+
+Append the following settings to a private copy of the [office example](../examples/office/rusterisk.toml).
+Replace the passwords before starting the server.
+
+```toml
+[applications.desk]
+password = "<desk-password>"
+destinations = ["102"]
+originate_from = ["101"]
+
+[[routes]]
+from = ["gateway"]
+number = "5550102"
+application = "desk"
+destination = "101"
+```
+
+Calls to `5550102` from the gateway give `desk` a chance to select phone 102.
+If the app has no open event stream, the server rings 101 immediately.
+If the app connects but never chooses a destination, the server rings 101 after five seconds.
+A disconnect during the wait also sends the call to 101.
+Set `timeout` in the route to change the wait to between 1 and 300 seconds.
+The original numbers `5550100` and `5550101` still call group 600 immediately.
+Omit `originate_from` to give the app no permission to place calls.
+
+## Read events
+
+The server publishes the [OpenAPI description](https://spec.openapis.org/oas/v3.2.0.html#media-type-object) at `GET /openapi.json`.
+Use the default web address `http://127.0.0.1:8088` on the same computer or configure HTTPS.
+Send one `Authorization` header with HTTP Basic credentials for the app.
+Use a server process for the app.
+The call routes reject requests with an `Origin` header or a query string.
+Keep passwords out of URLs, logs, and browser scripts.
+
+Open `GET /events` and keep reading the response.
+The server sends one UTF-8 JSON object per line using [newline-delimited JSON](https://github.com/ndjson/ndjson-spec) and `Content-Type: application/x-ndjson`.
+A new stream replaces the previous stream for the app.
+Each stream starts with the app's current calls.
+
+```json
+{"event":"snapshot","calls":[]}
+```
+
+Call `5550102` through the gateway while the stream is open.
+An incoming event can look like the following example.
+
+```json
+{"event":"incoming","call":{"id":"b942ced3-ce04-4305-ad1f-8ca81bb9da39","from":"gateway","caller":"5551234","number":"5550102","state":"awaiting_destination"}}
+```
+
+Use `from` for the authenticated source.
+Treat `caller` as display information.
+The call ID stays with the call across transfers even when the phone dialogs change.
+Use the ID from the event in place of `{id}` in each path.
+
+## Answer a routing request
+
+Send `PUT /calls/{id}/destination` with `Content-Type: application/json` and a permitted local number.
+
+```json
+{"destination":"102"}
+```
+
+Repeat the same choice after a lost response while the call is active.
+The server rings the destination once.
+A different choice or a choice after fallback returns `409 Conflict`.
+An unauthorized destination returns `403 Forbidden`.
+Hanging up while waiting cancels the request.
+
+The stream sends `updated` events with a `call` object.
+Use `GET /calls/{id}` to read a live call.
+After the stream closes, reconnect and replace your live list with the first snapshot.
+The server closes a stream when the reader falls behind.
+The snapshot reports current calls and excludes past events.
+
+## Place and end a call
+
+Choose a unique ID for each new call and save it before sending `PUT /calls/{id}`.
+Use the same ID and JSON body for every retry.
+
+```json
+{"from":"101","number":"102"}
+```
+
+The server rings 101 first.
+After 101 answers, the server calls 102 using the phone's routes.
+The app needs permission for both numbers and the source must have a route to the dialed number.
+The route must work without another app.
+
+A successful response reports the call state.
+The `calling` state means the server has started calling the source phone.
+Distinguish `ringing`, `answered` and `connected`.
+Test audio by checking the sound received on both phones.
+Send `DELETE /calls/{id}` to end the call.
+A repeat deletion returns `204 No Content`.
+Closing the event stream leaves connected calls running.
+
+Reusing an ID with a different request returns `409 Conflict`.
+A matching retry can return `ended` for a recently completed call.
+The server reserves the ID in its data directory before calling a phone.
+After a restart or after the server drops the cached result, a repeated request returns `409 Conflict` and causes no new call.
+
+## Use audio and keypad tones
+
+Set `media = true` in the app table before the call to grant access to audio and keypad events.
+Keep the permission off for routing alone.
+On an answered call, send one JSON object to `POST /calls/{id}/media` for each action.
+A `202 Accepted` response confirms acceptance.
+Repeating a media request can repeat the action.
+
+Send digits to the destination phone with `{"operation":"send_digits","side":"destination","digits":"11"}`.
+For incoming tones, read `digit` events with `id`, `side`, `digit` and `duration_ms`.
+To play `sounds/welcome.wav` from the data directory to the source phone, send `{"operation":"play","side":"source","sound":"welcome"}`.
+
+Send `{"operation":"record","name":"desk-test"}` to record both sides and `{"operation":"stop_recording","name":"desk-test"}` to finish.
+While the call is active, wait for `recording_finished` with the matching ID and name and check `stored` before starting another recording.
+Use the [management client](../crates/cli/README.md) to archive a recording.
