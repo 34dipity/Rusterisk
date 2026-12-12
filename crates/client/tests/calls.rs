@@ -47,7 +47,7 @@ where
             .await
     });
     let result =
-        tokio::time::timeout(Duration::from_secs(8), test(client, controller.clone())).await;
+        tokio::time::timeout(Duration::from_secs(30), test(client, controller.clone())).await;
     controller.shutdown();
     stop.send(())
         .map_err(|()| io::Error::other("HTTP server stopped early"))?;
@@ -90,6 +90,9 @@ async fn the_client_reads_a_snapshot_and_the_next_incoming_call() -> io::Result<
     with_server(|client, controller| async move {
         let mut events = client.events().await.map_err(io::Error::other)?;
         assert!(matches!(events.next().await.map_err(io::Error::other)?, Some(CallEvent::Snapshot { calls }) if calls.is_empty()));
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(12)).await;
+        tokio::time::resume();
         controller.incoming(rusterisk_server::IncomingCall {
             id: "dialog".to_owned().try_into().map_err(io::Error::other)?,
             endpoint: "101".into(),

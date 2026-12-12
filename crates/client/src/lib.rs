@@ -156,7 +156,6 @@ impl Client {
         headers.insert(AUTHORIZATION, authorization.clone());
         let http = reqwest::Client::builder()
             .default_headers(headers)
-            .timeout(Duration::from_secs(10))
             .connect_timeout(Duration::from_secs(5))
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
@@ -214,7 +213,10 @@ impl Client {
         }
         let method = reqwest::Method::from_bytes(operation.method.upper().as_bytes())
             .map_err(|_| Error::Invalid("invalid operation method"))?;
-        Ok(self.http.request(method, url))
+        Ok(self
+            .http
+            .request(method, url)
+            .timeout(Duration::from_secs(10)))
     }
 
     async fn request<T: DeserializeOwned>(

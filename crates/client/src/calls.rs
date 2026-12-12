@@ -1,5 +1,6 @@
 use super::{Client, Error};
 use rusterisk_api::calls::{CallEvent, CallId, CallOperation, CallRequest, CallSnapshot};
+use std::time::Duration;
 
 pub struct CallEvents {
     response: reqwest::Response,
@@ -27,6 +28,12 @@ impl CallEvents {
 
 impl Client {
     pub async fn events(&self) -> Result<CallEvents, Error> {
+        tokio::time::timeout(Duration::from_secs(10), self.open_events())
+            .await
+            .map_err(|_| Error::Timeout)?
+    }
+
+    async fn open_events(&self) -> Result<CallEvents, Error> {
         let mut url = self.base.clone();
         url.set_path(CallOperation::Events.path());
         let response = self.http.get(url).send().await?;
@@ -49,7 +56,10 @@ impl Client {
         url.set_path(&operation.path().replace("{id}", id.as_str()));
         let method = reqwest::Method::from_bytes(operation.method().upper().as_bytes())
             .map_err(|_| Error::Invalid("invalid call method"))?;
-        Ok(self.http.request(method, url))
+        Ok(self
+            .http
+            .request(method, url)
+            .timeout(Duration::from_secs(10)))
     }
 
     pub async fn originate(
