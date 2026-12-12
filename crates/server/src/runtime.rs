@@ -143,6 +143,7 @@ impl Server {
         let (storage_port, storage) = StorageWorker::start(data_directory)
             .await
             .map_err(failure)?;
+        config.bind_phone_realm(storage_port.phone_realm_id());
         let (controller, control, _effects) = Controller::new(config.clone(), capacity);
         let (media_port, mut media, notices) = MediaHub::new(capacity);
         media.activity = controller.activity.media.clone();

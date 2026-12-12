@@ -347,6 +347,61 @@ async fn a_read_only_account_cannot_publish_new_phone_settings() -> Result<(), C
     fixture.finish(result).await
 }
 
+async fn registration_realm(target: SocketAddr) -> Result<String, ControlError> {
+    use rsipstack::sip::{headers::typed::WwwAuthenticate, HeadersExt};
+    let socket = tokio::net::UdpSocket::bind("127.0.0.1:0")
+        .await
+        .map_err(failure)?;
+    let local = socket.local_addr().map_err(failure)?;
+    let id = uuid::Uuid::new_v4();
+    let query = format!("REGISTER sip:{target} SIP/2.0\r\nVia: SIP/2.0/UDP {local};branch=z9hG4bK-{id};rport\r\nFrom: <sip:100@localhost>;tag=desk\r\nTo: <sip:100@localhost>\r\nCall-ID: {id}\r\nCSeq: 1 REGISTER\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n");
+    socket
+        .send_to(query.as_bytes(), target)
+        .await
+        .map_err(failure)?;
+    let reply = response(&socket).await?;
+    verify(
+        reply.status_code.code() == 401,
+        "Expected a registration challenge",
+    )?;
+    let header = reply
+        .www_authenticate_header()
+        .ok_or(ControlError::Invalid("Missing challenge"))?;
+    Ok(WwwAuthenticate::parse(header.value())
+        .map_err(failure)?
+        .realm)
+}
+
+async fn startup_realm(directory: &Path) -> Result<String, ControlError> {
+    let server =
+        Server::bind_from_directory(directory.to_owned(), 4, directory.join("data")).await?;
+    let target = server.sip_listeners()?[0].1;
+    let controller = server.controller();
+    let task = tokio::spawn(server.run());
+    let result = registration_realm(target).await;
+    controller.shutdown();
+    combine(result, joined(task).await)
+}
+
+#[tokio::test]
+async fn the_registration_realm_follows_the_database_across_restarts() -> Result<(), ControlError> {
+    let left = tempfile::tempdir().map_err(failure)?;
+    let right = tempfile::tempdir().map_err(failure)?;
+    for directory in [&left, &right] {
+        phones::settings(directory.path(), 2)?;
+    }
+    let realm = startup_realm(left.path()).await?;
+    assert_ne!(realm, startup_realm(right.path()).await?);
+    assert_eq!(realm, startup_realm(left.path()).await?);
+    let id = realm
+        .strip_prefix("rusterisk.")
+        .and_then(|name| name.strip_suffix(".invalid"))
+        .ok_or(ControlError::Invalid("Unexpected phone realm"))?;
+    assert_eq!(id.len(), 32);
+    assert!(id.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    Ok(())
+}
+
 #[tokio::test]
 async fn embedded_servers_report_an_unavailable_directory_reload_source() -> Result<(), ControlError>
 {
