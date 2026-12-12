@@ -148,15 +148,19 @@ async fn desk(server: SocketAddr, number: &str) -> Result<UdpSocket, ControlErro
     Ok(signal)
 }
 
+pub(crate) fn request(pair: u8) -> CallRequest {
+    CallRequest {
+        from: (100 + 2 * pair).to_string(),
+        number: (101 + 2 * pair).to_string(),
+    }
+}
+
 pub(crate) async fn dial(
     client: &Client,
     server: SocketAddr,
     pair: u8,
 ) -> Result<Pair, ControlError> {
-    let request = CallRequest {
-        from: (100 + 2 * pair).to_string(),
-        number: (101 + 2 * pair).to_string(),
-    };
+    let request = request(pair);
     let (left, right) =
         tokio::try_join!(desk(server, &request.from), desk(server, &request.number))?;
     let id = CallId::try_from(format!("pair-{pair}"))?;

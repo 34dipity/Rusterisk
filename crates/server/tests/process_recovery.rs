@@ -479,6 +479,27 @@ async fn verify_install(
 }
 
 #[tokio::test]
+async fn every_load_profile_uses_disjoint_phone_numbers_within_capacity() -> Result<(), ControlError>
+{
+    for count in [0u8, 2, 16, 64] {
+        let root = tempfile::tempdir().map_err(failure)?;
+        phones::settings(root.path(), count)?;
+        let config = rusterisk_config::Config::load(root.path()).map_err(failure)?;
+        let routes = config.phone_routes().ok_or(ControlError::Capacity)?;
+        let app = routes.app("recovery").ok_or(ControlError::Capacity)?;
+        assert_eq!(app.originate_from.len(), usize::from(count.max(2) / 2));
+        for index in 0..count / 2 {
+            let dial = phones::request(index);
+            assert!(app.originate_from.contains(&dial.from));
+            assert!(app.destinations.contains(&dial.number));
+            assert!(routes.lookup(&dial.from, &dial.number).is_some());
+            assert_ne!(dial.from, dial.number);
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_failed_or_panicking_scenario_reaps_its_server() -> Result<(), ControlError> {
     for unexpected_status in [false, true] {
         let root = tempfile::tempdir().map_err(failure)?;
