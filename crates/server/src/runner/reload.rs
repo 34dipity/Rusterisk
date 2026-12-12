@@ -671,6 +671,7 @@ impl Runner {
             Ok(config) => config,
             Err(error) => return self.abort_reload(error),
         };
+        self.apps.reload(&self.config, &config);
         self.config = config;
         self.reload.pending()?.reserved = false;
         let generation = self.control.configuration_generation();

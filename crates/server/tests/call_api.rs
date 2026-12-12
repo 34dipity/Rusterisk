@@ -88,6 +88,53 @@ async fn app_events_require_header_credentials_and_start_with_a_line_of_current_
 }
 
 #[tokio::test]
+async fn replacing_an_app_password_closes_its_stream_before_another_call() -> io::Result<()> {
+    use futures_util::FutureExt;
+    let config = |password| -> io::Result<Config> {
+        let mut config = Config::from_toml(&SETTINGS.replace("desk-pass", password))
+            .map_err(io::Error::other)?;
+        config.http.bind.set_port(0);
+        config.transports[0].bind.set_port(0);
+        Ok(config)
+    };
+    let data = tempfile::tempdir()?;
+    let server =
+        rusterisk_server::runtime::Server::bind(config("desk-pass")?, 8, data.path().to_owned())
+            .await
+            .map_err(io::Error::other)?;
+    let controller = server.controller();
+    let app = router(controller.clone());
+    let running = tokio::spawn(server.run());
+    let mut stream = get(&app, "/events", Some("desk:desk-pass"))
+        .await?
+        .into_body()
+        .into_data_stream();
+    let first = next_event(&mut stream).await?;
+    assert!(matches!(
+        first,
+        rusterisk_api::calls::CallEvent::Snapshot { .. }
+    ));
+    controller
+        .reload(config("changed")?)
+        .await
+        .map_err(io::Error::other)?;
+    let closed = matches!(stream.next().now_or_never(), Some(None));
+    let stale = get(&app, "/events", Some("desk:desk-pass")).await?.status();
+    let current = get(&app, "/events", Some("desk:changed")).await?.status();
+    controller.shutdown();
+    Wait::Shutdown
+        .bounded(running)
+        .await
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)?;
+    assert_eq!(stale, StatusCode::UNAUTHORIZED);
+    assert_eq!(current, StatusCode::OK);
+    assert!(closed);
+    Ok(())
+}
+
+#[tokio::test]
 async fn openapi_exposes_the_call_contract_without_access_to_call_data() -> io::Result<()> {
     let config = Config::from_toml(SETTINGS).map_err(io::Error::other)?;
     let (controller, runner, _effects) = Controller::new(config, 8);

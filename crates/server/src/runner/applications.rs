@@ -53,6 +53,20 @@ impl Applications {
                 .count()
     }
 
+    pub(super) fn reload(
+        &mut self,
+        current: &rusterisk_config::Config,
+        replacement: &rusterisk_config::Config,
+    ) {
+        self.streams.retain(|name, _| {
+            let prior = current.phone_routes().and_then(|routes| routes.app(name));
+            let next = replacement
+                .phone_routes()
+                .and_then(|routes| routes.app(name));
+            next.is_some() && prior == next
+        });
+    }
+
     pub(super) fn wake(&self) -> Wake {
         self.active
             .values()
