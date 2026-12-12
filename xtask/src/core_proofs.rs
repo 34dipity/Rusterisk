@@ -200,6 +200,7 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         4,
     ),
     ("proofs::calls::connected_media_requires_two_live_phones_on_the_requested_bridge", 10),
+    ("proofs::calls::app_handoffs_preserve_the_first_channel_and_media_setting", 14),
     ("proofs::calls::hold_and_resume_retain_media_permissions", 4),
     (
         "proofs::calls::audio_control_changes_only_the_requested_directions",
