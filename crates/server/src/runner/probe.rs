@@ -75,13 +75,16 @@ impl Runner {
     }
 
     pub(super) fn probe_signal(&self, signal: &Signal) {
-        let (key, progress) = match signal {
-            Signal::Milestone {
-                key,
-                milestone: Milestone::Answered,
-            } => (key, ProbeState::Answered),
-            Signal::Terminated { key, cause } => (key, ProbeState::Ended(*cause)),
-            _ => return,
+        let (key, progress) = if let Signal::Milestone {
+            key,
+            milestone: Milestone::Answered,
+        } = signal
+        {
+            (key, ProbeState::Answered)
+        } else if let Signal::Terminated { key, cause } = signal {
+            (key, ProbeState::Ended(*cause))
+        } else {
+            return;
         };
         if let Some(sender) = self.records.get(calls::PROBE, key) {
             sender.send_if_modified(|state| std::mem::replace(state, progress) != progress);
