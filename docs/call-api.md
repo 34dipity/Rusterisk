@@ -102,6 +102,9 @@ Use the same ID and JSON body for every retry.
 
 The server rings 101 first.
 After 101 answers, the server calls 102 using the phone's routes.
+If earlier calls are releasing slots, the server [keeps the source call](adr/keep-the-origin-call-while-its-destination-waits.md) while the destination waits.
+For a trunk, the source phone's timeout limits the wait after pickup.
+The API continues to show the number from the request.
 The app needs permission for both numbers and the source must have a route to the dialed number.
 The route must work without another app.
 
