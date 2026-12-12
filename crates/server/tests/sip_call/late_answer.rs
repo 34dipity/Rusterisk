@@ -96,7 +96,10 @@ fn completed(event: Option<CallEvent>, id: &CallId) -> Result<bool, ControlError
     match call.state {
         CallState::Calling | CallState::Ringing => Ok(false),
         CallState::Ended => Ok(true),
-        _ => Err(ControlError::Invalid("An unanswered call connected")),
+        CallState::AwaitingDestination
+        | CallState::Answered
+        | CallState::Connected
+        | CallState::Interrupted => Err(ControlError::Invalid("An unanswered call connected")),
     }
 }
 
