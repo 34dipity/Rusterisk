@@ -92,6 +92,11 @@ fn native_proofs_keep_claims_and_bridges_with_their_live_call() -> Result<(), Pr
 }
 
 #[test]
+fn native_proofs_keep_pause_and_mute_independent() -> Result<(), ProofError> {
+    requires(&["proofs::recording::pausing_and_muting_preserve_each_other"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for harness in WAKE_HARNESSES {
