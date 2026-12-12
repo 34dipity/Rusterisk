@@ -27,3 +27,11 @@ impl<K> CallBinding<K> {
         self.media_at_start && phone && current_app
     }
 }
+
+impl<K: Clone + Eq> CallBinding<K> {
+    pub fn handoff(&mut self, previous: &K, current: &K) {
+        if self.current == *previous {
+            self.current.clone_from(current);
+        }
+    }
+}
