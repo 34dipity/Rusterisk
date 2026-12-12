@@ -12,6 +12,96 @@ const FILE: &str = "rusterisk.toml";
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PhoneRoutes {
     extensions: BTreeSet<String>,
+    rings: BTreeMap<String, RingGroup>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RingGroup {
+    pub members: Vec<String>,
+    pub timeout: u16,
+    pub busy: Option<String>,
+    pub no_answer: Option<String>,
+}
+
+impl PhoneRoutes {
+    pub fn ring(&self, number: &str) -> Option<&RingGroup> {
+        self.rings.get(number)
+    }
+
+    fn compile(settings: &Settings, source: &Source<'_>) -> Result<Self, ConfigError> {
+        let extensions: BTreeSet<_> = settings.extensions.keys().cloned().collect();
+        if settings.groups.len() > 64 {
+            return Err(source.error(0, "too many ring groups"));
+        }
+        let mut rings = BTreeMap::new();
+        for (name, phone) in &settings.extensions {
+            let phone = phone.get_ref();
+            let ring = settings.ring(
+                source,
+                name,
+                Vec::from([name.clone()]),
+                &phone.timeout,
+                &phone.busy,
+                &phone.no_answer,
+            )?;
+            rings.insert(name.clone(), ring);
+        }
+        for (name, group) in &settings.groups {
+            if !number(name) || extensions.contains(name) {
+                return Err(source.error(group.span().start, "expected a distinct group number"));
+            }
+            let group = group.get_ref();
+            let members = group.members.get_ref();
+            let mut seen = BTreeSet::new();
+            if !(1..=16).contains(&members.len())
+                || members
+                    .iter()
+                    .any(|member| !extensions.contains(member) || !seen.insert(member))
+            {
+                return Err(source.error(
+                    group.members.span().start,
+                    "a group needs 1 to 16 distinct extensions",
+                ));
+            }
+            let ring = settings.ring(
+                source,
+                name,
+                members.clone(),
+                &group.timeout,
+                &group.busy,
+                &group.no_answer,
+            )?;
+            rings.insert(name.clone(), ring);
+        }
+
+        let mut pending = rings.keys().collect::<BTreeSet<_>>();
+        while !pending.is_empty() {
+            let Some(done) = pending.iter().copied().find(|key| {
+                let ring = &rings[*key];
+                ring.busy
+                    .iter()
+                    .chain(&ring.no_answer)
+                    .all(|dest| !pending.contains(dest))
+            }) else {
+                let offset = settings
+                    .extensions
+                    .iter()
+                    .find(|(key, _)| pending.contains(key))
+                    .map(|(_, v)| v.span().start)
+                    .or_else(|| {
+                        settings
+                            .groups
+                            .iter()
+                            .find(|(key, _)| pending.contains(key))
+                            .map(|(_, v)| v.span().start)
+                    })
+                    .unwrap_or(0);
+                return Err(source.error(offset, "forwarding loop"));
+            };
+            pending.remove(done);
+        }
+        Ok(Self { extensions, rings })
+    }
 }
 
 #[derive(Deserialize)]
@@ -19,17 +109,69 @@ pub struct PhoneRoutes {
 struct Settings {
     sip: Option<SocketAddr>,
     extensions: BTreeMap<String, Spanned<Phone>>,
+    #[serde(default)]
+    groups: BTreeMap<String, Spanned<Group>>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Phone {
     password: Spanned<String>,
+    timeout: Option<Spanned<u16>>,
+    busy: Option<Spanned<String>>,
+    no_answer: Option<Spanned<String>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Group {
+    members: Spanned<Vec<String>>,
+    timeout: Option<Spanned<u16>>,
+    busy: Option<Spanned<String>>,
+    no_answer: Option<Spanned<String>>,
+}
+
+impl Settings {
+    fn ring(
+        &self,
+        source: &Source<'_>,
+        name: &str,
+        members: Vec<String>,
+        timeout: &Option<Spanned<u16>>,
+        busy: &Option<Spanned<String>>,
+        no_answer: &Option<Spanned<String>>,
+    ) -> Result<RingGroup, ConfigError> {
+        let check = |target: &Spanned<String>| {
+            let number = target.get_ref();
+            if number == name
+                || !(self.extensions.contains_key(number) || self.groups.contains_key(number))
+            {
+                return Err(source.error(target.span().start, "expected a different local number"));
+            }
+            Ok(number.clone())
+        };
+        Ok(RingGroup {
+            members,
+            timeout: source.timeout(timeout.as_ref(), 15)?,
+            busy: busy.as_ref().map(check).transpose()?,
+            no_answer: no_answer.as_ref().map(check).transpose()?,
+        })
+    }
 }
 
 struct Source<'a>(&'a str);
 
 impl Source<'_> {
+    fn timeout(&self, value: Option<&Spanned<u16>>, default: u16) -> Result<u16, ConfigError> {
+        match value {
+            Some(seconds) if (1..=300).contains(seconds.get_ref()) => Ok(*seconds.get_ref()),
+            Some(seconds) => {
+                Err(self.error(seconds.span().start, "timeout must be 1 to 300 seconds"))
+            }
+            None => Ok(default),
+        }
+    }
+
     fn error(&self, offset: usize, reason: &str) -> ConfigError {
         let line = self
             .0
@@ -104,9 +246,7 @@ impl Config {
                 turn_password: None,
             },
             dialplan: Dialplan { steps: Vec::new() },
-            numbers: Some(PhoneRoutes {
-                extensions: settings.extensions.keys().cloned().collect(),
-            }),
+            numbers: Some(PhoneRoutes::compile(&settings, &source)?),
         };
         for (name, phone) in settings.extensions {
             if !number(&name) {

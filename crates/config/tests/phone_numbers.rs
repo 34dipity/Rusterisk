@@ -31,3 +31,49 @@ fn two_numbers_need_only_passwords_and_no_control_service() -> io::Result<()> {
     assert_eq!(config.reload(&moved), Reload::RestartRequired);
     Ok(())
 }
+
+#[test]
+fn invalid_settings_identify_the_source_without_repeating_secrets() -> io::Result<()> {
+    for (text, line) in [
+        ("[extensions.101]\npassword = \"sample-a\"\nextra = true", 3),
+        ("[extensions.101]\npassword = \"\"", 2),
+        (
+            "[extensions.101]\npassword = \"sample-a\"\nbusy = \"999\"",
+            3,
+        ),
+        (
+            "[extensions.101]\npassword = \"sample-a\"\nno_answer = \"101\"",
+            3,
+        ),
+        ("[extensions.101]\npassword = \"sample-a", 2),
+    ] {
+        let Err(error) = read(text)? else {
+            return Err(io::Error::other("invalid phone settings accepted"));
+        };
+        assert_eq!(error.file, "rusterisk.toml");
+        assert_eq!(error.line, line, "{error}");
+        assert!(!error.reason.is_empty());
+        assert!(!error.to_string().contains("sample-a"));
+    }
+    Ok(())
+}
+
+#[test]
+fn extensions_and_groups_can_forward_to_other_local_numbers() -> io::Result<()> {
+    let desk = format!("{PHONES}busy = \"101\"\nno_answer = \"101\"\ntimeout = 20\n");
+    let group = "[groups.600]\nmembers = [\"101\", \"102\"]\nbusy = \"101\"\nno_answer = \"102\"";
+    read(&format!("{desk}{group}"))?.map_err(io::Error::other)?;
+    for invalid in [
+        group.replace("101\", \"102", "102\", \"102"),
+        group.replace("102\"]", "999\"]"),
+        group.replace("600", "101"),
+        group.replace("no_answer = \"102\"", "no_answer = \"600\""),
+        group.replace("members =", "timeout = 0\nmembers ="),
+        "[groups.600]\nmembers = []".into(),
+    ] {
+        assert!(read(&format!("{desk}{invalid}"))?.is_err());
+    }
+    let cycle = desk.replace("[extensions.102]", "busy = \"102\"\n[extensions.102]");
+    assert!(read(&cycle)?.is_err());
+    Ok(())
+}
