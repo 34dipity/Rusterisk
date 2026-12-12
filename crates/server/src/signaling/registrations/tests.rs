@@ -47,6 +47,29 @@ pub(super) fn config(peers: &[&str], delay: u32) -> Result<Config, ControlError>
     Ok(config)
 }
 
+fn stream_registration(
+    protocol: rusterisk_config::Protocol,
+    uri: &str,
+) -> Result<Config, ControlError> {
+    use rusterisk_config::{Protocol, RegistrarUri, RegistrationAddress};
+    let mut config = config(&["127.0.0.1:5070"], 0)?;
+    config.auth[0].realm = "rusterisk".into();
+    config.transports[0].protocol = protocol;
+    let registration = &mut config.registrations[0];
+    registration.name = "provider".into();
+    registration.server_uri = RegistrarUri::parse(protocol, uri).map_err(super::failure)?;
+    let scheme = if protocol == Protocol::Tls {
+        "sips"
+    } else {
+        "sip"
+    };
+    registration.client_uri =
+        RegistrationAddress::parse(&format!("{scheme}:account@provider.test"))
+            .map_err(super::failure)?;
+    registration.contact_user = "line".into();
+    Ok(config)
+}
+
 #[test]
 fn initial_delay_follows_the_reference_one_second_floor_and_configured_maximum(
 ) -> Result<(), ControlError> {

@@ -48,32 +48,22 @@ fn configuration(
     remote: SocketAddr,
     identity: Option<&Identity>,
 ) -> Result<(Config, String), ControlError> {
-    let (token, scheme) = match protocol {
-        Protocol::Tcp => ("tcp", "sip"),
-        Protocol::Tls => ("tls", "sips"),
+    let scheme = match protocol {
+        Protocol::Tcp => "sip",
+        Protocol::Tls => "sips",
         Protocol::Udp | Protocol::Ws | Protocol::Wss => return Err(ControlError::Unsupported),
     };
-    let files = identity
-        .map(|identity| {
-            format!(
-                "cert_file={}\npriv_key_file={}\nca_list_file={}\n",
-                identity.files.certificate, identity.files.private_key, identity.files.certificate
-            )
-        })
-        .unwrap_or_default();
     let uri = format!(
         "{}:127.0.0.1:0{};transport=TCP;extension=%61b",
         scheme.to_ascii_uppercase(),
         remote.port()
     );
-    let escaped = uri.replace(';', "\\;");
-    let config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        &format!("[native]\ntype=transport\nprotocol={token}\nbind=127.0.0.1:0\n{files}[account]\ntype=auth\nusername=account\npassword=sample\nrealm=rusterisk\n[provider]\ntype=registration\ntransport=native\noutbound_auth=account\nserver_uri={escaped}\nclient_uri={scheme}:account@provider.test\ncontact_user=line\nexpiration=1\nmax_random_initial_delay=0\n"),
-        "",
-        "",
-    ).map_err(failure)?;
+    let mut config = super::super::stream_registration(protocol, &uri)?;
+    config.registrations[0].expiration = 1;
+    if let Some(identity) = identity {
+        config.transports[0].tls = Some(identity.files.clone());
+        config.transports[0].ca_list_file = Some(identity.files.certificate.clone());
+    }
     Ok((config, uri))
 }
 
