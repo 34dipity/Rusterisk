@@ -46,7 +46,14 @@ fn handoff(
 fn sending_keys_after_handoff_requires_the_call_phone_and_current_media_settings(
 ) -> Result<(), ControlError> {
     for mask in 0..8 {
-        let (mut runner, id, _) = handoff(mask & 1 != 0, mask & 2 != 0, mask & 4 != 0)?;
+        let (mut runner, id, phone) = handoff(mask & 1 != 0, mask & 2 != 0, mask & 4 != 0)?;
+        runner.apply_signal(
+            crate::Signal::DtmfReady {
+                key: phone.clone(),
+                events: u16::MAX,
+            },
+            6,
+        )?;
         let result = runner.app_media(
             &desk()?,
             id,
@@ -54,10 +61,12 @@ fn sending_keys_after_handoff_requires_the_call_phone_and_current_media_settings
                 side: CallSide::Source,
                 digits: "1".into(),
             },
-            6,
+            7,
         );
         if mask == 7 {
-            assert_eq!(result?.effects.len(), 1);
+            assert!(
+                matches!(result?.effects.as_slice(), [crate::Effect::Dtmf { key, .. }] if *key == phone)
+            );
         } else {
             assert!(
                 matches!(result, Err(ControlError::Forbidden)),
