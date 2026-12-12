@@ -85,3 +85,14 @@ fn a_non_local_browser_listener_requires_both_certificate_files() {
         assert!(matches!(result, Err(err) if err.file == "rusterisk.toml" && err.line > 0));
     }
 }
+
+#[test]
+fn browser_setup_requires_one_configuration_file() -> std::io::Result<()> {
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/browser/config");
+    let names = std::fs::read_dir(root)?
+        .map(|entry| entry.map(|file| file.file_name()))
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(names, ["rusterisk.toml"]);
+    Ok(())
+}
