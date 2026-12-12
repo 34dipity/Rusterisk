@@ -95,6 +95,16 @@ impl Client {
         id: &CallId,
         request: &CallRequest,
     ) -> Result<CallSnapshot, Error> {
+        if request.from.len() > 32
+            || request
+                .number
+                .strip_prefix('+')
+                .unwrap_or(&request.number)
+                .len()
+                > 32
+        {
+            return Err(Error::Capacity);
+        }
         let response = self
             .call_request(CallOperation::Originate, id)?
             .json(request)
@@ -125,6 +135,15 @@ impl Client {
         id: &CallId,
         request: &rusterisk_api::calls::MediaRequest,
     ) -> Result<(), Error> {
+        if let rusterisk_api::calls::MediaRequest::SendDigits { digits, .. } = request {
+            if !(1..=32).contains(&digits.len())
+                || digits
+                    .chars()
+                    .any(|symbol| rusterisk_core::DtmfDigit::from_symbol(symbol).is_none())
+            {
+                return Err(Error::Invalid("invalid digits"));
+            }
+        }
         let response = self
             .call_request(CallOperation::Media, id)?
             .json(request)
