@@ -15,9 +15,12 @@ mise x -- just core-proofs --run --image "$proof_image"
 ```
 
 The [runner](../xtask/src/core_proofs/runner.rs) checks ownership and phone behavior in sequence on one snapshot of the production core.
-Each run has 450 seconds and 2 GiB of memory.
+The two runs [share a 900-second deadline](adr/share-the-kani-deadline-across-proof-runs.md).
+The preview shows the limits of 510 seconds and 2 GiB of memory per run.
+At launch the runner limits the allowance to the remaining whole seconds and reserves 20 seconds for shutdown.
 Each harness has 120 seconds.
 A complete check needs both reports and every registered cover goal.
+The runner checks the function and source file for each goal and rejects repeated positions within a harness.
 Repeat the check if a retained result has only one report.
 
 Add assertions to the [harnesses](../crates/core/src/proofs.rs) and register the name and number of cover goals in [the proof plan](../xtask/src/core_proofs.rs).
