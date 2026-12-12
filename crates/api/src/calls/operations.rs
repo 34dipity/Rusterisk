@@ -1,5 +1,5 @@
 use super::{CallEvent, CallId, CallRequest, CallSnapshot, ChooseDestination};
-use crate::Method;
+use crate::{json_array, Method};
 use serde_json::{json, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,9 +62,9 @@ impl CallOperation {
             }
         });
         if self != Self::Events {
-            operation["parameters"] = json!([{
+            operation["parameters"] = json_array([json!({
                 "name":"id", "in":"path", "required":true, "schema":generator.subschema_for::<CallId>()
-            }]);
+            })]);
             operation["responses"]["400"] = json!({"description":"Invalid identifier or request"});
         }
         if matches!(self, Self::Get | Self::Choose) {
@@ -116,7 +116,7 @@ pub fn openapi() -> Value {
     json!({
         "openapi": "3.2.0",
         "info": {"title":"Rusterisk call API","version":env!("CARGO_PKG_VERSION")},
-        "security": [{"app": []}],
+        "security": json_array([json!({"app": []})]),
         "paths": paths,
         "components": {
             "securitySchemes":{"app":{"type":"http","scheme":"basic"}},

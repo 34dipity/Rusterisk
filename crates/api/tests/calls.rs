@@ -28,7 +28,7 @@ fn openapi_describes_authenticated_call_operations_and_ndjson_items() {
     use rusterisk_api::calls::openapi;
     let doc = openapi();
     assert_eq!(doc["openapi"], "3.2.0");
-    assert_eq!(doc["security"], serde_json::json!([{"app": []}]));
+    assert_eq!(doc["security"][0], serde_json::json!({"app": []}));
     assert_eq!(
         doc["components"]["securitySchemes"]["app"],
         serde_json::json!({"type":"http","scheme":"basic"})

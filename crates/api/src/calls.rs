@@ -8,7 +8,7 @@ pub use operations::{openapi, CallOperation};
     Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
 )]
 #[serde(try_from = "String")]
-#[schemars(extend("minLength" = 1, "maxLength" = 128, "pattern" = "^[a-zA-Z0-9._-]+$", "not" = {"enum": [".", ".."]}))]
+#[schemars(extend("minLength" = 1, "maxLength" = 128, "pattern" = "^[a-zA-Z0-9._-]+$", "not" = {"pattern": "^[.]{1,2}$"}))]
 pub struct CallId(String);
 
 impl TryFrom<String> for CallId {
