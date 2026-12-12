@@ -86,6 +86,10 @@ name = "recording_stop_keys"
 path = "../tests/recording_stop_keys.rs"
 
 [[test]]
+name = "recording_tail"
+path = "../tests/recording_tail.rs"
+
+[[test]]
 name = "settings_lifetimes"
 path = "../tests/settings_lifetimes.rs"
 
