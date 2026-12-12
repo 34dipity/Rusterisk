@@ -49,7 +49,7 @@ pub(super) fn same_identity(original: &Datagram, next: &Datagram) -> Result<(), 
 #[test]
 fn alternate_peer_preserves_wire_identity_body_and_retransmission() -> Result<(), SipError> {
     let uri = "SIP:Provider.Example:05060;transport=UDP;extension=%61b";
-    let mut settings = settings("udp", "")?;
+    let mut settings = settings("udp", 3600)?;
     settings.server_uri =
         RegistrarUri::parse(Protocol::Udp, uri).map_err(|_| SipError::InvalidPacket)?;
     let pending = RegistrationTransaction::new(

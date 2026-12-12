@@ -40,7 +40,7 @@ pub(super) fn hash<D: Digest>(source: &str) -> String {
 
 #[test]
 fn sha512_integrity_uses_the_actual_register_uri_and_empty_entity_hash() -> Result<(), SipError> {
-    let mut settings = settings("udp", "")?;
+    let mut settings = settings("udp", 3600)?;
     let uri = "SIP:Provider.Example:05060;transport=UDP;extension=%61b";
     settings.server_uri =
         RegistrarUri::parse(Protocol::Udp, uri).map_err(|_| SipError::InvalidPacket)?;

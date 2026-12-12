@@ -133,7 +133,7 @@ fn delayed_failure_retries_renew_each_scope_using_the_transmitted_uri() -> Resul
 fn failure_retries_preserve_removal_and_cannot_replace_success_or_minimum_correction(
 ) -> Result<(), SipError> {
     let pending = RegistrationTransaction::new(
-        &settings("udp", "expiration=0\n")?,
+        &settings("udp", 0)?,
         "127.0.0.1:5068".parse()?,
         "127.0.0.2:5070".parse()?,
         RegistrationIdentity::new(0x1234, 7, 0x5678)?,

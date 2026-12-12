@@ -59,3 +59,27 @@ pub fn outbound(
     config.auth.push(remote);
     Ok(())
 }
+
+pub fn registration(
+    protocol: rusterisk_config::Protocol,
+    server: &str,
+    address: &str,
+) -> Result<rusterisk_config::Registration, rusterisk_sip::SipError> {
+    use rusterisk_config::{RegistrarUri, Registration, RegistrationAddress};
+    use rusterisk_sip::SipError;
+    Ok(Registration {
+        name: "provider".into(),
+        transport: "stream".into(),
+        outbound_auth: "credential".into(),
+        server_uri: RegistrarUri::parse(protocol, server).map_err(|_| SipError::InvalidPacket)?,
+        client_uri: RegistrationAddress::parse(address).map_err(|_| SipError::InvalidPacket)?,
+        expiration: 3600,
+        contact_user: "line+1".into(),
+        retry_interval: 60,
+        forbidden_retry_interval: 0,
+        fatal_retry_interval: 0,
+        max_retries: 10,
+        max_random_initial_delay: 10,
+        auth_rejection_permanent: true,
+    })
+}

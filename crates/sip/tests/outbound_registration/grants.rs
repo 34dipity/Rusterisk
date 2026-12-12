@@ -18,7 +18,7 @@ fn receipt_with_status(
     expiration: u32,
     status: u16,
 ) -> Result<RegistrationResponse, SipError> {
-    let mut config = settings("udp", "")?;
+    let mut config = settings("udp", 3600)?;
     config.expiration = expiration;
     let mut pending = RegistrationTransaction::new(
         &config,
@@ -182,7 +182,7 @@ fn unsigned_expiration_seconds_are_checked_before_absolute_deadline_construction
             refresh_at: 1000 + u64::from(u32::MAX - 10) * 1000
         }
     );
-    let config = settings("udp", "")?;
+    let config = settings("udp", 3600)?;
     let now = u64::MAX - 32_000;
     let mut pending = RegistrationTransaction::new(
         &config,
