@@ -12,7 +12,8 @@ const SLOT_HARNESSES: [&str; 3] = [
     "proofs::a_call_generation_releases_its_slot_once",
     "proofs::stale_media_notices_preserve_the_reused_slot",
 ];
-const TRANSFER_HARNESSES: [&str; 3] = [
+const TRANSFER_HARNESSES: [&str; 4] = [
+    "proofs::failed_transfers_restore_only_the_original_live_pair",
     "proofs::transfer_completion_is_absorbing",
     "proofs::transfer_observations_stay_in_their_generation",
     "proofs::transfer_detachment_preserves_live_calls",
@@ -249,7 +250,7 @@ fn results_without_the_wake_contracts_are_rejected() -> Result<(), ProofError> {
 }
 
 #[test]
-fn results_for_only_the_original_six_contracts_are_rejected() -> Result<(), ProofError> {
+fn results_without_any_transfer_contracts_are_rejected() -> Result<(), ProofError> {
     let mut old = complete();
     let results = old["verification_results"]["results"]
         .as_array_mut()
@@ -268,7 +269,7 @@ fn results_for_only_the_original_six_contracts_are_rejected() -> Result<(), Proo
     for field in ["total_harnesses", "executed", "successful"] {
         old["verification_results"]["summary"][field] = serde_json::json!(count);
     }
-    assert_eq!(count, 6);
+    assert_eq!(count, 5);
     assert!(validate_results(&serde_json::to_vec(&old).map_err(ProofError::Json)?).is_err());
     Ok(())
 }

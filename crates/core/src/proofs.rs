@@ -187,56 +187,65 @@ fn connection_claims_are_exclusive() {
 
 #[kani::proof]
 #[kani::unwind(12)]
-fn stasis_tracks_the_current_app() {
-    let generation: u64 = kani::any();
-    let app_id: u64 = kani::any();
-    let other_app_id: u64 = kani::any();
-    if app_id == other_app_id {
-        return;
-    }
-    let app = StasisApplication::new(app_id);
-    let other = StasisApplication::new(other_app_id);
-    let outgoing: bool = kani::any();
-    let call = if outgoing {
-        let Ok(pending) = Call::outgoing(generation).reserve_stasis(app) else {
-            assert!(false, "Stasis reservation failed");
-            return;
-        };
-        assert_eq!(pending.enter_stasis(app), Err(CoreError::NotAnswered));
-        pending.apply(CallEvent::Answer).call()
-    } else {
+fn failed_transfers_restore_only_the_original_live_pair() {
+    let token = TransferToken::new(kani::any());
+    let candidate = TransferToken::new(kani::any());
+    let first: u64 = kani::any();
+    let second = first.wrapping_add(1);
+    let prior: u64 = kani::any();
+    let bridge: u64 = kani::any();
+    let connected = |generation| {
         Call::incoming(generation)
+            .apply(CallEvent::Answer)
+            .call()
+            .join(prior)
     };
-    let Ok(entered) = call.enter_stasis(app) else {
-        assert!(false, "Stasis entry failed");
+    let (Ok(left), Ok(right)) = (connected(first), connected(second)) else {
+        assert!(false, "the original calls failed to join");
         return;
     };
-    assert_eq!(entered.enter_stasis(other), Err(CoreError::StasisConflict));
-    assert_eq!(
-        entered.move_stasis(other, app),
-        Err(CoreError::WrongStasisApplication)
-    );
-    let Ok(moved) = entered.move_stasis(app, other) else {
-        assert!(false, "Stasis move failed");
+    let Ok(start) = Transfer::begin(token, left, right) else {
+        assert!(false, "the original pair could not transfer");
         return;
     };
-    assert_eq!(moved.stasis(), StasisMembership::Entered(other));
-    assert_eq!(
-        moved.leave_stasis(app),
-        Err(CoreError::WrongStasisApplication)
-    );
-    let Ok(left) = moved.leave_stasis(other) else {
-        assert!(false, "Stasis exit failed");
-        return;
-    };
-    assert_eq!(left.stasis(), StasisMembership::Outside);
-    let ended = moved.apply(kani::any::<Terminal>().event()).call();
-    assert_eq!(ended.stasis(), StasisMembership::Released);
-    assert_eq!(ended.enter_stasis(app), Err(CoreError::Ended));
-    assert_eq!(ended.move_stasis(other, app), Err(CoreError::Ended));
-    assert_eq!(ended.leave_stasis(other), Err(CoreError::Ended));
-    kani::cover!(outgoing);
-    kani::cover!(!outgoing);
+    let mut transfer = start.transfer;
+    let finished: bool = kani::any();
+    if finished {
+        assert!(matches!(
+            transfer.finish(token, TransferOutcome::Succeeded),
+            TransferDecision::Finished { .. }
+        ));
+    }
+    let source = attended_arbitrary_call();
+    let peer = attended_arbitrary_call();
+    let valid = !finished
+        && token == candidate
+        && prior != bridge
+        && source.generation() == first
+        && peer.generation() == second
+        && source.state() == CallState::Up
+        && peer.state() == CallState::Up
+        && source.bridge().is_none()
+        && peer.bridge().is_none();
+    let before = transfer;
+    let restored = transfer.recover(candidate, bridge, source, peer);
+    assert_eq!(restored.is_some(), valid);
+    if let Some((a, b)) = restored {
+        assert_eq!(a.leave(bridge), Ok(source));
+        assert_eq!(b.leave(bridge), Ok(peer));
+        assert_eq!(
+            transfer.state(),
+            TransferState::Finished(TransferOutcome::Failed)
+        );
+        let terminal = transfer;
+        assert!(transfer.recover(token, bridge, source, peer).is_none());
+        assert_eq!(transfer, terminal);
+    } else {
+        assert_eq!(transfer, before);
+    }
+    kani::cover!(valid);
+    kani::cover!(valid && source.media() == MediaState::Held);
+    kani::cover!(!valid && !finished && token == candidate && peer.state() == CallState::Ended);
 }
 
 #[kani::proof]

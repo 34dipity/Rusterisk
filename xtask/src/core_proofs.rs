@@ -13,7 +13,7 @@ pub(crate) use runner::{read_retained, verify_retained, CommandMode};
 pub const HARNESSES: [&str; 25] = [
     "proofs::terminal_release_is_absorbing",
     "proofs::connection_claims_are_exclusive",
-    "proofs::stasis_tracks_the_current_app",
+    "proofs::failed_transfers_restore_only_the_original_live_pair",
     "proofs::bridge_membership_is_exclusive",
     "proofs::cancellation_releases_every_media_slot",
     "proofs::media_tokens_do_not_cross_generations",
