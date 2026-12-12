@@ -356,6 +356,14 @@ mod tests {
             },
             6000,
         )?;
+        runner.apply_signal(
+            Signal::RecordingAdmitted {
+                owner: owner.clone(),
+                token,
+                result: Err(ControlError::Capacity),
+            },
+            6000,
+        )?;
         assert!(runner.control.recording_call(&owner, token).is_none());
         assert!(runner.take_effect().is_none());
         assert!(matches!(
