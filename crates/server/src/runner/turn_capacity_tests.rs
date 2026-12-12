@@ -14,6 +14,51 @@ fn fill(runner: &mut Runner, key: &crate::CallKey, count: usize) -> Result<(), C
 }
 
 #[test]
+fn a_trunk_waits_for_ordinary_room_and_keeps_the_public_number() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let id = CallId::try_from("outside".to_owned())?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "901".into(),
+    };
+    let receipt = runner.app_call(
+        &desk()?,
+        id.clone(),
+        CallCommand::Originate(request.clone()),
+        0,
+    )?;
+    assert_eq!(receipt.state, CallState::Calling);
+    let source = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing source"))?
+        .0;
+    fill(&mut runner, &source, TURN_EFFECTS)?;
+    answer(&mut runner, &source, 50)?;
+    assert_eq!(runner.pending_effects.len(), TURN_EFFECTS);
+    let routing = runner.app_call(&desk()?, id.clone(), CallCommand::Get, 50)?;
+    assert_eq!(routing.state, CallState::Routing);
+    assert_eq!(routing.destination.as_deref(), Some("901"));
+    assert_eq!(
+        runner.app_call(&desk()?, id.clone(), CallCommand::Originate(request), 51)?,
+        routing
+    );
+    answer(&mut runner, &source, 52)?;
+    assert!(starts(&mut runner).is_empty());
+    runner.settle(53)?;
+    let attempts = starts(&mut runner);
+    assert_eq!(attempts.len(), 1);
+    assert_eq!(attempts[0].1, "5551200@gateway");
+    let ringing = runner.app_call(&desk()?, id, CallCommand::Get, 53)?;
+    assert_eq!(ringing.state, CallState::Ringing);
+    assert_eq!(ringing.destination, routing.destination);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::Idle);
+    runner.settle(15_050)?;
+    assert!(runner.take_effect().is_none());
+    assert_eq!(runner.control.call_slots().active, 2);
+    Ok(())
+}
+
+#[test]
 fn the_last_busy_response_cannot_start_a_forward_in_the_cleanup_reserve() -> Result<(), ControlError>
 {
     let mut runner = office()?;

@@ -3,7 +3,10 @@ use rusterisk_core::{ForwardAction, ForwardWait};
 
 pub(in crate::control) enum PendingDial {
     Pickup(Destination),
-    Forward { number: String, wait: ForwardWait },
+    Forward {
+        destination: Destination,
+        wait: ForwardWait,
+    },
 }
 
 impl PendingDial {
@@ -39,23 +42,38 @@ impl Control {
     pub(crate) fn forward(
         &mut self,
         parent: &CallKey,
-        number: String,
+        destination: Destination,
         now: u64,
         timestamp: &str,
         room: usize,
     ) -> Result<Outcome, ControlError> {
-        let group = self
-            .phone_routes(parent)?
-            .ring(&number)
-            .ok_or(ControlError::NotFound("Number not found"))?;
-        let wait = ForwardWait::new(group.members.len(), now, group.timeout).map_err(fork_error)?;
-        self.dispatch_forward(parent, number, wait, now, timestamp, room)
+        let routes = self.phone_routes(parent)?;
+        let (required, timeout) = match &destination {
+            Destination::Local(number) => {
+                let group = routes
+                    .ring(number)
+                    .ok_or(ControlError::NotFound("Number not found"))?;
+                (group.members.len(), group.timeout)
+            }
+            Destination::Trunk { .. } => {
+                let source = self
+                    .channels
+                    .by_key(parent)
+                    .ok_or(ControlError::NotFound("Source not found"))?;
+                let phone = routes
+                    .ring(&source.endpoint)
+                    .ok_or(ControlError::NotFound("Phone not found"))?;
+                (1, phone.timeout)
+            }
+        };
+        let wait = ForwardWait::new(required, now, timeout).map_err(fork_error)?;
+        self.dispatch_forward(parent, destination, wait, now, timestamp, room)
     }
 
     fn dispatch_forward(
         &mut self,
         parent: &CallKey,
-        number: String,
+        destination: Destination,
         wait: ForwardWait,
         now: u64,
         timestamp: &str,
@@ -65,11 +83,11 @@ impl Control {
         match wait.decide(now, available, releasing, room) {
             ForwardAction::Wait(wait) => {
                 self.channels.require_key_mut(parent)?.pending_dial =
-                    Some(PendingDial::Forward { number, wait });
+                    Some(PendingDial::Forward { destination, wait });
                 return Ok(Outcome::empty());
             }
             ForwardAction::Ring { since } => {
-                match self.ring_number(parent, Destination::Local(number), since, timestamp) {
+                match self.ring_number(parent, destination, since, timestamp) {
                     Err(ControlError::Capacity) => {}
                     result => return result,
                 }
@@ -107,11 +125,18 @@ impl Control {
             let Some(entry) = self.channels.by_key_mut(&parent) else {
                 continue;
             };
-            let Some(PendingDial::Forward { number, wait }) = entry.pending_dial.take() else {
+            let Some(PendingDial::Forward { destination, wait }) = entry.pending_dial.take() else {
                 return Err(ControlError::Conflict("Pending forward changed"));
             };
             let left = room.saturating_sub(outcome.effects.len());
-            outcome.append(self.dispatch_forward(&parent, number, wait, now, timestamp, left)?);
+            outcome.append(self.dispatch_forward(
+                &parent,
+                destination,
+                wait,
+                now,
+                timestamp,
+                left,
+            )?);
         }
         Ok(outcome)
     }

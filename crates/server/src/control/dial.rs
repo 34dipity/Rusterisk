@@ -62,8 +62,12 @@ impl Control {
         use rusterisk_api::calls::CallState as State;
         use rusterisk_core::MediaConnection;
         let entry = self.channels.by_key(root)?;
-        if let Some(PendingDial::Forward { number, .. }) = &entry.pending_dial {
-            return Some((State::Routing, number.clone()));
+        let public_number = |destination: &Destination| match destination {
+            Destination::Local(number) => number.clone(),
+            Destination::Trunk { .. } => entry.snapshot.number.clone(),
+        };
+        if let Some(PendingDial::Forward { destination, .. }) = &entry.pending_dial {
+            return Some((State::Routing, public_number(destination)));
         }
         if let Some(peer) = self.paired_peer(root) {
             let target = self.channels.by_key(&peer)?;
@@ -77,10 +81,6 @@ impl Control {
             return Some((state, target.endpoint.clone()));
         }
         let dial = entry.dial.as_ref()?;
-        let number = match &dial.destination {
-            Destination::Local(number) => number,
-            Destination::Trunk { .. } => &entry.snapshot.number,
-        };
         let state = match dial.fork.state() {
             DialForkState::Dialing { .. } => State::Ringing,
             DialForkState::Bridged { winner } => {
@@ -98,7 +98,7 @@ impl Control {
             }
             DialForkState::Ended => return None,
         };
-        Some((state, number.clone()))
+        Some((state, public_number(&dial.destination)))
     }
 
     pub(super) fn ring_dial_branch(&mut self, child: &CallKey) -> Result<Outcome, ControlError> {
@@ -542,7 +542,7 @@ impl Control {
             .forward_number(parent, &destination, failure)?
             .map(str::to_owned);
         if let Some(number) = next {
-            return self.forward(parent, number, now, timestamp, room);
+            return self.forward(parent, Destination::Local(number), now, timestamp, room);
         }
         self.finish_failed_number(parent, failure, now, timestamp)
     }

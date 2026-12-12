@@ -890,21 +890,7 @@ impl Control {
                         dial::PendingDial::take_pickup(&mut entry.pending_dial)
                     {
                         let left = room.saturating_sub(outcome.effects.len());
-                        let result = match destination {
-                            rusterisk_config::Destination::Local(number) => {
-                                self.forward(&key, number, now, timestamp, left)
-                            }
-                            trunk @ rusterisk_config::Destination::Trunk { .. } => {
-                                self.ring_number(&key, trunk, now, timestamp)
-                            }
-                        };
-                        match result {
-                            Ok(started) => outcome.append(started),
-                            Err(ControlError::Capacity) => {
-                                return self.end_in_turn(&key.id, timestamp, 34, now, room)
-                            }
-                            Err(error) => return Err(error),
-                        }
+                        outcome.append(self.forward(&key, destination, now, timestamp, left)?);
                     }
                     if let Some(branch) = self.dial_branch(&key) {
                         let left = room.saturating_sub(outcome.effects.len());
