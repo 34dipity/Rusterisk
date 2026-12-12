@@ -1,6 +1,6 @@
 use super::{
     answer_dialog_at,
-    call_paths::{CallPath, Phones},
+    call_paths::{CallPath, Phones, Recovery},
     exchange, failure, final_response, finish_bye,
     process::{combine, ChildServer},
     start_invitation_as,
@@ -218,6 +218,9 @@ fn packaged_trials_use_both_shipped_directories_and_run_the_cli() {
         NativeTrial::Calls(CallPath::OutgoingTrunk),
         NativeTrial::CrossedAnswers,
         NativeTrial::Cutover,
+        NativeTrial::Recovery(Recovery::Busy),
+        NativeTrial::Recovery(Recovery::Unanswered),
+        NativeTrial::Recovery(Recovery::CancelledConsultation),
     ] {
         assert!(trials.contains(&(trial, root.join("office"))));
     }
@@ -260,6 +263,7 @@ enum NativeTrial {
     Calls(CallPath),
     Cutover,
     CrossedAnswers,
+    Recovery(Recovery),
 }
 
 #[tokio::test]
@@ -299,7 +303,7 @@ async fn run_native(trial: NativeTrial) -> Result<(), ControlError> {
     .await
 }
 
-fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 5] {
+fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 8] {
     let office = root.join("office");
     [
         (
@@ -309,6 +313,12 @@ fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 5] {
         (NativeTrial::Calls(CallPath::IncomingTrunk), office.clone()),
         (NativeTrial::Calls(CallPath::OutgoingTrunk), office.clone()),
         (NativeTrial::CrossedAnswers, office.clone()),
+        (NativeTrial::Recovery(Recovery::Busy), office.clone()),
+        (NativeTrial::Recovery(Recovery::Unanswered), office.clone()),
+        (
+            NativeTrial::Recovery(Recovery::CancelledConsultation),
+            office.clone(),
+        ),
         (NativeTrial::Cutover, office),
     ]
 }
@@ -333,6 +343,11 @@ async fn run(
     let phones = Phones::bind(ip, ip).await?;
     let root = tempfile::tempdir().map_err(failure)?;
     let file = phones.office_settings(source)?;
+    let file = if matches!(trial, NativeTrial::Recovery(_)) {
+        Recovery::settings(file)
+    } else {
+        file
+    };
     let settings = root.path().join("config");
     fs::create_dir(&settings).map_err(failure)?;
     let access = if matches!(trial, NativeTrial::Cutover) {
@@ -363,6 +378,9 @@ async fn run(
             match trial {
                 NativeTrial::Calls(path) => phones.exercise(&config, target, path, 603).await,
                 NativeTrial::CrossedAnswers => phones.crossed_answers(&config, target).await,
+                NativeTrial::Recovery(recovery) => {
+                    recovery.exercise(&phones, &config, target).await
+                }
                 NativeTrial::Cutover => {
                     let user = config
                         .users

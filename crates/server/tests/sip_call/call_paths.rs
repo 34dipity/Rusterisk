@@ -21,6 +21,7 @@ mod crossed_answers;
 mod number_cutover;
 #[path = "office.rs"]
 mod office;
+pub(super) use office::recovery::Recovery;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum CallPath {

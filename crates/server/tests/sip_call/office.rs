@@ -5,7 +5,7 @@ use rusterisk_test_support::Wait;
 use std::{net::Ipv4Addr, path::Path};
 
 #[path = "transfer_recovery.rs"]
-mod recovery;
+pub(super) mod recovery;
 
 async fn exercise(path: CallPath) -> Result<(), ControlError> {
     run(std::convert::identity, async |phones, config, target| {
