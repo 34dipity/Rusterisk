@@ -120,6 +120,35 @@ fn a_local_call_bridges_the_answer_and_releases_both_legs() -> Result<(), Contro
     Ok(())
 }
 
+#[test]
+fn route_diagnosis_uses_the_same_source_number_and_permissions_as_calls() -> Result<(), ControlError>
+{
+    let runner = office()?;
+    let targets = |source: &str, number: &str| -> Result<Vec<String>, ControlError> {
+        let report = runner
+            .control
+            .diagnose_extension(source.into(), number.into())?;
+        Ok(report
+            .destinations
+            .into_iter()
+            .filter_map(|target| target.endpoint)
+            .collect())
+    };
+    assert_eq!(targets("gateway", "5550101")?, ["101", "102"]);
+    assert_eq!(targets("101", "901")?, ["gateway"]);
+    assert_eq!(targets("101", "103")?, ["103"]);
+    assert!(targets("102", "901")?.is_empty());
+    assert_eq!(
+        runner
+            .control
+            .diagnose_extension("gateway".into(), "5550100".into())?
+            .application
+            .as_deref(),
+        Some("reception")
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn idle_waits_for_each_media_release_after_both_phones_disconnect() -> Result<(), ControlError>
 {

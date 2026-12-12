@@ -63,8 +63,47 @@ impl Control {
             })
             .map(|(id, _)| id.clone())
             .collect();
-        let routes = &self.settings.get(self.settings.current())?.routes;
-        let trace = RouteTrace::from_priority(routes, &context, &extension, 1);
+        let settings = self.settings.get(self.settings.current())?;
+        if let Some(routes) = settings
+            .native_profiles
+            .as_ref()
+            .and_then(crate::call_profiles::NativeProfileCatalog::phone_routes)
+        {
+            let route = routes.lookup(&context, &extension);
+            let disposition = if route.is_some() {
+                Disposition::Dial
+            } else {
+                Disposition::Missing
+            };
+            let mut destinations = Vec::new();
+            if let Some(route) = &route {
+                match &route.destination {
+                    rusterisk_config::Destination::Local(number) => {
+                        let ring = routes
+                            .ring(number)
+                            .ok_or(ControlError::Invalid("Missing local number"))?;
+                        destinations.extend(
+                            ring.members
+                                .iter()
+                                .map(|member| self.endpoints.diagnose(Some(member))),
+                        );
+                    }
+                    rusterisk_config::Destination::Trunk { trunk, .. } => {
+                        destinations.push(self.endpoints.diagnose(Some(trunk)));
+                    }
+                }
+            }
+            return Ok(RouteDiagnosis {
+                context,
+                extension,
+                channels,
+                steps: Vec::new(),
+                disposition,
+                application: route.and_then(|route| route.delegation).map(|app| app.name),
+                destinations,
+            });
+        }
+        let trace = RouteTrace::from_priority(&settings.routes, &context, &extension, 1);
         let destinations = trace
             .targets
             .iter()
