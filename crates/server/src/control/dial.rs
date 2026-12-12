@@ -475,7 +475,12 @@ impl Control {
                     .ok_or(ControlError::NotFound("Number not found"))?
                     .members
                     .len();
-                if invitations + release.count_ones() as usize
+                let starts = if self.free_call_slots() >= invitations {
+                    invitations
+                } else {
+                    0
+                };
+                if starts + release.count_ones() as usize
                     > room.saturating_sub(outcome.effects.len())
                 {
                     continue;

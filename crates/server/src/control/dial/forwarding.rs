@@ -20,10 +20,9 @@ impl PendingDial {
 
 impl Control {
     fn forward_capacity(&self) -> (usize, usize) {
-        let occupied = self.channels.occupied();
         (
-            self.capacity.saturating_sub(occupied),
-            occupied - self.channels.len(),
+            self.free_call_slots(),
+            self.channels.occupied() - self.channels.len(),
         )
     }
 

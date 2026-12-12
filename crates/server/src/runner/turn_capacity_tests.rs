@@ -14,6 +14,30 @@ fn fill(runner: &mut Runner, key: &crate::CallKey, count: usize) -> Result<(), C
 }
 
 #[test]
+fn releasing_both_phones_needs_no_invitation_room_when_all_slots_are_busy(
+) -> Result<(), ControlError> {
+    let config = rusterisk_config::Config::from_toml(super::number_tests::OFFICE)
+        .map_err(ControlError::Configuration)?;
+    let mut runner = crate::Controller::new(config, 3).1.compose();
+    let caller = runner.incoming_call(call("gateway", "5550101")?, 0)??;
+    let phones = starts(&mut runner);
+    assert_eq!(phones.len(), 2);
+    fill(&mut runner, &caller, TURN_EFFECTS - 2)?;
+    runner.settle(15_000)?;
+    assert_eq!(runner.control.call_slots().awaiting_release, 2);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(30_000));
+    assert_eq!(runner.pending_effects.len(), TURN_EFFECTS);
+    for _ in 0..TURN_EFFECTS - 2 {
+        assert!(matches!(runner.take_effect(), Some(Effect::Ring { .. })));
+    }
+    for (phone, _) in phones {
+        assert!(matches!(runner.take_effect(), Some(Effect::Release { key }) if key == phone));
+    }
+    assert!(runner.take_effect().is_none());
+    Ok(())
+}
+
+#[test]
 fn fallback_holds_the_caller_until_both_retiring_slots_are_free() -> Result<(), ControlError> {
     let config = rusterisk_config::Config::from_toml(super::number_tests::OFFICE)
         .map_err(ControlError::Configuration)?;

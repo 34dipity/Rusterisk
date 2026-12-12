@@ -538,8 +538,12 @@ impl Control {
         }
     }
 
+    fn free_call_slots(&self) -> usize {
+        self.capacity.saturating_sub(self.channels.occupied())
+    }
+
     pub(crate) fn require_call_slots(&mut self, count: usize) -> Result<(), ControlError> {
-        if self.channels.occupied() + count > self.capacity {
+        if count > self.free_call_slots() {
             self.call_capacity_refusals = self.call_capacity_refusals.saturating_add(1);
             return Err(ControlError::Capacity);
         }
