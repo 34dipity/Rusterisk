@@ -610,9 +610,14 @@ struct Check {
 }
 
 impl Check {
-    fn reports_condition(&self) -> bool {
+    fn reports_condition(&self, harness: &str, file: &str) -> bool {
         self.category == "assertion"
             && self.status == CheckStatus::Success
+            && self.function.as_deref() == Some(harness)
+            && self
+                .location
+                .as_ref()
+                .is_some_and(|location| location.file == file && location.position().is_ok())
             && self
                 .description
                 .as_deref()
@@ -630,7 +635,7 @@ struct CheckLocation {
 }
 
 impl CheckLocation {
-    fn position(self) -> Result<(std::num::NonZeroU32, std::num::NonZeroU32), ProofError> {
+    fn position(&self) -> Result<(std::num::NonZeroU32, std::num::NonZeroU32), ProofError> {
         let number = |value: &str| value.parse().map_err(|_| ProofError::Results);
         Ok((number(&self.line)?, number(&self.column)?))
     }
@@ -761,7 +766,7 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> 
                 | CheckStatus::Unsatisfiable
                 | CheckStatus::Uncovered => return Err(ProofError::Results),
             }
-            assertion = assertion || check.reports_condition();
+            assertion = assertion || check.reports_condition(&result.harness_id, &file);
             if check.category == "cover" {
                 let source = check.location.ok_or(ProofError::Results)?;
                 if check.function.as_deref() != Some(result.harness_id.as_str())
