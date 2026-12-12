@@ -120,11 +120,14 @@ impl SettingsLifetimes {
             sequence: NonZeroU64::MIN,
             slot: SettingsSlot { index: 0 },
         };
-        let mut slots = [None; SETTINGS_SLOT_CAPACITY];
-        slots[0] = Some(Generation {
-            sequence: current.sequence,
-            references: 0,
-        });
+        let slots = const {
+            let mut slots = [None; SETTINGS_SLOT_CAPACITY];
+            slots[0] = Some(Generation {
+                sequence: NonZeroU64::MIN,
+                references: 0,
+            });
+            slots
+        };
         Self {
             sequence: NonZeroU64::MIN,
             current,
@@ -244,15 +247,14 @@ impl SettingsLifetimes {
     }
 
     fn available(&self) -> Result<SettingsSlot, SettingsError> {
-        self.slots
-            .iter()
-            .position(|slot| {
-                slot.is_none_or(|slot| {
-                    slot.sequence == self.current.sequence && slot.references == 0
-                })
-            })
-            .map(|index| SettingsSlot { index })
-            .ok_or(SettingsError::Capacity)
+        for index in 0..self.slots.len() {
+            if self.slots[index]
+                .is_none_or(|slot| slot.sequence == self.current.sequence && slot.references == 0)
+            {
+                return Ok(SettingsSlot { index });
+            }
+        }
+        Err(SettingsError::Capacity)
     }
 
     pub fn prepare(&mut self) -> Result<SettingsCandidate, SettingsError> {
@@ -279,10 +281,8 @@ impl SettingsLifetimes {
         if self.candidate.is_some() {
             return Err(SettingsError::Capacity);
         }
-        let index = self
-            .slots
-            .iter()
-            .position(Option::is_none)
+        let index = (0..self.slots.len())
+            .find(|&index| self.slots[index].is_none())
             .ok_or(SettingsError::Capacity)?;
         let sequence = self
             .sequence
