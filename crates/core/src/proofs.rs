@@ -1273,7 +1273,7 @@ fn settings_candidates_cannot_cross_domains_or_replace_later_candidates() {
     let first: u128 = kani::any();
     let second: u128 = kani::any();
     let result = candidate_scope(first, second);
-    assert_eq!(result, Ok(()));
+    assert!(result.is_ok());
     kani::cover!(first != second && result.is_ok());
 }
 
