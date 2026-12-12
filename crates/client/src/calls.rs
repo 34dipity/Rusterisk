@@ -1,7 +1,45 @@
 use super::{Client, Error};
-use rusterisk_api::calls::{CallId, CallOperation, CallRequest, CallSnapshot};
+use rusterisk_api::calls::{CallEvent, CallId, CallOperation, CallRequest, CallSnapshot};
+
+pub struct CallEvents {
+    response: reqwest::Response,
+    buffer: Vec<u8>,
+}
+
+impl CallEvents {
+    pub async fn next(&mut self) -> Result<Option<CallEvent>, Error> {
+        loop {
+            if let Some(end) = self.buffer.iter().position(|byte| *byte == b'\n') {
+                let event = serde_json::from_slice(&self.buffer[..end])?;
+                self.buffer.drain(..=end);
+                return Ok(Some(event));
+            }
+            let Some(chunk) = self.response.chunk().await? else {
+                return Ok(None);
+            };
+            if chunk.len() > super::MAX_RESPONSE - self.buffer.len() {
+                return Err(Error::Capacity);
+            }
+            self.buffer.extend_from_slice(&chunk);
+        }
+    }
+}
 
 impl Client {
+    pub async fn events(&self) -> Result<CallEvents, Error> {
+        let mut url = self.base.clone();
+        url.set_path(CallOperation::Events.path());
+        let response = self.http.get(url).send().await?;
+        if !response.status().is_success() {
+            Self::decode_response::<()>(response).await?;
+            return Err(Error::Invalid("expected an event stream"));
+        }
+        Ok(CallEvents {
+            response,
+            buffer: Vec::new(),
+        })
+    }
+
     fn call_request(
         &self,
         operation: CallOperation,

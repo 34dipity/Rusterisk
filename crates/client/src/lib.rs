@@ -13,6 +13,7 @@ use std::time::Duration;
 
 const MAX_RESPONSE: usize = 1024 * 1024;
 mod calls;
+pub use calls::CallEvents;
 mod session;
 pub use session::Session;
 mod owned_call;

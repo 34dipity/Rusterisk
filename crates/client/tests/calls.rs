@@ -83,3 +83,28 @@ async fn a_typed_client_starts_reads_and_ends_one_call_by_id() -> io::Result<()>
     })
     .await
 }
+
+#[tokio::test]
+async fn the_client_reads_a_snapshot_and_the_next_incoming_call() -> io::Result<()> {
+    use rusterisk_api::calls::CallEvent;
+    with_server(|client, controller| async move {
+        let mut events = client.events().await.map_err(io::Error::other)?;
+        assert!(matches!(events.next().await.map_err(io::Error::other)?, Some(CallEvent::Snapshot { calls }) if calls.is_empty()));
+        controller.incoming(rusterisk_server::IncomingCall {
+            id: "dialog".to_owned().try_into().map_err(io::Error::other)?,
+            endpoint: "101".into(),
+            caller: "display".into(),
+            context: "101".into(),
+            extension: "700".into(),
+            target: rusterisk_server::IncomingTarget::Dialplan,
+        }).await.map_err(io::Error::other)?;
+        let Some(CallEvent::Incoming { call }) = events.next().await.map_err(io::Error::other)? else {
+            return Err(io::Error::other("Expected incoming call"));
+        };
+        assert_eq!(call.number, "700");
+        assert_eq!(call.state, CallState::AwaitingDestination);
+        client.end_call(&call.id).await.map_err(io::Error::other)?;
+        assert!(matches!(events.next().await.map_err(io::Error::other)?, Some(CallEvent::Updated { call: ended }) if ended.id == call.id && ended.state == CallState::Ended));
+        Ok(())
+    }).await
+}
