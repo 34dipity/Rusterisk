@@ -161,13 +161,18 @@ pub(super) async fn call_after(
     use std::time::Duration;
     let started = tokio::time::Instant::now();
     super::test_line::invite(caller, target, account, number).await?;
-    Wait::Scenario
+    let expected = Duration::from_secs(seconds);
+    let limit = if expected >= Wait::Scenario.duration() {
+        Wait::Forwarding
+    } else {
+        Wait::Scenario
+    };
+    limit
         .bounded(callee.signal.peek_from(&mut [0; 1]))
         .await
         .map_err(failure)?
         .map_err(failure)?;
     let elapsed = started.elapsed();
-    let expected = Duration::from_secs(seconds);
     assert!(
         elapsed + Duration::from_millis(1) >= expected,
         "Phone rang early after {elapsed:?}"
@@ -479,14 +484,13 @@ contact_user = "line+1"
                 peer.port()
             )
         }
-        NativeTrial::Unanswered => {
-            assert!(file.contains("timeout = 15"));
-            file.replacen("timeout = 15", "timeout = 1", 1)
-        }
         NativeTrial::App(_) => AppTrial::settings(file),
         NativeTrial::Recovery(_) => Recovery::settings(file),
         NativeTrial::Transfer(_) => TransferTrial::settings(file),
-        NativeTrial::Calls(_) | NativeTrial::Cutover | NativeTrial::CrossedAnswers => file,
+        NativeTrial::Calls(_)
+        | NativeTrial::Cutover
+        | NativeTrial::CrossedAnswers
+        | NativeTrial::Unanswered => file,
     };
     let settings = root.path().join("config");
     fs::create_dir(&settings).map_err(failure)?;
@@ -517,6 +521,9 @@ contact_user = "line+1"
     } else {
         ChildServer::start(&settings, &data, log).await?
     };
+    if matches!(trial, NativeTrial::Unanswered) {
+        server.scenario_limit = rusterisk_test_support::Wait::Forwarding;
+    }
     let management = server.address();
     let target = server
         .phone

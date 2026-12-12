@@ -1,6 +1,6 @@
 use super::{
     failure,
-    loopback_extensions::{call, native},
+    loopback_extensions::{call, call_after, native},
     process::combine,
     registration::register,
     transfer_peer::Peer,
@@ -179,20 +179,19 @@ impl Phones {
         for (phone, username) in desks {
             contact(phone, account(config, username)?, target, 300).await?;
         }
-        let started = tokio::time::Instant::now();
         let (_, _, ()) = tokio::try_join!(
-            super::test_line::ring_until_cancelled(&self.alice, "alice"),
-            super::test_line::ring_until_cancelled(&self.bob, "bob"),
-            call(
+            super::test_line::ring_for(&self.alice, "alice", Wait::Forwarding),
+            super::test_line::ring_for(&self.bob, "bob", Wait::Forwarding),
+            call_after(
                 target,
                 &self.gateway,
                 account(config, "gateway")?,
                 "5550100",
-                &third,
-                "charlie"
+                (&third, "charlie"),
+                15,
+                async |_| Ok(())
             )
         )?;
-        assert!(started.elapsed() >= std::time::Duration::from_secs(1));
         for (phone, username) in desks {
             contact(phone, account(config, username)?, target, 0).await?;
         }

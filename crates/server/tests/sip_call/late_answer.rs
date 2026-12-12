@@ -213,6 +213,7 @@ pub(super) async fn ringing(
     peer: &Peer,
     invite: &Request,
     target: SocketAddr,
+    limit: Wait,
 ) -> Result<(), ControlError> {
     let tagged = format!(
         "{};tag=dial-limit",
@@ -223,7 +224,7 @@ pub(super) async fn ringing(
         .send_to(ringing.as_bytes(), target)
         .await
         .map_err(failure)?;
-    let (cancel, source) = receive(&peer.signal, Method::Cancel).await?;
+    let (cancel, source) = super::wire::receive_within(&peer.signal, Method::Cancel, limit).await?;
     check(source == target, "CANCEL changed the signaling peer")?;
     cancellation(invite, &cancel)?;
     let cancelled = reply(&cancel, "200 OK", &tagged, "", "")?;
@@ -257,7 +258,7 @@ async fn past_its_dial_limit(
     let started = tokio::time::Instant::now();
     let (invite, target) = receive(&peer.signal, Method::Invite).await?;
     if answers {
-        ringing(peer, &invite, target).await?;
+        ringing(peer, &invite, target, Wait::Ready).await?;
     }
     let mut bytes = [0; 16385];
     Wait::Ready

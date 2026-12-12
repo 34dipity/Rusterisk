@@ -9,8 +9,16 @@ pub(crate) async fn receive(
     socket: &UdpSocket,
     expected: Method,
 ) -> Result<(Request, SocketAddr), ControlError> {
+    receive_within(socket, expected, Wait::Ready).await
+}
+
+pub(crate) async fn receive_within(
+    socket: &UdpSocket,
+    expected: Method,
+    limit: Wait,
+) -> Result<(Request, SocketAddr), ControlError> {
     let mut bytes = vec![0; 16385];
-    let (size, peer) = Wait::Ready
+    let (size, peer) = limit
         .bounded(socket.recv_from(&mut bytes))
         .await
         .map_err(|_| failure(format!("Timed out waiting for SIP {expected}")))?

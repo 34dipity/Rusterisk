@@ -42,6 +42,7 @@ pub struct ChildServer {
     pub(super) child: Child,
     address: SocketAddr,
     pub phone: Option<SocketAddr>,
+    pub scenario_limit: Wait,
 }
 
 fn terminate(child: &mut Child) -> Result<ExitStatus, ControlError> {
@@ -102,7 +103,8 @@ impl ChildServer {
         &mut self,
         scenario: impl std::future::Future<Output = Result<T, ControlError>>,
     ) -> Result<T, ControlError> {
-        let outcome = Wait::Scenario
+        let outcome = self
+            .scenario_limit
             .bounded(std::panic::AssertUnwindSafe(scenario).catch_unwind())
             .await
             .map_err(failure)
@@ -175,6 +177,7 @@ impl ChildServer {
             child,
             address,
             phone: None,
+            scenario_limit: Wait::Scenario,
         };
         #[cfg(windows)]
         let mut recheck = tokio::time::interval(Wait::Quiet.duration());
