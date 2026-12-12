@@ -128,6 +128,9 @@ impl Control {
         result: Result<(), ControlError>,
     ) -> Result<Outcome, ControlError> {
         if result.is_err() {
+            if self.recording_call(owner, token).is_some() {
+                return Ok(Outcome::empty());
+            }
             return self.finish_recording(owner, token);
         }
         if let Some(entry) = self
