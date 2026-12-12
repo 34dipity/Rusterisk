@@ -26,6 +26,19 @@ fn dialable(value: &str) -> bool {
 }
 
 impl PhoneRoutes {
+    pub fn lookup(&self, source: &str, number: &str) -> Option<CallRoute> {
+        if let Some(route) = self
+            .routes
+            .get(source)
+            .and_then(|routes| routes.get(number))
+        {
+            return Some(route.clone());
+        }
+        (self.extensions.contains(source) && self.rings.contains_key(number)).then(|| CallRoute {
+            destination: Destination::Local(number.to_owned()),
+        })
+    }
+
     pub(super) fn add_routes(
         &mut self,
         settings: &Settings,

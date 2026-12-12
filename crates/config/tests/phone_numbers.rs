@@ -58,6 +58,39 @@ fn invalid_settings_identify_the_source_without_repeating_secrets() -> io::Resul
     Ok(())
 }
 
+#[test]
+fn external_dialing_needs_an_exact_source_and_number_match() -> io::Result<()> {
+    use rusterisk_config::Destination;
+    let config = read(&format!("{PHONES}{TRUNK}{LINES}"))?.map_err(io::Error::other)?;
+    let routes = config
+        .phone_routes()
+        .ok_or_else(|| io::Error::other("missing routes"))?;
+    for (source, dialed, expected) in [
+        ("101", "102", Some(Destination::Local("102".into()))),
+        ("gateway", "5550101", Some(Destination::Local("102".into()))),
+        (
+            "101",
+            "901",
+            Some(Destination::Trunk {
+                trunk: "gateway".into(),
+                send: "5551200".into(),
+            }),
+        ),
+        ("gateway", "102", None),
+        ("102", "901", None),
+        ("101", "9010", None),
+        ("101", "5550101", None),
+        ("unknown", "102", None),
+        ("gateway", "901", None),
+    ] {
+        assert_eq!(
+            routes.lookup(source, dialed).map(|r| r.destination),
+            expected
+        );
+    }
+    Ok(())
+}
+
 const LINES: &str = r#"
 [[routes]]
 from = ["gateway"]
