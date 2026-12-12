@@ -701,6 +701,81 @@ impl Runner {
         }
     }
 
+    fn reply_after_admission(
+        &mut self,
+        result: Result<Outcome, ControlError>,
+        reply: oneshot::Sender<Result<Outcome, ControlError>>,
+        now_ms: u64,
+    ) -> Result<(), ControlError> {
+        let result = match result {
+            Ok(mut outcome) => {
+                let admission = outcome.effects.iter().find_map(|effect| match effect {
+                    Effect::RecordMedia { owner, token, .. } => Some(Admission::Recording {
+                        owner: owner.clone(),
+                        token: *token,
+                    }),
+                    Effect::RejectRefer { .. }
+                    | Effect::ReferProgress { .. }
+                    | Effect::ControlRecording { .. }
+                    | Effect::ReserveWebSocket { .. }
+                    | Effect::EndRecording { .. }
+                    | Effect::PlayMedia { .. }
+                    | Effect::StartMusic { .. }
+                    | Effect::PrepareEarlyMusic { .. }
+                    | Effect::MusicClassUnavailable { .. }
+                    | Effect::ControlPlayback { .. }
+                    | Effect::Playback { .. }
+                    | Effect::Dtmf { .. }
+                    | Effect::Gate { .. }
+                    | Effect::PeerDirection { .. }
+                    | Effect::Answer { .. }
+                    | Effect::Ring { .. }
+                    | Effect::Start { .. }
+                    | Effect::Release { .. }
+                    | Effect::Bridge { .. }
+                    | Effect::ReleaseBridge { .. }
+                    | Effect::DialBridge { .. } => None,
+                    Effect::ConnectExternalRtp { key, .. }
+                    | Effect::ConnectWebSocket { key, .. }
+                    | Effect::ConnectAudioSocket { key, .. } => {
+                        Some(Admission::ExternalMedia(key.clone()))
+                    }
+                });
+                if let Err(error) = self.publish(&mut outcome) {
+                    if reply.send(Err(error.clone())).is_err() {
+                        tracing::debug!("control requester disconnected during overload");
+                    }
+                    return Err(error);
+                }
+                if let Some(admission) = admission {
+                    let deadline = now_ms.checked_add(5000).ok_or(ControlError::Capacity)?;
+                    match admission {
+                        Admission::Recording { owner, token } => {
+                            self.recording_admissions.insert(
+                                token,
+                                recording_admission::Pending::new(owner, reply, outcome, deadline),
+                            );
+                        }
+                        Admission::ExternalMedia(key) => {
+                            self.records.insert(
+                                calls::ADMISSION,
+                                key,
+                                external_admission::Pending::new(reply, deadline),
+                            )?;
+                        }
+                    }
+                    return Ok(());
+                }
+                Ok(outcome)
+            }
+            Err(error) => Err(error),
+        };
+        if reply.send(result).is_err() {
+            tracing::debug!("control requester disconnected");
+        }
+        Ok(())
+    }
+
     fn request(&mut self, request: Request, now_ms: u64) -> Result<(), ControlError> {
         match request {
             Request::EndCall {
@@ -924,77 +999,7 @@ impl Runner {
                         self.control
                             .apply_with_variables(action, variables, &timestamp(), now_ms)
                     });
-                let result = match result {
-                    Ok(mut outcome) => {
-                        let admission = outcome.effects.iter().find_map(|effect| match effect {
-                            Effect::RecordMedia { owner, token, .. } => {
-                                Some(Admission::Recording {
-                                    owner: owner.clone(),
-                                    token: *token,
-                                })
-                            }
-                            Effect::RejectRefer { .. }
-                            | Effect::ReferProgress { .. }
-                            | Effect::ControlRecording { .. }
-                            | Effect::ReserveWebSocket { .. }
-                            | Effect::EndRecording { .. }
-                            | Effect::PlayMedia { .. }
-                            | Effect::StartMusic { .. }
-                            | Effect::PrepareEarlyMusic { .. }
-                            | Effect::MusicClassUnavailable { .. }
-                            | Effect::ControlPlayback { .. }
-                            | Effect::Playback { .. }
-                            | Effect::Dtmf { .. }
-                            | Effect::Gate { .. }
-                            | Effect::PeerDirection { .. }
-                            | Effect::Answer { .. }
-                            | Effect::Ring { .. }
-                            | Effect::Start { .. }
-                            | Effect::Release { .. }
-                            | Effect::Bridge { .. }
-                            | Effect::ReleaseBridge { .. }
-                            | Effect::DialBridge { .. } => None,
-                            Effect::ConnectExternalRtp { key, .. }
-                            | Effect::ConnectWebSocket { key, .. }
-                            | Effect::ConnectAudioSocket { key, .. } => {
-                                Some(Admission::ExternalMedia(key.clone()))
-                            }
-                        });
-                        if let Err(error) = self.publish(&mut outcome) {
-                            if reply.send(Err(error.clone())).is_err() {
-                                tracing::debug!("control requester disconnected during overload");
-                            }
-                            return Err(error);
-                        }
-                        if let Some(admission) = admission {
-                            let deadline =
-                                now_ms.checked_add(5000).ok_or(ControlError::Capacity)?;
-                            match admission {
-                                Admission::Recording { owner, token } => {
-                                    self.recording_admissions.insert(
-                                        token,
-                                        recording_admission::Pending::new(
-                                            owner, reply, outcome, deadline,
-                                        ),
-                                    );
-                                }
-                                Admission::ExternalMedia(key) => {
-                                    self.records.insert(
-                                        calls::ADMISSION,
-                                        key,
-                                        external_admission::Pending::new(reply, deadline),
-                                    )?;
-                                }
-                            }
-                            return Ok(());
-                        }
-                        Ok(outcome)
-                    }
-                    Err(error) => Err(error),
-                };
-                if reply.send(result).is_err() {
-                    tracing::debug!("control requester disconnected");
-                }
+                self.reply_after_admission(result, reply, now_ms)?;
             }
             Request::Subscribe {
                 credentials,
