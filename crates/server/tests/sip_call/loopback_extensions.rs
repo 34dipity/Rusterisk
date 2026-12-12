@@ -205,6 +205,24 @@ pub(super) async fn call_during(
     Ok(())
 }
 
+#[test]
+fn packaged_trials_use_both_shipped_directories_and_run_the_cli() {
+    let root = Path::new("extracted");
+    let trials = packaged_trials(root);
+    assert!(trials.iter().any(|(kind, source)| matches!(
+        kind,
+        NativeTrial::Calls(CallPath::RegisteredExtensions)
+    ) && source == &root.join("config")));
+    for trial in [
+        NativeTrial::Calls(CallPath::IncomingTrunk),
+        NativeTrial::Calls(CallPath::OutgoingTrunk),
+        NativeTrial::CrossedAnswers,
+        NativeTrial::Cutover,
+    ] {
+        assert!(trials.contains(&(trial, root.join("office"))));
+    }
+}
+
 async fn recover_after_reordered_audio(
     left: &mut AudioPeer<'_>,
     right: &mut AudioPeer<'_>,
@@ -237,7 +255,7 @@ async fn recover_after_reordered_audio(
     exchange(left, right, (8000, -3000)).await
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum NativeTrial {
     Calls(CallPath),
     Cutover,
@@ -267,7 +285,11 @@ pub(super) async fn native(path: CallPath) -> Result<(), ControlError> {
 }
 
 async fn run_native(trial: NativeTrial) -> Result<(), ControlError> {
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config");
+    let directory = match trial {
+        NativeTrial::Calls(CallPath::RegisteredExtensions) => "../../config",
+        _ => "../../examples/office",
+    };
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(directory);
     run(
         trial,
         &source,
@@ -277,17 +299,28 @@ async fn run_native(trial: NativeTrial) -> Result<(), ControlError> {
     .await
 }
 
+fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 5] {
+    let office = root.join("office");
+    [
+        (
+            NativeTrial::Calls(CallPath::RegisteredExtensions),
+            root.join("config"),
+        ),
+        (NativeTrial::Calls(CallPath::IncomingTrunk), office.clone()),
+        (NativeTrial::Calls(CallPath::OutgoingTrunk), office.clone()),
+        (NativeTrial::CrossedAnswers, office.clone()),
+        (NativeTrial::Cutover, office),
+    ]
+}
+
 async fn packaged(root: &Path) -> Result<(), ControlError> {
     let bin = root.join("bin");
     let executable = |name: &str| bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     let cli = executable("rusterisk-cli");
-    run(
-        NativeTrial::Calls(CallPath::RegisteredExtensions),
-        &root.join("config"),
-        &executable("rusterisk"),
-        Some(cli),
-    )
-    .await
+    for (trial, source) in packaged_trials(root) {
+        run(trial, &source, &executable("rusterisk"), Some(cli.clone())).await?;
+    }
+    Ok(())
 }
 
 async fn run(
@@ -299,12 +332,6 @@ async fn run(
     let ip = Ipv4Addr::LOCALHOST.into();
     let phones = Phones::bind(ip, ip).await?;
     let root = tempfile::tempdir().map_err(failure)?;
-    let office = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/office");
-    let source = if matches!(trial, NativeTrial::Calls(CallPath::RegisteredExtensions)) {
-        source
-    } else {
-        &office
-    };
     let file = phones.office_settings(source)?;
     let settings = root.path().join("config");
     fs::create_dir(&settings).map_err(failure)?;
@@ -371,7 +398,7 @@ async fn run(
 
 #[tokio::test]
 #[ignore = "Requires an extracted native server distribution."]
-async fn the_packaged_phones_and_cli_complete_the_first_call() -> Result<(), ControlError> {
+async fn the_packaged_phones_and_cli_handle_office_calls() -> Result<(), ControlError> {
     let root = std::env::var_os("RUSTERISK_PACKAGED_ROOT")
         .map(std::path::PathBuf::from)
         .ok_or(ControlError::Invalid(

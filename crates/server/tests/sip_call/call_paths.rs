@@ -22,7 +22,7 @@ mod number_cutover;
 #[path = "office.rs"]
 mod office;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum CallPath {
     RegisteredExtensions,
     IncomingTrunk,
