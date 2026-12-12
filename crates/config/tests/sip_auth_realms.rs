@@ -1,26 +1,24 @@
 use rusterisk_config::{Config, ConfigError};
 
 fn config(realm: Option<&str>) -> Result<Config, ConfigError> {
-    let realm = realm
-        .map(|value| format!("realm={value}\n"))
-        .unwrap_or_default();
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[application]\ntype=user\npassword=sample\n",
-        &format!("[credential]\ntype=auth\nusername=device\npassword=sample\n{realm}"),
-        "",
-        "",
-    )
+    let mut config = Config::from_toml("[extensions.101]\npassword='local'\n[trunks.provider]\nusername='account'\npassword='line'\ncontact='sip:line@127.0.0.1:5070'")?;
+    if let Some(realm) = realm {
+        config.auth[0].realm = realm.into();
+    }
+    Ok(config)
 }
 
 #[test]
-fn unspecified_realms_keep_inbound_and_outbound_roles_distinct() -> Result<(), ConfigError> {
+fn outbound_trunk_authentication_accepts_the_providers_realm() -> Result<(), ConfigError> {
     let config = config(None)?;
-    let authentication = &config.auth[0];
-    assert!(authentication.realm.is_empty());
-    assert_eq!(authentication.inbound_realm(), "asterisk");
-    assert!(authentication.matches_outbound_realm("provider.example"));
-    assert!(authentication.matches_outbound_realm("another-provider"));
+    assert_eq!(config.auth[0].inbound_realm(), "rusterisk");
+    let endpoint = &config.endpoints[1];
+    let outbound = &config.auth[1];
+    assert_eq!(endpoint.outbound_auth, [outbound.name.as_str()]);
+    assert_ne!(endpoint.auth, outbound.name);
+    assert!(outbound.realm.is_empty());
+    assert!(outbound.matches_outbound_realm("provider.example"));
+    assert!(outbound.matches_outbound_realm("another-provider"));
     Ok(())
 }
 
