@@ -524,6 +524,23 @@ fn a_proof_module_cannot_hide_an_unselected_contract() {
 }
 
 #[test]
+fn macro_arguments_cannot_narrow_the_proof_domain() {
+    let source = include_str!("../../crates/core/src/proofs.rs");
+    for body in [
+        "assert!({ kani::assume(false); true });",
+        "assert!(matches!({ kani::r#assume(false); 0 }, 0));",
+        "kani::cover!({ kani::assume(false); true });",
+        "kani::r#assume(false);",
+    ] {
+        let changed = format!("{source}\nfn helper() {{ {body} }}");
+        assert!(
+            matches!(validate_harnesses(&changed), Err(ProofError::Harnesses)),
+            "{body}"
+        );
+    }
+}
+
+#[test]
 fn dropping_one_terminal_cover_fails_before_the_verifier_starts() {
     let source = include_str!("../../crates/core/src/proofs.rs");
     let reduced = source.replacen("kani::cover!(transition_mode);", "", 1);

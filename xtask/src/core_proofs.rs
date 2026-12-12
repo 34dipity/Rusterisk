@@ -623,14 +623,26 @@ struct HarnessBody {
     forbidden: bool,
 }
 
+fn forbidden_proof_ident(ident: &syn::Ident) -> bool {
+    let name = ident.to_string();
+    matches!(
+        name.strip_prefix("r#").unwrap_or(&name),
+        "assume" | "stub" | "stub_verified" | "should_panic"
+    )
+}
+
+fn forbidden_proof_tokens(tokens: proc_macro2::TokenStream) -> bool {
+    use proc_macro2::TokenTree;
+    tokens.into_iter().any(|token| match token {
+        TokenTree::Ident(ident) => forbidden_proof_ident(&ident),
+        TokenTree::Group(group) => forbidden_proof_tokens(group.stream()),
+        TokenTree::Punct(_) | TokenTree::Literal(_) => false,
+    })
+}
+
 impl<'ast> syn::visit::Visit<'ast> for HarnessBody {
     fn visit_ident(&mut self, ident: &'ast syn::Ident) {
-        if matches!(
-            ident.to_string().as_str(),
-            "assume" | "stub" | "stub_verified" | "should_panic"
-        ) {
-            self.forbidden = true;
-        }
+        self.forbidden |= forbidden_proof_ident(ident);
     }
 
     fn visit_item_mod(&mut self, _: &'ast syn::ItemMod) {
@@ -650,6 +662,7 @@ impl<'ast> syn::visit::Visit<'ast> for HarnessBody {
         {
             self.covers += 1;
         }
+        self.forbidden |= forbidden_proof_tokens(value.tokens.clone());
         syn::visit::visit_macro(self, value);
     }
 }
