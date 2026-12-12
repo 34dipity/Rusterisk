@@ -3,7 +3,7 @@ use rusterisk_storage::{StorageError, WaveReader};
 use std::task::Poll;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct MusicCursor {
+pub struct MusicCursor {
     pub(super) track: usize,
     pub(super) sample: u64,
     pub(super) offset: u16,

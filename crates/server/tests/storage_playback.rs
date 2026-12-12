@@ -122,3 +122,41 @@ async fn playback_rejects_a_sound_directory_that_is_a_symbolic_link() -> Result<
     ));
     Ok(())
 }
+
+#[tokio::test]
+async fn music_loops_independently_of_phone_settings_and_resumes_at_the_next_frame(
+) -> Result<(), WorkerError> {
+    let directory = tempfile::tempdir()?;
+    let mut track = rusterisk_storage::Recorder::create(directory.path(), "loop", 48000)?;
+    for sample in [1200, 3400] {
+        track.write(Frame::new(&[sample; 960], 48000).map_err(StorageError::from)?)?;
+    }
+    std::fs::create_dir(directory.path().join("music"))?;
+    std::fs::rename(track.finish()?, directory.path().join("music/loop.wav"))?;
+    let definitions = rusterisk_config::MusicOnHold::from_directories(&[("office", "music")])
+        .map_err(|_| WorkerError::Invalid)?;
+    let (port, worker) = StorageWorker::start(directory.path().to_owned()).await?;
+    let result = async {
+        let catalog = port
+            .prepare_music(definitions)
+            .await
+            .map_err(|_| WorkerError::Invalid)?;
+        let mut first = port.play_music(&catalog, "Office", None).await?;
+        assert_eq!(
+            first.read().await?.ok_or(WorkerError::Invalid)?.samples(),
+            &[1200; 960]
+        );
+        let cursor = first.music_cursor().ok_or(WorkerError::Invalid)?;
+        drop(first);
+        let mut second = port.play_music(&catalog, "office", Some(cursor)).await?;
+        for expected in [3400, 1200] {
+            assert_eq!(
+                second.read().await?.ok_or(WorkerError::Invalid)?.samples(),
+                &[expected; 960]
+            );
+        }
+        Ok::<(), WorkerError>(())
+    }
+    .await;
+    result.and(worker.close().await)
+}

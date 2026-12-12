@@ -1,5 +1,4 @@
 use super::music::{MusicBuffer, MusicReader};
-#[cfg(test)]
 use super::PreparedMusic;
 use super::{receive, MusicCursor, MusicSelection, StoragePort, WorkerError};
 use rusterisk_api::{ChannelId, SoundId};
@@ -87,7 +86,7 @@ impl PlaybackSource {
         self.position
     }
 
-    pub(crate) fn music_cursor(&self) -> Option<MusicCursor> {
+    pub fn music_cursor(&self) -> Option<MusicCursor> {
         self.music
     }
 
@@ -203,8 +202,7 @@ impl StoragePort {
         self.play_input(Input::Finite(media)).await
     }
 
-    #[cfg(test)]
-    pub(crate) async fn play_music(
+    pub async fn play_music(
         &self,
         catalog: &PreparedMusic,
         class: &str,
