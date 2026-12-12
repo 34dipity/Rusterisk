@@ -1,16 +1,14 @@
-use rusterisk_config::{Config, Protocol};
+mod profiles;
+use rusterisk_config::Protocol;
 use rusterisk_sip::{Engine, Outbound, SipError};
 
 #[test]
 fn websocket_contacts_preserve_sip_targets_and_the_registered_ws_parameter() -> Result<(), SipError>
 {
     for (protocol, token) in [(Protocol::Ws, "ws"), (Protocol::Wss, "wss")] {
-        let http = if protocol == Protocol::Wss {
-            "[general]\nbindaddr=127.0.0.1\ntlsenable=yes\ntlsbindaddr=127.0.0.1:8089\ntlscertfile=certificate.pem\ntlsprivatekey=private-key.pem\n"
-        } else {
-            "[general]\nbindaddr=127.0.0.1\n"
-        };
-        let config = Config::parse(http, "[app]\ntype=user\npassword=test\n", &format!("[browser]\ntype=transport\nprotocol={token}\nbind=0.0.0.0\n[auth]\ntype=auth\nusername=phone\npassword=test\n[aor]\ntype=aor\ncontact=sip:phone@127.0.0.1:5061\n[phone]\ntype=endpoint\ntransport=browser\nauth=auth\naors=aor\nallow=ulaw\n"), "", "")?;
+        let mut config = profiles::phone("phone", "auth", "aor", "phone", "test")?;
+        profiles::transport(&mut config, "browser", protocol);
+        config.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
         let address = config.http.bind;
         let mut engine = Engine::new(config, [7; 32]).with_transport(protocol);
         let output = engine.originate(
