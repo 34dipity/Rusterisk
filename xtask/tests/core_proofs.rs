@@ -314,6 +314,28 @@ fn native_reports_must_match_their_assigned_suite() -> Result<(), ProofError> {
 }
 
 #[test]
+fn unreached_goals_identify_the_harness_check_and_source_line() -> Result<(), ProofError> {
+    for status in ["Unsatisfiable", "Uncovered", "Unreachable"] {
+        let mut report = complete();
+        let check = &mut report["verification_results"]["results"][0]["checks"][1];
+        check["status"] = status.into();
+        check["location"] = serde_json::json!({"file":"src/proofs.rs","line":"127","column":"9"});
+        let counts = &mut report["property_details"][0]["property_details"];
+        counts["satisfied"] = (HARNESS_COVERS[0].1 - 1).into();
+        counts[status.to_ascii_lowercase()] = 1.into();
+        let Err(error) = validate_results(&serde_json::to_vec(&report).map_err(ProofError::Json)?)
+        else {
+            return Err(ProofError::Results);
+        };
+        let failure = error.to_string();
+        assert!(failure.contains(HARNESSES[0]), "{failure}");
+        assert!(failure.contains("cover check 2"), "{failure}");
+        assert!(failure.contains("line 127"), "{failure}");
+    }
+    Ok(())
+}
+
+#[test]
 fn cover_success_never_substitutes_for_a_safety_check() -> Result<(), ProofError> {
     let mut report = complete();
     let checks = report

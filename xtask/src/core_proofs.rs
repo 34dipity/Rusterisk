@@ -255,6 +255,11 @@ pub enum ProofError {
     Plan,
     Results,
     ReportTooLarge(u64),
+    UnreachedCover {
+        harness: String,
+        check: usize,
+        line: Option<u32>,
+    },
     Harnesses,
     Syntax(syn::Error),
     Io(std::io::Error),
@@ -280,6 +285,13 @@ impl std::fmt::Display for ProofError {
                 "core proofs require complete Kani 0.68, CBMC 6.11, and Kissat 4.0.1 results with reachable contracts",
             ),
             Self::ReportTooLarge(bytes) => write!(formatter, "Kani exported {bytes} bytes and the report limit is {RESULTS_BYTE_LIMIT} bytes"),
+            Self::UnreachedCover { harness, check, line } => {
+                write!(formatter, "Kani did not reach cover check {check} in {harness}")?;
+                if let Some(line) = line {
+                    write!(formatter, " on line {line}")?;
+                }
+                Ok(())
+            }
             Self::Harnesses => formatter.write_str("core harnesses require the declared scope, explicit bounds, assertions, and cover goals"),
             Self::Syntax(error) => error.fmt(formatter),
             Self::Io(error) => error.fmt(formatter),
@@ -504,6 +516,12 @@ struct Check {
     id: usize,
     status: CheckStatus,
     category: String,
+    location: Option<CheckLocation>,
+}
+
+#[derive(Deserialize)]
+struct CheckLocation {
+    line: String,
 }
 #[derive(Deserialize, PartialEq, Eq)]
 enum CheckStatus {
@@ -594,6 +612,20 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> 
         for (index, check) in result.checks.into_iter().enumerate() {
             if check.id != index + 1 {
                 return Err(ProofError::Results);
+            }
+            if check.category == "cover"
+                && matches!(
+                    check.status,
+                    CheckStatus::Unsatisfiable | CheckStatus::Uncovered | CheckStatus::Unreachable
+                )
+            {
+                return Err(ProofError::UnreachedCover {
+                    harness: result.harness_id,
+                    check: check.id,
+                    line: check
+                        .location
+                        .and_then(|location| location.line.parse().ok()),
+                });
             }
             if (check.category == "cover")
                 != matches!(check.status, CheckStatus::Satisfied | CheckStatus::Covered)
