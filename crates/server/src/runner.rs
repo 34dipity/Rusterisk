@@ -630,9 +630,7 @@ impl Runner {
                 }
             }
             Request::AppEvents { credentials, reply } => {
-                if reply.send(self.open_app(&credentials)).is_err() {
-                    tracing::debug!("Call event receiver disconnected");
-                }
+                self.subscribe_app(credentials, reply);
             }
             Request::ObserveCalls {
                 credentials,

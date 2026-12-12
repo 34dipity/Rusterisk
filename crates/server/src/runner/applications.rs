@@ -440,12 +440,8 @@ impl Runner {
         self.resolve_destination(id, Some(destination), now)
     }
 
-    pub(super) fn open_app(
-        &mut self,
-        credentials: &Credentials,
-    ) -> Result<mpsc::Receiver<CallEvent>, ControlError> {
+    fn app_snapshot(&self, credentials: &Credentials) -> Result<CallEvent, ControlError> {
         self.authorize_app(credentials)?;
-        let (stream, receiver) = mpsc::channel(64);
         let calls = self
             .apps
             .active
@@ -453,13 +449,25 @@ impl Runner {
             .filter(|((name, _), _)| name == &credentials.username)
             .map(|(_, call)| call.snapshot.clone())
             .collect();
-        stream
-            .try_send(CallEvent::Snapshot { calls })
-            .map_err(ControlError::queue)?;
-        self.apps
-            .streams
-            .insert(credentials.username.clone(), stream);
-        Ok(receiver)
+        Ok(CallEvent::Snapshot { calls })
+    }
+
+    pub(super) fn subscribe_app(
+        &mut self,
+        credentials: Credentials,
+        reply: oneshot::Sender<Result<mpsc::Receiver<CallEvent>, ControlError>>,
+    ) {
+        let (stream, receiver) = mpsc::channel(64);
+        let subscription = self.app_snapshot(&credentials).and_then(|snapshot| {
+            stream.try_send(snapshot).map_err(ControlError::queue)?;
+            Ok(receiver)
+        });
+        let ready = subscription.is_ok();
+        if reply.send(subscription).is_err() {
+            tracing::debug!("Call event receiver disconnected");
+        } else if ready {
+            self.apps.streams.insert(credentials.username, stream);
+        }
     }
 }
 

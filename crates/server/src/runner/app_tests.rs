@@ -11,6 +11,19 @@ pub(super) fn desk() -> Result<Credentials, ControlError> {
     Credentials::new("reception".into(), "app-pass".into())
 }
 
+impl Runner {
+    pub(super) fn open_app(
+        &mut self,
+        credentials: &Credentials,
+    ) -> Result<mpsc::Receiver<CallEvent>, ControlError> {
+        let (reply, mut receiver) = tokio::sync::oneshot::channel();
+        self.subscribe_app(credentials.clone(), reply);
+        receiver
+            .try_recv()
+            .map_err(|_| ControlError::ServiceClosed)?
+    }
+}
+
 fn connect(runner: &mut Runner) -> Result<mpsc::Receiver<CallEvent>, ControlError> {
     let mut events = runner.open_app(&desk()?)?;
     assert!(matches!(events.try_recv(), Ok(CallEvent::Snapshot { calls }) if calls.is_empty()));
@@ -462,6 +475,42 @@ fn only_the_first_pickup_dials_the_requested_number_and_renews_the_timer(
     assert_eq!(runner.wake()?, Wake::Idle);
     runner.settle(16_000)?;
     assert_eq!(runner.control.call_slots().active, 2);
+    Ok(())
+}
+
+#[test]
+fn an_abandoned_reconnect_preserves_the_live_app_and_its_pending_call() -> Result<(), ControlError>
+{
+    let mut runner = office()?;
+    let mut current = connect(&mut runner)?;
+    runner.incoming_call(call("gateway", "5550100")?, 0)??;
+    let Ok(CallEvent::Incoming { call }) = current.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    let (reply, receiver) = tokio::sync::oneshot::channel();
+    drop(receiver);
+    runner.request(
+        super::Request::AppEvents {
+            credentials: desk()?,
+            reply,
+        },
+        1,
+    )?;
+    runner.settle(1)?;
+    assert!(!current.is_closed());
+    assert!(starts(&mut runner).is_empty());
+    assert_eq!(runner.wake()?, Wake::At(5_000));
+    runner.app_call(
+        &desk()?,
+        call.id.clone(),
+        super::CallCommand::Choose("103".into()),
+        2,
+    )?;
+    let invited = starts(&mut runner);
+    assert!(matches!(invited.as_slice(), [(_, number)] if number == "103"));
+    assert!(
+        matches!(current.try_recv(), Ok(CallEvent::Updated { call: update }) if update.id == call.id)
+    );
     Ok(())
 }
 
