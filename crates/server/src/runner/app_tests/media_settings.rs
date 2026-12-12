@@ -1,6 +1,6 @@
 use super::{answer, call, desk, local_pair, media_office, office, starts, Runner};
 use crate::{ControlError, Outcome};
-use rusterisk_api::calls::{CallId, CallSide, MediaRequest};
+use rusterisk_api::calls::{CallEvent, CallId, CallSide, MediaRequest};
 use rusterisk_config::Config;
 
 fn replace(runner: &mut Runner, media: bool) -> Result<(), ControlError> {
@@ -64,6 +64,42 @@ fn sending_keys_after_handoff_requires_the_call_phone_and_current_media_settings
                 "settings {mask:03b}"
             );
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn receiving_keys_after_handoff_requires_all_three_media_settings() -> Result<(), ControlError> {
+    for mask in 0..8 {
+        let (mut runner, id, key) = handoff(mask & 1 != 0, mask & 2 != 0, mask & 4 != 0)?;
+        let mut events = runner.open_app_at(&desk()?, 6)?;
+        assert!(matches!(
+            events.try_recv(), Ok(CallEvent::Snapshot { calls }) if matches!(calls.as_slice(), [call] if call.id == id && call.destination.as_deref() == Some("103"))
+        ));
+        runner.apply_signal(
+            crate::Signal::DtmfReceived {
+                key,
+                digit: rusterisk_core::DtmfDigit::Hash,
+                duration_ms: 160,
+            },
+            7,
+        )?;
+        if mask == 7 {
+            assert_eq!(
+                events.try_recv(),
+                Ok(CallEvent::Digit {
+                    id,
+                    side: CallSide::Source,
+                    digit: '#',
+                    duration_ms: 160,
+                })
+            );
+        }
+        assert_eq!(
+            events.try_recv(),
+            Err(tokio::sync::mpsc::error::TryRecvError::Empty),
+            "settings {mask:03b}"
+        );
     }
     Ok(())
 }
