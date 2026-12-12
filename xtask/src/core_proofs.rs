@@ -66,6 +66,14 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     ("proofs::media_release_follows_every_teardown_step", 2),
     ("proofs::a_call_generation_releases_its_slot_once", 1),
     ("proofs::stale_media_notices_preserve_the_reused_slot", 1),
+    (
+        "proofs::calls::a_media_notification_cannot_claim_or_answer_a_call",
+        4,
+    ),
+    (
+        "proofs::calls::only_the_current_bridge_can_detach_a_live_call",
+        4,
+    ),
     ("proofs::calls::hold_and_resume_retain_media_permissions", 4),
     (
         "proofs::calls::audio_control_changes_only_the_requested_directions",

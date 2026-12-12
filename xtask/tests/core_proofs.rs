@@ -84,6 +84,14 @@ fn native_proofs_keep_hold_and_mute_independent() -> Result<(), ProofError> {
 }
 
 #[test]
+fn native_proofs_keep_claims_and_bridges_with_their_live_call() -> Result<(), ProofError> {
+    requires(&[
+        "proofs::calls::a_media_notification_cannot_claim_or_answer_a_call",
+        "proofs::calls::only_the_current_bridge_can_detach_a_live_call",
+    ])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for harness in WAKE_HARNESSES {

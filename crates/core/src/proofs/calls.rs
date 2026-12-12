@@ -229,3 +229,113 @@ fn audio_control_changes_only_the_requested_directions() {
     kani::cover!(call.mute == AudioGate::IncomingMuted && direction == MuteDirection::Outgoing);
     kani::cover!(call.state() == CallState::Ended && direction == MuteDirection::Both);
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn a_media_notification_cannot_claim_or_answer_a_call() {
+    use crate::CoreError;
+    let call = valid_call();
+    let connection = call.connect_media();
+    let claimed = call.claim_connection();
+    let early = call.admit_early_media();
+    let pending = call.media_connection() == MediaConnection::Pending;
+    assert_eq!(
+        connection.transition(),
+        if pending {
+            Transition::Notify
+        } else {
+            Transition::Ignore
+        }
+    );
+    assert_eq!(
+        connection.call(),
+        if pending {
+            Call {
+                connection: MediaConnection::Connected,
+                ..call
+            }
+        } else {
+            call
+        }
+    );
+    assert!(consistent(connection.call()));
+    assert_eq!(
+        connection.call().connect_media().transition(),
+        Transition::Ignore
+    );
+    match call.connection_claim() {
+        ConnectionClaim::Available => {
+            assert_eq!(
+                claimed,
+                Ok(Call {
+                    connection_claim: ConnectionClaim::Claimed,
+                    ..call
+                })
+            );
+            assert_eq!(
+                claimed.and_then(Call::claim_connection),
+                Err(CoreError::ConnectionClaimed)
+            );
+        }
+        ConnectionClaim::Claimed => assert_eq!(claimed, Err(CoreError::ConnectionClaimed)),
+        ConnectionClaim::Released => assert_eq!(claimed, Err(CoreError::Ended)),
+    }
+    match call.state() {
+        CallState::Ringing => assert_eq!(
+            early,
+            Ok(Call {
+                media: MediaState::Early,
+                ..call
+            })
+        ),
+        CallState::Down | CallState::Up => assert_eq!(early, Err(CoreError::NotRinging)),
+        CallState::Ended => assert_eq!(early, Err(CoreError::Ended)),
+    }
+    kani::cover!(pending && call.state() == CallState::Down);
+    kani::cover!(pending && early.is_ok());
+    kani::cover!(!pending && call.media() == MediaState::Held && claimed.is_ok());
+    kani::cover!(call.state() == CallState::Ended);
+}
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn only_the_current_bridge_can_detach_a_live_call() {
+    use crate::CoreError;
+    let call = valid_call();
+    let bridge: u64 = kani::any();
+    let joined = call.join(bridge);
+    let left = call.leave(bridge);
+    match call.state() {
+        CallState::Ended => assert_eq!(joined, Err(CoreError::Ended)),
+        CallState::Down | CallState::Ringing => assert_eq!(joined, Err(CoreError::NotAnswered)),
+        CallState::Up if call.bridge().is_some() => {
+            assert_eq!(joined, Err(CoreError::AlreadyBridged))
+        }
+        CallState::Up => {
+            assert_eq!(
+                joined,
+                Ok(Call {
+                    bridge: Some(bridge),
+                    ..call
+                })
+            );
+            assert_eq!(joined.and_then(|member| member.leave(bridge)), Ok(call));
+        }
+    }
+    if call.bridge() == Some(bridge) {
+        assert_eq!(
+            left,
+            Ok(Call {
+                bridge: None,
+                ..call
+            })
+        );
+        assert_eq!(left.and_then(|member| member.join(bridge)), Ok(call));
+    } else {
+        assert_eq!(left, Err(CoreError::WrongBridge));
+    }
+    kani::cover!(call.media() == MediaState::Held && left.is_ok());
+    kani::cover!(call.media() == MediaState::Active && bridge == u64::MAX && joined.is_ok());
+    kani::cover!(call.bridge().is_some() && left.is_err() && joined.is_err());
+    kani::cover!(call.media() == MediaState::Early && joined.is_err());
+}
