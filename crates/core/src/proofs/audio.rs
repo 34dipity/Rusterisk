@@ -30,14 +30,8 @@ fn media_never_bypasses_local_or_peer_restrictions() {
     let closed = (false, false);
     let speech = call.media() == MediaState::Active;
     let generated = speech || matches!(call.media(), MediaState::Early | MediaState::Held);
-    assert_eq!(
-        permissions(call.audio_gate()),
-        if speech { allowed } else { closed }
-    );
-    assert_eq!(
-        permissions(call.generated_audio_gate()),
-        if generated { allowed } else { closed }
-    );
+    assert!(permissions(call.audio_gate()) == if speech { allowed } else { closed });
+    assert!(permissions(call.generated_audio_gate()) == if generated { allowed } else { closed });
 
     kani::cover!(speech && incoming && !outgoing && peer_sends && !peer_receives);
     kani::cover!(speech && !incoming && outgoing && !peer_sends && peer_receives);
