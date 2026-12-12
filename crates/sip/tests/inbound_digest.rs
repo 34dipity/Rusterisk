@@ -238,3 +238,23 @@ fn distinct_auth_objects_with_the_same_prepared_identity_remain_ambiguous() -> R
     assert_eq!(engine.registered_peer("phone", 2), None);
     Ok(())
 }
+
+#[test]
+fn a_missing_profile_uses_the_same_default_realm_as_an_unnamed_credential() -> Result<(), SipError>
+{
+    let peer = "127.0.0.1:5098".parse()?;
+    for empty in [false, true] {
+        let mut engine = configured("MD5", "alice", "sample", |config| {
+            config.auth[0].realm.clear();
+            if empty {
+                config.endpoints.clear();
+            }
+        })?;
+        let reply = response(&engine.receive(packet(1, "").as_bytes(), peer, 0)?)?;
+        let challenge = reply
+            .www_authenticate_header()
+            .ok_or(SipError::InvalidPacket)?;
+        assert_eq!(attribute(challenge.value(), "realm")?, "rusterisk");
+    }
+    Ok(())
+}
