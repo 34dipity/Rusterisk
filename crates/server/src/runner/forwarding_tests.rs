@@ -6,10 +6,14 @@ use crate::{CallKey, ControlError, Controller, Signal};
 use rusterisk_core::Wake;
 
 fn group() -> Result<(Runner, CallKey, Vec<CallKey>), ControlError> {
+    group_on("5550101")
+}
+
+fn group_on(number: &str) -> Result<(Runner, CallKey, Vec<CallKey>), ControlError> {
     let config =
         rusterisk_config::Config::from_toml(OFFICE).map_err(ControlError::Configuration)?;
     let mut runner = Controller::new(config, 3).1.compose();
-    let caller = runner.incoming_call(call("gateway", "5550101")?, 0)??;
+    let caller = runner.incoming_call(call("gateway", number)?, 0)??;
     let phones = starts(&mut runner)
         .into_iter()
         .map(|(key, _)| key)
@@ -131,6 +135,53 @@ fn caller_departure_drops_the_pending_forward_before_slot_reuse() -> Result<(), 
     assert_eq!(runner.control.call_slots().capacity_refusals, 0);
     assert_eq!(runner.wake()?, Wake::Idle);
     assert!(runner.take_effect().is_none());
+    Ok(())
+}
+
+#[test]
+fn ending_a_routed_call_cancels_the_new_number_and_releases_the_old_phones(
+) -> Result<(), ControlError> {
+    use super::app_tests::desk;
+    use rusterisk_api::calls::{CallEvent, CallState};
+
+    let (mut runner, caller, phones) = group_on("5550100")?;
+    let mut events = runner.open_app_at(&desk()?, 1)?;
+    let Ok(CallEvent::Snapshot { mut calls }) = events.try_recv() else {
+        return Err(ControlError::ServiceClosed);
+    };
+    assert_eq!(calls.len(), 1);
+    let original = calls.pop().ok_or(ControlError::NotFound("Missing group"))?;
+    assert_eq!(original.state, CallState::Ringing);
+    assert_eq!(original.destination.as_deref(), Some("600"));
+
+    runner.settle(15_000)?;
+    let Ok(CallEvent::Updated { call }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing route update"));
+    };
+    assert_eq!(call.id, original.id);
+    assert_eq!(call.destination.as_deref(), Some("103"));
+    assert_eq!(call.state, CallState::Routing);
+    assert!(starts(&mut runner).is_empty());
+
+    for now in [15_001, 15_002] {
+        runner.end_app_call(&desk()?, original.id.clone(), now)?;
+    }
+    assert!(
+        matches!(events.try_recv(), Ok(CallEvent::Updated { call }) if
+        call.id == original.id && call.state == CallState::Ended)
+    );
+    assert!(matches!(runner.take_effect(), Some(crate::Effect::Release { key }) if key == caller));
+    for key in phones.into_iter().chain([caller]) {
+        runner.apply_signal(Signal::MediaReleased { key }, 15_003)?;
+        runner.settle(15_003)?;
+    }
+    assert_eq!(runner.control.call_slots().awaiting_release, 0);
+    assert_eq!(runner.wake()?, Wake::Idle);
+    assert!(runner.take_effect().is_none());
+    assert!(matches!(
+        events.try_recv(),
+        Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+    ));
     Ok(())
 }
 
