@@ -26,6 +26,10 @@ name = "connection_claim"
 path = "../tests/connection_claim.rs"
 
 [[test]]
+name = "destination_wait"
+path = "../tests/destination_wait.rs"
+
+[[test]]
 name = "dial_failures"
 path = "../tests/dial_failures.rs"
 
