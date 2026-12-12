@@ -28,7 +28,6 @@ use rusterisk_core::{CallHandle, TeardownStep};
 mod diagnosis;
 mod dial;
 mod endpoints;
-mod external_media;
 mod music;
 mod native_start;
 mod observation;
@@ -215,10 +214,6 @@ pub enum Effect {
         token: rusterisk_core::TransferToken,
         progress: rusterisk_sip::ReferProgress,
     },
-    ConnectExternalRtp {
-        key: CallKey,
-        target: rusterisk_api::ExternalRtpTarget,
-    },
     RecordMedia {
         owner: MediaOwner,
         token: MediaTaskToken,
@@ -328,10 +323,6 @@ pub enum Signal {
     BlindTransferRequested {
         key: CallKey,
         refer: rusterisk_sip::DialogRefer,
-    },
-    ExternalRtpAdmitted {
-        key: CallKey,
-        result: Result<std::net::SocketAddr, ControlError>,
     },
     EndpointContact {
         key: EndpointKey,
@@ -475,21 +466,12 @@ impl Outcome {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ChannelKind {
-    Sip,
-    ExternalRtpPending,
-    ExternalRtpAdmitted,
-}
-
 struct ChannelEntry {
-    kind: ChannelKind,
     call: Call,
     endpoint: String,
     snapshot: Channel,
     arguments: Vec<String>,
     deadline: Option<u64>,
-    variables: BTreeMap<String, String>,
     dtmf: Option<DtmfOutbox>,
     dial: Option<dial::DialBranches>,
     after_pickup: Option<rusterisk_config::Destination>,
@@ -609,13 +591,11 @@ impl Control {
         self.channels.insert(
             incoming.id,
             ChannelEntry {
-                kind: ChannelKind::Sip,
                 call,
                 endpoint: incoming.endpoint,
                 snapshot,
                 arguments: Vec::new(),
                 deadline: None,
-                variables: BTreeMap::new(),
                 dtmf: None,
                 dial: None,
                 after_pickup: None,
@@ -954,9 +934,6 @@ impl Control {
             Signal::BlindTransferRequested { key, refer } => {
                 self.blind_transfer(key, refer, now, timestamp)
             }
-            Signal::ExternalRtpAdmitted { key, result } => {
-                self.external_rtp_admitted(key, result, timestamp)
-            }
             Signal::EarlyMediaPrepared { key, token, result } => {
                 self.early_media_prepared(key, token, result)
             }
@@ -1105,10 +1082,6 @@ impl Control {
                 }
                 if milestone == Milestone::Ended {
                     return self.end_at(&key.id, timestamp, 16, now);
-                }
-                match entry.kind {
-                    ChannelKind::ExternalRtpPending => return Ok(Outcome::empty()),
-                    ChannelKind::Sip | ChannelKind::ExternalRtpAdmitted => {}
                 }
                 let entry = self
                     .channels

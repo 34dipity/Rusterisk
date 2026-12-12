@@ -59,9 +59,7 @@ impl Control {
         let Some(entry) = self.channels.by_key(&source) else {
             return Ok(rejected(source, reference, ReferFailure::NotFound));
         };
-        if !matches!(entry.kind, super::ChannelKind::Sip)
-            || entry.endpoint != refer.authority().endpoint()
-        {
+        if entry.endpoint != refer.authority().endpoint() {
             return Ok(rejected(source, reference, ReferFailure::Forbidden));
         }
         let pair = match self.transfer_dial_pair(&source) {

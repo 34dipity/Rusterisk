@@ -5,7 +5,7 @@ use rusterisk_core::{
     Call, CallState, DialFailure, DialFork, DialForkError, DialForkOutcome, DialForkState,
     DialToken, Wake,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 pub(super) struct DialBranches {
     pub token: DialToken,
@@ -708,13 +708,11 @@ impl Control {
             self.channels.insert(
                 id,
                 ChannelEntry {
-                    kind: super::ChannelKind::Sip,
                     call: Call::outgoing(generation),
                     endpoint: resource,
                     snapshot: child,
                     arguments: Vec::new(),
                     deadline: None,
-                    variables: BTreeMap::new(),
                     dtmf: None,
                     dial: None,
                     after_pickup: None,

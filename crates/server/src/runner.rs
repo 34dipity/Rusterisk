@@ -28,7 +28,6 @@ mod diagnosis;
 mod endpoint_queries;
 #[cfg(test)]
 mod endpoint_queries_tests;
-mod external_admission;
 mod history;
 mod input;
 #[cfg(test)]
@@ -71,14 +70,6 @@ enum Outlet {
     Turn,
 }
 pub(crate) const OVERDUE_RETRY_MS: u64 = 100;
-
-enum Admission {
-    Recording {
-        owner: crate::MediaOwner,
-        token: rusterisk_core::MediaTaskToken,
-    },
-    ExternalMedia(CallKey),
-}
 
 #[derive(Clone)]
 pub struct Credentials {
@@ -527,10 +518,7 @@ impl Runner {
         let result = match result {
             Ok(mut outcome) => {
                 let admission = outcome.effects.iter().find_map(|effect| match effect {
-                    Effect::RecordMedia { owner, token, .. } => Some(Admission::Recording {
-                        owner: owner.clone(),
-                        token: *token,
-                    }),
+                    Effect::RecordMedia { owner, token, .. } => Some((owner.clone(), *token)),
                     Effect::RejectRefer { .. }
                     | Effect::ReferProgress { .. }
                     | Effect::ControlRecording { .. }
@@ -551,9 +539,6 @@ impl Runner {
                     | Effect::Bridge { .. }
                     | Effect::ReleaseBridge { .. }
                     | Effect::DialBridge { .. } => None,
-                    Effect::ConnectExternalRtp { key, .. } => {
-                        Some(Admission::ExternalMedia(key.clone()))
-                    }
                 });
                 if let Err(error) = self.publish(&mut outcome) {
                     if reply.send(Err(error.clone())).is_err() {
@@ -561,23 +546,12 @@ impl Runner {
                     }
                     return Err(error);
                 }
-                if let Some(admission) = admission {
+                if let Some((owner, token)) = admission {
                     let deadline = now_ms.checked_add(5000).ok_or(ControlError::Capacity)?;
-                    match admission {
-                        Admission::Recording { owner, token } => {
-                            self.recording_admissions.insert(
-                                token,
-                                recording_admission::Pending::new(owner, reply, outcome, deadline),
-                            );
-                        }
-                        Admission::ExternalMedia(key) => {
-                            self.records.insert(
-                                calls::ADMISSION,
-                                key,
-                                external_admission::Pending::new(reply, deadline),
-                            )?;
-                        }
-                    }
+                    self.recording_admissions.insert(
+                        token,
+                        recording_admission::Pending::new(owner, reply, outcome, deadline),
+                    );
                     return Ok(());
                 }
                 Ok(outcome)
@@ -793,13 +767,6 @@ impl Runner {
         for pending in self.recording_admissions.values() {
             wake = wake.earliest(Wake::At(pending.deadline()));
         }
-        for (key, pending) in self.records.iter(calls::ADMISSION) {
-            wake = wake.earliest(if self.control.has_channel(key) {
-                Wake::At(pending.deadline())
-            } else {
-                crate::overdue::DUE
-            });
-        }
         Ok(wake)
     }
 
@@ -813,7 +780,6 @@ impl Runner {
             self.publish(&mut outcome)?;
         }
         self.expire_recording_admissions(now)?;
-        self.expire_external_admissions(now)?;
         self.release_probes(now)?;
         Ok(())
     }
@@ -908,7 +874,6 @@ impl Runner {
     pub(crate) async fn close(&mut self) -> Result<(), ControlError> {
         self.records.retain(calls::LIFETIME, |_, _| false);
         self.close_recording_admissions();
-        self.close_external_admissions();
         let result = self
             .control
             .shutdown(&timestamp())

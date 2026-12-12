@@ -5,15 +5,11 @@ pub(super) struct Resources {
     native: Option<super::outbound::Pending>,
     active: Option<super::Active>,
     media: Option<super::Pending>,
-    external: Option<()>,
 }
 
 impl CallRecord for Resources {
     fn empty(&self) -> bool {
-        self.native.is_none()
-            && self.active.is_none()
-            && self.media.is_none()
-            && self.external.is_none()
+        self.native.is_none() && self.active.is_none() && self.media.is_none()
     }
 }
 
@@ -23,5 +19,3 @@ pub(super) const ACTIVE: Field<Resources, super::Active> =
     Field::new(|row| &row.active, |row| &mut row.active);
 pub(super) const MEDIA: Field<Resources, super::Pending> =
     Field::new(|row| &row.media, |row| &mut row.media);
-pub(super) const EXTERNAL: Field<Resources, ()> =
-    Field::new(|row| &row.external, |row| &mut row.external);

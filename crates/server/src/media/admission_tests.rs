@@ -5,6 +5,19 @@ use rusterisk_test_support::Wait;
 use std::net::Ipv4Addr;
 use tokio::net::{TcpListener, TcpStream};
 
+#[test]
+fn a_closed_media_service_has_a_distinct_admission_error() {
+    use crate::ControlError;
+    assert_eq!(
+        ControlError::from(MediaError::ServiceClosed),
+        ControlError::ServiceClosed
+    );
+    assert_eq!(
+        ControlError::from(MediaError::Capacity),
+        ControlError::Capacity
+    );
+}
+
 fn failure(error: impl std::fmt::Display) -> MediaError {
     MediaError::Transport(error.to_string())
 }

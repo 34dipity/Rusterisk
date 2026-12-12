@@ -1,7 +1,6 @@
-use super::{CallKey, ChannelEntry, ChannelKind, Control, ControlError, Effect, Outcome};
+use super::{CallKey, ChannelEntry, Control, ControlError, Effect, Outcome};
 use rusterisk_api::{calls::CallRequest, Caller, Channel, ChannelId, ChannelState, Dialplan};
 use rusterisk_core::{Call, MediaTasks};
-use std::collections::BTreeMap;
 
 impl Control {
     pub(crate) fn call_origin(
@@ -49,13 +48,11 @@ impl Control {
         self.channels.insert(
             id,
             ChannelEntry {
-                kind: ChannelKind::Sip,
                 call: Call::outgoing(generation),
                 endpoint: request.from.clone(),
                 snapshot,
                 arguments: Vec::new(),
                 deadline: Some(deadline),
-                variables: BTreeMap::new(),
                 dtmf: None,
                 dial: None,
                 after_pickup: destination,

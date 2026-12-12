@@ -93,9 +93,7 @@ impl Signaling {
     ) -> Result<(), ControlError> {
         if self.records.iter(calls::NATIVE).count() >= 16
             || self.native_jobs.len() >= 16
-            || self.records.iter(calls::ACTIVE).count()
-                + self.records.iter(calls::EXTERNAL).count()
-                + self.records.iter(calls::NATIVE).count()
+            || self.records.iter(calls::ACTIVE).count() + self.records.iter(calls::NATIVE).count()
                 >= 64
             || self.records.get(calls::NATIVE, &key).is_some()
             || self.records.get(calls::ACTIVE, &key).is_some()

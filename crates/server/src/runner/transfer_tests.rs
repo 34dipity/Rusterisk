@@ -255,8 +255,7 @@ async fn shutdown_keeps_every_transfer_final_and_release_with_a_full_effect_chan
             | Effect::Start { .. }
             | Effect::ReleaseBridge { .. }
             | Effect::DialBridge { .. }
-            | Effect::RecordMedia { .. }
-            | Effect::ConnectExternalRtp { .. } => {
+            | Effect::RecordMedia { .. } => {
                 return Err(ControlError::Invalid("Unexpected transfer cleanup effect"));
             }
         }

@@ -22,7 +22,6 @@ use tokio::task::JoinSet;
 mod attended;
 mod cleanup;
 mod early_media;
-mod external_media;
 mod media;
 use media::{AnsweredAttachment, MediaAdmission, PendingWebRtc, PreparedAnswer};
 #[cfg(test)]
@@ -170,8 +169,7 @@ fn effect_call(effect: &Effect) -> Option<&CallKey> {
             MediaOwner::Channel(key) => Some(key),
             MediaOwner::Bridge { .. } => None,
         },
-        Effect::ConnectExternalRtp { key, .. }
-        | Effect::StartMusic { key, .. }
+        Effect::StartMusic { key, .. }
         | Effect::PrepareEarlyMusic { key, .. }
         | Effect::MusicClassUnavailable { key }
         | Effect::Playback { key, .. }
@@ -725,9 +723,7 @@ impl Signaling {
         listener: usize,
         incoming: IncomingCall,
     ) -> Result<(CallKey, PeerMediaDirection), ControlError> {
-        if self.records.iter(calls::ACTIVE).count() + self.records.iter(calls::EXTERNAL).count()
-            >= 64
-        {
+        if self.records.iter(calls::ACTIVE).count() >= 64 {
             return Err(ControlError::Capacity);
         }
         if !self.admitting() {
@@ -790,9 +786,7 @@ impl Signaling {
         flow: Option<StreamFlowId>,
         now: u64,
     ) -> Result<(), ControlError> {
-        if self.records.iter(calls::ACTIVE).count() + self.records.iter(calls::EXTERNAL).count()
-            >= 64
-        {
+        if self.records.iter(calls::ACTIVE).count() >= 64 {
             return Err(ControlError::Capacity);
         }
         let outbound::NativeStart {
@@ -915,25 +909,6 @@ impl Signaling {
                 self.progress_refer(&source, refer, token, progress, now)
                     .await?
             }
-            Effect::ConnectExternalRtp { key, target } => {
-                match self.start_external_rtp(key.clone(), target) {
-                    Ok((local, release)) => {
-                        self.pend(
-                            key,
-                            release.serial,
-                            Waiting::External { local, release },
-                            now,
-                        )?;
-                    }
-                    Err(error) => {
-                        self.notify(Signal::ExternalRtpAdmitted {
-                            key,
-                            result: Err(error),
-                        })
-                        .await?;
-                    }
-                }
-            }
             Effect::RecordMedia {
                 owner,
                 token,
@@ -952,11 +927,10 @@ impl Signaling {
                 self.order(Order::EndRecording { token, mode })?
             }
             Effect::Dtmf { key, command } => {
-                if self.records.get(calls::EXTERNAL, &key).is_some()
-                    || self
-                        .records
-                        .get(calls::ACTIVE, &key)
-                        .is_some_and(|call| matches!(call.digits, DigitDelivery::Media))
+                if self
+                    .records
+                    .get(calls::ACTIVE, &key)
+                    .is_some_and(|call| matches!(call.digits, DigitDelivery::Media))
                 {
                     match self.media.send_sequence(key.clone(), command) {
                         Ok(()) => return Ok(()),
@@ -1135,7 +1109,6 @@ impl Signaling {
                 .map_err(failure)?,
             Effect::Release { key } => {
                 self.cancel_native(&key);
-                self.records.remove(calls::EXTERNAL, &key);
                 if let Some(call) = self.records.remove(calls::ACTIVE, &key) {
                     let output = self.terminate(call.listener, &key, now).map_err(failure)?;
                     self.transmit(call.listener, output.datagrams).await?;
@@ -1228,9 +1201,7 @@ impl Signaling {
             Ok(selection) => selection,
             Err(error) => return self.music_failed(owner, token, error).await,
         };
-        if !self.records.get(calls::ACTIVE, &key).is_some()
-            && !self.records.get(calls::EXTERNAL, &key).is_some()
-        {
+        if !self.records.get(calls::ACTIVE, &key).is_some() {
             return self
                 .music_failed(
                     owner,
@@ -1297,10 +1268,7 @@ impl Signaling {
         options: rusterisk_api::PlaybackOptions,
     ) -> Result<(), ControlError> {
         let available = match &owner {
-            MediaOwner::Channel(key) => {
-                self.records.get(calls::ACTIVE, key).is_some()
-                    || self.records.get(calls::EXTERNAL, key).is_some()
-            }
+            MediaOwner::Channel(key) => self.records.get(calls::ACTIVE, key).is_some(),
             MediaOwner::Bridge { .. } => true,
         };
         if self.playbacks.len() >= 64 {
@@ -1372,9 +1340,6 @@ impl Signaling {
     }
 
     async fn answer(&mut self, key: &CallKey, now: u64) -> Result<(), ControlError> {
-        if self.records.get(calls::EXTERNAL, key).is_some() {
-            return Ok(());
-        }
         let Some((listener, output)) = self.incoming_answer(key, now)? else {
             return Ok(());
         };
@@ -1585,7 +1550,6 @@ impl Signaling {
                     },
                     Some(MediaNotice::Released { key }) => self.notify(Signal::MediaReleased { key }).await?,
                     Some(MediaNotice::Stopped { key, result }) => {
-                        self.records.remove(calls::EXTERNAL, &key);
                         if let Err(error) = result { tracing::warn!(channel = %key.id.as_str(), generation = key.generation, %error, "media stopped"); }
                         self.notify(Signal::Terminated { key, cause: 16 }).await?;
                     }
