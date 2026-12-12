@@ -10,6 +10,41 @@ fn report() -> serde_json::Value {
 }
 
 #[test]
+fn the_two_proof_suites_share_the_time_budget_and_isolate_their_outputs() -> Result<(), ProofError>
+{
+    use xtask::core_proofs::ProofSuite;
+    let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
+    let mut selected = Vec::new();
+    let mut total = 0;
+    for (suite, name) in [
+        (ProofSuite::Ownership, "ownership"),
+        (ProofSuite::Phone, "phone"),
+    ] {
+        let step = plan.step(suite);
+        let command = &step.arguments;
+        assert_eq!(step.budget.as_secs(), 450);
+        total += step.budget.as_secs();
+        assert!(command.contains(&"430s".to_owned()));
+        assert!(command.contains(&format!(
+            "type=bind,source=/project/results/{name},target=/results"
+        )));
+        assert!(
+            command.contains(&"type=bind,source=/project/core,target=/project,readonly".to_owned())
+        );
+        let names: Vec<_> = command
+            .windows(2)
+            .filter(|pair| pair[0] == "--harness")
+            .map(|pair| pair[1].clone())
+            .collect();
+        assert_eq!(names, suite.harnesses());
+        selected.extend(names);
+    }
+    assert_eq!(total, 900);
+    assert_eq!(selected, HARNESSES);
+    Ok(())
+}
+
+#[test]
 fn disk_scratch_profile_preserves_the_bounded_complete_proof_run() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     let run = plan.run();

@@ -182,6 +182,13 @@ impl ProofSuite {
         }
     }
 
+    pub const fn directory(self) -> &'static str {
+        match self {
+            Self::Ownership => "ownership",
+            Self::Phone => "phone",
+        }
+    }
+
     pub fn validate(self, bytes: &[u8]) -> Result<(), ProofError> {
         validate_selected(bytes, self.harnesses())
     }
@@ -322,6 +329,15 @@ impl CoreProofPlan {
     }
 
     pub fn run(&self) -> Step {
+        self.command(&self.results, &HARNESSES, 900)
+    }
+
+    pub fn step(&self, suite: ProofSuite) -> Step {
+        let results = format!("{}/{}", self.results, suite.directory());
+        self.command(&results, suite.harnesses(), 450)
+    }
+
+    fn command(&self, results: &str, names: &[&str], seconds: u64) -> Step {
         let solver = format!("--solver={SOLVER}");
         let mut arguments: Vec<String> = [
             "run",
@@ -344,7 +360,7 @@ impl CoreProofPlan {
             "--mount",
             &format!("type=bind,source={},target=/project,readonly", self.source),
             "--mount",
-            &format!("type=bind,source={},target=/results", self.results),
+            &format!("type=bind,source={results},target=/results"),
             "--workdir=/tmp",
             "--env=TMPDIR=/tmp",
             "--env=CARGO_HOME=/tmp/cargo",
@@ -354,7 +370,7 @@ impl CoreProofPlan {
             self.image.as_str(),
             "--signal=TERM",
             "--kill-after=10s",
-            "880s",
+            &format!("{}s", seconds - 20),
             "cargo",
             "kani",
             "--manifest-path",
@@ -373,13 +389,13 @@ impl CoreProofPlan {
         .into_iter()
         .map(str::to_owned)
         .collect();
-        for name in HARNESSES {
+        for &name in names {
             arguments.push("--harness".into());
             arguments.push(name.into());
         }
         Step {
             arguments,
-            budget: Duration::from_secs(900),
+            budget: Duration::from_secs(seconds),
         }
     }
 
