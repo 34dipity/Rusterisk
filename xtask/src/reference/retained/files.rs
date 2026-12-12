@@ -11,7 +11,6 @@ enum Operation {
 enum Profile {
     Exact,
     State,
-    Case,
 }
 
 pub(super) fn copy(source: &Path, destination: &Path) -> io::Result<()> {
@@ -22,16 +21,8 @@ pub(super) fn copy_initial(source: &Path, destination: &Path) -> io::Result<()> 
     apply(source, destination, Operation::Copy, Profile::Exact)
 }
 
-pub(super) fn copy_case(source: &Path, destination: &Path) -> io::Result<()> {
-    apply(source, destination, Operation::Copy, Profile::Case)
-}
-
 pub(super) fn compare(source: &Path, destination: &Path) -> io::Result<()> {
     apply(source, destination, Operation::Compare, Profile::Exact)
-}
-
-pub(super) fn compare_case(source: &Path, destination: &Path) -> io::Result<()> {
-    apply(source, destination, Operation::Compare, Profile::Case)
 }
 
 fn apply(
@@ -60,14 +51,6 @@ struct Tree<'a> {
     entries: usize,
     files: usize,
     bytes: usize,
-}
-
-fn generated(path: &Path) -> bool {
-    path == Path::new("websocket_client.conf")
-        || path.starts_with("sounds")
-        || path.starts_with("native/data/sounds")
-        || path == Path::new("native/data/.rusterisk.lock")
-        || path == Path::new("native/data/recordings")
 }
 
 impl Tree<'_> {
@@ -99,24 +82,6 @@ impl Tree<'_> {
             if !kind.is_dir() {
                 return Err(io::Error::other(
                     "reference native data is not a physical directory",
-                ));
-            }
-            return Ok(true);
-        }
-        if matches!(
-            (self.profile, self.operation),
-            (Profile::Case, Operation::Copy)
-        ) && matches!(
-            path.to_str(),
-            Some(
-                "native/data/calls.sqlite3"
-                    | "native/data/calls.sqlite3-wal"
-                    | "native/data/calls.sqlite3-shm"
-            )
-        ) {
-            if !kind.is_file() {
-                return Err(io::Error::other(
-                    "reference generated database is not a regular file",
                 ));
             }
             return Ok(true);
@@ -178,10 +143,7 @@ impl Tree<'_> {
                 ));
             }
         }
-        if remaining
-            .iter()
-            .any(|name| !matches!(self.profile, Profile::Case) || !generated(&relative.join(name)))
-        {
+        if !remaining.is_empty() {
             return Err(io::Error::other(
                 "reference configuration contains additional files",
             ));

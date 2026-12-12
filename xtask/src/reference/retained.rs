@@ -8,7 +8,6 @@ use std::{
 
 mod configuration;
 mod files;
-pub(super) use configuration::CaseRuntime;
 
 #[cfg(test)]
 mod configuration_tests;
@@ -43,7 +42,6 @@ pub(super) struct CaseRun {
     pub(super) callback_output: u8,
     pub(super) tools: ToolOutputs,
     pub(super) cases: [u8; ReferenceCase::ALL.len()],
-    pub(super) runtime: Option<CaseRuntime>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -132,7 +130,7 @@ fn cleanup(
 impl ReferenceNativeContext {
     pub(crate) fn preserve(&self, state: &Path, destination: &Path) -> io::Result<()> {
         files::copy(state, destination)?;
-        files::copy_case(
+        files::copy_initial(
             &self.cases.run.configuration,
             &destination.join("case-configuration"),
         )

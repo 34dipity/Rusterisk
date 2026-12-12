@@ -5,11 +5,11 @@ use super::{
     commands::{combine, docker, owned_step, CommandPhase, Commands},
     media_address, native_server_build, published_address,
     resources::{reference_ready, reference_versions, start_reference, Reference},
-    retained::{CaseContext, CaseRun, CaseRuntime, ReferenceNativeContext},
+    retained::{CaseContext, CaseRun, ReferenceNativeContext},
     ReferenceCase, SippAdapter,
 };
 #[cfg(any(unix, test))]
-use super::{copy_configuration, prepare_music_fixture, Interop};
+use super::{copy_configuration, Interop};
 use crate::process::{CommandSupervisor, ProcessError};
 use std::path::{Path, PathBuf};
 #[cfg(any(unix, test))]
@@ -67,21 +67,7 @@ impl ReferenceRunner {
                     .write_all(&fs::read(&path)?)?;
                 fs::write(path, format!("#include {name}-scenario-*.conf\n"))?;
             }
-            let music = prepare_music_fixture(destination)?;
             fs::create_dir(destination.join("sounds"))?;
-            for (relative, bytes) in music.native_files() {
-                let path = destination.join("native").join(relative);
-                fs::create_dir_all(
-                    path.parent()
-                        .ok_or_else(|| io::Error::other("native music parent missing"))?,
-                )?;
-                let mut file = fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(path)?;
-                file.write_all(bytes)?;
-                file.flush()?;
-            }
             Ok(())
         })();
         match operation {
@@ -297,11 +283,6 @@ impl ReferenceRunner {
                 })?;
                 *index = commands.last_output();
             }
-            let runtime = if execution.retained {
-                Some(CaseRuntime::capture(source, &configuration, callback)?)
-            } else {
-                None
-            };
             Ok(CaseRun {
                 owner,
                 configuration,
@@ -314,7 +295,6 @@ impl ReferenceRunner {
                 callback_output,
                 tools,
                 cases,
-                runtime,
             })
         })();
         commands.phase = CommandPhase::Cleanup;
