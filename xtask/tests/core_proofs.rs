@@ -245,6 +245,14 @@ fn native_proofs_check_media_starts_in_occupied_queues() -> Result<(), ProofErro
 }
 
 #[test]
+fn native_proofs_check_which_media_task_can_pause_or_resume() -> Result<(), ProofError> {
+    let name = "proofs::media::only_a_started_task_can_be_paused_or_resumed";
+    requires(&[name])?;
+    assert!(HARNESS_COVERS.contains(&(name, 10)));
+    Ok(())
+}
+
+#[test]
 fn native_proofs_preserve_playback_order_after_slot_reuse() -> Result<(), ProofError> {
     requires(&["proofs::media::slot_reuse_cannot_move_new_playback_ahead_of_the_queue"])
 }
