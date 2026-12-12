@@ -100,9 +100,11 @@ fn kani_only(attribute: &syn::Attribute) -> bool {
 
 fn validate_root(source: &str) -> Result<(), ProofError> {
     let syntax = syn::parse_file(source).map_err(ProofError::Syntax)?;
-    let mut modules = syntax.items.iter().filter_map(|item| match item {
-        syn::Item::Mod(module) if module.ident == "proofs" => Some(module),
-        _ => None,
+    let mut modules = syntax.items.iter().filter_map(|item| {
+        let syn::Item::Mod(module) = item else {
+            return None;
+        };
+        (module.ident == "proofs").then_some(module)
     });
     let module = modules.next().ok_or(ProofError::Harnesses)?;
     if modules.next().is_some()
