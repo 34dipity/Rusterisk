@@ -338,9 +338,10 @@ pub(super) async fn native(path: CallPath) -> Result<(), ControlError> {
 }
 
 async fn run_native(trial: NativeTrial) -> Result<(), ControlError> {
-    let directory = match trial {
-        NativeTrial::Calls(CallPath::RegisteredExtensions) => "../../config",
-        _ => "../../examples/office",
+    let directory = if matches!(trial, NativeTrial::Calls(CallPath::RegisteredExtensions)) {
+        "../../config"
+    } else {
+        "../../examples/office"
     };
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(directory);
     run(
@@ -395,18 +396,6 @@ async fn packaged(root: &Path) -> Result<(), ControlError> {
         run(trial, &source, &executable("rusterisk"), Some(cli.clone())).await?;
     }
     Ok(())
-}
-
-async fn run_worker(
-    workers: &mut tokio::task::JoinSet<Result<(), ControlError>>,
-    work: impl std::future::Future<Output = Result<(), ControlError>> + Send + 'static,
-) -> Result<(), ControlError> {
-    workers.spawn(work);
-    workers
-        .join_next()
-        .await
-        .ok_or(ControlError::ServiceClosed)?
-        .map_err(failure)?
 }
 
 async fn run(
@@ -491,58 +480,63 @@ contact_user = "line+1"
         .phone
         .ok_or(ControlError::Invalid("Missing startup phone address"))?;
     let mut workers = tokio::task::JoinSet::new();
+    let snapshot = config.clone();
+    match trial {
+        NativeTrial::Calls(path) => {
+            workers.spawn(async move { phones.exercise(&snapshot, target, path, 603).await })
+        }
+        NativeTrial::CrossedAnswers => {
+            workers.spawn(async move { phones.crossed_answers(&snapshot, target).await })
+        }
+        NativeTrial::Unanswered => {
+            workers.spawn(async move { phones.unanswered(&snapshot, target).await })
+        }
+        NativeTrial::Recovery(recovery) => {
+            workers.spawn(async move { recovery.exercise(&phones, &snapshot, target).await })
+        }
+        NativeTrial::App(app) => workers.spawn(async move {
+            app.exercise(phones, &snapshot, target, management, &data)
+                .await
+        }),
+        NativeTrial::Transfer(transfer) => {
+            workers.spawn(async move { transfer.exercise(phones, &snapshot, target).await })
+        }
+        NativeTrial::Refresh(scope) => workers.spawn(async move {
+            refresh(
+                registrar.as_ref().ok_or(ControlError::ServiceClosed)?,
+                scope,
+            )
+            .await
+        }),
+        NativeTrial::Cutover => workers.spawn(async move {
+            let user = snapshot
+                .users
+                .first()
+                .ok_or(ControlError::Invalid("Missing management account"))?;
+            let client = rusterisk_client::Client::new(
+                &format!("http://{management}"),
+                &user.name,
+                user.password.expose(),
+            )
+            .map_err(failure)?;
+            phones
+                .cutover(&snapshot, target, &settings, &client)
+                .await?;
+            let report = client.diagnose_runtime().await.map_err(failure)?;
+            assert_eq!(report.call_slots.active, 0);
+            if let Some(cli) = cli.as_deref() {
+                check_cli(cli, &snapshot, management).await?;
+            }
+            Ok(())
+        }),
+    };
     let result = server
         .supervise(async {
-            match trial {
-                NativeTrial::Calls(path) => phones.exercise(&config, target, path, 603).await,
-                NativeTrial::CrossedAnswers => phones.crossed_answers(&config, target).await,
-                NativeTrial::Unanswered => phones.unanswered(&config, target).await,
-                NativeTrial::Recovery(recovery) => {
-                    recovery.exercise(&phones, &config, target).await
-                }
-                NativeTrial::App(trial) => {
-                    let settings = config.clone();
-                    run_worker(&mut workers, async move {
-                        trial
-                            .exercise(phones, &settings, target, management, &data)
-                            .await
-                    })
-                    .await
-                }
-                NativeTrial::Transfer(trial) => {
-                    let settings = config.clone();
-                    run_worker(&mut workers, async move {
-                        trial.exercise(phones, &settings, target).await
-                    })
-                    .await
-                }
-                NativeTrial::Refresh(scope) => {
-                    refresh(
-                        registrar.as_ref().ok_or(ControlError::ServiceClosed)?,
-                        scope,
-                    )
-                    .await
-                }
-                NativeTrial::Cutover => {
-                    let user = config
-                        .users
-                        .first()
-                        .ok_or(ControlError::Invalid("Missing management account"))?;
-                    let client = rusterisk_client::Client::new(
-                        &format!("http://{management}"),
-                        &user.name,
-                        user.password.expose(),
-                    )
-                    .map_err(failure)?;
-                    phones.cutover(&config, target, &settings, &client).await?;
-                    let report = client.diagnose_runtime().await.map_err(failure)?;
-                    assert_eq!(report.call_slots.active, 0);
-                    if let Some(cli) = cli.as_deref() {
-                        check_cli(cli, &config, management).await?;
-                    }
-                    Ok(())
-                }
-            }
+            workers
+                .join_next()
+                .await
+                .ok_or(ControlError::ServiceClosed)?
+                .map_err(failure)?
         })
         .await;
     workers.shutdown().await;
