@@ -409,6 +409,52 @@ fn a_failed_transfer_tracks_the_original_pair_under_the_same_id() -> Result<(), 
 }
 
 #[test]
+fn reconnecting_recovers_the_original_call_after_a_busy_outside_transfer(
+) -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let (id, origin, _) = local_pair(&mut runner)?;
+    let mut events = runner.open_app_at(&desk()?, 2)?;
+    let Ok(CallEvent::Snapshot { calls }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing original call"));
+    };
+    let [original] = calls.as_slice() else {
+        return Err(ControlError::Invalid("Expected one original call"));
+    };
+    assert_eq!(original.id, id);
+    assert_eq!(original.destination.as_deref(), Some("102"));
+    super::number_tests::transfer(&mut runner, &origin, "901")?;
+    let (target, _) = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing outside destination"))?;
+    let Ok(CallEvent::Updated { call }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing transfer update"));
+    };
+    assert_eq!(call.id, id);
+    assert_eq!(call.number, original.number);
+    assert_eq!(call.destination.as_deref(), Some("901"));
+    let mut resumed = runner.open_app_at(&desk()?, 4)?;
+    assert!(matches!(resumed.try_recv(), Ok(CallEvent::Snapshot { calls }) if calls == [call]));
+    runner.apply_signal(
+        crate::Signal::Terminated {
+            key: target,
+            cause: 17,
+        },
+        5,
+    )?;
+    assert_eq!(
+        resumed.try_recv(),
+        Ok(CallEvent::Updated {
+            call: original.clone()
+        })
+    );
+    let current = runner.app_call(&desk()?, id.clone(), super::CallCommand::Get, 6)?;
+    assert_eq!(&current, original);
+    runner.end_app_call(&desk()?, id, 7)?;
+    assert_eq!(runner.control.call_slots().active, 0);
+    Ok(())
+}
+
+#[test]
 fn an_outside_transfer_reports_the_dialed_number_under_the_original_call_id(
 ) -> Result<(), ControlError> {
     let mut runner = office()?;
