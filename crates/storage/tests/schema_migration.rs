@@ -299,9 +299,9 @@ fn database_constraints_reject_invalid_generations_channels_and_journal_states(
 #[test]
 fn each_database_has_one_persistent_phone_realm() -> Result<(), StorageError> {
     let read = |directory: &std::path::Path| -> Result<[u8; 16], StorageError> {
-        let _store = Store::open(directory)?;
+        let store = Store::open(directory)?;
         let db = Connection::open(directory.join("calls.sqlite3"))?;
-        let realm = db.query_one("SELECT identifier FROM phone_realm", [], |row| row.get(0))?;
+        let realm = store.phone_realm_id()?;
         assert!(db
             .execute("INSERT INTO phone_realm VALUES (2, randomblob(16))", [])
             .is_err());
