@@ -1,5 +1,7 @@
+use super::test_phone;
 use crate::{
-    encryption::TlsClientContext, runtime::Server, Action, ControlError, Controller, Credentials,
+    encryption::TlsClientContext, runner::DiagnosisTarget, runtime::Server, ControlError,
+    Controller, Credentials,
 };
 use futures_util::{SinkExt, StreamExt};
 use rsipstack::sip::{
@@ -10,7 +12,7 @@ use rsipstack::sip::{
     services::DigestGenerator,
     HeadersExt, Method, SipMessage, Uri,
 };
-use rusterisk_api::{Channel, ChannelId, ChannelState, Endpoint, EndpointState};
+use rusterisk_api::{diagnosis::EndpointDiagnosis, ChannelId};
 use rusterisk_config::{Codec, Config};
 use rusterisk_sip::Session;
 use rusterisk_test_support::Wait;
@@ -29,7 +31,7 @@ fn failure(error: impl std::fmt::Display) -> ControlError {
     ControlError::Adapter(error.to_string())
 }
 fn credentials() -> Result<Credentials, ControlError> {
-    Credentials::new("app".into(), "test-password".into())
+    Credentials::new("operator".into(), "test".into())
 }
 
 mod rejection;
@@ -55,8 +57,26 @@ fn request(
     Ok(request)
 }
 
-fn configuration(protocol: &str, encryption: &str) -> Result<Config, ControlError> {
-    Config::parse(&format!("[general]\nbindaddr=127.0.0.1\n{encryption}"), "[general]\nallowed_origins=https://browser.example\n[app]\ntype=user\npassword=test-password\n", &format!("[browser]\ntype=transport\nprotocol={protocol}\nbind=0.0.0.0\n[auth]\ntype=auth\nusername=phone\npassword=test-password\n[phone]\ntype=aor\nmax_contacts=1\n[phone]\ntype=endpoint\ntransport=browser\nauth=auth\naors=phone\nallow=ulaw\n"), "", "").map_err(failure)
+fn configuration(encryption: &str) -> Result<Config, ControlError> {
+    let mut config = Config::from_toml(&format!(
+        "http = '127.0.0.1:0'
+        origins = ['https://browser.example']
+        [management]
+        username = 'operator'
+        password = 'test'
+        read_only = false
+        [extensions.101]
+        username = 'phone'
+        password = 'test-password'
+        webrtc = true
+        {encryption}"
+    ))
+    .map_err(failure)?;
+    // This transport fixture negotiates plain audio on a signaling WebSocket.
+    config.endpoints[0].webrtc = false;
+    config.rtp.start = 0;
+    config.rtp.end = 0;
+    Ok(config)
 }
 
 async fn receive<S: AsyncRead + AsyncWrite + Unpin>(
@@ -142,26 +162,19 @@ async fn registered<S: AsyncRead + AsyncWrite + Unpin>(
     Ok(())
 }
 
-async fn endpoint_state(
-    controller: &Controller,
-    expected: EndpointState,
-) -> Result<(), ControlError> {
+async fn endpoint_state(controller: &Controller, expected: bool) -> Result<(), ControlError> {
     Wait::Ready
         .bounded(async {
             loop {
                 let response = controller
-                    .execute(
+                    .diagnose(
                         credentials()?,
                         None,
-                        Action::GetEndpoint {
-                            technology: "PJSIP".into(),
-                            resource: "phone".into(),
-                        },
+                        DiagnosisTarget::Endpoint(ChannelId::try_from("101".to_owned())?),
                     )
                     .await?;
-                let endpoint: Endpoint =
-                    serde_json::from_value(response.body.ok_or(ControlError::Capacity)?)?;
-                if endpoint.state == Some(expected) {
+                let endpoint: EndpointDiagnosis = serde_json::from_value(response)?;
+                if endpoint.available == expected {
                     return Ok::<(), ControlError>(());
                 }
             }
@@ -176,25 +189,8 @@ async fn exercise<S: AsyncRead + AsyncWrite + Unpin>(
     controller: &Controller,
 ) -> Result<(), ControlError> {
     registered(&mut socket, token).await?;
-    endpoint_state(controller, EndpointState::Online).await?;
-    let subscription = controller
-        .subscribe(credentials()?, None, "app".into())
-        .await?;
-    let id = ChannelId::try_from("browser-call".to_owned())?;
-    controller
-        .execute(
-            credentials()?,
-            None,
-            Action::Originate {
-                id: id.clone(),
-                endpoint: "PJSIP/phone".into(),
-                app: "app".into(),
-                args: Vec::new(),
-                caller: "100".into(),
-                timeout: 30,
-            },
-        )
-        .await?;
+    endpoint_state(controller, true).await?;
+    let mut call = test_phone::probe(controller).await?;
     let SipMessage::Request(invite) = receive(&mut socket).await? else {
         return Err(ControlError::Unsupported);
     };
@@ -228,32 +224,16 @@ async fn exercise<S: AsyncRead + AsyncWrite + Unpin>(
         return Err(ControlError::Unsupported);
     };
     assert_eq!(ack.method, Method::Ack);
-    Wait::Ready
-        .bounded(async {
-            loop {
-                let channel = controller
-                    .execute(credentials()?, None, Action::GetChannel(id.clone()))
-                    .await?;
-                let channel: Channel =
-                    serde_json::from_value(channel.body.ok_or(ControlError::Capacity)?)?;
-                if channel.state == ChannelState::Up {
-                    return Ok::<(), ControlError>(());
-                }
-            }
-        })
-        .await
-        .map_err(failure)??;
-    controller
-        .execute(credentials()?, None, Action::Hangup(id))
-        .await?;
+    test_phone::answered(&mut call).await?;
+    drop(call);
     let SipMessage::Request(bye) = receive(&mut socket).await? else {
         return Err(ControlError::Unsupported);
     };
     assert_eq!(bye.method, Method::Bye);
     socket.close(None).await.map_err(failure)?;
     drop(socket);
-    endpoint_state(controller, EndpointState::Offline).await?;
-    drop(subscription);
+    endpoint_state(controller, false).await?;
+    test_phone::idle(controller).await?;
     Ok(())
 }
 
@@ -269,15 +249,14 @@ async fn http_signaling_websockets_negotiate_sip_and_reuse_authenticated_ws_and_
     for (protocol, token) in [("ws", "WS"), ("wss", "WSS")] {
         let encryption = if protocol == "wss" {
             format!(
-                "tlsenable=yes\ntlsbindaddr=127.0.0.1:8089\ntlscertfile={}\ntlsprivatekey={}\n",
+                "[https]\ncertificate = '{}'\nprivate_key = '{}'\n",
                 certificate.display(),
                 private_key.display()
             )
         } else {
             String::new()
         };
-        let mut config = configuration(protocol, &encryption)?;
-        config.http.bind.set_port(0);
+        let config = configuration(&encryption)?;
         let server = Server::bind(config, 4, directory.path().join(protocol)).await?;
         let address = server.local_addr()?;
         assert_eq!(server.sip_listeners()?[0].1, address);
