@@ -434,6 +434,38 @@ mod tests {
     }
 
     #[test]
+    fn stopping_before_admission_cannot_override_hangup_cancellation() -> Result<(), ControlError> {
+        let mut runner = runner()?;
+        let (id, root) = pair(&mut runner, 0)?;
+        let _reply = record(&mut runner, &id, 1000)?;
+        let Some(Effect::RecordMedia { name, .. }) = runner.take_effect() else {
+            return Err(ControlError::Capacity);
+        };
+        let stop = runner.app_media(
+            &credentials()?,
+            id,
+            MediaRequest::StopRecording { name },
+            1001,
+        );
+        assert!(matches!(stop, Err(ControlError::Conflict(_))));
+        runner.apply_signal(
+            Signal::Terminated {
+                key: root,
+                cause: 16,
+            },
+            1002,
+        )?;
+        assert!(matches!(
+            runner.take_effect(),
+            Some(Effect::EndRecording {
+                mode: crate::media::RecordingEnd::Cancel,
+                ..
+            })
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn admission_clock_overflow_fails_before_reserving_a_recording() -> Result<(), ControlError> {
         let mut runner = runner()?;
         let (id, _) = pair(&mut runner, 0)?;

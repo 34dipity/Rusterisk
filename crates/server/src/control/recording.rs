@@ -142,7 +142,9 @@ impl Control {
             .recordings
             .get_mut(name)
             .ok_or(ControlError::NotFound("Recording not found"))?;
-        if matches!(entry.phase, Phase::Ending(_)) {
+        if matches!(entry.phase, Phase::Ending(_))
+            || matches!((entry.phase, mode), (Phase::Pending, RecordingEnd::Finish))
+        {
             return Err(ControlError::Conflict("Recording not in session"));
         }
         entry.phase = Phase::Ending(mode);
