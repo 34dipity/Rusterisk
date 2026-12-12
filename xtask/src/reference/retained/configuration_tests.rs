@@ -51,13 +51,13 @@ fn context(configuration: PathBuf, directory: PathBuf) -> ReferenceNativeContext
                 media_output: 4,
                 callback_output: 5,
                 tools: tools(),
-                cases: [6, 7, 8, 9, 10, 11],
+                cases: [6, 7, 8, 9, 10],
                 runtime: None,
             },
             cleanup: CleanupOutputs {
-                inspection: 12,
-                removal: 13,
-                absence: 14,
+                inspection: 11,
+                removal: 12,
+                absence: 13,
             },
         },
         sipp: SippContext {

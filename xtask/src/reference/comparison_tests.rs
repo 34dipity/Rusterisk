@@ -2,7 +2,7 @@ use super::{ReferenceCase, ReferenceImage};
 use crate::reference::{ImageIdentity, Interop, ReferenceError, SipTransferCase};
 use std::io;
 
-const ARI: &str = "resource_queries_and_app_subscriptions_match_the_reference";
+const REGISTERED: &str = "call_paths::reference_registered_extensions";
 const TAG: &str = "rusterisk-asterisk-reference:22.9.0";
 
 fn passed(name: &str) -> String {
@@ -15,28 +15,31 @@ fn image(digit: char) -> Result<ImageIdentity, ReferenceError> {
 }
 
 #[test]
-fn the_ari_case_selects_the_existing_ignored_test_and_an_exact_native_invocation() -> io::Result<()>
-{
-    let case = ReferenceCase::Ari;
-    assert_eq!(case.name(), ARI);
+fn the_phone_case_selects_the_existing_ignored_test_and_an_exact_native_invocation(
+) -> io::Result<()> {
+    assert_eq!(ReferenceCase::ALL.len(), 5);
+    let case = ReferenceCase::RegisteredExtensions;
+    assert_eq!(case.name(), REGISTERED);
     assert_eq!(
         case.cargo_arguments(),
         [
             "test",
             "--locked",
             "--package",
-            "rusterisk-client",
+            "rusterisk-server",
             "--test",
-            "reference",
-            ARI,
+            "sip_call",
+            REGISTERED,
             "--",
             "--ignored",
             "--exact",
             "--show-output",
         ]
     );
-    let source = syn::parse_file(include_str!("../../../crates/client/tests/reference.rs"))
-        .map_err(io::Error::other)?;
+    let source = syn::parse_file(include_str!(
+        "../../../crates/server/tests/sip_call/call_paths.rs"
+    ))
+    .map_err(io::Error::other)?;
     let declarations = source
         .items
         .iter()
@@ -47,23 +50,23 @@ fn the_ari_case_selects_the_existing_ignored_test_and_an_exact_native_invocation
                 None
             }
         })
-        .filter(|function| function.sig.ident == ARI)
+        .filter(|function| function.sig.ident == "reference_registered_extensions")
         .collect::<Vec<_>>();
     let [function] = declarations.as_slice() else {
-        return Err(io::Error::other("The required ARI test is not unique"));
+        return Err(io::Error::other("The required phone test is not unique"));
     };
     assert!(function.sig.asyncness.is_some());
     assert!(function
         .attrs
         .iter()
         .any(|attribute| attribute.path().is_ident("ignore")));
-    case.validate_execution(&passed(ARI))
+    case.validate_execution(&passed(REGISTERED))
         .map_err(io::Error::other)
 }
 
 #[test]
-fn zero_ignored_other_missing_and_excess_ari_cases_cannot_complete_the_inventory() {
-    let valid = passed(ARI);
+fn zero_ignored_other_missing_and_excess_phone_cases_cannot_complete_the_inventory() {
+    let valid = passed(REGISTERED);
     let cases = [
         valid.replace("1 passed", "0 passed"),
         valid
@@ -72,16 +75,18 @@ fn zero_ignored_other_missing_and_excess_ari_cases_cannot_complete_the_inventory
             .replace(" ... ok", " ... ignored"),
         passed("a_different_reference_test"),
         "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 1.00s\n".into(),
-        format!("test {ARI} ... ok\n"),
+        format!("test {REGISTERED} ... ok\n"),
         valid
             .replace("1 passed", "2 passed")
             .replace("running 1 test", "running 2 tests"),
-        format!("test {ARI} ... ok\n{valid}"),
+        format!("test {REGISTERED} ... ok\n{valid}"),
         String::new(),
         "x".repeat(65_537),
     ];
     for output in cases {
-        assert!(ReferenceCase::Ari.validate_execution(&output).is_err());
+        assert!(ReferenceCase::RegisteredExtensions
+            .validate_execution(&output)
+            .is_err());
     }
 }
 
@@ -96,14 +101,16 @@ fn reference_transfer_cases_reuse_the_existing_case_identity_and_native_validato
             .validate_execution(&output)
             .map_err(io::Error::other)?;
         case.validate_execution(&output).map_err(io::Error::other)?;
-        assert!(ReferenceCase::Ari.validate_execution(&output).is_err());
-        assert!(case.validate_execution(&passed(ARI)).is_err());
+        assert!(ReferenceCase::RegisteredExtensions
+            .validate_execution(&output)
+            .is_err());
+        assert!(case.validate_execution(&passed("wrong_case")).is_err());
     }
     Ok(())
 }
 
 #[test]
-fn sipp_and_ari_transfer_start_from_the_same_selected_immutable_image() -> io::Result<()> {
+fn sipp_and_transfer_start_from_the_same_selected_immutable_image() -> io::Result<()> {
     let selected = image('a').map_err(io::Error::other)?;
     let expected = selected.as_str().to_owned();
     let image = ReferenceImage::new(selected);
@@ -123,11 +130,11 @@ fn sipp_and_ari_transfer_start_from_the_same_selected_immutable_image() -> io::R
         }
     }
     let sipp = image.start(&plan).map_err(io::Error::other)?;
-    let ari_transfer = image.start(&plan).map_err(io::Error::other)?;
+    let transfer = image.start(&plan).map_err(io::Error::other)?;
     assert_eq!(sipp.arguments, expected_arguments);
-    assert_eq!(ari_transfer.arguments, expected_arguments);
+    assert_eq!(transfer.arguments, expected_arguments);
     image.check_start(&sipp).map_err(io::Error::other)?;
-    image.check_start(&ari_transfer).map_err(io::Error::other)
+    image.check_start(&transfer).map_err(io::Error::other)
 }
 
 #[test]
@@ -164,7 +171,7 @@ fn the_comparison_runs_each_registered_phone_and_trunk_audio_case() -> io::Resul
         );
         case.validate_execution(&passed(name))
             .map_err(io::Error::other)?;
-        assert!(case.validate_execution(&passed(ARI)).is_err());
+        assert!(case.validate_execution(&passed("wrong_case")).is_err());
     }
     Ok(())
 }
