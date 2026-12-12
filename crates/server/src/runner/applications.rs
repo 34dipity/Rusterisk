@@ -1,6 +1,6 @@
 use super::{ClosureNotice, Controller, Credentials, Request, Runner};
 use crate::{Action, CallKey, ControlError, Outcome};
-use rusterisk_api::calls::{CallEvent, CallId, CallSnapshot, CallState};
+use rusterisk_api::calls::{CallEvent, CallId, CallRequest, CallSnapshot, CallState};
 use rusterisk_config::{AppPermissions, CallRoute, Destination};
 use rusterisk_core::{DestinationAction, DestinationEvent, DestinationWait, Wake};
 use std::collections::BTreeMap;
@@ -15,10 +15,12 @@ pub(super) struct Applications {
 
 pub(crate) enum CallCommand {
     Get,
+    Originate(CallRequest),
     Choose(String),
 }
 
 struct LiveCall {
+    request: Option<CallRequest>,
     choice: Option<String>,
     root: CallKey,
     snapshot: CallSnapshot,
@@ -196,14 +198,67 @@ impl Runner {
     ) -> Result<CallSnapshot, ControlError> {
         self.authorize_app(credentials)?;
         let id = (credentials.username.clone(), id);
-        if let CallCommand::Choose(destination) = command {
-            self.choose_destination(&id, destination, now)?;
+        match command {
+            CallCommand::Get => {}
+            CallCommand::Choose(destination) => self.choose_destination(&id, destination, now)?,
+            CallCommand::Originate(request) => self.originate(&id, request, now)?,
         }
         self.apps
             .active
             .get(&id)
             .map(|call| call.snapshot.clone())
             .ok_or(ControlError::NotFound("Call not found"))
+    }
+
+    fn originate(
+        &mut self,
+        id: &(String, CallId),
+        request: CallRequest,
+        now: u64,
+    ) -> Result<(), ControlError> {
+        if let Some(call) = self.apps.active.get(id) {
+            return if call.request.as_ref() == Some(&request) {
+                Ok(())
+            } else {
+                Err(ControlError::Conflict("Call identifier already in use"))
+            };
+        }
+        let routes = self.config.phone_routes().ok_or(ControlError::Forbidden)?;
+        let app = routes.app(&id.0).ok_or(ControlError::Forbidden)?;
+        if !app.originate_from.contains(&request.from)
+            || !app.destinations.contains(&request.number)
+            || !routes
+                .lookup(&request.from, &request.number)
+                .is_some_and(|route| route.delegation.is_none())
+        {
+            return Err(ControlError::Forbidden);
+        }
+        if self.admissions_paused() || self.effect_room() == 0 {
+            return Err(ControlError::Capacity);
+        }
+        let origin = routes.ring(&request.from).ok_or(ControlError::Forbidden)?;
+        let (root, mut outcome) =
+            self.control
+                .call_origin(&request, origin.timeout, now, &super::timestamp())?;
+        let snapshot = CallSnapshot {
+            id: id.1.clone(),
+            from: request.from.clone(),
+            number: request.number.clone(),
+            caller: request.from.clone(),
+            destination: None,
+            state: CallState::Calling,
+        };
+        self.apps.active.insert(
+            id.clone(),
+            LiveCall {
+                root,
+                snapshot,
+                request: Some(request),
+                choice: None,
+                pending: None,
+            },
+        );
+        self.publish(&mut outcome)
     }
 
     fn choose_destination(
@@ -298,6 +353,7 @@ impl Runner {
         self.apps.active.insert(
             (application, id),
             LiveCall {
+                request: None,
                 choice: None,
                 root: key.clone(),
                 snapshot,

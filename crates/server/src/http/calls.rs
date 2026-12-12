@@ -7,12 +7,12 @@ use axum::{
     routing::{get, put},
     Json, Router,
 };
-use rusterisk_api::calls::ChooseDestination;
+use rusterisk_api::calls::{CallRequest, ChooseDestination};
 use std::collections::BTreeMap;
 
 pub(super) fn router(controller: Controller) -> Router {
     Router::new()
-        .route("/calls/{id}", get(get_call).delete(end_call))
+        .route("/calls/{id}", get(get_call).put(originate).delete(end_call))
         .route("/calls/{id}/destination", put(choose_destination))
         .route(
             "/events",
@@ -30,6 +30,23 @@ fn login(headers: &HeaderMap, uri: &Uri) -> Result<Credentials, ControlError> {
         return Err(ControlError::Forbidden);
     }
     super::credentials(headers, &BTreeMap::new())
+}
+
+async fn originate(
+    State(controller): State<Controller>,
+    Path(id): Path<String>,
+    uri: Uri,
+    headers: HeaderMap,
+    Json(request): Json<CallRequest>,
+) -> Response {
+    execute(
+        controller,
+        id,
+        uri,
+        headers,
+        CallCommand::Originate(request),
+    )
+    .await
 }
 
 async fn end_call(

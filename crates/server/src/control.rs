@@ -28,6 +28,7 @@ mod music;
 mod music_tests;
 mod native_start;
 mod observation;
+mod origination;
 mod playback;
 mod recording;
 mod reload;

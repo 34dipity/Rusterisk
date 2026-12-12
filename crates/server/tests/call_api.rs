@@ -87,6 +87,53 @@ async fn app_events_require_header_credentials_and_start_with_a_line_of_current_
         .map_err(io::Error::other)
 }
 
+const DIAL: &str = r#"{"from":"101","number":"102"}"#;
+
+#[tokio::test]
+async fn an_originating_app_can_only_ring_an_allowed_pair_once_per_id() -> io::Result<()> {
+    let config = Config::from_toml(SETTINGS).map_err(io::Error::other)?;
+    let (controller, runner, mut effects) = Controller::new(config, 8);
+    let app = router(controller.clone());
+    let running = tokio::spawn(runner.run());
+    let originate = |body| request(&app, "PUT", "/calls/order-1", "desk:desk-pass", body);
+    for invalid in [
+        r#"{"from":"102","number":"102"}"#,
+        r#"{"from":"101","number":"901"}"#,
+        r#"{"from":"101","number":"700"}"#,
+    ] {
+        assert_eq!(originate(invalid).await?.status(), StatusCode::FORBIDDEN);
+    }
+    assert!(effects.try_recv().is_err());
+    for _ in 0..2 {
+        let response = originate(DIAL).await?;
+        assert_eq!(response.status(), StatusCode::OK);
+        let accepted = snapshot(response).await?;
+        assert_eq!(accepted.id.as_str(), "order-1");
+        assert_eq!(accepted.from, "101");
+        assert_eq!(accepted.number, "102");
+        assert_eq!(accepted.state, rusterisk_api::calls::CallState::Calling);
+    }
+    let Ok(rusterisk_server::Effect::Start { key, endpoint, .. }) = effects.try_recv() else {
+        return Err(io::Error::other("Missing first phone"));
+    };
+    assert_ne!(key.id.as_str(), "order-1");
+    assert!(endpoint.ends_with("101"));
+    assert_eq!(
+        originate(r#"{"from":"101","number":"901"}"#)
+            .await?
+            .status(),
+        StatusCode::CONFLICT
+    );
+    assert!(effects.try_recv().is_err());
+    controller.shutdown();
+    Wait::Shutdown
+        .bounded(running)
+        .await
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)
+}
+
 #[tokio::test]
 async fn deleting_a_call_twice_releases_the_only_live_leg_once() -> io::Result<()> {
     use rusterisk_api::calls::{CallEvent, CallState};
