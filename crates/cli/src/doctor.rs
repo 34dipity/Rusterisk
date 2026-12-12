@@ -256,7 +256,7 @@ async fn channel(remote: &Remote<'_>, id: &str) -> Result<Report, Error> {
         (Some(true), _) if hold_source.as_deref() == Some("peer") => {
             "Check the direction negotiated by the remote endpoint."
         }
-        (Some(true), _) => "Check the application that placed the channel on hold.",
+        (Some(true), _) => "Resume the call on the phone and check both directions.",
         (_, "received_only") => {
             "Inspect the server's outbound media route and the peer's receiver."
         }

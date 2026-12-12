@@ -161,7 +161,10 @@ async fn doctor_keeps_signaling_when_media_measurements_are_unavailable() -> io:
     assert_eq!(value["state"], "Up");
     assert_eq!(value["held"], true);
     assert_eq!(value["traffic"]["observation"], "unavailable");
-    assert!(value["next_check"].as_str().is_some_and(|s| !s.is_empty()));
+    assert_eq!(
+        value["next_check"],
+        "Resume the call on the phone and check both directions."
+    );
     let route = document(&["doctor", "extension", "101", "201", "--json"], false).await?;
     assert_eq!(route["from"], "101");
     assert_eq!(route["number"], "201");
