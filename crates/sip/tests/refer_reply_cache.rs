@@ -1,4 +1,5 @@
 use rusterisk_sip::{ReferProgress, SipError, SipEvent};
+pub mod profiles;
 #[path = "refer_dialog/support.rs"]
 mod support;
 use support::{notifies, receipt, refer, status, Fixture};

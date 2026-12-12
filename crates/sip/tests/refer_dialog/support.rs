@@ -18,12 +18,11 @@ pub(super) struct Fixture {
 
 impl Fixture {
     pub fn new(allow_transfer: bool, refer_blind_progress: bool) -> Result<Self, SipError> {
-        let config = rusterisk_config::Config::parse(
-            "[general]\nbindaddr=127.0.0.1\n",
-            "[app]\ntype=user\npassword=test\n",
-            &format!("[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n[credential]\ntype=auth\nusername=phone\npassword=password\n[aor]\ntype=aor\n[alice]\ntype=endpoint\ntransport=udp\nauth=credential\naors=aor\ncontext=internal\nallow=ulaw\nallow_transfer={}\nrefer_blind_progress={}\n", if allow_transfer { "yes" } else { "no" }, if refer_blind_progress { "yes" } else { "no" }),
-            "", "",
-        )?;
+        let mut config = crate::profiles::phone("alice", "credential", "aor", "phone", "password")?;
+        let endpoint = &mut config.endpoints[0];
+        endpoint.context = "internal".into();
+        endpoint.allow_transfer = allow_transfer;
+        endpoint.refer_blind_progress = refer_blind_progress;
         let mut engine = Engine::new(config, [7; 32]);
         let peer = "127.0.0.1:5061".parse()?;
         let body = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=call\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio 10002 RTP/AVP 0 101\r\na=rtpmap:101 telephone-event/8000\r\na=sendrecv\r\n";
