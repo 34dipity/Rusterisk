@@ -1,5 +1,7 @@
 use crate::{
-    core_proofs::{self, CapturedCoreProofs, CoreProofOutcome, CoreProofPlan, ProofError},
+    core_proofs::{
+        self, CapturedCoreProofs, CoreProofOutcome, CoreProofPlan, ProofError, ProofSuite,
+    },
     process::{CommandSupervisor, ProcessError},
     release_check::{
         native_artifacts::{
@@ -11,6 +13,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     fs,
     io::{self, Write},
     path::{Component, Path, PathBuf},
@@ -19,7 +22,7 @@ use std::{
 };
 
 const METADATA: &str = "native-check.toml";
-const FORMAT: u32 = 3;
+const FORMAT: u32 = 4;
 
 #[cfg(test)]
 mod capture_tests;
@@ -52,7 +55,7 @@ struct Metadata {
     format: u32,
     kind: String,
     image: String,
-    solver: String,
+    solvers: BTreeMap<String, String>,
     scratch_mount: String,
     source_root: PathBuf,
     results_root: PathBuf,
@@ -121,11 +124,18 @@ fn original_path(path: &Path) -> Result<(), ProofError> {
     Ok(())
 }
 
+fn suite_solvers() -> BTreeMap<String, String> {
+    ProofSuite::ALL
+        .into_iter()
+        .map(|suite| (suite.directory().to_owned(), core_proofs::SOLVER.to_owned()))
+        .collect()
+}
+
 fn original_plan(metadata: &Metadata, image: &str) -> Result<CoreProofPlan, ProofError> {
     if metadata.format != FORMAT
         || metadata.kind != "core-proofs"
         || metadata.image != image
-        || metadata.solver != core_proofs::SOLVER
+        || metadata.solvers != suite_solvers()
         || metadata.scratch_mount != core_proofs::SCRATCH_MOUNT
     {
         return Err(invalid(
@@ -348,7 +358,7 @@ fn execute_with(
             format: FORMAT,
             kind: "core-proofs".to_owned(),
             image: image.to_owned(),
-            solver: core_proofs::SOLVER.to_owned(),
+            solvers: suite_solvers(),
             scratch_mount: core_proofs::SCRATCH_MOUNT.to_owned(),
             source_root: proof.source_root().to_owned(),
             results_root: proof.results_root().to_owned(),
