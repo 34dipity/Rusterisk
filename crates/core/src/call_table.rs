@@ -41,17 +41,15 @@ impl<const N: usize> CallTable<N> {
     }
 
     pub fn available(&self, handle: CallHandle) -> bool {
-        matches!(self.slots.get(usize::from(handle.slot())), Some(Slot::Vacant(last)) if handle.0 > *last)
+        let index = usize::from(handle.slot());
+        index < N && matches!(self.slots[index], Slot::Vacant(last) if handle.0 > last)
     }
 
     pub fn admit(&mut self, handle: CallHandle) -> bool {
-        let Some(slot) = self.slots.get_mut(usize::from(handle.slot())) else {
-            return false;
-        };
-        if !matches!(*slot, Slot::Vacant(last) if handle.0 > last) {
+        if !self.available(handle) {
             return false;
         }
-        *slot = Slot::Live(handle);
+        self.slots[usize::from(handle.slot())] = Slot::Live(handle);
         true
     }
 
