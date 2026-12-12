@@ -12,6 +12,7 @@ enum Invariant {
     ConnectedMedia,
     MediaTasks,
     PlaybackOrder,
+    MediaTransitions,
     RecordingAdmission,
     RecordingSilence,
     Tone,
@@ -29,7 +30,7 @@ enum Invariant {
 }
 
 impl Invariant {
-    const ALL: [Self; 22] = [
+    const ALL: [Self; 23] = [
         Self::Terminal,
         Self::Connection,
         Self::Destination,
@@ -38,6 +39,7 @@ impl Invariant {
         Self::ConnectedMedia,
         Self::MediaTasks,
         Self::PlaybackOrder,
+        Self::MediaTransitions,
         Self::RecordingAdmission,
         Self::RecordingSilence,
         Self::Tone,
@@ -75,6 +77,10 @@ impl Invariant {
                 | "MediaTasks::finish",
             ) => Some(Self::MediaTasks),
             ("src/media_tasks.rs", "MediaTasks::next_playback") => Some(Self::PlaybackOrder),
+            (
+                "src/media_tasks.rs",
+                "MediaTasks::start" | "MediaTasks::pause" | "MediaTasks::resume",
+            ) => Some(Self::MediaTransitions),
             (
                 "src/recording_session.rs",
                 "RecordingSession::pending"
@@ -183,6 +189,7 @@ impl Invariant {
             Self::ConnectedMedia => "connected media",
             Self::MediaTasks => "media ownership",
             Self::PlaybackOrder => "playback order",
+            Self::MediaTransitions => "media task transitions",
             Self::RecordingAdmission => "recording admission",
             Self::RecordingSilence => "recording silence",
             Self::Tone => "tone ownership",

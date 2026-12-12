@@ -34,6 +34,7 @@ pub const MUTATION_FILTER: &str = concat!(
     "|DestinationWait::(new|wake|queue_fallback_if_due|observe)",
     "|MediaTasks::(reserve|index|cancel|finish)",
     "|MediaTasks::next_playback",
+    "|MediaTasks::(start|pause|resume)",
     "|RecordingSession::(pending|ending|accepts_refusal|admit|end|release|finish)",
     "|RecordingSilence::observe",
     "|RecordingTail::(observe|trim_milliseconds)",
