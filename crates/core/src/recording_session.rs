@@ -10,6 +10,7 @@ pub enum RecordingEnd {
 enum Phase {
     Pending,
     Active,
+    CancellingAdmission,
     Ending(RecordingEnd),
 }
 
@@ -31,30 +32,38 @@ impl RecordingSession {
     }
 
     pub const fn ending(&self) -> bool {
-        matches!(self.phase, Phase::Ending(_))
+        matches!(self.phase, Phase::CancellingAdmission | Phase::Ending(_))
+    }
+
+    pub const fn accepts_refusal(&self) -> bool {
+        matches!(self.phase, Phase::Pending | Phase::CancellingAdmission)
     }
 
     pub fn admit(&mut self) {
-        if self.pending() {
-            self.phase = Phase::Active;
-        }
+        self.phase = match self.phase {
+            Phase::Pending => Phase::Active,
+            Phase::CancellingAdmission => Phase::Ending(RecordingEnd::Cancel),
+            Phase::Active | Phase::Ending(_) => self.phase,
+        };
     }
 
     #[must_use]
     pub fn end(&mut self, mode: RecordingEnd) -> bool {
-        match (self.phase, mode) {
-            (Phase::Ending(_), _) | (Phase::Pending, RecordingEnd::Finish) => false,
-            (Phase::Pending, RecordingEnd::Cancel) | (Phase::Active, _) => {
-                self.phase = Phase::Ending(mode);
-                true
-            }
-        }
+        self.phase = match (self.phase, mode) {
+            (Phase::Pending, RecordingEnd::Cancel) => Phase::CancellingAdmission,
+            (Phase::Active, _) => Phase::Ending(mode),
+            (Phase::Ending(_) | Phase::CancellingAdmission, _)
+            | (Phase::Pending, RecordingEnd::Finish) => return false,
+        };
+        true
     }
 
     pub fn finish(self) -> Option<CallHandle> {
         match self.phase {
             Phase::Active | Phase::Ending(RecordingEnd::Finish) => Some(self.recipient),
-            Phase::Pending | Phase::Ending(RecordingEnd::Cancel) => None,
+            Phase::Pending | Phase::CancellingAdmission | Phase::Ending(RecordingEnd::Cancel) => {
+                None
+            }
         }
     }
 }
