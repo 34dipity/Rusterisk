@@ -175,10 +175,7 @@ fn connection_claims_are_exclusive() {
     };
     assert_eq!(claimed.connection_claim(), ConnectionClaim::Claimed);
     assert_eq!(claimed.generation(), generation);
-    assert_eq!(
-        claimed.claim_connection(),
-        Err(CoreError::ConnectionClaimed)
-    );
+    assert!(claimed.claim_connection() == Err(CoreError::ConnectionClaimed));
     let ended = claimed.apply(kani::any::<Terminal>().event()).call();
     assert_eq!(ended.connection_claim(), ConnectionClaim::Released);
     assert_eq!(ended.claim_connection(), Err(CoreError::Ended));
