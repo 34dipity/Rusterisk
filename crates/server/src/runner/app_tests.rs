@@ -7,6 +7,7 @@ use rusterisk_api::calls::{CallEvent, CallState};
 use rusterisk_core::Wake;
 use tokio::sync::mpsc;
 
+mod media_settings;
 mod recording_results;
 
 pub(super) fn desk() -> Result<Credentials, ControlError> {
