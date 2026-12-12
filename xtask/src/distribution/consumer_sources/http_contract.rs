@@ -55,7 +55,14 @@ impl Failure {
             operation,
             kind: match error {
                 Error::Api { status, .. } => FailureKind::Status(status),
-                _ => FailureKind::Request,
+                Error::Invalid(_)
+                | Error::Id(_)
+                | Error::Io(_)
+                | Error::Transport(_)
+                | Error::Json(_)
+                | Error::Capacity
+                | Error::Closed
+                | Error::Timeout => FailureKind::Request,
             },
         }
     }
