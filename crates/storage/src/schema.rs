@@ -71,11 +71,14 @@ pub(super) fn migrate(
     directory: &std::path::Path,
 ) -> Result<(), StorageError> {
     let case_sensitive = names::case_sensitive(directory)?;
-    if version == SQL.len() as i64 {
-        return names::match_existing(connection, case_sensitive);
+    const NAME_COMPARISON: usize = 4;
+    if version > NAME_COMPARISON as i64 {
+        names::match_existing(connection, case_sensitive)?;
+        if version == SQL.len() as i64 {
+            return Ok(());
+        }
     }
     let mut steps: Vec<_> = SQL.iter().map(|sql| M::up(sql)).collect();
-    const NAME_COMPARISON: usize = 4;
     let comparison = if case_sensitive {
         SQL[NAME_COMPARISON].to_owned()
     } else {

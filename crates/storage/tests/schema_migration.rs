@@ -295,3 +295,22 @@ fn database_constraints_reject_invalid_generations_channels_and_journal_states(
     assert!(db.execute("INSERT INTO recording_operations(name,operation,phase) VALUES ('invalid','append','deleting')", []).is_err());
     Ok(())
 }
+
+#[test]
+fn upgrading_a_moved_store_preserves_its_recording_name_rules() -> Result<(), StorageError> {
+    let root = tempfile::tempdir()?;
+    drop(Store::open(root.path())?);
+    let db = Connection::open(root.path().join("calls.sqlite3"))?;
+    let sensitivity = || {
+        db.query_row(
+            "SELECT case_sensitive FROM recording_name_comparison",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+    };
+    let on_disk = sensitivity()?;
+    db.execute_batch("DROP TABLE application_calls; PRAGMA user_version=5; UPDATE recording_name_comparison SET case_sensitive = 1-case_sensitive;")?;
+    drop(Store::open(root.path())?);
+    assert_eq!(sensitivity()?, on_disk);
+    Ok(())
+}
