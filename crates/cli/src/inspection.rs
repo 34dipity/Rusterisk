@@ -13,28 +13,6 @@ pub enum Inspection {
     Channel(String),
 }
 
-#[derive(Deserialize)]
-struct Info {
-    system: System,
-    status: Status,
-}
-
-#[derive(Deserialize)]
-struct System {
-    version: String,
-}
-
-#[derive(Deserialize)]
-struct Status {
-    startup_time: String,
-}
-
-#[derive(Serialize)]
-struct Server {
-    version: String,
-    startup_time: String,
-}
-
 #[derive(Default, Deserialize, Serialize, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
 enum RoutingState {
@@ -153,11 +131,7 @@ impl Inspection {
     pub(super) async fn read(&self, remote: &Remote<'_>, json: bool) -> Result<String, Error> {
         match self {
             Self::Status => {
-                let info: Info = remote.get(&["ari", "asterisk", "info"]).await?;
-                let server = Server {
-                    version: info.system.version,
-                    startup_time: info.status.startup_time,
-                };
+                let server = remote.status().await?;
                 if json {
                     return encode(&server);
                 }

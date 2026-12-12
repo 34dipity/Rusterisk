@@ -71,9 +71,9 @@ async fn loopback_commands_bypass_the_proxy_and_require_completed_responses() ->
     let ping = exchange(
         "ping",
         MethodFilter::GET,
-        "/ari/asterisk/ping",
+        "/rusterisk/diagnostics/runtime",
         StatusCode::OK,
-        r#"{"ping":"pong","timestamp":"2026-11-20T00:00:00Z","asterisk_id":"telephone"}"#,
+        r#"{"version":"0.2.0","startup_time":"2026-11-20T00:00:00Z"}"#,
     )
     .await?;
     assert!(
@@ -85,7 +85,7 @@ async fn loopback_commands_bypass_the_proxy_and_require_completed_responses() ->
     let malformed = exchange(
         "ping",
         MethodFilter::GET,
-        "/ari/asterisk/ping",
+        "/rusterisk/diagnostics/runtime",
         StatusCode::OK,
         "{}",
     )

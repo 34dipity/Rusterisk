@@ -28,19 +28,16 @@ fn fixture(
     }
     let body = match uri.path() {
         "/rusterisk/diagnostics/runtime" if !empty => {
-            r#"{"control":{"turns":3,"late_turns":1,"drops":0},"signaling":{"turns":5,"late_turns":0,"drops":1},"media":{"turns":21,"late_turns":2,"drops":4}}"#
+            r#"{"version":"0.2.0","startup_time":"2026-11-21T04:25:00Z","control":{"turns":3,"late_turns":1,"drops":0},"signaling":{"turns":5,"late_turns":0,"drops":1},"media":{"turns":21,"late_turns":2,"drops":4}}"#
         }
         "/rusterisk/diagnostics/runtime" => {
-            r#"{"control":{"turns":3,"late_turns":1,"drops":0},"signaling":{"turns":5,"late_turns":0,"drops":1},"media":{"turns":21,"late_turns":2,"drops":4},"call_slots":{"active":11,"awaiting_release":3,"limit":64,"capacity_refusals":7},"storage":{"active_recordings":0,"recording_limit":16,"available_recordings":16,"failed_recordings":1,"last_failure":"disk_full"}}"#
+            r#"{"version":"0.2.0","startup_time":"2026-11-21T04:25:00Z","control":{"turns":3,"late_turns":1,"drops":0},"signaling":{"turns":5,"late_turns":0,"drops":1},"media":{"turns":21,"late_turns":2,"drops":4},"call_slots":{"active":11,"awaiting_release":3,"limit":64,"capacity_refusals":7},"storage":{"active_recordings":0,"recording_limit":16,"available_recordings":16,"failed_recordings":1,"last_failure":"disk_full"}}"#
         }
         "/rusterisk/diagnostics/channels/leg-a" => {
             r#"{"id":"leg-a","generation":8,"creationtime":"t1","endpoint":"desk","state":"Up","held":true}"#
         }
         "/rusterisk/diagnostics/extensions/home/201" => {
             r#"{"context":"home","extension":"201","steps":[{"context":"home","pattern":"201","priority":1,"operation":"Stasis"}],"disposition":"stasis","application":"phone","destinations":[],"channels":["leg-a","leg-b"]}"#
-        }
-        "/ari/asterisk/info" => {
-            r#"{"system":{"version":"22.9.0"},"status":{"startup_time":"2026-11-21T04:25:00Z"}}"#
         }
         "/ari/bridges" if !empty => r#"[{"id":"mix","channels":["leg-a","leg-b"]}]"#,
         "/ari/channels" if !empty => {
@@ -113,7 +110,7 @@ async fn document(arguments: &[&str], empty: bool) -> io::Result<Value> {
 #[tokio::test]
 async fn inspection_reports_routing_without_inferring_registration() -> io::Result<()> {
     let status = document(&["status", "--json"], true).await?;
-    assert_eq!(status["version"], "22.9.0");
+    assert_eq!(status["version"], "0.2.0");
     assert_eq!(status["startup_time"], "2026-11-21T04:25:00Z");
     for command in ["endpoints", "channels"] {
         assert_eq!(document(&[command, "--json"], true).await?, json!([]));

@@ -51,7 +51,7 @@ async fn invoke(config: &Path, arguments: &[&str], password: &[u8]) -> io::Resul
 
 fn server(auth: &'static str, name: &'static str) -> Router {
     Router::new().route(
-        "/ari/asterisk/info",
+        "/rusterisk/diagnostics/runtime",
         get(move |headers: HeaderMap| async move {
             if headers
                 .get("authorization")
@@ -62,7 +62,7 @@ fn server(auth: &'static str, name: &'static str) -> Router {
             }
             (
                 StatusCode::OK,
-                json!({"system":{"version":name},"status":{"startup_time":"now"}}).to_string(),
+                json!({"version":name,"startup_time":"now"}).to_string(),
             )
         }),
     )
@@ -171,7 +171,7 @@ async fn offline_listing_and_invalid_selection_never_contact_a_server() -> io::R
         assert!(failed.stdout.is_empty());
         assert!(!String::from_utf8_lossy(&failed.stderr).contains("fixture-secret"));
     }
-    let invalid = document.replace(&origin, &format!("{origin}/ari"));
+    let invalid = document.replace(&origin, &format!("{origin}/nested"));
     std::fs::write(&path, &invalid)?;
     let failed = invoke(
         config.path(),
