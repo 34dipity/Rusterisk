@@ -24,6 +24,26 @@ fn call_ids_are_opaque_path_segments_and_keep_the_clients_spelling() -> Result<(
 }
 
 #[test]
+fn routing_reports_a_committed_destination_before_ringing() -> Result<(), serde_json::Error> {
+    use rusterisk_api::calls::{CallEvent, CallState};
+    let event = serde_json::json!({
+        "event":"updated",
+        "call":{"id":"call-1","from":"gateway","caller":"101","number":"5550100",
+                "state":"routing","destination":"600"}
+    });
+    let parsed: CallEvent = serde_json::from_value(event.clone())?;
+    assert!(matches!(&parsed, CallEvent::Updated { call }
+        if call.state == CallState::Routing
+        && call.destination.as_deref() == Some("600")));
+    assert_eq!(serde_json::to_value(parsed)?, event);
+    let document = rusterisk_api::openapi();
+    assert!(document["components"]["schemas"]["CallState"]["enum"]
+        .as_array()
+        .is_some_and(|values| values.iter().any(|value| value == "routing")));
+    Ok(())
+}
+
+#[test]
 fn the_public_openapi_contract_matches_the_phone_server() {
     let document = rusterisk_api::openapi();
     assert!(document["paths"].get("/events").is_some());
@@ -213,6 +233,7 @@ fn snapshots_and_live_events_share_one_call_identity() -> Result<(), serde_json:
     assert_eq!(serde_json::to_value(live)?["event"], "incoming");
     for state in [
         CallState::Calling,
+        CallState::Routing,
         CallState::Ringing,
         CallState::Answered,
         CallState::Connected,

@@ -46,6 +46,7 @@ pub struct ChooseDestination {
 pub enum CallState {
     AwaitingDestination,
     Calling,
+    Routing,
     Ringing,
     Answered,
     Connected,
