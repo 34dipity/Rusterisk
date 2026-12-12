@@ -6,7 +6,7 @@ use crate::reload::{
 };
 use crate::signaling::{NativePreparation, NativePreparedSignaling};
 use crate::storage::StoragePort;
-use crate::{Action, ControlError, Credentials};
+use crate::{ControlError, Credentials};
 use rusterisk_config::{Config, ConfigError, Reload};
 use rusterisk_core::Wake;
 use std::path::{Path, PathBuf};
@@ -20,54 +20,6 @@ const RELOAD_BUDGET: Duration = Duration::from_secs(25);
 
 #[cfg(test)]
 mod source_tests;
-
-pub(super) fn new_settings(action: &Action) -> bool {
-    match action {
-        Action::Originate { .. }
-        | Action::ExternalRtp { .. }
-        | Action::ExternalAudioSocket { .. }
-        | Action::ExternalWebSocket { .. }
-        | Action::ExternalWebSocketClient { .. }
-        | Action::CreateBridge { .. }
-        | Action::Continue { .. } => true,
-        Action::RecordChannel { .. }
-        | Action::RecordBridge { .. }
-        | Action::GetRecording(_)
-        | Action::ControlRecording { .. }
-        | Action::EndRecording { .. }
-        | Action::PlayBridge { .. }
-        | Action::PlayChannel { .. }
-        | Action::GetPlayback(_)
-        | Action::ControlPlayback { .. }
-        | Action::StartMusic { .. }
-        | Action::StopMusic(_)
-        | Action::SendDtmf { .. }
-        | Action::ListChannels
-        | Action::GetChannel(_)
-        | Action::ListApplications
-        | Action::GetApplication(_)
-        | Action::FilterApplication { .. }
-        | Action::SubscribeResources { .. }
-        | Action::UnsubscribeResources { .. }
-        | Action::ListEndpoints { .. }
-        | Action::GetEndpoint { .. }
-        | Action::GetVariable { .. }
-        | Action::SetVariable { .. }
-        | Action::Hangup(_)
-        | Action::Move { .. }
-        | Action::Answer(_)
-        | Action::Ring(_)
-        | Action::Hold(_)
-        | Action::Unhold(_)
-        | Action::Mute { .. }
-        | Action::Unmute { .. }
-        | Action::ListBridges
-        | Action::GetBridge(_)
-        | Action::DestroyBridge(_)
-        | Action::AddChannels { .. }
-        | Action::RemoveChannels { .. } => false,
-    }
-}
 
 pub(super) struct ReloadRequest {
     replacement: Config,

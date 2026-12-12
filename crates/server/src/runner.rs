@@ -1,7 +1,7 @@
 mod calls;
 use crate::clock::Clock;
 use crate::storage::{StoragePort, WorkerError};
-use crate::{Action, CallKey, Control, ControlError, Effect, IncomingCall, Outcome, Signal};
+use crate::{CallKey, Control, ControlError, Effect, IncomingCall, Outcome, Signal};
 use rusterisk_config::Config;
 use rusterisk_core::Wake;
 use std::collections::{BTreeMap, VecDeque};
@@ -185,13 +185,6 @@ enum Request {
         read_only: bool,
         reply: oneshot::Sender<Result<(), ControlError>>,
     },
-    Apply {
-        credentials: Credentials,
-        origin: Option<String>,
-        action: Action,
-        variables: BTreeMap<String, String>,
-        reply: oneshot::Sender<Result<Outcome, ControlError>>,
-    },
 }
 
 #[derive(Clone)]
@@ -347,36 +340,6 @@ impl Controller {
                 credentials,
                 origin,
                 read_only,
-                reply,
-            })
-            .map_err(ControlError::queue)?;
-        self.receive(receiver).await
-    }
-
-    pub async fn execute(
-        &self,
-        credentials: Credentials,
-        origin: Option<String>,
-        action: Action,
-    ) -> Result<Outcome, ControlError> {
-        self.execute_with_variables(credentials, origin, action, BTreeMap::new())
-            .await
-    }
-
-    pub(crate) async fn execute_with_variables(
-        &self,
-        credentials: Credentials,
-        origin: Option<String>,
-        action: Action,
-        variables: BTreeMap<String, String>,
-    ) -> Result<Outcome, ControlError> {
-        let (reply, receiver) = oneshot::channel();
-        self.requests
-            .try_send(Request::Apply {
-                credentials,
-                origin,
-                action,
-                variables,
                 reply,
             })
             .map_err(ControlError::queue)?;
@@ -808,46 +771,6 @@ impl Runner {
                 {
                     tracing::debug!("authorization requester disconnected");
                 }
-            }
-            Request::Apply {
-                credentials,
-                origin,
-                action,
-                variables,
-                reply,
-            } => {
-                if reply.is_closed() {
-                    return Ok(());
-                }
-                let recording = matches!(
-                    &action,
-                    Action::RecordChannel { .. } | Action::RecordBridge { .. }
-                );
-                let external = matches!(
-                    &action,
-                    Action::ExternalRtp { .. }
-                        | Action::ExternalAudioSocket { .. }
-                        | Action::ExternalWebSocketClient { .. }
-                );
-                let result = self
-                    .authorize(&credentials, origin.as_deref(), action.read_only())
-                    .and_then(|()| {
-                        if (!self.effects_flowing() && !action.read_only())
-                            || (self.admissions_paused() && reload::new_settings(&action))
-                            || self.effect_room() < self.control.effect_budget(&action)
-                            || (recording
-                                && (self.recording_admissions.len() >= 64
-                                    || now_ms.checked_add(5000).is_none()))
-                            || (external
-                                && (self.records.iter(calls::ADMISSION).count() >= 64
-                                    || now_ms.checked_add(5000).is_none()))
-                        {
-                            return Err(ControlError::Capacity);
-                        }
-                        self.control
-                            .apply_with_variables(action, variables, &timestamp(), now_ms)
-                    });
-                self.reply_after_admission(result, reply, now_ms)?;
             }
         }
         Ok(())
