@@ -50,6 +50,10 @@ impl DestinationWait {
                 self.decision = Decision::FallbackQueued;
             }
         }
+        self.fallback_queued()
+    }
+
+    pub const fn fallback_queued(&self) -> bool {
         matches!(self.decision, Decision::FallbackQueued)
     }
 

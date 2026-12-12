@@ -45,10 +45,12 @@ fn cancellation_stops_the_wait_even_at_the_exact_deadline() {
 #[test]
 fn a_disconnected_offer_waits_for_admission_and_only_rings_once() {
     let mut wait = DestinationWait::new(23, 5);
+    assert!(!wait.fallback_queued());
     assert!(!wait.queue_fallback_if_due(24, true));
     assert_eq!(wait.wake(), Wake::At(5_023));
     assert!(wait.queue_fallback_if_due(25, false));
     assert_eq!(wait.wake(), Wake::Now);
+    assert!(wait.fallback_queued());
     assert!(wait.queue_fallback_if_due(26, true));
     assert_eq!(wait.wake(), Wake::Now);
     assert_eq!(
@@ -56,6 +58,7 @@ fn a_disconnected_offer_waits_for_admission_and_only_rings_once() {
         DestinationAction::Fallback
     );
     assert_eq!(wait.wake(), Wake::Idle);
+    assert!(!wait.fallback_queued());
     assert!(!wait.queue_fallback_if_due(5_023, false));
     assert_eq!(
         wait.observe(5_024, DestinationEvent::Choice),
