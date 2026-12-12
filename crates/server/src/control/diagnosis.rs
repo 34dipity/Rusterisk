@@ -20,6 +20,13 @@ fn resolve(value: &str, extension: &str) -> Result<Option<String>, ExpansionLimi
 }
 
 impl Control {
+    pub(crate) fn diagnose_channels(&self) -> Result<Vec<ChannelDiagnosis>, ControlError> {
+        self.channels
+            .keys()
+            .map(|id| self.diagnose_channel(id))
+            .collect()
+    }
+
     pub(crate) fn diagnose_channel(
         &self,
         id: &ChannelId,

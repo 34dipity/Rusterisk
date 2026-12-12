@@ -97,6 +97,15 @@ async fn registration_changes_do_not_remove_the_current_leg() -> Result<(), Cont
                 target: IncomingTarget::Dialplan,
             })
             .await?;
+        let legs = "/rusterisk/diagnostics/channels";
+        read(app, legs, StatusCode::UNAUTHORIZED).await?;
+        let current = read(app, legs, StatusCode::OK).await?;
+        assert_eq!(current.as_array().map(Vec::len), Some(2));
+        let caller = read(app, &format!("{legs}/caller"), StatusCode::OK).await?;
+        assert_eq!(caller["endpoint"], "101");
+        assert!(current
+            .as_array()
+            .is_some_and(|list| list.contains(&caller)));
         let path = "/rusterisk/diagnostics/endpoints/101";
         for (generation, presence, expected) in [
             (1, ContactPresence::Present, true),

@@ -29,6 +29,10 @@ pub(super) fn router(controller: Controller) -> Router {
             get(endpoint),
         )
         .route(
+            ManagementOperation::ListChannels.metadata().path,
+            get(channels),
+        )
+        .route(
             ManagementOperation::DiagnoseChannel.metadata().path,
             get(channel),
         )
@@ -77,6 +81,10 @@ async fn endpoint(
         id(&name).map(DiagnosisTarget::Endpoint),
     )
     .await
+}
+
+async fn channels(State(controller): State<Controller>, headers: HeaderMap) -> Response {
+    read(controller, &headers, Ok(DiagnosisTarget::Channels)).await
 }
 
 async fn channel(
