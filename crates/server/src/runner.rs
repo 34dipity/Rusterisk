@@ -40,6 +40,8 @@ mod native_start;
 #[cfg(test)]
 mod number_tests;
 mod observed_channel;
+mod probe;
+pub(crate) use probe::ProbeState;
 
 pub(crate) use diagnosis::Target as DiagnosisTarget;
 mod recording_admission;
@@ -1065,6 +1067,7 @@ impl Runner {
         self.expire_recording_admissions(now)?;
         self.expire_external_admissions(now)?;
         self.expire_media_connections(now)?;
+        self.release_probes(now)?;
         Ok(())
     }
 

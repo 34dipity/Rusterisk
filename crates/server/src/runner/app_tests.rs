@@ -57,6 +57,27 @@ fn offline_and_ordinary_calls_ring_immediately() -> Result<(), ControlError> {
 }
 
 #[test]
+fn a_test_call_only_rings_one_extension_until_the_requester_leaves() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    for number in ["600", "gateway", "901"] {
+        assert!(matches!(
+            runner.probe(number, 3, 0),
+            Err(ControlError::NotFound(_))
+        ));
+    }
+    let (key, mut progress) = runner.probe("101", 3, 0)?;
+    assert_eq!(runner.wake()?, Wake::At(3000));
+    assert_eq!(starts(&mut runner), [(key.clone(), "PJSIP/101".into())]);
+    answer(&mut runner, &key, 1)?;
+    assert_eq!(*progress.borrow_and_update(), super::ProbeState::Answered);
+    assert!(starts(&mut runner).is_empty());
+    drop(progress);
+    runner.settle(2)?;
+    assert_eq!(runner.control.call_slots().active, 0);
+    Ok(())
+}
+
+#[test]
 fn only_an_admitted_recording_on_the_live_call_reports_one_storage_result(
 ) -> Result<(), ControlError> {
     use crate::{Effect, Signal};

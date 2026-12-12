@@ -101,6 +101,7 @@ impl Runner {
             Signal::WebSocketAdmitted { .. } => None,
         };
         let recording = self.recording_result(&signal);
+        self.probe_signal(&signal);
         let mut outcome = self.control.signal_at(signal, &timestamp(), now)?;
         self.publish(&mut outcome)?;
         if let Some((app, event)) = recording {

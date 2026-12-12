@@ -9,12 +9,12 @@ impl Control {
     pub(crate) fn call_origin(
         &mut self,
         request: &CallRequest,
-        destination: rusterisk_config::Destination,
+        destination: Option<rusterisk_config::Destination>,
         timeout: u16,
         now: u64,
         timestamp: &str,
     ) -> Result<(CallKey, Outcome), ControlError> {
-        self.require_call_slots(2)?;
+        self.require_call_slots(1 + usize::from(destination.is_some()))?;
         let deadline = now
             .checked_add(u64::from(timeout) * 1000)
             .ok_or(ControlError::Capacity)?;
@@ -49,7 +49,7 @@ impl Control {
             channelvars: None,
         };
         let mut routing = DialplanFrame::dormant();
-        routing.after_pickup = Some(destination);
+        routing.after_pickup = destination;
         self.channels.insert(
             id,
             ChannelEntry {

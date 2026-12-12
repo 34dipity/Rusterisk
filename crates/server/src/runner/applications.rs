@@ -371,9 +371,13 @@ impl Runner {
         {
             return Err(ControlError::Capacity);
         }
-        let (root, mut outcome) =
-            self.control
-                .call_origin(&request, destination, timeout, now, &super::timestamp())?;
+        let (root, mut outcome) = self.control.call_origin(
+            &request,
+            Some(destination),
+            timeout,
+            now,
+            &super::timestamp(),
+        )?;
         let snapshot = CallSnapshot {
             id: id.1.clone(),
             from: request.from.clone(),
