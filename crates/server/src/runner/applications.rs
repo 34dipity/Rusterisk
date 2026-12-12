@@ -144,7 +144,7 @@ impl Applications {
         Ok(())
     }
 
-    fn send(&mut self, app: &str, event: CallEvent) -> bool {
+    pub(super) fn send(&mut self, app: &str, event: CallEvent) -> bool {
         if self
             .streams
             .get(app)

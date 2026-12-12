@@ -56,6 +56,57 @@ fn offline_and_ordinary_calls_ring_immediately() -> Result<(), ControlError> {
     Ok(())
 }
 
+#[test]
+fn only_an_admitted_recording_on_the_live_call_reports_one_storage_result(
+) -> Result<(), ControlError> {
+    use crate::{Effect, Signal};
+    let mut runner = media_office()?;
+    let mut events = connect(&mut runner)?;
+    let (id, root) = originate(&mut runner)?;
+    answer(&mut runner, &root, 1)?;
+    let peer = starts(&mut runner).pop().ok_or(ControlError::Capacity)?.0;
+    answer(&mut runner, &peer, 2)?;
+    while let Ok(event) = events.try_recv() {
+        assert!(matches!(event, CallEvent::Updated { .. }));
+    }
+    for stored in [true, false] {
+        let name = rusterisk_api::ChannelId::try_from("meeting".to_owned())?;
+        let mut started = runner.control.record_pair(&root, name.clone())?;
+        let Some(Effect::RecordMedia { owner, token, .. }) = started.effects.pop() else {
+            return Err(ControlError::Invalid("Missing recording task"));
+        };
+        runner.apply_signal(
+            Signal::RecordingAdmitted {
+                owner: owner.clone(),
+                token,
+                result: Ok(()),
+            },
+            3,
+        )?;
+        let finish = || Signal::RecordingFinished {
+            owner: owner.clone(),
+            token,
+            result: if stored {
+                Ok(())
+            } else {
+                Err(ControlError::Capacity)
+            },
+        };
+        runner.apply_signal(finish(), 4)?;
+        runner.apply_signal(finish(), 5)?;
+        assert_eq!(
+            events.try_recv(),
+            Ok(CallEvent::RecordingFinished {
+                id: id.clone(),
+                name,
+                stored
+            })
+        );
+        assert_eq!(events.try_recv(), Err(mpsc::error::TryRecvError::Empty));
+    }
+    Ok(())
+}
+
 fn media_office() -> Result<Runner, ControlError> {
     let text = super::number_tests::OFFICE.replace(
         "[applications.reception]",

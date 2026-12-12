@@ -100,8 +100,12 @@ impl Runner {
             Signal::AudioSocketAdmitted { .. } => None,
             Signal::WebSocketAdmitted { .. } => None,
         };
+        let recording = self.recording_result(&signal);
         let mut outcome = self.control.signal_at(signal, &timestamp(), now)?;
         self.publish(&mut outcome)?;
+        if let Some((app, event)) = recording {
+            self.apps.send(&app, event);
+        }
         if let Some((owner, token, result)) = completion {
             if self
                 .recording_admissions

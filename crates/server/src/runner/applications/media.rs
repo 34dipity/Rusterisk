@@ -88,6 +88,36 @@ impl Runner {
                 .is_ok_and(|routes| routes.app(app).is_some_and(|account| account.media))
     }
 
+    pub(in crate::runner) fn recording_result(
+        &self,
+        signal: &crate::Signal,
+    ) -> Option<(String, CallEvent)> {
+        let crate::Signal::RecordingFinished {
+            owner,
+            token,
+            result,
+        } = signal
+        else {
+            return None;
+        };
+        let (root, name) = self.control.recording_call(owner, *token)?;
+        let ((app, id), _) = self
+            .apps
+            .active
+            .iter()
+            .find(|(_, call)| call.root == *root)?;
+        self.media_permitted(app, root).then(|| {
+            (
+                app.clone(),
+                CallEvent::RecordingFinished {
+                    id: id.clone(),
+                    name: name.clone(),
+                    stored: result.is_ok(),
+                },
+            )
+        })
+    }
+
     pub(in crate::runner) fn received_digit(
         &mut self,
         key: &CallKey,

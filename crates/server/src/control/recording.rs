@@ -103,6 +103,28 @@ impl Control {
         Ok(())
     }
 
+    pub(crate) fn recording_call(
+        &self,
+        owner: &MediaOwner,
+        token: MediaTaskToken,
+    ) -> Option<(&CallKey, &ChannelId)> {
+        self.recordings.values().find_map(|entry| {
+            if entry.owner != *owner
+                || entry.token != token
+                || !matches!(
+                    entry.phase,
+                    Phase::Active | Phase::Ending(RecordingEnd::Finish)
+                )
+            {
+                return None;
+            }
+            match (&entry.owner, &entry.task_owner) {
+                (MediaOwner::Bridge { .. }, MediaOwner::Channel(key)) => Some((key, &entry.name)),
+                _ => None,
+            }
+        })
+    }
+
     pub(crate) fn record_pair(
         &mut self,
         root: &CallKey,
