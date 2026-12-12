@@ -77,6 +77,25 @@ impl MediaTasks {
         }
         queue
     }
+
+    #[cfg(any(test, kani))]
+    pub(crate) const fn issued(&self) -> u64 {
+        self.sequence
+    }
+
+    #[cfg(any(test, kani))]
+    pub(crate) const fn task_at(
+        &self,
+        index: usize,
+    ) -> Option<(MediaTaskToken, MediaTaskKind, MediaTaskState)> {
+        if index >= self.tasks.len() {
+            return None;
+        }
+        match self.tasks[index] {
+            Some(task) => Some((task.token, task.kind, task.state)),
+            None => None,
+        }
+    }
 }
 
 impl MediaTasks {
