@@ -528,7 +528,7 @@ impl Control {
 
     pub(crate) fn dial_wake(&self) -> Wake {
         self.channels
-            .values()
+            .by_slot()
             .filter_map(|entry| entry.dial.as_ref())
             .fold(Wake::Idle, |wake, dial| wake.earliest(dial.fork.wake()))
     }
@@ -537,21 +537,50 @@ impl Control {
         &mut self,
         now: u64,
         timestamp: &str,
+        room: usize,
     ) -> Result<Outcome, ControlError> {
         let expired = self
             .channels
-            .iter_mut()
-            .filter_map(|(_, entry)| {
-                let dial = entry.dial.as_mut()?;
-                let decision = dial.fork.tick(now);
-                if decision.outcome != DialForkOutcome::Continue {
-                    return None;
-                }
-                Some((entry.dial.take()?, decision.release))
+            .by_slot()
+            .filter_map(|entry| {
+                let dial = entry.dial.as_ref()?;
+                let mut fork = dial.fork;
+                let decision = fork.tick(now);
+                (decision.outcome == DialForkOutcome::Continue)
+                    .then(|| (dial.parent.clone(), dial.token, decision.release))
             })
             .collect::<Vec<_>>();
         let mut outcome = Outcome::empty();
-        for (dial, release) in expired {
+        for (parent, token, release) in expired {
+            let Some(dial) = self
+                .channels
+                .by_key(&parent)
+                .and_then(|entry| entry.dial.as_ref())
+                .filter(|dial| dial.token == token)
+            else {
+                continue;
+            };
+            if let Some(next) =
+                self.forward_number(&parent, &dial.destination, DialFailure::NoAnswer)?
+            {
+                let invitations = self
+                    .phone_routes(&parent)?
+                    .ring(next)
+                    .ok_or(ControlError::NotFound("Number not found"))?
+                    .members
+                    .len();
+                if invitations + release.count_ones() as usize
+                    > room.saturating_sub(outcome.effects.len())
+                {
+                    continue;
+                }
+            }
+            let dial = self
+                .channels
+                .require_key_mut(&parent)?
+                .dial
+                .take()
+                .ok_or(ControlError::Conflict("Dial branch changed"))?;
             outcome.append(self.release_dial(&dial, release, timestamp)?);
             outcome.append(self.number_failed(
                 &dial.parent,
@@ -564,6 +593,26 @@ impl Control {
         Ok(outcome)
     }
 
+    fn forward_number(
+        &self,
+        parent: &CallKey,
+        destination: &Destination,
+        failure: DialFailure,
+    ) -> Result<Option<&str>, ControlError> {
+        let Destination::Local(number) = destination else {
+            return Ok(None);
+        };
+        let ring = self
+            .phone_routes(parent)?
+            .ring(number)
+            .ok_or(ControlError::NotFound("Number not found"))?;
+        Ok(match failure {
+            DialFailure::Busy => ring.busy.as_deref(),
+            DialFailure::NoAnswer => ring.no_answer.as_deref(),
+            DialFailure::Unavailable | DialFailure::Congestion => None,
+        })
+    }
+
     fn number_failed(
         &mut self,
         parent: &CallKey,
@@ -572,20 +621,9 @@ impl Control {
         now: u64,
         timestamp: &str,
     ) -> Result<Outcome, ControlError> {
-        let next = match destination {
-            Destination::Local(number) => {
-                let ring = self
-                    .phone_routes(parent)?
-                    .ring(&number)
-                    .ok_or(ControlError::NotFound("Number not found"))?;
-                match failure {
-                    DialFailure::Busy => ring.busy.clone(),
-                    DialFailure::NoAnswer => ring.no_answer.clone(),
-                    DialFailure::Unavailable | DialFailure::Congestion => None,
-                }
-            }
-            Destination::Trunk { .. } => None,
-        };
+        let next = self
+            .forward_number(parent, &destination, failure)?
+            .map(str::to_owned);
         let failure = if let Some(number) = next {
             match self.ring_number(parent, Destination::Local(number), now, timestamp) {
                 Err(ControlError::Capacity) => DialFailure::Congestion,

@@ -789,7 +789,9 @@ impl Runner {
         self.publish(&mut outcome)?;
         if self.effects_flowing() && !self.admissions_paused() {
             self.settle_destinations(now)?;
-            let mut outcome = self.control.tick_numbers(now, &timestamp())?;
+            let mut outcome = self
+                .control
+                .tick_numbers(now, &timestamp(), self.effect_room())?;
             self.publish(&mut outcome)?;
         }
         self.expire_recording_admissions(now)?;

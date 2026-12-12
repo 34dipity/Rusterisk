@@ -154,9 +154,11 @@ members = ["201", "202"]
 fn target_deadlines_report_timeout_and_release_only_the_target() -> Result<(), ControlError> {
     let mut pair = Pair::new()?;
     let (token, target) = begin(&mut pair)?;
-    let pending = pair.control.tick_numbers(5009, "before deadline")?;
+    let pending = pair
+        .control
+        .tick_numbers(5009, "before deadline", usize::MAX)?;
     assert!(pending.effects.is_empty());
-    let expired = pair.control.tick_numbers(5010, "deadline")?;
+    let expired = pair.control.tick_numbers(5010, "deadline", usize::MAX)?;
     assert_eq!(
         final_progress(&expired),
         [(token, ReferProgress::Failed(ReferFailure::Timeout))]
@@ -169,7 +171,9 @@ fn target_deadlines_report_timeout_and_release_only_the_target() -> Result<(), C
     for leg in [&pair.source, &pair.survivor] {
         assert_eq!(pair.control.channel(&leg.id)?.state, ChannelState::Up);
     }
-    let repeated = pair.control.tick_numbers(5011, "expired again")?;
+    let repeated = pair
+        .control
+        .tick_numbers(5011, "expired again", usize::MAX)?;
     assert!(final_progress(&repeated).is_empty());
     Ok(())
 }

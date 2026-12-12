@@ -126,8 +126,8 @@ impl ChannelSlots {
             .filter_map(|(id, handle)| Some((id, self.by_handle(*handle)?)))
     }
 
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = (&ChannelId, &mut ChannelEntry)> {
-        self.rows.values_mut().map(|(id, entry)| (&*id, entry))
+    pub fn by_slot(&self) -> impl Iterator<Item = &ChannelEntry> {
+        self.rows.values().map(|(_, entry)| entry)
     }
 }
 

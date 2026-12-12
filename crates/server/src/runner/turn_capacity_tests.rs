@@ -169,6 +169,34 @@ fn a_late_choice_cannot_spend_the_last_place_on_a_larger_fallback() -> Result<()
 }
 
 #[test]
+fn forwarding_waits_for_room_to_release_old_branches_and_start_the_next() -> Result<(), ControlError>
+{
+    let mut runner = office()?;
+    let parent = runner.incoming_call(call("gateway", "5550101")?, 0)??;
+    let ringing = starts(&mut runner);
+    assert_eq!(ringing.len(), 2);
+    fill(&mut runner, &parent, TURN_EFFECTS - 2)?;
+    runner.settle(15_000)?;
+    assert_eq!(runner.effect_room(), 2);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(15_000));
+    assert!(matches!(runner.take_effect(), Some(Effect::Ring { .. })));
+    runner.settle(15_000)?;
+    assert_eq!(runner.pending_effects.len(), TURN_EFFECTS);
+    for _ in 0..TURN_EFFECTS - 3 {
+        assert!(matches!(runner.take_effect(), Some(Effect::Ring { .. })));
+    }
+    for (child, _) in ringing {
+        assert!(matches!(runner.take_effect(), Some(Effect::Release { key }) if key == child));
+    }
+    assert!(
+        matches!(runner.take_effect(), Some(Effect::Start { endpoint, .. }) if endpoint == "103")
+    );
+    runner.settle(15_000)?;
+    assert!(runner.take_effect().is_none());
+    Ok(())
+}
+
+#[test]
 fn a_full_turn_refuses_origination_without_stopping_existing_calls() -> Result<(), ControlError> {
     let mut runner = office()?;
     let first = runner.incoming_call(call("101", "102")?, 0)??;
