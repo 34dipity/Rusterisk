@@ -12,7 +12,7 @@ use rusterisk_server::{
     http::router_with_media,
     media::MediaHub,
     rtp::{RtpSession, SocketPair},
-    Action, ControlError, Controller, Credentials, IncomingCall, IncomingTarget,
+    ControlError, Controller, IncomingCall, IncomingTarget, Signal,
 };
 use rusterisk_test_support::Wait;
 use serde_json::Value;
@@ -50,12 +50,17 @@ async fn read(
 #[tokio::test]
 async fn a_reader_observes_peer_datagrams_and_a_reused_channel_starts_without_its_predecessor(
 ) -> Result<(), ControlError> {
-    let config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=write\n[reader]\ntype=user\npassword=password\nread_only=yes\n",
-        "",
-        "",
-        "",
+    let config = Config::from_toml(
+        r#"
+[management]
+username = "reader"
+password = "password"
+read_only = true
+[extensions.101]
+password = "first-password"
+[extensions.200]
+password = "second-password"
+"#,
     )
     .map_err(failure)?;
     let (controller, runner, _effects) = Controller::new(config, 6);
@@ -65,21 +70,14 @@ async fn a_reader_observes_peer_datagrams_and_a_reused_channel_starts_without_it
     let hub = tokio::spawn(hub.run(stopped));
     let app = router_with_media(controller.clone(), media.clone());
     let exercise = async {
-        let writer = Credentials::new("app".into(), "write".into())?;
-        let _subscription = controller
-            .subscribe(writer.clone(), None, "app".into())
-            .await?;
         let incoming = |id: &str| {
             Ok::<_, ControlError>(IncomingCall {
                 id: ChannelId::try_from(id.to_owned())?,
-                endpoint: "desk".into(),
+                endpoint: "101".into(),
                 caller: "100".into(),
                 context: "internal".into(),
                 extension: "200".into(),
-                target: IncomingTarget::Stasis {
-                    application: "app".into(),
-                    arguments: Vec::new(),
-                },
+                target: IncomingTarget::Dialplan,
             })
         };
         assert_eq!(read(&app, "a", false).await?.0, StatusCode::UNAUTHORIZED);
@@ -174,8 +172,20 @@ async fn a_reader_observes_peer_datagrams_and_a_reused_channel_starts_without_it
             .is_some_and(|count| count >= 1));
         assert_eq!(sent["local"]["rxcount"], 2);
         controller
-            .execute(writer, None, Action::Hangup(a.id.clone()))
+            .signal(Signal::Terminated {
+                key: a.clone(),
+                cause: 16,
+            })
             .await?;
+        Wait::Ready
+            .bounded(async {
+                while read(&app, "a", true).await?.0 != StatusCode::NOT_FOUND {
+                    tokio::task::yield_now().await;
+                }
+                Ok::<_, ControlError>(())
+            })
+            .await
+            .map_err(failure)??;
         let replacement = controller.incoming(incoming("a")?).await?;
         let observed = read(&app, "a", true).await?.1;
         assert_eq!(observed["generation"], replacement.generation);
