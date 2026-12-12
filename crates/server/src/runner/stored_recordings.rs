@@ -188,7 +188,6 @@ impl Runner {
 mod tests {
     use super::{reply_query, Response};
     use crate::{ControlError, Controller};
-    use rusterisk_config::Config;
     use std::time::Duration;
     use tokio::sync::oneshot;
 
@@ -219,15 +218,7 @@ mod tests {
     #[tokio::test]
     async fn shutdown_joins_remaining_queries_after_another_query_has_been_canceled(
     ) -> Result<(), ControlError> {
-        let config = Config::parse(
-            "[general]\nbindaddr=127.0.0.1\n",
-            "[app]\ntype=user\npassword=password\n",
-            "",
-            "",
-            "",
-        )
-        .map_err(|error| ControlError::Adapter(error.to_string()))?;
-        let (_, mut runner, _) = Controller::new(config, 1);
+        let (_, mut runner, _) = Controller::new(super::super::clock_tests::configuration()?, 1);
         runner
             .stored_jobs
             .spawn(std::future::pending::<()>())
