@@ -306,6 +306,28 @@ fn report_for(selected: &[&str]) -> Result<Vec<u8>, ProofError> {
 }
 
 #[test]
+fn native_reports_must_match_their_assigned_suite() -> Result<(), ProofError> {
+    use xtask::core_proofs::ProofSuite;
+    let mut assigned = Vec::new();
+    for suite in ProofSuite::ALL {
+        let names = suite.harnesses();
+        assigned.extend_from_slice(names);
+        suite.validate(&report_for(names)?)?;
+        assert!(suite.validate(&report_for(&names[1..])?).is_err());
+        assert!(suite.validate(&report_for(&HARNESSES)?).is_err());
+        let mut substituted = names.to_vec();
+        substituted[0] = HARNESSES
+            .iter()
+            .copied()
+            .find(|name| !names.contains(name))
+            .ok_or(ProofError::Harnesses)?;
+        assert!(suite.validate(&report_for(&substituted)?).is_err());
+    }
+    assert_eq!(assigned, HARNESSES);
+    Ok(())
+}
+
+#[test]
 fn cover_success_never_substitutes_for_a_safety_check() -> Result<(), ProofError> {
     let mut report = complete();
     let checks = report

@@ -165,6 +165,28 @@ pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {
     names
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProofSuite {
+    Ownership,
+    Phone,
+}
+
+impl ProofSuite {
+    pub const ALL: [Self; 2] = [Self::Ownership, Self::Phone];
+
+    pub const fn harnesses(self) -> &'static [&'static str] {
+        let (ownership, phone) = HARNESSES.split_at(25);
+        match self {
+            Self::Ownership => ownership,
+            Self::Phone => phone,
+        }
+    }
+
+    pub fn validate(self, bytes: &[u8]) -> Result<(), ProofError> {
+        validate_selected(bytes, self.harnesses())
+    }
+}
+
 fn cover_count(name: &str) -> Option<usize> {
     HARNESS_COVERS
         .iter()
@@ -481,6 +503,10 @@ fn validate_size(bytes: u64) -> Result<(), ProofError> {
 }
 
 pub fn validate_results(bytes: &[u8]) -> Result<(), ProofError> {
+    validate_selected(bytes, &HARNESSES)
+}
+
+fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> {
     validate_size(bytes.len() as u64)?;
     let export: Export = serde_json::from_slice(bytes).map_err(ProofError::Json)?;
     let verification = export.verification_results;
@@ -492,21 +518,21 @@ pub fn validate_results(bytes: &[u8]) -> Result<(), ProofError> {
         || !matches!(export.tools.solvers.as_slice(), [solver]
             if solver.name == SOLVER && solver.version == "4.0.1")
         || summary.status != "completed"
-        || summary.total_harnesses != HARNESSES.len()
-        || summary.executed != HARNESSES.len()
-        || summary.successful != HARNESSES.len()
+        || summary.total_harnesses != selected.len()
+        || summary.executed != selected.len()
+        || summary.successful != selected.len()
         || summary.failed != 0
-        || verification.results.len() != HARNESSES.len()
-        || export.cbmc.len() != HARNESSES.len()
-        || export.error_details.len() != HARNESSES.len()
-        || export.property_details.len() != HARNESSES.len()
+        || verification.results.len() != selected.len()
+        || export.cbmc.len() != selected.len()
+        || export.error_details.len() != selected.len()
+        || export.property_details.len() != selected.len()
     {
         return Err(ProofError::Results);
     }
     let mut seen = std::collections::BTreeSet::new();
     for configured in export.cbmc {
         if configured.configuration.solver != SOLVER
-            || !HARNESSES.contains(&configured.harness_id.as_str())
+            || !selected.contains(&configured.harness_id.as_str())
             || !seen.insert(configured.harness_id)
         {
             return Err(ProofError::Results);
@@ -528,7 +554,8 @@ pub fn validate_results(bytes: &[u8]) -> Result<(), ProofError> {
     }
     for result in verification.results {
         let expected = cover_count(&result.harness_id).ok_or(ProofError::Results)?;
-        if result.status != HarnessStatus::Success
+        if !selected.contains(&result.harness_id.as_str())
+            || result.status != HarnessStatus::Success
             || result.checks.is_empty()
             || result.checks.len() > 65536
         {
