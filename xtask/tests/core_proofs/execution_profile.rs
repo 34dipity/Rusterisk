@@ -233,6 +233,54 @@ fn renumbering_a_cover_at_the_same_position_does_not_prove_another_goal() -> Res
 }
 
 #[test]
+fn a_null_solver_version_and_a_missing_field_are_distinct() -> Result<(), ProofError> {
+    let suite = super::ProofSuite::Slots;
+    let mut native: serde_json::Value =
+        serde_json::from_slice(&super::report_for(suite.harnesses())?).map_err(ProofError::Json)?;
+    suite.validate(&serde_json::to_vec(&native).map_err(ProofError::Json)?)?;
+    let version = native["tools"]["solvers"][0]
+        .as_object_mut()
+        .ok_or(ProofError::Results)?
+        .remove("version")
+        .ok_or(ProofError::Results)?;
+    assert!(version.is_null());
+    let bytes = serde_json::to_vec(&native).map_err(ProofError::Json)?;
+    assert!(suite.validate(&bytes).is_err());
+    Ok(())
+}
+
+#[test]
+fn each_report_requires_exactly_the_expected_solver() -> Result<(), ProofError> {
+    let suite = super::ProofSuite::Slots;
+    let native: serde_json::Value =
+        serde_json::from_slice(&super::report_for(suite.harnesses())?).map_err(ProofError::Json)?;
+    let built_in = serde_json::json!({"name":"cadical", "version": null});
+    let external = serde_json::json!({"name":"kissat", "version":"4.0.1"});
+    for tools in [
+        serde_json::json!([]),
+        serde_json::json!([built_in, built_in]),
+        serde_json::json!([built_in, external]),
+        serde_json::json!([external]),
+        serde_json::json!([{"name":"cadical", "version":"6.11.0"}]),
+    ] {
+        let mut changed = native.clone();
+        changed["tools"]["solvers"] = tools;
+        assert!(suite
+            .validate(&serde_json::to_vec(&changed).map_err(ProofError::Json)?)
+            .is_err());
+    }
+    let mut swapped = native;
+    swapped["tools"]["solvers"] = serde_json::json!([external]);
+    for harness in swapped["cbmc"].as_array_mut().ok_or(ProofError::Results)? {
+        harness["configuration"]["solver"] = "kissat".into();
+    }
+    assert!(suite
+        .validate(&serde_json::to_vec(&swapped).map_err(ProofError::Json)?)
+        .is_err());
+    Ok(())
+}
+
+#[test]
 fn each_cover_must_belong_to_its_harness_and_source_module() -> Result<(), ProofError> {
     for (field, replacement) in [
         ("/function", HARNESSES[1]),
