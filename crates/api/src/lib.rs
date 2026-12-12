@@ -579,7 +579,7 @@ impl ManagementOperation {
                 id: "diagnostics.extension",
                 nickname: "diagnoseExtension",
                 method: Method::Get,
-                path: "/rusterisk/diagnostics/extensions/{context}/{extension}",
+                path: "/rusterisk/diagnostics/extensions/{from}/{number}",
                 response: "RouteDiagnosis",
                 success_status: HTTP_OK,
                 parameters: &[],

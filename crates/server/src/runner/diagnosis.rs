@@ -11,7 +11,7 @@ pub(crate) enum Target {
     Endpoint(ChannelId),
     Channels,
     Channel(ChannelId),
-    Extension { context: String, extension: String },
+    Extension { from: String, number: String },
 }
 
 impl Controller {
@@ -54,8 +54,8 @@ impl Runner {
             Target::Endpoint(id) => to_value(self.control.diagnose_endpoint(id.as_str())?)?,
             Target::Channels => to_value(self.control.diagnose_channels()?)?,
             Target::Channel(id) => to_value(self.control.diagnose_channel(&id)?)?,
-            Target::Extension { context, extension } => {
-                to_value(self.control.diagnose_extension(context, extension)?)?
+            Target::Extension { from, number } => {
+                to_value(self.control.diagnose_extension(from, number)?)?
             }
         })
     }

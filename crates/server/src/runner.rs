@@ -1001,7 +1001,7 @@ impl Runner {
 
     fn admit_incoming(
         &mut self,
-        call: IncomingCall,
+        mut call: IncomingCall,
         now_ms: u64,
     ) -> Result<(CallKey, Outcome), ControlError> {
         let dialplan = matches!(&call.target, crate::IncomingTarget::Dialplan);
@@ -1026,6 +1026,9 @@ impl Runner {
         }
         let id = call.id.clone();
         let source = call.endpoint.clone();
+        if route.is_some() {
+            call.context.clone_from(&source);
+        }
         let timestamp = timestamp();
         let mut outcome = self.control.incoming(call, &timestamp)?;
         let key = self.control.key(&id)?;

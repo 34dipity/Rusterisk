@@ -149,19 +149,19 @@ impl Client {
 
     pub async fn diagnose_extension(
         &self,
-        context: &str,
-        extension: &str,
+        from: &str,
+        number: &str,
     ) -> Result<api::diagnosis::RouteDiagnosis, Error> {
         let response = self
             .prepare_management_request(
                 api::ManagementOperation::DiagnoseExtension,
-                &[context, extension],
+                &[from, number],
             )?
             .send()
             .await?;
         let result: api::diagnosis::RouteDiagnosis = Self::decode_response(response).await?;
-        if result.context != context || result.extension != extension {
-            return Err(Error::Invalid("unexpected diagnosis location"));
+        if result.from != from || result.number != number {
+            return Err(Error::Invalid("unexpected phone route"));
         }
         Ok(result)
     }

@@ -51,28 +51,13 @@ pub struct Destination {
 #[serde(rename_all = "snake_case")]
 pub enum Disposition {
     Missing,
-    End,
     Dial,
-    Stasis,
-    Hangup,
-    Dynamic,
-    Loop,
-    Limit,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct RouteStep {
-    pub context: String,
-    pub pattern: String,
-    pub priority: u16,
-    pub operation: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RouteDiagnosis {
-    pub context: String,
-    pub extension: String,
-    pub steps: Vec<RouteStep>,
+    pub from: String,
+    pub number: String,
     pub disposition: Disposition,
     pub application: Option<String>,
     pub destinations: Vec<Destination>,

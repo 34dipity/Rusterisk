@@ -18,7 +18,7 @@ pub(super) fn router(controller: Controller) -> Router {
         )
         .route(
             ManagementOperation::DiagnoseExtension.metadata().path,
-            get(extension),
+            get(number),
         )
         .route(
             ManagementOperation::ListEndpoints.metadata().path,
@@ -51,17 +51,17 @@ async fn runtime(State(controller): State<Controller>, headers: HeaderMap) -> Re
     read(controller, &headers, Ok(DiagnosisTarget::Runtime)).await
 }
 
-async fn extension(
+async fn number(
     State(controller): State<Controller>,
-    Path((context, extension)): Path<(String, String)>,
+    Path((from, number)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
-    let target = if [&context, &extension].iter().any(|s| {
+    let target = if [&from, &number].iter().any(|s| {
         s.is_empty() || s.len() > 256 || s.contains('/') || s.chars().any(char::is_control)
     }) {
-        Err(ControlError::Invalid("Invalid dialplan location"))
+        Err(ControlError::Invalid("Invalid source or number"))
     } else {
-        Ok(DiagnosisTarget::Extension { context, extension })
+        Ok(DiagnosisTarget::Extension { from, number })
     };
     read(controller, &headers, target).await
 }

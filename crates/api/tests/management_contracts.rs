@@ -229,3 +229,18 @@ fn call_legs_include_the_current_media_bridge_when_connected() {
     let fields = &document["components"]["schemas"]["ChannelDiagnosis"]["properties"];
     assert!(fields.get("bridge_id").is_some());
 }
+
+#[test]
+fn route_diagnosis_identifies_the_source_and_dialed_number() {
+    let operation = ManagementOperation::DiagnoseExtension.metadata();
+    assert_eq!(
+        operation.path,
+        "/rusterisk/diagnostics/extensions/{from}/{number}"
+    );
+    let document = openapi();
+    let fields = &document["components"]["schemas"]["RouteDiagnosis"]["properties"];
+    assert!(fields.get("from").is_some());
+    assert!(fields.get("number").is_some());
+    assert!(fields.get("steps").is_none());
+    assert!(document["components"]["schemas"].get("RouteStep").is_none());
+}
