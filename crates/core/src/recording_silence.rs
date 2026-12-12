@@ -1,7 +1,24 @@
 use crate::RecordingGate;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RecordingSilence {
+pub struct RecordingSilence(SilenceRun<1>);
+
+impl RecordingSilence {
+    pub const fn new(maximum_seconds: u32) -> Self {
+        Self(SilenceRun::new(maximum_seconds))
+    }
+
+    pub fn observe(&mut self, milliseconds: u64, silent: bool, gate: RecordingGate) -> bool {
+        self.0.observe(milliseconds, silent, gate)
+    }
+
+    pub const fn trailing_milliseconds(self) -> u64 {
+        self.0.trailing_milliseconds()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SilenceRun<const UNITS_PER_MS: u64> {
     maximum_milliseconds: u64,
     phase: Phase,
 }
@@ -18,8 +35,8 @@ enum Phase {
     },
 }
 
-impl RecordingSilence {
-    pub const fn new(maximum_seconds: u32) -> Self {
+impl<const UNITS_PER_MS: u64> SilenceRun<UNITS_PER_MS> {
+    const fn new(maximum_seconds: u32) -> Self {
         Self {
             maximum_milliseconds: maximum_seconds as u64 * 1000,
             phase: Phase::Active {
@@ -30,7 +47,7 @@ impl RecordingSilence {
         }
     }
 
-    pub fn observe(&mut self, milliseconds: u64, silent: bool, gate: RecordingGate) -> bool {
+    fn observe(&mut self, elapsed: u64, silent: bool, gate: RecordingGate) -> bool {
         match &mut self.phase {
             Phase::Expired { .. } => true,
             Phase::Active {
@@ -38,12 +55,12 @@ impl RecordingSilence {
                 paused,
                 effective,
             } => {
-                if self.maximum_milliseconds == 0 || (silent && milliseconds == 0) {
+                if self.maximum_milliseconds == 0 || (silent && elapsed == 0) {
                     return false;
                 }
                 let active = raw.saturating_sub(*paused);
                 *raw = if silent {
-                    raw.saturating_add(milliseconds)
+                    raw.saturating_add(elapsed)
                 } else {
                     0
                 };
@@ -54,14 +71,14 @@ impl RecordingSilence {
                     }
                     RecordingGate::Open | RecordingGate::Silent => {
                         if silent {
-                            active.saturating_add(milliseconds)
+                            active.saturating_add(elapsed)
                         } else {
                             *paused = 0;
                             0
                         }
                     }
                 };
-                if *effective > self.maximum_milliseconds {
+                if *effective / UNITS_PER_MS > self.maximum_milliseconds {
                     self.phase = Phase::Expired {
                         trailing: *effective,
                     };
@@ -73,29 +90,29 @@ impl RecordingSilence {
         }
     }
 
-    pub const fn trailing_milliseconds(self) -> u64 {
-        match self.phase {
+    const fn trailing_milliseconds(self) -> u64 {
+        let units = match self.phase {
             Phase::Active { effective, .. } => effective,
             Phase::Expired { trailing } => trailing,
-        }
+        };
+        units / UNITS_PER_MS
     }
 }
 
+const SAMPLES_PER_MS: u64 = RecordingTail::RATE_HZ as u64 / 1000;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecordingTail {
-    input: RecordingSilence,
-    partial_samples: u64,
+    input: SilenceRun<SAMPLES_PER_MS>,
     saved_samples: u64,
 }
 
 impl RecordingTail {
     pub const RATE_HZ: u32 = 8000;
-    const SAMPLES_PER_MS: u64 = Self::RATE_HZ as u64 / 1000;
 
     pub const fn new(maximum_seconds: u32) -> Self {
         Self {
-            input: RecordingSilence::new(maximum_seconds),
-            partial_samples: 0,
+            input: SilenceRun::new(maximum_seconds),
             saved_samples: 0,
         }
     }
@@ -108,21 +125,17 @@ impl RecordingTail {
             return false;
         }
         if !silent {
-            self.partial_samples = 0;
             self.saved_samples = 0;
             return self.input.observe(0, false, gate);
         }
         if matches!(gate, RecordingGate::Open | RecordingGate::Silent) {
             self.saved_samples = self.saved_samples.saturating_add(samples);
         }
-        let partial = samples % Self::SAMPLES_PER_MS + self.partial_samples;
-        self.partial_samples = partial % Self::SAMPLES_PER_MS;
-        let milliseconds = samples / Self::SAMPLES_PER_MS + partial / Self::SAMPLES_PER_MS;
-        self.input.observe(milliseconds, true, gate)
+        self.input.observe(samples, true, gate)
     }
 
     pub fn trim_milliseconds(self) -> u64 {
-        let saved = self.saved_samples / Self::SAMPLES_PER_MS;
+        let saved = self.saved_samples / SAMPLES_PER_MS;
         self.input
             .trailing_milliseconds()
             .min(saved)

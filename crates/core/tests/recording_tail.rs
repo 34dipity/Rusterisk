@@ -37,3 +37,21 @@ fn an_empty_frame_or_a_disabled_limit_leaves_the_tail_unchanged() {
     assert!(!disabled.observe(u64::MAX, true, RecordingGate::Open));
     assert_eq!(disabled, RecordingTail::new(0));
 }
+
+#[test]
+fn any_paused_sample_separates_the_resumed_silence_from_the_previous_run() {
+    for saved in 7_992..=7_999 {
+        for paused in 1..=7 {
+            let mut tail = RecordingTail::new(1);
+            assert!(!tail.observe(saved, true, RecordingGate::Open));
+            assert!(!tail.observe(paused, true, RecordingGate::PausedSilent));
+            assert!(
+                !tail.observe(8_007, true, RecordingGate::Open),
+                "{saved} + {paused}"
+            );
+            assert_eq!(tail.trim_milliseconds(), 800);
+            assert!(tail.observe(1, true, RecordingGate::Open));
+            assert_eq!(tail.trim_milliseconds(), 801);
+        }
+    }
+}
