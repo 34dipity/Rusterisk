@@ -145,6 +145,48 @@ pub(super) async fn call_during(
     )
     .await
     .map_err(|error| failure(format!("INVITE {number} authentication: {error}")))?;
+    connected_call(target, caller, number, callee, expected_user, connected).await
+}
+
+pub(super) async fn call_after(
+    target: SocketAddr,
+    caller: &Peer,
+    account: &Auth,
+    number: &str,
+    (callee, expected_user): (&Peer, &str),
+    seconds: u64,
+    connected: impl AsyncFnOnce(String) -> Result<(), ControlError>,
+) -> Result<(), ControlError> {
+    use rusterisk_test_support::Wait;
+    use std::time::Duration;
+    let started = tokio::time::Instant::now();
+    super::test_line::invite(caller, target, account, number).await?;
+    Wait::Scenario
+        .bounded(callee.signal.peek_from(&mut [0; 1]))
+        .await
+        .map_err(failure)?
+        .map_err(failure)?;
+    let elapsed = started.elapsed();
+    let expected = Duration::from_secs(seconds);
+    assert!(
+        elapsed + Duration::from_millis(1) >= expected,
+        "Phone rang early after {elapsed:?}"
+    );
+    assert!(
+        elapsed < expected + Wait::Io.duration(),
+        "Phone rang late after {elapsed:?}"
+    );
+    connected_call(target, caller, number, callee, expected_user, connected).await
+}
+
+async fn connected_call(
+    target: SocketAddr,
+    caller: &Peer,
+    number: &str,
+    callee: &Peer,
+    expected_user: &str,
+    connected: impl AsyncFnOnce(String) -> Result<(), ControlError>,
+) -> Result<(), ControlError> {
     let caller_answer = async {
         let answer = final_response(&caller.signal).await?;
         if answer.status_code.code() != 200 {
@@ -441,7 +483,7 @@ contact_user = "line+1"
             assert!(file.contains("timeout = 15"));
             file.replacen("timeout = 15", "timeout = 1", 1)
         }
-        NativeTrial::App(app) => app.settings(file),
+        NativeTrial::App(_) => AppTrial::settings(file),
         NativeTrial::Recovery(_) => Recovery::settings(file),
         NativeTrial::Transfer(_) => TransferTrial::settings(file),
         NativeTrial::Calls(_) | NativeTrial::Cutover | NativeTrial::CrossedAnswers => file,

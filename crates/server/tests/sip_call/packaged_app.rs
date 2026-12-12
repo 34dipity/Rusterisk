@@ -1,4 +1,4 @@
-use super::super::loopback_extensions::call_during;
+use super::super::loopback_extensions::{call_after, call_during};
 use super::{account, contact, failure, Phones};
 use rusterisk_client::{CallEvent, CallState, ChooseDestination, Client, Error};
 use rusterisk_config::Config;
@@ -24,7 +24,7 @@ impl AppTrial {
         media::prepare_sound(directory)
     }
 
-    pub(crate) fn settings(self, mut file: String) -> String {
+    pub(crate) fn settings(mut file: String) -> String {
         file.push_str(
             r#"
 [applications.desk]
@@ -39,9 +39,6 @@ application = "desk"
 destination = "101"
 "#,
         );
-        if self == Self::Late {
-            file.push_str("timeout = 1\n");
-        }
         file
     }
 
@@ -236,17 +233,15 @@ async fn fallback(
     } else {
         None
     };
-    let started = tokio::time::Instant::now();
-    call_during(
+    call_after(
         target,
         &phones.gateway,
-        (&gateway.username, gateway.password.expose()),
+        gateway,
         "5550102",
-        &phones.alice,
-        "alice",
+        (&phones.alice, "alice"),
+        if late { 5 } else { 0 },
         async |_| {
             if let Some(events) = stream.as_mut() {
-                assert!(started.elapsed() >= std::time::Duration::from_secs(1));
                 let Some(CallEvent::Incoming { call }) = events.next().await.map_err(failure)?
                 else {
                     return Err(ControlError::Invalid("Missing incoming call"));
@@ -263,8 +258,6 @@ async fn fallback(
                         .await,
                     Err(Error::Api { status: 409, .. })
                 ));
-            } else {
-                assert!(started.elapsed() < rusterisk_test_support::Wait::Ready.duration());
             }
             let mut connected = client.events().await.map_err(failure)?;
             let Some(CallEvent::Snapshot { calls }) = connected.next().await.map_err(failure)?
