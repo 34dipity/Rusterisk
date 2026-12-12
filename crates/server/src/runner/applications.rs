@@ -422,10 +422,14 @@ impl Runner {
             return Ok(());
         }
         let routes = self.control.phone_routes(&call.root)?;
-        if routes.ring(&destination).is_none()
-            || !routes
-                .app(&id.0)
-                .is_some_and(|app| app.destinations.contains(&destination))
+        let invitations = routes
+            .ring(&destination)
+            .ok_or(ControlError::Forbidden)?
+            .members
+            .len();
+        if !routes
+            .app(&id.0)
+            .is_some_and(|app| app.destinations.contains(&destination))
         {
             return Err(ControlError::Forbidden);
         }
@@ -433,6 +437,9 @@ impl Runner {
             return Err(ControlError::Capacity);
         }
         self.settle_destinations(now)?;
+        if self.effect_room() < invitations {
+            return Err(ControlError::Capacity);
+        }
         self.resolve_destination(id, Some(destination), now)
     }
 

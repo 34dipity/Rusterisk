@@ -57,6 +57,35 @@ fn offline_and_ordinary_calls_ring_immediately() -> Result<(), ControlError> {
 }
 
 #[test]
+fn a_full_turn_refuses_a_destination_without_spending_the_pending_choice(
+) -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let mut events = connect(&mut runner)?;
+    let key = runner.incoming_call(call("gateway", "5550100")?, 0)??;
+    let Ok(CallEvent::Incoming { call }) = events.try_recv() else {
+        return Err(ControlError::Capacity);
+    };
+    for _ in 0..super::TURN_EFFECTS {
+        runner.emit_effect(crate::Effect::Ring { key: key.clone() })?;
+    }
+    let choose = |runner: &mut Runner| {
+        runner.app_call(
+            &desk()?,
+            call.id.clone(),
+            super::CallCommand::Choose("102".into()),
+            1,
+        )
+    };
+    assert!(matches!(choose(&mut runner), Err(ControlError::Capacity)));
+    assert_eq!(runner.control.call_slots().active, 1);
+    assert_eq!(runner.wake()?, Wake::At(5000));
+    assert!(starts(&mut runner).is_empty());
+    assert_eq!(choose(&mut runner)?.state, CallState::Ringing);
+    assert_eq!(starts(&mut runner).len(), 1);
+    Ok(())
+}
+
+#[test]
 fn a_test_call_only_rings_one_extension_until_the_requester_leaves() -> Result<(), ControlError> {
     let mut runner = office()?;
     for number in ["600", "gateway", "901"] {
