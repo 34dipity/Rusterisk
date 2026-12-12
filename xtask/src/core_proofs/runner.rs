@@ -142,9 +142,10 @@ fn print(plan: &CoreProofPlan) {
 
 fn native_bytes(path: &Path) -> Result<Vec<u8>, ProofError> {
     let metadata = std::fs::symlink_metadata(path)?;
-    if !metadata.is_file() || metadata.len() > RESULTS_BYTE_LIMIT as u64 {
+    if !metadata.is_file() {
         return Err(ProofError::Results);
     }
+    super::validate_size(metadata.len())?;
     let mut bytes = Vec::new();
     std::fs::File::open(path)?
         .take(RESULTS_BYTE_LIMIT as u64 + 1)

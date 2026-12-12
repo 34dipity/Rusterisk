@@ -180,6 +180,7 @@ pub fn validate_manifest(source: &str) -> Result<(), ProofError> {
 pub enum ProofError {
     Plan,
     Results,
+    ReportTooLarge(u64),
     Harnesses,
     Syntax(syn::Error),
     Io(std::io::Error),
@@ -204,6 +205,7 @@ impl std::fmt::Display for ProofError {
             Self::Results => formatter.write_str(
                 "core proofs require complete Kani 0.68, CBMC 6.11, and Kissat 4.0.1 results with reachable contracts",
             ),
+            Self::ReportTooLarge(bytes) => write!(formatter, "Kani exported {bytes} bytes and the report limit is {RESULTS_BYTE_LIMIT} bytes"),
             Self::Harnesses => formatter.write_str("core harnesses require the declared scope, explicit bounds, assertions, and cover goals"),
             Self::Syntax(error) => error.fmt(formatter),
             Self::Io(error) => error.fmt(formatter),
@@ -442,10 +444,15 @@ enum CheckStatus {
     Uncovered,
 }
 
-pub fn validate_results(bytes: &[u8]) -> Result<(), ProofError> {
-    if bytes.len() > RESULTS_BYTE_LIMIT {
-        return Err(ProofError::Results);
+fn validate_size(bytes: u64) -> Result<(), ProofError> {
+    if bytes > RESULTS_BYTE_LIMIT as u64 {
+        return Err(ProofError::ReportTooLarge(bytes));
     }
+    Ok(())
+}
+
+pub fn validate_results(bytes: &[u8]) -> Result<(), ProofError> {
+    validate_size(bytes.len() as u64)?;
     let export: Export = serde_json::from_slice(bytes).map_err(ProofError::Json)?;
     let verification = export.verification_results;
     let summary = verification.summary;

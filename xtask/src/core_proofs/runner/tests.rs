@@ -82,7 +82,14 @@ fn successful_commands_require_a_bounded_regular_complete_current_native_result(
             let checked = verify_with(capture, IMAGE, |command, budget, mode| {
                 fixture.perform(command, budget, mode)
             });
-            assert!(finish(checked, Ok(())).is_err());
+            let Err(error) = finish(checked, Ok(())) else {
+                return Err(io::Error::other("accepted an invalid native result"));
+            };
+            if fault == Fault::Oversized {
+                let limit = super::RESULTS_BYTE_LIMIT;
+                assert!(error.to_string().contains(&format!("{} bytes", limit + 1)));
+                assert!(error.to_string().contains(&format!("{limit} bytes")));
+            }
             assert!(!fixture.working()?.exists());
             Ok(())
         })?;
