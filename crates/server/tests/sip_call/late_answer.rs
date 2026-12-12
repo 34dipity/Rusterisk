@@ -1,17 +1,12 @@
-use super::{acknowledgements::AckIdentity, failure, id, transfer_peer::Peer};
+use super::{acknowledgements::AckIdentity, failure, transfer_peer::Peer};
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Method, Request, SipMessage};
-use rusterisk_api::{ChannelId, ChannelState, EventKind};
-use rusterisk_client::{
-    CallCompletion, CallMilestone, Client, Originate, Session as ClientSession,
-};
+use rusterisk_api::calls::{CallEvent, CallId, CallRequest, CallState};
+use rusterisk_client::{CallEvents, Client, Error};
 use rusterisk_config::{Codec, Config};
 use rusterisk_server::{runtime::Server, ControlError};
 use rusterisk_sip::Session;
 use rusterisk_test_support::Wait;
-use std::{
-    net::{IpAddr, Ipv4Addr, SocketAddr},
-    time::Duration,
-};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use tokio::net::UdpSocket;
 
 fn check(condition: bool, reason: &'static str) -> Result<(), ControlError> {
@@ -113,42 +108,41 @@ pub(super) fn teardown(ack: &Request, bye: &Request) -> Result<(), ControlError>
     )
 }
 
-async fn assert_no_connected_event(
-    events: &mut ClientSession,
-    channel_id: &ChannelId,
-) -> Result<(), ControlError> {
-    let result = Wait::Observation.bounded(async {
-        for _ in 0..64 {
-            let event = events.next_event().await.map_err(failure)?;
-            let connected = matches!(
-                event.kind,
-                EventKind::StasisStart { channel, .. } | EventKind::ChannelStateChange { channel }
-                    if channel.id == *channel_id && channel.state == ChannelState::Up
-            );
-            check(!connected, "A late answer published a connected channel")?;
-        }
-        Err(ControlError::Capacity)
-    })
-    .await;
-    match result {
-        Ok(result) => result,
-        Err(_) => Ok(()),
+async fn originate(client: &Client) -> Result<CallId, ControlError> {
+    let id = CallId::try_from("timeout-trial".to_owned())?;
+    let call = client
+        .originate(
+            &id,
+            &CallRequest {
+                from: "101".into(),
+                number: "102".into(),
+            },
+        )
+        .await
+        .map_err(failure)?;
+    assert_eq!(call.id, id);
+    assert_eq!(call.state, CallState::Calling);
+    Ok(id)
+}
+
+fn completed(event: Option<CallEvent>, id: &CallId) -> Result<bool, ControlError> {
+    let Some(CallEvent::Updated { call }) = event else {
+        return Err(ControlError::Invalid("Expected an outgoing call update"));
+    };
+    check(call.id == *id, "Call identity changed during cancellation")?;
+    match call.state {
+        CallState::Calling | CallState::Ringing => Ok(false),
+        CallState::Ended => Ok(true),
+        _ => Err(ControlError::Invalid("An unanswered call connected")),
     }
 }
 
 async fn exchange(
     client: &Client,
-    events: &mut ClientSession,
+    events: &mut CallEvents,
     peer: &Peer,
 ) -> Result<(), ControlError> {
-    let mut call = events
-        .originate(Originate::new("PJSIP/phone".into()).map_err(failure)?)
-        .await
-        .map_err(failure)?;
-    call.wait(CallMilestone::Accepted, Wait::Ready.duration())
-        .await
-        .map_err(failure)?;
-    let channel_id = call.id().clone();
+    let id = originate(client).await?;
     let (invite, target) = receive(&peer.signal, Method::Invite).await?;
     let offer = Session::parse(
         std::str::from_utf8(&invite.body).map_err(failure)?,
@@ -165,7 +159,7 @@ async fn exchange(
         .await
         .map_err(failure)?;
 
-    call.cancel();
+    client.end_call(&id).await.map_err(failure)?;
     let (cancel, source) = receive(&peer.signal, Method::Cancel).await?;
     check(source == target, "CANCEL changed the signaling peer")?;
     cancellation(&invite, &cancel)?;
@@ -225,25 +219,18 @@ async fn exchange(
             .is_err(),
         "A repeated answer started another teardown",
     )?;
-    let terminal = call
-        .wait_completion(Wait::Ready.duration())
-        .await
-        .map_err(failure)?;
-    check(
-        terminal.progress.completion() == Some(CallCompletion::Cancelled),
-        "The SDK lost the cancelled completion",
-    )?;
     Wait::Ready
-        .bounded(call.close())
+        .bounded(async {
+            while !completed(events.next().await.map_err(failure)?, &id)? {}
+            Ok::<(), ControlError>(())
+        })
         .await
-        .map_err(failure)?
-        .map_err(failure)?;
-    check(
-        client.channels().await.map_err(failure)?.is_empty(),
-        "A late answer left a visible channel",
-    )?;
-    assert_no_connected_event(events, &channel_id).await?;
-
+        .map_err(failure)??;
+    assert!(matches!(
+        client.call(&id).await,
+        Err(Error::Api { status: 404, .. })
+    ));
+    assert!(Wait::Observation.bounded(events.next()).await.is_err());
     let rtcp_port = offer
         .remote
         .port()
@@ -295,51 +282,42 @@ fn require_silent_invite(bytes: &[u8]) -> Result<(), ControlError> {
 }
 
 async fn past_its_dial_limit(
-    events: &mut ClientSession,
+    client: &Client,
+    events: &mut CallEvents,
     peer: &Peer,
     answers: bool,
 ) -> Result<(), ControlError> {
-    let mut request = Originate::new("PJSIP/phone".into()).map_err(failure)?;
-    request.timeout = Duration::from_secs(1);
-    let mut call = events.originate(request).await.map_err(failure)?;
-    call.wait(CallMilestone::Accepted, Wait::Ready.duration())
-        .await
-        .map_err(failure)?;
-    let channel_id = call.id().clone();
+    let id = originate(client).await?;
+    let started = tokio::time::Instant::now();
     let (invite, target) = receive(&peer.signal, Method::Invite).await?;
     if answers {
         ringing(peer, &invite, target).await?;
     }
     let mut bytes = [0; 16385];
-    let ended = Wait::Ready
+    Wait::Ready
         .bounded(async {
             loop {
                 let event = tokio::select! {
-                    event = events.next_event() => event.map_err(failure)?,
+                    event = events.next() => event.map_err(failure)?,
                     packet = peer.signal.recv_from(&mut bytes), if !answers => {
                         let (size, _) = packet.map_err(failure)?;
                         require_silent_invite(&bytes[..size])?;
                         continue;
                     }
                 };
-                if let EventKind::ChannelDestroyed { cause, channel, .. } = event.kind {
-                    if channel.id == channel_id {
-                        return Ok::<u16, ControlError>(cause);
-                    }
+                if completed(event, &id)? {
+                    return Ok::<(), ControlError>(());
                 }
             }
         })
         .await
         .map_err(failure)??;
-    check(
-        ended == 19,
-        "The dial limit ended the call with another cause",
-    )?;
-    Wait::Ready
-        .bounded(call.close())
-        .await
-        .map_err(failure)?
-        .map_err(failure)
+    assert!(started.elapsed() >= std::time::Duration::from_millis(900));
+    assert!(matches!(
+        client.call(&id).await,
+        Err(Error::Api { status: 404, .. })
+    ));
+    Ok(())
 }
 
 fn combine(
@@ -381,16 +359,24 @@ async fn served(scenario: Scenario) -> Result<(), ControlError> {
     let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let peer = Peer::bind(ip, ip).await?;
     let directory = tempfile::tempdir().map_err(failure)?;
-    let sip = format!("[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n[auth]\ntype=auth\nusername=phone\npassword=test-password\n[phone]\ntype=aor\ncontact=sip:phone@{}\n[phone]\ntype=endpoint\ntransport=udp\nauth=auth\naors=phone\nallow=ulaw\n", peer.contact()?);
-    let mut config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test-password\n",
-        &sip,
-        "",
-        "",
+    let mut config = Config::from_toml(
+        r#"
+sip = "127.0.0.1:0"
+http = "127.0.0.1:0"
+[extensions.101]
+username = "phone"
+password = "test-password"
+timeout = 1
+[extensions.102]
+password = "another-password"
+[applications.app]
+password = "test-password"
+originate_from = ["101"]
+destinations = ["102"]
+"#,
     )
     .map_err(failure)?;
-    config.http.bind.set_port(0);
+    config.aors[0].contact = Some(format!("sip:phone@{}", peer.contact()?));
     config.rtp.start = 0;
     config.rtp.end = 0;
     let server = Server::bind(config, 8, directory.path().to_owned()).await?;
@@ -403,17 +389,14 @@ async fn served(scenario: Scenario) -> Result<(), ControlError> {
     let controller = server.controller();
     let mut running = tokio::spawn(server.run());
     let result = async {
-        let mut events = client.subscribe(&id("app")?).await.map_err(failure)?;
-        let result = match scenario {
+        let mut events = client.events().await.map_err(failure)?;
+        assert!(matches!(Wait::Ready.bounded(events.next()).await.map_err(failure)?.map_err(failure)?,Some(CallEvent::Snapshot{calls}) if calls.is_empty()));
+        match scenario {
             Scenario::LateAnswer => exchange(&client, &mut events, &peer).await,
-            Scenario::RingingDialLimit => past_its_dial_limit(&mut events, &peer, true).await,
-            Scenario::SilentDialLimit => past_its_dial_limit(&mut events, &peer, false).await,
-        };
-        let cleanup = match Wait::Ready.bounded(events.shutdown()).await {
-            Ok(result) => result.map_err(failure),
-            Err(error) => Err(failure(error)),
-        };
-        combine(result, cleanup)
+            Scenario::RingingDialLimit => past_its_dial_limit(&client,&mut events, &peer, true).await,
+            Scenario::SilentDialLimit => past_its_dial_limit(&client,&mut events, &peer, false).await,
+        }?;
+        Wait::Ready.bounded(controller.wait_until_idle()).await.map_err(failure)?
     }
     .await;
     controller.shutdown();
