@@ -437,14 +437,10 @@ impl Runner {
             return Ok(());
         }
         let routes = self.control.phone_routes(&call.root)?;
-        let invitations = routes
-            .ring(&destination)
-            .ok_or(ControlError::Forbidden)?
-            .members
-            .len();
-        if !routes
-            .app(&id.0)
-            .is_some_and(|app| app.destinations.contains(&destination))
+        if routes.ring(&destination).is_none()
+            || !routes
+                .app(&id.0)
+                .is_some_and(|app| app.destinations.contains(&destination))
         {
             return Err(ControlError::Forbidden);
         }
@@ -452,9 +448,6 @@ impl Runner {
             return Err(ControlError::Capacity);
         }
         self.settle_destinations(now)?;
-        if self.effect_room() < invitations {
-            return Err(ControlError::Capacity);
-        }
         self.resolve_destination(id, Some(destination), now)
     }
 
@@ -559,20 +552,11 @@ impl Runner {
                 };
                 (pending.fallback_queued()
                     || pending.wait.observe(now, event) == DestinationAction::Fallback)
-                    .then(|| (id.clone(), call.root.clone(), pending.fallback.clone()))
+                    .then(|| id.clone())
             })
             .collect::<Vec<_>>();
-        for (id, root, fallback) in expired {
-            let invitations = self
-                .control
-                .phone_routes(&root)?
-                .ring(&fallback)
-                .ok_or(ControlError::NotFound("Number not found"))?
-                .members
-                .len();
-            if invitations <= self.effect_room() {
-                self.resolve_destination(&id, None, now)?;
-            }
+        for id in expired {
+            self.resolve_destination(&id, None, now)?;
         }
         Ok(())
     }
@@ -583,33 +567,46 @@ impl Runner {
         choice: Option<String>,
         now: u64,
     ) -> Result<(), ControlError> {
+        let room = self.effect_room();
         let call = self
             .apps
             .active
             .get_mut(id)
             .ok_or(ControlError::NotFound("Call not found"))?;
-        if choice.is_some()
-            && call
-                .pending
-                .as_ref()
-                .is_some_and(PendingChoice::fallback_queued)
-        {
+        let pending = call
+            .pending
+            .as_mut()
+            .ok_or(ControlError::Conflict("Destination already decided"))?;
+        if choice.is_some() && pending.fallback_queued() {
             return Err(ControlError::Conflict("Destination already decided"));
         }
-        let mut pending = call
-            .pending
-            .take()
-            .ok_or(ControlError::Conflict("Destination already decided"))?;
+        let number = choice.as_ref().unwrap_or(&pending.fallback);
+        let invitations = self
+            .control
+            .phone_routes(&call.root)?
+            .ring(number)
+            .ok_or(ControlError::NotFound("Number not found"))?
+            .members
+            .len();
+        if room < invitations {
+            return if choice.is_some() {
+                Err(ControlError::Capacity)
+            } else {
+                Ok(())
+            };
+        }
         let destination = match choice {
-            Some(number)
-                if pending.wait.observe(now, DestinationEvent::Choice)
-                    == DestinationAction::Accept =>
-            {
+            Some(number) => {
+                if pending.wait.observe(now, DestinationEvent::Choice) != DestinationAction::Accept
+                {
+                    return Err(ControlError::Conflict("Destination already decided"));
+                }
                 call.choice = Some(number.clone());
                 number
             }
-            Some(_) | None => pending.fallback,
+            None => pending.fallback.clone(),
         };
+        call.pending = None;
         let key = call.root.clone();
         let timestamp = super::timestamp();
         let mut outcome = match self.control.ring_number(

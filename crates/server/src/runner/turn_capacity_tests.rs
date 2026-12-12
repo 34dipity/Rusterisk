@@ -197,6 +197,34 @@ fn forwarding_waits_for_room_to_release_old_branches_and_start_the_next() -> Res
 }
 
 #[test]
+fn a_decided_destination_stays_a_conflict_even_when_no_invitations_fit() -> Result<(), ControlError>
+{
+    for before in [0, 2] {
+        let mut runner = office()?;
+        let mut events = runner.open_app(&desk()?)?;
+        assert!(matches!(events.try_recv(), Ok(CallEvent::Snapshot { .. })));
+        let first = runner.incoming_call(call("gateway", "5550100")?, 0)??;
+        let Ok(CallEvent::Incoming { call }) = events.try_recv() else {
+            return Err(ControlError::Invalid("Missing incoming call"));
+        };
+        fill(&mut runner, &first, TURN_EFFECTS - before)?;
+        let choice = |to: &str| CallCommand::Choose(to.to_owned());
+        assert!(matches!(
+            runner.app_call(&desk()?, call.id.clone(), choice("102"), 5_000),
+            Err(ControlError::Conflict("Destination already decided"))
+        ));
+        assert!(matches!(
+            runner.app_call(&desk()?, call.id, choice("101"), 5_000),
+            Err(ControlError::Forbidden)
+        ));
+        assert_eq!(starts(&mut runner).len(), before);
+        runner.settle(5_000)?;
+        assert_eq!(starts(&mut runner).len(), 2 - before);
+    }
+    Ok(())
+}
+
+#[test]
 fn a_full_turn_refuses_origination_without_stopping_existing_calls() -> Result<(), ControlError> {
     let mut runner = office()?;
     let first = runner.incoming_call(call("101", "102")?, 0)??;
