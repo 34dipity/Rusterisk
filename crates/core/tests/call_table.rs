@@ -113,3 +113,20 @@ fn a_completed_teardown_needs_an_ending_slot_with_the_same_generation() -> Resul
     assert!(table.acknowledge(current));
     Ok(())
 }
+
+#[test]
+fn a_smaller_table_refuses_every_step_outside_its_capacity() -> Result<(), &'static str> {
+    let mut table = CallTable::<1>::new();
+    let live = CallHandle::new(1);
+    assert!(table.admit(live));
+    for generation in 2..=64 {
+        let outside = CallHandle::new(generation);
+        assert!(!table.available(outside));
+        assert!(!table.admit(outside));
+        assert!(table.teardown(outside).is_none());
+        assert!(!table.await_media(completed_teardown(outside)?));
+        assert!(!table.acknowledge(outside));
+    }
+    assert!(table.teardown(live).is_some());
+    Ok(())
+}
