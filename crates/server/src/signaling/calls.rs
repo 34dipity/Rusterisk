@@ -7,7 +7,6 @@ pub(super) struct Resources {
     media: Option<super::Pending>,
     external: Option<()>,
     stream: Option<super::external_media::PendingStream>,
-    websocket: Option<super::websocket::PendingWebSocket>,
 }
 
 impl CallRecord for Resources {
@@ -17,7 +16,6 @@ impl CallRecord for Resources {
             && self.media.is_none()
             && self.external.is_none()
             && self.stream.is_none()
-            && self.websocket.is_none()
     }
 }
 
@@ -31,5 +29,3 @@ pub(super) const EXTERNAL: Field<Resources, ()> =
     Field::new(|row| &row.external, |row| &mut row.external);
 pub(super) const STREAM: Field<Resources, super::external_media::PendingStream> =
     Field::new(|row| &row.stream, |row| &mut row.stream);
-pub(super) const WEBSOCKET: Field<Resources, super::websocket::PendingWebSocket> =
-    Field::new(|row| &row.websocket, |row| &mut row.websocket);

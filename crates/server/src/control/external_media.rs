@@ -18,9 +18,6 @@ impl Control {
             | ChannelKind::ExternalRtpAdmitted
             | ChannelKind::AudioSocketPending
             | ChannelKind::AudioSocketAdmitted => return Ok(Outcome::empty()),
-            ChannelKind::WebSocketClientPending | ChannelKind::WebSocketClientAdmitted => {
-                return Ok(Outcome::empty())
-            }
             ChannelKind::ExternalRtpPending => {}
         }
         let local = match result {
@@ -57,43 +54,12 @@ impl Control {
             | ChannelKind::ExternalRtpPending
             | ChannelKind::ExternalRtpAdmitted
             | ChannelKind::AudioSocketAdmitted => return Ok(Outcome::empty()),
-            ChannelKind::WebSocketClientPending | ChannelKind::WebSocketClientAdmitted => {
-                return Ok(Outcome::empty())
-            }
         }
         match result {
             Ok(()) => {}
             Err(_) => return self.end(&key.id, timestamp, 21),
         }
         entry.kind = ChannelKind::AudioSocketAdmitted;
-        Outcome::json(&entry.snapshot)
-    }
-
-    pub(super) fn websocket_client_admitted(
-        &mut self,
-        key: CallKey,
-        result: Result<(), ControlError>,
-        timestamp: &str,
-    ) -> Result<Outcome, ControlError> {
-        let Some(entry) = self.channels.by_key_mut(&key) else {
-            let mut outcome = Outcome::empty();
-            outcome.effects.push(Effect::Release { key });
-            return Ok(outcome);
-        };
-        match entry.kind {
-            ChannelKind::WebSocketClientPending => {}
-            ChannelKind::Sip
-            | ChannelKind::ExternalRtpPending
-            | ChannelKind::ExternalRtpAdmitted
-            | ChannelKind::AudioSocketPending
-            | ChannelKind::AudioSocketAdmitted
-            | ChannelKind::WebSocketClientAdmitted => return Ok(Outcome::empty()),
-        }
-        match result {
-            Ok(()) => {}
-            Err(_) => return self.end(&key.id, timestamp, 21),
-        }
-        entry.kind = ChannelKind::WebSocketClientAdmitted;
         Outcome::json(&entry.snapshot)
     }
 }

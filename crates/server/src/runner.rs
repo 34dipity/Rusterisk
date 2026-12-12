@@ -49,7 +49,6 @@ mod reload;
 mod stored_recordings;
 #[cfg(test)]
 mod transfer_tests;
-mod websocket_profiles;
 pub(crate) use call_lifetime::CallLease;
 use history::HistoryRecorder;
 pub(crate) use stored_recordings::failure as stored_recording_error;
@@ -553,7 +552,6 @@ impl Runner {
                     | Effect::ReleaseBridge { .. }
                     | Effect::DialBridge { .. } => None,
                     Effect::ConnectExternalRtp { key, .. }
-                    | Effect::ConnectWebSocket { key, .. }
                     | Effect::ConnectAudioSocket { key, .. } => {
                         Some(Admission::ExternalMedia(key.clone()))
                     }

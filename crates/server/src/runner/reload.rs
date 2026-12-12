@@ -139,11 +139,7 @@ async fn prepare(
         .prepare_music(config.music_on_hold.clone())
         .await
         .map_err(failure)?;
-    let settings = CallSettings::prepared(
-        signaling.call_catalog(),
-        signaling.websocket_catalog(),
-        music,
-    );
+    let settings = CallSettings::prepared(signaling.call_catalog(), music);
     Ok(PreparedReplacement {
         config,
         settings,

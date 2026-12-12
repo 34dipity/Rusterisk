@@ -257,7 +257,6 @@ async fn shutdown_keeps_every_transfer_final_and_release_with_a_full_effect_chan
             | Effect::DialBridge { .. }
             | Effect::RecordMedia { .. }
             | Effect::ConnectExternalRtp { .. }
-            | Effect::ConnectWebSocket { .. }
             | Effect::ConnectAudioSocket { .. } => {
                 return Err(ControlError::Invalid("Unexpected transfer cleanup effect"));
             }

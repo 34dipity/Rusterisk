@@ -46,13 +46,11 @@ mod subscriptions;
 mod transfer;
 #[cfg(test)]
 mod transfer_tests;
-mod websocket_profiles;
 pub use endpoints::EndpointKey;
 use endpoints::Endpoints;
 pub(crate) use native_start::CallSettings;
 pub(crate) use native_start::NativeStartCapsule;
 use settings::SettingsGenerations;
-pub(crate) use websocket_profiles::WebSocketStartCapsule;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ControlError {
@@ -217,13 +215,6 @@ pub enum Effect {
         token: rusterisk_core::TransferToken,
         progress: rusterisk_sip::ReferProgress,
     },
-    ConnectWebSocket {
-        key: CallKey,
-        settings: rusterisk_core::SettingsGeneration,
-        client: rusterisk_config::WebSocketClient,
-        options: rusterisk_api::WebSocketMediaOptions,
-        channel_variables: BTreeMap<String, String>,
-    },
     ConnectAudioSocket {
         key: CallKey,
         target: rusterisk_api::AudioSocketTarget,
@@ -341,10 +332,6 @@ pub enum Signal {
     BlindTransferRequested {
         key: CallKey,
         refer: rusterisk_sip::DialogRefer,
-    },
-    WebSocketAdmitted {
-        key: CallKey,
-        result: Result<(), ControlError>,
     },
     AudioSocketAdmitted {
         key: CallKey,
@@ -503,8 +490,6 @@ enum ChannelKind {
     ExternalRtpAdmitted,
     AudioSocketPending,
     AudioSocketAdmitted,
-    WebSocketClientPending,
-    WebSocketClientAdmitted,
 }
 
 struct ChannelEntry {
@@ -522,7 +507,6 @@ struct ChannelEntry {
     music: Option<music::MusicTask>,
     settings: rusterisk_core::SettingsReference,
     pending_native: Option<NativeStartCapsule>,
-    pending_websocket: Option<WebSocketStartCapsule>,
 }
 
 fn endpoint_resource(destination: &str) -> Result<&str, ControlError> {
@@ -649,7 +633,6 @@ impl Control {
                 music: None,
                 settings,
                 pending_native: None,
-                pending_websocket: None,
             },
         )?;
         Ok(outcome)
@@ -836,7 +819,6 @@ impl Control {
             match step {
                 TeardownStep::Admissions => {
                     drop(entry.pending_native.take());
-                    drop(entry.pending_websocket.take());
                     self.settings.release(
                         settings
                             .take()
@@ -981,9 +963,6 @@ impl Control {
             } => self.attended_transfer(key, refer, consultation, now, timestamp),
             Signal::BlindTransferRequested { key, refer } => {
                 self.blind_transfer(key, refer, now, timestamp)
-            }
-            Signal::WebSocketAdmitted { key, result } => {
-                self.websocket_client_admitted(key, result, timestamp)
             }
             Signal::ExternalRtpAdmitted { key, result } => {
                 self.external_rtp_admitted(key, result, timestamp)
@@ -1141,13 +1120,12 @@ impl Control {
                     return self.end_at(&key.id, timestamp, 16, now);
                 }
                 match entry.kind {
-                    ChannelKind::ExternalRtpPending
-                    | ChannelKind::AudioSocketPending
-                    | ChannelKind::WebSocketClientPending => return Ok(Outcome::empty()),
+                    ChannelKind::ExternalRtpPending | ChannelKind::AudioSocketPending => {
+                        return Ok(Outcome::empty())
+                    }
                     ChannelKind::Sip
                     | ChannelKind::ExternalRtpAdmitted
-                    | ChannelKind::AudioSocketAdmitted
-                    | ChannelKind::WebSocketClientAdmitted => {}
+                    | ChannelKind::AudioSocketAdmitted => {}
                 }
                 let entry = self
                     .channels

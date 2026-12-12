@@ -63,7 +63,6 @@ impl Control {
                 music: None,
                 settings: self.settings.retain(profile)?,
                 pending_native: Some(capsule),
-                pending_websocket: None,
             },
         )?;
         let mut outcome = Outcome::empty();

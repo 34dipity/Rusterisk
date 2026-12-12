@@ -31,7 +31,6 @@ impl Signaling {
         if self.records.iter(calls::ACTIVE).count()
             + self.records.iter(calls::EXTERNAL).count()
             + self.records.iter(calls::STREAM).count()
-            + self.records.iter(calls::WEBSOCKET).count()
             >= 64
             || self.stream_jobs.len() >= 64
         {
@@ -150,7 +149,6 @@ impl Signaling {
             + self.records.iter(calls::EXTERNAL).count()
             + self.external_waits()
             + self.records.iter(calls::STREAM).count()
-            + self.records.iter(calls::WEBSOCKET).count()
             >= 64
         {
             return Err(ControlError::Capacity);

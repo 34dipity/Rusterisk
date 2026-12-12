@@ -40,9 +40,6 @@ impl Runner {
         if let Signal::AudioSocketAdmitted { key, result } = signal {
             return self.complete_stream_admission(key, result, now);
         }
-        if let Signal::WebSocketAdmitted { key, result } = signal {
-            return self.complete_websocket_admission(key, result, now);
-        }
         if let Signal::RecordingAdmitted { token, .. } = &signal {
             if self
                 .recording_admissions
@@ -98,7 +95,6 @@ impl Runner {
             | Signal::Terminated { .. } => None,
             Signal::ExternalRtpAdmitted { .. } => None,
             Signal::AudioSocketAdmitted { .. } => None,
-            Signal::WebSocketAdmitted { .. } => None,
         };
         let recording = self.recording_result(&signal);
         self.probe_signal(&signal);
