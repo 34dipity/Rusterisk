@@ -46,6 +46,37 @@ pub struct MediaTasks {
     tasks: [Option<Task>; 8],
 }
 
+impl MediaTaskToken {
+    #[cfg(any(test, kani))]
+    pub(crate) const fn for_sequence(owner: u64, sequence: u64) -> Self {
+        Self { owner, sequence }
+    }
+}
+
+impl MediaTasks {
+    #[cfg(any(test, kani))]
+    pub(crate) const fn open_with_slots(
+        owner: u64,
+        issued: u64,
+        slots: [Option<(u64, MediaTaskKind, MediaTaskState)>; 8],
+    ) -> Self {
+        let mut queue = Self::new(owner);
+        queue.sequence = issued;
+        let mut index = 0;
+        while index < slots.len() {
+            if let Some((sequence, kind, state)) = slots[index] {
+                queue.tasks[index] = Some(Task {
+                    token: MediaTaskToken::for_sequence(owner, sequence),
+                    kind,
+                    state,
+                });
+            }
+            index += 1;
+        }
+        queue
+    }
+}
+
 impl MediaTasks {
     pub const fn new(owner: u64) -> Self {
         Self {
