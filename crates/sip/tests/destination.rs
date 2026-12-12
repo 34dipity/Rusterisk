@@ -1,4 +1,5 @@
-use rusterisk_config::{Config, Protocol};
+mod profiles;
+use rusterisk_config::Protocol;
 use rusterisk_sip::{Destination, Engine, SipError, StaticTarget, TargetHost};
 
 #[test]
@@ -61,7 +62,9 @@ fn static_targets_preserve_original_hosts_explicit_ports_and_transport_policy(
 #[test]
 fn endpoint_destination_selects_the_configured_static_target_without_network_io(
 ) -> Result<(), SipError> {
-    let config = Config::parse("[general]\nbindaddr=127.0.0.1\n", "[app]\ntype=user\npassword=test\n", "[stream]\ntype=transport\nprotocol=tcp\nbind=127.0.0.1:5060\n[auth]\ntype=auth\nusername=phone\npassword=password\n[static]\ntype=aor\ncontact=sip:phone@example.test:5070\n[phone]\ntype=endpoint\ntransport=stream\nauth=auth\naors=static\nallow=ulaw\n", "", "")?;
+    let mut config = profiles::phone("phone", "auth", "static", "phone", "password")?;
+    profiles::transport(&mut config, "stream", Protocol::Tcp);
+    config.aors[0].contact = Some("sip:phone@example.test:5070".into());
     let engine = Engine::new(config, [7; 32]);
     let Destination::Static(target) = engine.destination("phone", 0)? else {
         return Err(SipError::InvalidPacket);
