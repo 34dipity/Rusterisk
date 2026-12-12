@@ -294,9 +294,11 @@ async fn a_slot_taken_during_storage_delays_a_reserved_call_without_losing_it(
         from: "101".into(),
         number: "102".into(),
     };
-    let port = runner
-        .prepare_call(&account, id.clone(), &request)?
-        .ok_or(ControlError::Invalid("Missing call store"))?;
+    let super::applications::CallPreparation::Reserve(Some(port)) =
+        runner.prepare_call(&account, id.clone(), &request)?
+    else {
+        return Err(ControlError::Invalid("Missing call store"));
+    };
     let reserve = || port.reserve_call("reception".to_owned(), id.clone());
     assert!(reserve()
         .await

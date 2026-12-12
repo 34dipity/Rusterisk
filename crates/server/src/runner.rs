@@ -108,7 +108,7 @@ enum Request {
         credentials: Credentials,
         id: rusterisk_api::calls::CallId,
         request: rusterisk_api::calls::CallRequest,
-        reply: oneshot::Sender<Result<Option<StoragePort>, ControlError>>,
+        reply: oneshot::Sender<Result<applications::CallPreparation, ControlError>>,
     },
     EndCall {
         credentials: Credentials,

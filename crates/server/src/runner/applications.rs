@@ -30,6 +30,11 @@ pub(crate) enum CallCommand {
     Choose(String),
 }
 
+pub(super) enum CallPreparation {
+    Replay(CallSnapshot),
+    Reserve(Option<super::StoragePort>),
+}
+
 struct LiveCall {
     request: Option<CallRequest>,
     choice: Option<String>,
@@ -271,7 +276,11 @@ impl Controller {
                     reply,
                 })
                 .map_err(ControlError::queue)?;
-            if let Some(port) = self.receive(receiver).await? {
+            let storage = match self.receive(receiver).await? {
+                CallPreparation::Replay(call) => return Ok(call),
+                CallPreparation::Reserve(storage) => storage,
+            };
+            if let Some(port) = storage {
                 if !port
                     .reserve_call(credentials.username.clone(), id.clone())
                     .await
@@ -359,7 +368,7 @@ impl Runner {
         credentials: &Credentials,
         id: CallId,
         request: &CallRequest,
-    ) -> Result<Option<super::StoragePort>, ControlError> {
+    ) -> Result<CallPreparation, ControlError> {
         self.authorize_app(credentials)?;
         let key = (credentials.username.clone(), id);
         match self
@@ -369,14 +378,16 @@ impl Runner {
             OriginAction::Conflict => {
                 return Err(ControlError::Conflict("Call identifier already in use"))
             }
-            OriginAction::Replay(_) => {}
+            OriginAction::Replay(call) => return Ok(CallPreparation::Replay(call.clone())),
             OriginAction::Dial => {
                 self.origin_route(&key.0, request)?;
                 self.require_origin_room()?;
                 self.control.require_call_slots(2)?;
             }
         }
-        Ok(self.storage.as_ref().map(|services| services.port.clone()))
+        Ok(CallPreparation::Reserve(
+            self.storage.as_ref().map(|services| services.port.clone()),
+        ))
     }
 
     pub(super) fn app_call(

@@ -4,7 +4,7 @@ use crate::runner::{
     number_tests::{office, starts},
 };
 use crate::ControlError;
-use rusterisk_api::calls::{CallId, CallRequest};
+use rusterisk_api::calls::{CallId, CallRequest, CallState};
 
 #[test]
 fn deleting_a_deferred_call_prevents_a_late_retry_from_ringing() -> Result<(), ControlError> {
@@ -59,4 +59,47 @@ fn conflicting_calls_stop_before_any_storage_request() -> Result<(), ControlErro
     }
     assert!(starts(&mut runner).is_empty());
     Ok(())
+}
+
+#[tokio::test]
+async fn replaying_a_live_or_finished_call_needs_one_turn() -> Result<(), ControlError> {
+    use crate::runner::number_tests::OFFICE;
+    use futures_util::FutureExt;
+    let config =
+        rusterisk_config::Config::from_toml(OFFICE).map_err(ControlError::Configuration)?;
+    let (controller, runner, _effects) = crate::Controller::new(config, 4);
+    let mut runner = runner.compose();
+    let account = desk()?;
+    let id = CallId::try_from("cached".to_owned())?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    runner.app_call(
+        &account,
+        id.clone(),
+        CallCommand::Originate(request.clone()),
+        0,
+    )?;
+    assert_eq!(starts(&mut runner).len(), 1);
+    for expected in [CallState::Calling, CallState::Ended] {
+        let retry =
+            controller.request_call(desk()?, id.clone(), CallCommand::Originate(request.clone()));
+        tokio::pin!(retry);
+        assert!(retry.as_mut().now_or_never().is_none());
+        let message = runner
+            .requests
+            .try_recv()
+            .map_err(|_| ControlError::Invalid("Missing call request"))?;
+        runner.request(message, 1)?;
+        let call = retry
+            .as_mut()
+            .now_or_never()
+            .ok_or(ControlError::Invalid("Replay needed another turn"))??;
+        assert_eq!(call.state, expected);
+        assert!(runner.requests.is_empty());
+        assert!(starts(&mut runner).is_empty());
+        runner.end_app_call(&account, id.clone(), 2)?;
+    }
+    runner.close().await
 }
