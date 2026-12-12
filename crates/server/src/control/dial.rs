@@ -238,7 +238,9 @@ impl Control {
             let Some(entry) = self.channels.by_handle(key.handle()) else {
                 continue;
             };
-            effects += 1 + self.transfer_terminal_effects(&key);
+            effects += 1
+                + self.transfer_terminal_effects(&key)
+                + usize::from(self.has_pending_recording(&key));
             if let Some(peer) = self.paired_peer(&key) {
                 effects += 1;
                 if self.key(&peer.id).is_ok_and(|current| current == peer)

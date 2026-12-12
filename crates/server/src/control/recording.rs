@@ -38,6 +38,12 @@ impl Control {
         self.end_recording(&name, RecordingEnd::Cancel)
     }
 
+    pub(super) fn has_pending_recording(&self, root: &CallKey) -> bool {
+        self.recordings
+            .values()
+            .any(|entry| entry.root == *root && matches!(entry.phase, Phase::Pending))
+    }
+
     pub(crate) fn recording_call(
         &self,
         owner: &MediaOwner,

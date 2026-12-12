@@ -466,6 +466,34 @@ mod tests {
     }
 
     #[test]
+    fn app_hangup_needs_room_to_cancel_the_pending_recording() -> Result<(), ControlError> {
+        let mut runner = runner()?;
+        let (id, root) = pair(&mut runner, 0)?;
+        let mut reply = record(&mut runner, &id, 1000)?;
+        assert!(matches!(
+            runner.take_effect(),
+            Some(Effect::RecordMedia { .. })
+        ));
+        while runner.effect_room() > 3 {
+            runner.emit_effect(Effect::Ring { key: root.clone() })?;
+        }
+        assert!(matches!(
+            runner.end_app_call(&credentials()?, id.clone(), 1001),
+            Err(ControlError::Capacity)
+        ));
+        assert_eq!(runner.control.call_slots().active, 2);
+        assert!(matches!(runner.take_effect(), Some(Effect::Ring { .. })));
+        runner.end_app_call(&credentials()?, id, 1002)?;
+        assert_eq!(runner.control.call_slots().active, 0);
+        assert_eq!(runner.pending_effects.len(), super::super::TURN_EFFECTS);
+        assert!(matches!(
+            reply.try_recv(),
+            Ok(Err(ControlError::Conflict(_)))
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn admission_clock_overflow_fails_before_reserving_a_recording() -> Result<(), ControlError> {
         let mut runner = runner()?;
         let (id, _) = pair(&mut runner, 0)?;
