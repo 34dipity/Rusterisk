@@ -294,6 +294,7 @@ impl Fixture {
     }
 
     async fn reload(&self) -> io::Result<Output> {
+        let logs = tempfile::tempdir_in(&self.client_root)?;
         let mut command = Command::new(env!("CARGO_BIN_EXE_rusterisk"));
         command
             .current_dir(&self.client_root)
@@ -308,22 +309,39 @@ impl Fixture {
             .stdin(Stdio::from(File::open(
                 self.client_root.join("password-stdin"),
             )?))
-            .stdout(output(&self.client_root, "stdout")?)
-            .stderr(output(&self.client_root, "stderr")?)
+            .stdout(output(logs.path(), "stdout")?)
+            .stderr(output(logs.path(), "stderr")?)
             .kill_on_drop(true);
         isolate_proxy(&mut command);
         let mut child = command.spawn()?;
         let status = completed(&mut child).await?;
         Ok(Output {
             status,
-            stdout: read(&self.client_root.join("stdout"), 8192)?,
-            stderr: read(&self.client_root.join("stderr"), 8192)?,
+            stdout: read(&logs.path().join("stdout"), 8192)?,
+            stderr: read(&logs.path().join("stderr"), 8192)?,
         })
     }
 
     async fn publish(&mut self) -> io::Result<()> {
         self.ready().await?;
         credentials(&self.settings, self.address, self.sip, REPLACEMENT)?;
+        let path = self.settings.join("rusterisk.toml");
+        let valid = fs::read_to_string(&path)?;
+        fs::write(&path, format!("{valid}busy = \"999\"\n"))?;
+        let rejected = self.reload().await?;
+        redacted(&rejected.stdout)?;
+        redacted(&rejected.stderr)?;
+        verify(
+            !rejected.status.success()
+                && String::from_utf8_lossy(&rejected.stderr).contains("rusterisk.toml:10:"),
+            "Missing replacement settings diagnostic",
+        )?;
+        verify(
+            self.ping(CURRENT).await? == StatusCode::OK
+                && self.ping(REPLACEMENT).await? == StatusCode::UNAUTHORIZED,
+            "Failed reload changed management access",
+        )?;
+        fs::write(path, valid)?;
         let result = self.reload().await?;
         redacted(&result.stdout)?;
         redacted(&result.stderr)?;
