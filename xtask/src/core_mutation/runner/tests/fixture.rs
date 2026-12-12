@@ -86,6 +86,7 @@ fn mutants() -> Vec<Mutant> {
         ("src/owned_call_pair.rs", "OwnedCallPair::new"),
         ("src/call_table.rs", "CallTable<N>::admit"),
         ("src/settings_lifetimes.rs", "SettingsLifetimes::slot"),
+        ("src/call_binding.rs", "CallBinding<K>::media_permitted"),
     ]
     .into_iter()
     .enumerate()
