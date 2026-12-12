@@ -2,7 +2,7 @@ use rusterisk_core::{CallCompletion, CallMilestone, OwnedCallProgress};
 
 const MILESTONES: [CallMilestone; 4] = [
     CallMilestone::Accepted,
-    CallMilestone::Stasis,
+    CallMilestone::Ringing,
     CallMilestone::Answered,
     CallMilestone::MediaConnected,
 ];
@@ -34,7 +34,6 @@ fn every_terminal_result_absorbs_late_observations_and_other_results() {
         for completion in [
             CallCompletion::Cancelled,
             CallCompletion::Ended,
-            CallCompletion::StasisExited,
             CallCompletion::Failed,
         ] {
             let terminal = progress.finish(completion);
@@ -45,7 +44,6 @@ fn every_terminal_result_absorbs_late_observations_and_other_results() {
             for other in [
                 CallCompletion::Cancelled,
                 CallCompletion::Ended,
-                CallCompletion::StasisExited,
                 CallCompletion::Failed,
             ] {
                 assert_eq!(terminal.finish(other), terminal);
