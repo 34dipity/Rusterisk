@@ -276,6 +276,43 @@ fn a_decided_destination_stays_a_conflict_even_when_no_invitations_fit() -> Resu
 }
 
 #[test]
+fn a_full_turn_refuses_only_new_permitted_requests_before_storage() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let live = runner.incoming_call(call("101", "102")?, 0)??;
+    let account = desk()?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    let current = CallId::try_from("current".to_owned())?;
+    let next = CallId::try_from("pending".to_owned())?;
+    runner.app_call(
+        &account,
+        current.clone(),
+        CallCommand::Originate(request.clone()),
+        1,
+    )?;
+    starts(&mut runner);
+    fill(&mut runner, &live, TURN_EFFECTS)?;
+    assert!(runner.prepare_call(&account, current, &request).is_ok());
+    let forbidden = CallRequest {
+        from: "101".into(),
+        number: "900".into(),
+    };
+    assert!(matches!(
+        runner.prepare_call(&account, next.clone(), &forbidden),
+        Err(ControlError::Forbidden)
+    ));
+    assert!(matches!(
+        runner.prepare_call(&account, next.clone(), &request),
+        Err(ControlError::Capacity)
+    ));
+    assert!(starts(&mut runner).is_empty());
+    assert!(runner.prepare_call(&account, next, &request).is_ok());
+    Ok(())
+}
+
+#[test]
 fn a_full_turn_refuses_origination_without_stopping_existing_calls() -> Result<(), ControlError> {
     let mut runner = office()?;
     let first = runner.incoming_call(call("101", "102")?, 0)??;

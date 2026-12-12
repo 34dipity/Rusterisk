@@ -284,6 +284,16 @@ impl Runner {
         self.publish(&mut outcome)
     }
 
+    fn require_origin_room(&self) -> Result<(), ControlError> {
+        if self.admissions_paused()
+            || self.effect_room() == 0
+            || (self.storage.is_none() && self.apps.replay_slots_used() >= REPLAY_LIMIT)
+        {
+            return Err(ControlError::Capacity);
+        }
+        Ok(())
+    }
+
     pub(super) fn prepare_call(
         &mut self,
         credentials: &Credentials,
@@ -294,6 +304,7 @@ impl Runner {
         let key = (credentials.username.clone(), id);
         if !self.apps.active.contains_key(&key) && self.apps.finished(&key).is_none() {
             self.origin_route(&key.0, request)?;
+            self.require_origin_room()?;
             self.control.require_call_slots(2)?;
         }
         Ok(self.storage.as_ref().map(|services| services.port.clone()))
@@ -368,12 +379,7 @@ impl Runner {
             };
         }
         let (destination, timeout) = self.origin_route(&id.0, &request)?;
-        if self.admissions_paused()
-            || self.effect_room() == 0
-            || (self.storage.is_none() && self.apps.replay_slots_used() >= REPLAY_LIMIT)
-        {
-            return Err(ControlError::Capacity);
-        }
+        self.require_origin_room()?;
         let (root, mut outcome) = self.control.call_origin(
             &request,
             Some(destination),

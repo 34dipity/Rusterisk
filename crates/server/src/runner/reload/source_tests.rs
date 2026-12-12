@@ -388,6 +388,42 @@ fn pause_admissions(runner: &mut Runner) -> oneshot::Receiver<Result<(), Control
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_settings_barrier_blocks_storage_only_for_new_call_ids() -> Result<(), ControlError> {
+    use super::super::{
+        app_tests::desk,
+        number_tests::{office, starts},
+        CallCommand,
+    };
+    use rusterisk_api::calls::{CallId, CallRequest};
+
+    let mut runner = office()?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    let account = desk()?;
+    let active = CallId::try_from("active".to_owned())?;
+    let fresh = CallId::try_from("fresh".to_owned())?;
+    runner.app_call(
+        &account,
+        active.clone(),
+        CallCommand::Originate(request.clone()),
+        0,
+    )?;
+    assert_eq!(starts(&mut runner).len(), 1);
+    let _caller = pause_admissions(&mut runner);
+    assert!(runner.prepare_call(&account, active, &request).is_ok());
+    assert!(matches!(
+        runner.prepare_call(&account, fresh.clone(), &request),
+        Err(ControlError::Capacity)
+    ));
+    runner.reload.pending = None;
+    assert!(runner.prepare_call(&account, fresh, &request).is_ok());
+    assert!(starts(&mut runner).is_empty());
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_settings_barrier_keeps_an_earlier_destination_decision() -> Result<(), ControlError> {
     use super::super::{
         app_tests::desk,
