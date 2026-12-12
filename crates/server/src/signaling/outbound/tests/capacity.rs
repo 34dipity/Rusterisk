@@ -54,7 +54,7 @@ async fn native_shutdown_drains_every_failed_job_and_recovers_known_setup_slots(
         for generation in 1..=16 {
             fixture.signaling.queue_native(
                 key(&format!("aborted-{generation}"), generation)?,
-                "PJSIP/101".into(),
+                "101".into(),
                 "100".into(),
                 0,
             )?;
@@ -166,7 +166,7 @@ async fn cancelled_registered_calls_keep_the_shared_setup_slots_until_their_jobs
         for generation in 1..=16 {
             fixture.signaling.queue_native(
                 key(&format!("registered-{generation}"), generation)?,
-                "PJSIP/101".into(),
+                "101".into(),
                 "100".into(),
                 0,
             )?;
@@ -216,7 +216,7 @@ async fn cancelling_jobs_keep_admission_capacity_until_their_completion_is_joine
     for generation in 1..=16 {
         fixture.signaling.queue_native(
             key(&format!("pending-{generation}"), generation)?,
-            "PJSIP/101".into(),
+            "101".into(),
             "100".into(),
             0,
         )?;
@@ -233,12 +233,9 @@ async fn cancelling_jobs_keep_admission_capacity_until_their_completion_is_joine
         .next()
         .is_none());
     assert!(matches!(
-        fixture.signaling.queue_native(
-            key("replacement", 17)?,
-            "PJSIP/101".into(),
-            "100".into(),
-            0
-        ),
+        fixture
+            .signaling
+            .queue_native(key("replacement", 17)?, "101".into(), "100".into(), 0),
         Err(ControlError::Capacity)
     ));
     while let Some(completed) = fixture.signaling.native_jobs.join_next().await {
@@ -249,7 +246,7 @@ async fn cancelling_jobs_keep_admission_capacity_until_their_completion_is_joine
     }
     fixture
         .signaling
-        .queue_native(key("replacement", 17)?, "PJSIP/101".into(), "100".into(), 1)?;
+        .queue_native(key("replacement", 17)?, "101".into(), "100".into(), 1)?;
     assert_eq!(fixture.signaling.records.iter(calls::NATIVE).count(), 1);
     fixture.finish().await
 }
@@ -262,7 +259,7 @@ async fn delayed_resolution_completions_cannot_touch_a_reused_call_identifier(
     let current = key("reused", 2)?;
     fixture
         .signaling
-        .queue_native(previous.clone(), "PJSIP/101".into(), "100".into(), 0)?;
+        .queue_native(previous.clone(), "101".into(), "100".into(), 0)?;
     fixture.signaling.cancel_native(&previous);
     let completed = fixture
         .signaling
@@ -273,7 +270,7 @@ async fn delayed_resolution_completions_cannot_touch_a_reused_call_identifier(
         .map_err(failure)?;
     fixture
         .signaling
-        .queue_native(current.clone(), "PJSIP/101".into(), "100".into(), 1)?;
+        .queue_native(current.clone(), "101".into(), "100".into(), 1)?;
     fixture.signaling.native_completed(completed, 1).await?;
     assert!(!fixture
         .signaling

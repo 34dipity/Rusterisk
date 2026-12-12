@@ -207,12 +207,7 @@ async fn calls_and_registration_resolution_share_sixteen_slots_until_work_is_rea
         let primary: Result<(), ControlError> = async {
             if calls_first {
                 for index in 1..=16 {
-                    signaling.queue_native(
-                        call_key(index)?,
-                        "PJSIP/101".into(),
-                        "100".into(),
-                        0,
-                    )?;
+                    signaling.queue_native(call_key(index)?, "101".into(), "100".into(), 0)?;
                 }
                 signaling.registration_tick(1000).await?;
                 if signaling.records.iter(calls::NATIVE).count() != 16
@@ -241,7 +236,7 @@ async fn calls_and_registration_resolution_share_sixteen_slots_until_work_is_rea
                 }
                 if signaling.registrations.setup_count() != 16
                     || !matches!(
-                        signaling.queue_native(call_key(1)?, "PJSIP/101".into(), "100".into(), 0),
+                        signaling.queue_native(call_key(1)?, "101".into(), "100".into(), 0),
                         Err(ControlError::Capacity)
                     )
                 {
@@ -251,7 +246,7 @@ async fn calls_and_registration_resolution_share_sixteen_slots_until_work_is_rea
                 }
                 signaling.registrations.cancel();
                 if !matches!(
-                    signaling.queue_native(call_key(2)?, "PJSIP/101".into(), "100".into(), 0),
+                    signaling.queue_native(call_key(2)?, "101".into(), "100".into(), 0),
                     Err(ControlError::Capacity)
                 ) {
                     return Err(ControlError::Invalid(
@@ -259,7 +254,7 @@ async fn calls_and_registration_resolution_share_sixteen_slots_until_work_is_rea
                     ));
                 }
                 signaling.finish_registrations().await?;
-                signaling.queue_native(call_key(3)?, "PJSIP/101".into(), "100".into(), 0)?;
+                signaling.queue_native(call_key(3)?, "101".into(), "100".into(), 0)?;
             }
             Ok(())
         }

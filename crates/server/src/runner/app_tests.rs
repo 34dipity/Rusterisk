@@ -96,7 +96,7 @@ fn a_test_call_only_rings_one_extension_until_the_requester_leaves() -> Result<(
     }
     let (key, mut progress) = runner.probe("101", 3, 0)?;
     assert_eq!(runner.wake()?, Wake::At(3000));
-    assert_eq!(starts(&mut runner), [(key.clone(), "PJSIP/101".into())]);
+    assert_eq!(starts(&mut runner), [(key.clone(), "101".into())]);
     answer(&mut runner, &key, 1)?;
     assert_eq!(*progress.borrow_and_update(), super::ProbeState::Answered);
     assert_eq!(runner.wake()?, Wake::Idle);
@@ -451,7 +451,7 @@ fn only_the_first_pickup_dials_the_requested_number_and_renews_the_timer(
     answer(&mut runner, &origin, 99)?;
     let invitations = starts(&mut runner);
     assert_eq!(invitations.len(), 1);
-    assert!(invitations[0].1.ends_with("102"));
+    assert_eq!(invitations[0].1, "102");
     assert_eq!(runner.wake()?, Wake::At(15_099));
     let current = runner.app_call(&desk()?, id, super::CallCommand::Get, 100)?;
     assert_eq!(current.state, CallState::Ringing);

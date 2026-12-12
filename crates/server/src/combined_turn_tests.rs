@@ -238,7 +238,7 @@ impl Combined {
                     rusterisk_sip::Outbound {
                         id: destination.id.to_string(),
                         generation: destination.generation,
-                        endpoint: endpoint.trim_start_matches("PJSIP/").into(),
+                        endpoint: endpoint.clone(),
                         caller: caller.clone(),
                         local_rtp: SocketAddr::new(
                             local.ip(),

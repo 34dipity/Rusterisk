@@ -403,12 +403,9 @@ struct ChannelEntry {
 }
 
 fn endpoint_resource(destination: &str) -> Result<&str, ControlError> {
-    let resource = destination
-        .strip_prefix("PJSIP/")
-        .ok_or(ControlError::Unsupported)?;
-    rusterisk_sip::DialResource::parse(resource)
+    rusterisk_sip::DialResource::parse(destination)
         .map(rusterisk_sip::DialResource::endpoint)
-        .map_err(|_| ControlError::Invalid("Invalid PJSIP dial resource"))
+        .map_err(|_| ControlError::Invalid("Invalid phone destination"))
 }
 
 pub struct Control {

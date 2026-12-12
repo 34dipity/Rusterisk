@@ -75,7 +75,7 @@ fn displayed_identity_and_context_never_grant_a_trunk_route() -> Result<(), Cont
     runner.incoming_call(call("101", "901")?, 0)??;
     let invitations = starts(&mut runner);
     assert_eq!(invitations.len(), 1);
-    assert!(invitations[0].1.ends_with("5551200@gateway"));
+    assert_eq!(invitations[0].1, "5551200@gateway");
     Ok(())
 }
 
@@ -86,7 +86,7 @@ fn a_local_call_bridges_the_answer_and_releases_both_legs() -> Result<(), Contro
     let invitations = starts(&mut runner);
     assert_eq!(invitations.len(), 1);
     let (peer, target) = &invitations[0];
-    assert!(target.ends_with("102"));
+    assert_eq!(target, "102");
     runner.apply_signal(
         Signal::Milestone {
             key: peer.clone(),
@@ -373,7 +373,7 @@ fn a_busy_transfer_target_returns_both_phones_to_the_original_call() -> Result<(
     transfer(&mut runner, &source, "103")?;
     let requests = starts(&mut runner);
     assert_eq!(requests.len(), 1);
-    assert!(requests[0].1.ends_with("103"));
+    assert_eq!(requests[0].1, "103");
     assert_eq!(runner.control.call_slots().active, 3);
     runner.apply_signal(
         Signal::Terminated {
@@ -427,7 +427,7 @@ fn forwarding_uses_the_starting_number_and_phone_profile_after_reload() -> Resul
         }
     }
     assert_eq!(requests.len(), 1);
-    assert!(requests[0].1.ends_with("103"));
+    assert_eq!(requests[0].1, "103");
     assert_eq!(requests[0].0, initial);
     Ok(())
 }
@@ -447,7 +447,7 @@ fn an_answer_at_expiry_never_steals_the_forwarded_call() -> Result<(), ControlEr
     )?;
     let forwarded = starts(&mut runner);
     assert_eq!(forwarded.len(), 1);
-    assert!(forwarded[0].1.ends_with("103"));
+    assert_eq!(forwarded[0].1, "103");
     assert_eq!(runner.control.call_slots().active, 2);
     runner.settle(15_000)?;
     assert!(runner.take_effect().is_none());
@@ -470,7 +470,7 @@ fn the_group_deadline_cancels_every_unanswered_phone_and_forwards_once() -> Resu
     }
     let forwarded = starts(&mut runner);
     assert_eq!(forwarded.len(), 1);
-    assert!(forwarded[0].1.ends_with("103"));
+    assert_eq!(forwarded[0].1, "103");
     assert_eq!(runner.wake()?, rusterisk_core::Wake::At(30_023));
     runner.settle(30_023)?;
     assert_eq!(runner.control.call_slots().active, 0);
@@ -492,7 +492,7 @@ fn forward_immediately_when_every_member_is_busy() -> Result<(), ControlError> {
     }
     let forwarded = starts(&mut runner);
     assert_eq!(forwarded.len(), 1);
-    assert!(forwarded[0].1.ends_with("103"));
+    assert_eq!(forwarded[0].1, "103");
     runner.apply_signal(
         Signal::Terminated {
             key: forwarded[0].0.clone(),

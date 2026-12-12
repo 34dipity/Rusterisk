@@ -63,7 +63,7 @@ fn a_blind_transfer_keeps_the_source_until_departure_and_connects_the_survivor(
         .iter()
         .find_map(|effect| {
             if let Effect::Start { key, endpoint, .. } = effect {
-                assert_eq!(endpoint, "PJSIP/200");
+                assert_eq!(endpoint, "200");
                 Some(key.clone())
             } else {
                 None

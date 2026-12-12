@@ -101,7 +101,7 @@ impl Signaling {
             return Err(ControlError::Capacity);
         }
         let profile = profile.bind(&self.startup_native_profiles)?;
-        if endpoint.strip_prefix("PJSIP/") != Some(profile.endpoint.as_str()) {
+        if endpoint != profile.endpoint {
             return Err(ControlError::Invalid("Captured endpoint changed"));
         }
         let listener = profile.binding.listener();

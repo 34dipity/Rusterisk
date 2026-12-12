@@ -21,7 +21,7 @@ impl Control {
             id: id.clone(),
             generation,
         };
-        let endpoint = format!("PJSIP/{}", request.from);
+        let endpoint = request.from.clone();
         let profile = self.settings.current();
         let capsule = self.native_capsule(&key, profile, &endpoint)?;
         let snapshot = ChannelSnapshot {

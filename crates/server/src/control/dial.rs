@@ -516,16 +516,9 @@ impl Control {
                     .phone_routes(parent)?
                     .ring(number)
                     .ok_or(ControlError::NotFound("Number not found"))?;
-                let targets = ring
-                    .members
-                    .iter()
-                    .map(|number| format!("PJSIP/{number}"))
-                    .collect::<Vec<_>>();
-                (targets, Some(ring.timeout))
+                (ring.members.clone(), Some(ring.timeout))
             }
-            Destination::Trunk { trunk, send } => {
-                (Vec::from([format!("PJSIP/{send}@{trunk}")]), None)
-            }
+            Destination::Trunk { trunk, send } => (Vec::from([format!("{send}@{trunk}")]), None),
         };
         let (dial, outcome) =
             self.begin_dial(parent, &destinations, destination, timeout, now, timestamp)?;
