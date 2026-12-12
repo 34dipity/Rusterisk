@@ -757,7 +757,7 @@ impl Control {
             Signal::DtmfReady { key, events } => {
                 if let Some(entry) = self.channels.by_key_mut(&key) {
                     if entry.dtmf.is_none() {
-                        entry.dtmf = Some(DtmfOutbox::new(events)?);
+                        entry.dtmf = Some(DtmfOutbox::for_call(key.handle(), events)?);
                     }
                 }
                 Ok(Outcome::empty())

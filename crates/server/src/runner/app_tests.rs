@@ -70,6 +70,61 @@ fn offline_and_ordinary_calls_ring_immediately() -> Result<(), ControlError> {
 }
 
 #[test]
+fn a_tone_completion_from_the_other_phone_does_not_free_admission() -> Result<(), ControlError> {
+    use crate::{Effect, Signal};
+    let mut runner = office()?;
+    let (_, source) = originate(&mut runner)?;
+    answer(&mut runner, &source, 1)?;
+    let (peer, _) = starts(&mut runner).pop().ok_or(ControlError::Capacity)?;
+    answer(&mut runner, &peer, 2)?;
+    for key in [&source, &peer] {
+        runner.apply_signal(
+            Signal::DtmfReady {
+                key: key.clone(),
+                events: u16::MAX,
+            },
+            3,
+        )?;
+    }
+    let timing = rusterisk_core::DtmfTiming::new(0, 100, 100, 0)?;
+    let send = |runner: &mut Runner, phone: &crate::CallKey| {
+        let outcome = runner.control.send_digits(phone.id.clone(), "1", timing)?;
+        let [Effect::Dtmf { key, command }] = outcome.effects.as_slice() else {
+            return Err(ControlError::Invalid("Missing tone"));
+        };
+        assert_eq!(key, phone);
+        Ok(command.token)
+    };
+    let first = send(&mut runner, &source)?;
+    let other = send(&mut runner, &peer)?;
+    for _ in 1..8 {
+        send(&mut runner, &source)?;
+    }
+    let complete = |token| Signal::DtmfFinished {
+        key: source.clone(),
+        token,
+    };
+    assert!(matches!(
+        send(&mut runner, &source),
+        Err(ControlError::Capacity)
+    ));
+    runner.apply_signal(complete(other), 4)?;
+    assert!(matches!(
+        send(&mut runner, &source),
+        Err(ControlError::Capacity)
+    ));
+    runner.apply_signal(complete(first), 5)?;
+    let replacement = send(&mut runner, &source)?;
+    assert_ne!(replacement, first);
+    runner.apply_signal(complete(first), 6)?;
+    assert!(matches!(
+        send(&mut runner, &source),
+        Err(ControlError::Capacity)
+    ));
+    Ok(())
+}
+
+#[test]
 fn a_full_turn_refuses_a_destination_without_spending_the_pending_choice(
 ) -> Result<(), ControlError> {
     let mut runner = office()?;
