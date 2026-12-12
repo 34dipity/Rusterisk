@@ -2,16 +2,24 @@ use super::{attribute, authorization, configured, engine, offer, packet, respons
 use rusterisk_sip::{Engine, SipError};
 
 fn profiles(total: u32) -> Result<Engine, SipError> {
-    let extra: String = (1..total)
-        .map(|index| format!("[zz-credential-{index:02}]\ntype=auth\nusername=alice\npassword=sample\nrealm=zone-{index:02}.example\nsupported_algorithms_uas=MD5\n[zz-phone-{index:02}]\ntype=endpoint\ntransport=udp\nauth=zz-credential-{index:02}\naors=line\n"))
-        .collect();
-    configured("", "MD5", "alice", "sample", &extra)
+    configured("MD5", "alice", "sample", |config| {
+        for index in 1..total {
+            let mut auth = config.auth[0].clone();
+            auth.name = format!("zz-credential-{index:02}");
+            auth.realm = format!("zone-{index:02}.example");
+            let mut endpoint = config.endpoints[0].clone();
+            endpoint.name = format!("zz-phone-{index:02}");
+            endpoint.auth = auth.name.clone();
+            config.auth.push(auth);
+            config.endpoints.push(endpoint);
+        }
+    })
 }
 
 #[test]
 fn nonce_capacity_rejects_new_challenges_without_invalidating_published_credentials(
 ) -> Result<(), SipError> {
-    let mut engine = engine("", "MD5")?;
+    let mut engine = engine("MD5")?;
     let peer = "127.0.0.1:5098".parse()?;
     let first = response(&engine.receive(packet(1, "").as_bytes(), peer, 0)?)?;
     let offered = offer(&first, "MD5")?;

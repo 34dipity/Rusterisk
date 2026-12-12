@@ -13,24 +13,24 @@ mod integrity;
 #[path = "inbound_digest/nonce_binding.rs"]
 mod nonce_binding;
 
-fn engine(prefix: &str, algorithms: &str) -> Result<Engine, SipError> {
-    configured(prefix, algorithms, "alice", "sample", "")
+pub mod profiles;
+
+fn engine(algorithms: &str) -> Result<Engine, SipError> {
+    configured(algorithms, "alice", "sample", |_| {})
 }
 
 fn configured(
-    prefix: &str,
     algorithms: &str,
     username: &str,
     password: &str,
-    extra: &str,
+    change: impl FnOnce(&mut Config),
 ) -> Result<Engine, SipError> {
-    let config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=sample\n",
-        &format!("{prefix}[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n[credential]\ntype=auth\nusername={username}\npassword={password}\nrealm=example.net\nsupported_algorithms_uas={algorithms}\n[line]\ntype=aor\nmax_contacts=1\n[phone]\ntype=endpoint\ntransport=udp\nauth=credential\naors=line\n{extra}"),
-        "",
-        "",
-    )?;
+    let mut config = profiles::phone("phone", "credential", "line", username, password)?;
+    config.aors[0].max_contacts = 1;
+    config.auth[0].realm = "example.net".into();
+    config.auth[0].supported_algorithms_uas =
+        algorithms.parse().map_err(|_| SipError::InvalidPacket)?;
+    change(&mut config);
     Ok(Engine::new(config, [7; 32]))
 }
 
@@ -115,10 +115,13 @@ fn offer(response: &Response, algorithm: &str) -> Result<String, SipError> {
 #[test]
 fn inbound_challenges_use_endpoint_credentials_and_the_configured_algorithm_order(
 ) -> Result<(), SipError> {
-    let mut engine = engine(
-        "[remote]\ntype=auth\nusername=unused\npassword=sample\nrealm=provider.invalid\n",
-        "SHA-256,SHA-512-256,MD5",
-    )?;
+    let mut engine = configured("SHA-256,SHA-512-256,MD5", "alice", "sample", |config| {
+        let mut other = config.auth[0].clone();
+        other.name = "remote".into();
+        other.username = "unused".into();
+        other.realm = "provider.invalid".into();
+        config.auth.insert(0, other);
+    })?;
     let response =
         response(&engine.receive(packet(1, "").as_bytes(), "127.0.0.1:5098".parse()?, 0)?)?;
     assert_eq!(response.status_code.code(), 401);
@@ -144,7 +147,7 @@ fn inbound_challenges_use_endpoint_credentials_and_the_configured_algorithm_orde
 #[test]
 fn hashed_authentication_resolves_credentials_without_using_displayed_identity(
 ) -> Result<(), SipError> {
-    let mut engine = engine("", "MD5")?;
+    let mut engine = engine("MD5")?;
     let peer = "127.0.0.1:5098".parse()?;
     let challenge = response(&engine.receive(packet(1, "").as_bytes(), peer, 0)?)?;
     let offer = challenge
@@ -176,11 +179,10 @@ fn every_configured_algorithm_accepts_prepared_plain_hashed_and_extended_credent
             Name::Extended("ISO-8859-1''Al%E9%20Smith"),
         ] {
             let mut engine = configured(
-                "",
                 algorithm,
                 "\u{ff21}le\u{0301} Smith",
                 "pa\u{030a}ss\u{00a0}word",
-                "",
+                |_| {},
             )?;
             let peer = "127.0.0.1:5098".parse()?;
             let challenge = response(&engine.receive(packet(1, "").as_bytes(), peer, 0)?)?;
@@ -199,7 +201,7 @@ fn every_configured_algorithm_accepts_prepared_plain_hashed_and_extended_credent
 #[test]
 fn a_nonce_cannot_switch_algorithms_and_rejected_attempts_do_not_consume_its_counter(
 ) -> Result<(), SipError> {
-    let mut engine = engine("", "SHA-256,SHA-512-256,MD5")?;
+    let mut engine = engine("SHA-256,SHA-512-256,MD5")?;
     let peer = "127.0.0.1:5098".parse()?;
     let challenge = response(&engine.receive(packet(1, "").as_bytes(), peer, 0)?)?;
     let offered = offer(&challenge, "SHA-256")?;
@@ -216,8 +218,17 @@ fn a_nonce_cannot_switch_algorithms_and_rejected_attempts_do_not_consume_its_cou
 #[test]
 fn distinct_auth_objects_with_the_same_prepared_identity_remain_ambiguous() -> Result<(), SipError>
 {
-    let extra = "[other]\ntype=auth\nusername=\u{ff41}lice\npassword=sample\nrealm=example.net\n[other]\ntype=endpoint\ntransport=udp\nauth=other\naors=line\ncontext=private\n";
-    let mut engine = configured("", "MD5", "alice", "sample", extra)?;
+    let mut engine = configured("MD5", "alice", "sample", |config| {
+        let mut auth = config.auth[0].clone();
+        auth.name = "other".into();
+        auth.username = "\u{ff41}lice".into();
+        let mut other = config.endpoints[0].clone();
+        other.name = "other".into();
+        other.auth = auth.name.clone();
+        other.context = "private".into();
+        config.auth.push(auth);
+        config.endpoints.push(other);
+    })?;
     let peer = "127.0.0.1:5098".parse()?;
     let challenge = response(&engine.receive(packet(1, "").as_bytes(), peer, 0)?)?;
     let signed = authorization(&offer(&challenge, "MD5")?, "alice", "sample", Name::Hashed)?;
