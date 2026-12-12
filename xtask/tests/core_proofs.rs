@@ -257,10 +257,10 @@ fn a_single_reached_goal_cannot_replace_every_terminal_case() -> Result<(), Proo
                 .find(|item| item["harness_id"] == "proofs::terminal_release_is_absorbing")
         })
         .ok_or(ProofError::Results)?;
-    terminal["checks"] = serde_json::json!([
-        {"category":"assertion","status":"Success"},
-        {"category":"cover","status":"Satisfied"}
-    ]);
+    terminal["checks"]
+        .as_array_mut()
+        .ok_or(ProofError::Results)?
+        .truncate(2);
     assert!(validate_results(&serde_json::to_vec(&reduced).map_err(ProofError::Json)?).is_err());
     Ok(())
 }
