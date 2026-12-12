@@ -460,6 +460,10 @@ impl<'ast> syn::visit::Visit<'ast> for HarnessBody {
         }
     }
 
+    fn visit_item_mod(&mut self, _: &'ast syn::ItemMod) {
+        self.forbidden = true;
+    }
+
     fn visit_macro(&mut self, value: &'ast syn::Macro) {
         if value.path.is_ident("assert")
             || value.path.is_ident("assert_eq")

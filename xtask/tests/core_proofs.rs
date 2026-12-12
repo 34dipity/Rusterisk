@@ -348,6 +348,18 @@ fn only_complete_current_version_results_with_reachable_contracts_pass() -> Resu
 }
 
 #[test]
+fn a_proof_module_cannot_hide_an_unselected_contract() {
+    let source = include_str!("../../crates/core/src/proofs.rs");
+    for extra in [
+        "mod unlisted;",
+        "mod hidden { #[kani::proof] #[kani::unwind(2)] fn never_run() { assert!(false); } }",
+    ] {
+        let changed = format!("{source}\n{extra}");
+        assert!(validate_harnesses(&changed).is_err(), "{extra}");
+    }
+}
+
+#[test]
 fn dropping_one_terminal_cover_fails_before_the_verifier_starts() {
     let source = include_str!("../../crates/core/src/proofs.rs");
     let reduced = source.replacen("kani::cover!(transition_mode);", "", 1);
