@@ -193,15 +193,7 @@ fn execute(command: Command) -> Result<(), AppError> {
             directory,
             data_directory,
         } => {
-            let config = if explain {
-                let (validated, report) = Config::load_for_migration(&directory);
-                rusterisk_server::explain_migration(report, io::stdout().lock())
-                    .map_err(AppError::Runtime)?;
-                validated
-            } else {
-                Config::load(&directory)
-            }
-            .map_err(AppError::Config)?;
+            let config = Config::load(&directory).map_err(AppError::Config)?;
             runtime()?
                 .block_on(Server::validate_with_data_directory(
                     &config,
@@ -210,13 +202,11 @@ fn execute(command: Command) -> Result<(), AppError> {
                 .map_err(AppError::Control)?;
             println!("Configuration valid.");
             if explain {
-                match config.phone_routes() {
-                    Some(routes) => routes.explain(io::stdout().lock()),
-                    None => {
-                        rusterisk_server::explain_dialplan(config.dialplan, io::stdout().lock())
-                    }
+                if let Some(routes) = config.phone_routes() {
+                    routes
+                        .explain(io::stdout().lock())
+                        .map_err(AppError::Runtime)?;
                 }
-                .map_err(AppError::Runtime)?;
             }
             Ok(())
         }

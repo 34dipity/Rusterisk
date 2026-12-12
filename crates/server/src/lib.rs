@@ -30,9 +30,8 @@ pub mod webrtc;
 mod websocket;
 pub use call_profiles::NativeCallProfile;
 pub use control::{
-    explain_dialplan, explain_migration, Action, CallHistoryEvent, CallKey, Control, ControlError,
-    Effect, EndpointKey, IncomingCall, IncomingTarget, MediaOwner, Milestone, Outcome,
-    PlaybackCompletion, Signal,
+    Action, CallHistoryEvent, CallKey, Control, ControlError, Effect, EndpointKey, IncomingCall,
+    IncomingTarget, MediaOwner, Milestone, Outcome, PlaybackCompletion, Signal,
 };
 pub(crate) use runner::StoredRecordingOperation;
 pub(crate) use runner::StoredRecordingResponse;

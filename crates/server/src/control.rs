@@ -17,7 +17,6 @@ mod channel_slots;
 use channel_slots::ChannelSlots;
 use rusterisk_core::{CallHandle, TeardownStep};
 mod diagnosis;
-pub use diagnosis::{explain_dialplan, explain_migration};
 mod dial;
 mod dialplan;
 mod endpoints;
