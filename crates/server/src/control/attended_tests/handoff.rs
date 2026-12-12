@@ -77,6 +77,40 @@ fn released(outcome: &Outcome, key: &CallKey) -> usize {
 }
 
 #[test]
+fn moving_both_phones_does_not_connect_the_original_dial_bridge() -> Result<(), ControlError> {
+    use rusterisk_api::calls::CallState;
+    let mut fixture = Fixture::new()?;
+    let control = &mut fixture.control;
+    let source = &fixture.source.source;
+    let peer = &fixture.source.peer;
+    for key in [source, peer] {
+        control.signal_at(
+            Signal::Milestone {
+                key: key.clone(),
+                milestone: crate::Milestone::MediaConnected,
+            },
+            "media",
+            21,
+        )?;
+    }
+    assert_eq!(
+        control.call_progress(source).map(|progress| progress.0),
+        Some(CallState::Connected)
+    );
+    let replacement = control.generation()?;
+    for key in [source, peer] {
+        let entry = control.channels.require_key_mut(key)?;
+        entry.call = entry.call.leave(fixture.source.bridge)?.join(replacement)?;
+        assert_eq!(
+            control.call_progress(source).map(|progress| progress.0),
+            Some(CallState::Answered)
+        );
+    }
+    control.shutdown("stop")?;
+    Ok(())
+}
+
+#[test]
 fn a_consultation_with_a_trunk_keeps_the_dialed_number_after_handoff() -> Result<(), ControlError> {
     use rusterisk_api::calls::CallState;
     let mut fixture = Fixture::consult_number(configuration()?, "901")?;

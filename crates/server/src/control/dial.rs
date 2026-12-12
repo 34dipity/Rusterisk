@@ -60,7 +60,6 @@ impl Control {
         root: &CallKey,
     ) -> Option<(rusterisk_api::calls::CallState, String)> {
         use rusterisk_api::calls::CallState as State;
-        use rusterisk_core::MediaConnection;
         let entry = self.channels.by_key(root)?;
         let public_number = |destination: &Destination| match destination {
             Destination::Local(number) | Destination::Trunk { dialed: number, .. } => {
@@ -90,9 +89,9 @@ impl Control {
                 let peer = self
                     .channels
                     .by_key(dial.children.get(usize::from(winner))?)?;
-                if dial.bridge.is_some()
-                    && entry.call.media_connection() == MediaConnection::Connected
-                    && peer.call.media_connection() == MediaConnection::Connected
+                if dial
+                    .bridge
+                    .is_some_and(|bridge| entry.call.shares_connected_bridge(peer.call, bridge))
                 {
                     State::Connected
                 } else {
