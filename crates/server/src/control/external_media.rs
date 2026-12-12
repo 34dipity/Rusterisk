@@ -203,7 +203,6 @@ impl Control {
                 media_tasks: MediaTasks::new(generation),
                 music: None,
                 settings,
-                route_override: None,
                 pending_native: None,
                 pending_websocket,
             },

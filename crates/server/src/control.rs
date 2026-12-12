@@ -527,18 +527,8 @@ struct ChannelEntry {
     media_tasks: MediaTasks,
     music: Option<music::MusicTask>,
     settings: rusterisk_core::SettingsReference,
-    route_override: Option<rusterisk_core::SettingsReference>,
     pending_native: Option<NativeStartCapsule>,
     pending_websocket: Option<WebSocketStartCapsule>,
-}
-
-impl ChannelEntry {
-    fn route_generation(&self) -> rusterisk_core::SettingsGeneration {
-        self.route_override
-            .as_ref()
-            .unwrap_or(&self.settings)
-            .generation()
-    }
 }
 
 fn endpoint_resource(destination: &str) -> Result<&str, ControlError> {
@@ -688,7 +678,6 @@ impl Control {
                 media_tasks: MediaTasks::new(call.generation()),
                 music: None,
                 settings,
-                route_override: None,
                 pending_native: None,
                 pending_websocket: None,
             },
@@ -706,8 +695,9 @@ impl Control {
         }
         Ok(outcome)
     }
-    pub fn new(capacity: usize) -> Self {
-        Self::with_dialplan(capacity, rusterisk_config::Dialplan { steps: Vec::new() })
+    #[cfg(test)]
+    pub(crate) fn new(capacity: usize) -> Self {
+        Self::with_initial_settings(capacity, CallSettings::empty())
     }
 
     pub fn with_configuration(capacity: usize, config: &rusterisk_config::Config) -> Self {
@@ -715,16 +705,6 @@ impl Control {
         control.endpoints = Endpoints::configured(config);
         control.websocket = config.websocket.clone();
         control
-    }
-
-    pub fn with_dialplan(capacity: usize, program: rusterisk_config::Dialplan) -> Self {
-        Self::with_initial_settings(
-            capacity,
-            CallSettings {
-                routes: program.compile(),
-                ..CallSettings::empty()
-            },
-        )
     }
 
     fn with_initial_settings(capacity: usize, settings: CallSettings) -> Self {
@@ -888,9 +868,6 @@ impl Control {
         for step in teardown.by_ref() {
             match step {
                 TeardownStep::Admissions => {
-                    if let Some(reference) = entry.route_override.take() {
-                        self.settings.release(reference)?;
-                    }
                     drop(entry.pending_native.take());
                     drop(entry.pending_websocket.take());
                     self.settings.release(

@@ -721,7 +721,6 @@ impl Control {
                     media_tasks: rusterisk_core::MediaTasks::new(generation),
                     music: None,
                     settings,
-                    route_override: None,
                     pending_native: Some(capsule),
                     pending_websocket: None,
                 },

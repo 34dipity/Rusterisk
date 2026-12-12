@@ -79,7 +79,6 @@ impl Control {
         } else {
             pair.parent.clone()
         };
-        let generation = entry.route_generation();
         let destination = self
             .phone_routes(&source)?
             .lookup(&entry.endpoint, refer.target().extension())
@@ -113,17 +112,6 @@ impl Control {
             .ok_or(ControlError::NotFound("Transfer source disappeared"))?
             .call = decision.transferor;
         let surviving = self.channels.require_key_mut(&survivor)?;
-        if surviving.route_generation() != generation {
-            let retained = if surviving.settings.generation() == generation {
-                None
-            } else {
-                Some(self.settings.retain(generation)?)
-            };
-            let previous = std::mem::replace(&mut surviving.route_override, retained);
-            if let Some(previous) = previous {
-                self.settings.release(previous)?;
-            }
-        }
         surviving.call = decision.transferee;
         self.transfers.insert(
             token,

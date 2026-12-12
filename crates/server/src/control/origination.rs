@@ -62,7 +62,6 @@ impl Control {
                 media_tasks: MediaTasks::new(generation),
                 music: None,
                 settings: self.settings.retain(profile)?,
-                route_override: None,
                 pending_native: Some(capsule),
                 pending_websocket: None,
             },
