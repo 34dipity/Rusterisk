@@ -138,6 +138,9 @@ After a restart or after the server drops a cached entry, a retry of a reserved 
 
 Set `media = true` in the app table before the call to grant access to audio and keypad events.
 Keep the permission off for routing alone.
+Enabling media during a reload leaves calls that started without access unchanged.
+After a [transfer](adr/keep-app-media-settings-through-call-handoffs.md), the original call settings, the surviving phone's settings, and the current app settings must all grant access.
+
 On an answered call, send one JSON object to `POST /calls/{id}/media` for each action.
 A `202 Accepted` response confirms acceptance.
 Repeating a media request can repeat the action.
