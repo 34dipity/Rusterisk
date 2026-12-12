@@ -138,3 +138,13 @@ fn recording_admission_requires_a_caught_change_of_its_own() -> Result<(), Assur
         &["RecordingSession::(pending|ending|accepts_refusal|admit|end|release|finish)"],
     )
 }
+
+#[test]
+fn app_media_changes_require_a_caught_mutation_of_their_own() -> Result<(), AssuranceError> {
+    require_scope(
+        "src/call_binding.rs",
+        "CallBinding<K>::media_permitted",
+        "app media settings",
+        &["CallBinding.*::media_permitted"],
+    )
+}
