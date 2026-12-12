@@ -496,6 +496,23 @@ fn a_successful_assertion_must_belong_to_the_named_harness() -> Result<(), Proof
 }
 
 #[test]
+fn an_unreachable_condition_identifies_the_proof_to_fix() -> Result<(), ProofError> {
+    let mut report = complete();
+    report["verification_results"]["results"][0]["checks"][0]["status"] = "Unreachable".into();
+    let counts = &mut report["property_details"][0]["property_details"];
+    counts["unreachable"] = 1.into();
+    counts["passed"] = 0.into();
+    let Err(error) = validate_results(&serde_json::to_vec(&report).map_err(ProofError::Json)?)
+    else {
+        return Err(ProofError::Results);
+    };
+    let message = error.to_string();
+    assert!(message.contains(HARNESSES[0]), "{message}");
+    assert!(message.contains("assert!"), "{message}");
+    Ok(())
+}
+
+#[test]
 fn cover_success_never_substitutes_for_a_safety_check() -> Result<(), ProofError> {
     let mut report = complete();
     let checks = report
