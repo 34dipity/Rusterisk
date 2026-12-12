@@ -187,6 +187,13 @@ fn native_proofs_check_recording_stop_keys() -> Result<(), ProofError> {
 }
 
 #[test]
+fn native_proofs_check_reuse_only_after_matching_media_release() -> Result<(), ProofError> {
+    requires(&[
+        "proofs::slots::media_acknowledgement_allows_only_a_newer_generation_in_the_same_slot",
+    ])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     requires(&WAKE_HARNESSES)
 }

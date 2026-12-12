@@ -40,3 +40,37 @@ fn competing_teardowns_do_not_remove_a_different_generation() {
     kani::cover!(!admitted && joined);
     kani::cover!(admitted && other == current);
 }
+
+#[kani::proof]
+#[kani::unwind(7)]
+fn media_acknowledgement_allows_only_a_newer_generation_in_the_same_slot() {
+    let generation = kani::any::<u64>().max(1);
+    let next = (kani::any::<u64>() & !63) | (generation & 63);
+    let current = CallHandle::new(generation);
+    let candidate = CallHandle::new(next);
+    let mut table = CallTable::<64>::new();
+    assert!(candidate.slot() == current.slot());
+    assert!(table.admit(current));
+    let Some(mut teardown) = table.teardown(current) else {
+        assert!(false, "live call must own its teardown");
+        return;
+    };
+    for _step in teardown.by_ref() {}
+    assert!(table.await_media(teardown));
+    assert!(!table.available(candidate));
+    if current != candidate {
+        assert!(!table.acknowledge(candidate));
+    }
+    assert!(table.acknowledge(current));
+    assert!(!table.acknowledge(current));
+    assert!(table.available(candidate) == (next > generation));
+    let admitted = table.admit(candidate);
+    assert!(admitted == (next > generation));
+    assert!(!table.acknowledge(current));
+    assert!(table.teardown(current).is_none());
+    assert!(table.teardown(candidate).is_some() == admitted);
+    kani::cover!(next == generation);
+    kani::cover!(next < generation && generation == u64::MAX);
+    kani::cover!(current.slot() == 63 && admitted);
+    kani::cover!(current.slot() == 0 && admitted && next > generation.saturating_add(64));
+}
