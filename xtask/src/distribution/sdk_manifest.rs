@@ -311,13 +311,7 @@ fn dependencies(
         for (name, value) in table(Some(original), "source dependencies")? {
             let mut resolved = resolve_dependency(value, name, workspace)?;
             if package == SdkPackage::Client && section == "dev-dependencies" {
-                let backend_path = match name.as_str() {
-                    "rusterisk-server" => Some("../server"),
-                    "rusterisk-config" => Some("../config"),
-                    "rusterisk-media" => Some("../media"),
-                    _ => None,
-                };
-                if let Some(path) = backend_path {
+                if let Some(path) = super::sdk_archive::client_dev_path(name) {
                     if resolved.len() == 1
                         && resolved.get("path").and_then(Value::as_str) == Some(path)
                     {

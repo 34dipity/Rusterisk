@@ -33,7 +33,6 @@ serde.workspace = true
 tokio = { workspace = true, features = ["process"] }
 rusterisk-server = { path = "../server" }
 rusterisk-config = { path = "../config" }
-rusterisk-media = { path = "../media" }
 [lints]
 workspace = true
 "#;
@@ -119,6 +118,11 @@ fn private_sdk_fixtures_only_allow_the_packaging_registry() {
 
 #[test]
 fn normalized_dependencies_reject_backend_requirements_source_fallbacks_and_extra_features() {
+    let extra = ORIGINAL.replace(
+        "[dev-dependencies]",
+        "[dev-dependencies]\nrusterisk-media = { path = '../media' }",
+    );
+    assert!(check_sdk_manifest(SdkPackage::Client, &extra, WORKSPACE, PUBLISHED).is_err());
     for addition in [
         "\n[dev-dependencies.rusterisk-server]\nversion='0.1.0'\n",
         "\n[dependencies.backend]\npackage='rusterisk-media'\nversion='0.1.0'\n",
