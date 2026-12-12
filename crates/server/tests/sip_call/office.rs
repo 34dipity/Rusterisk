@@ -1,0 +1,63 @@
+use super::{combine, failure, CallPath, Phones};
+use rusterisk_config::Config;
+use rusterisk_server::{runtime::Server, ControlError};
+use rusterisk_test_support::Wait;
+use std::{net::Ipv4Addr, path::Path};
+
+async fn exercise(path: CallPath) -> Result<(), ControlError> {
+    let ip = Ipv4Addr::LOCALHOST.into();
+    let phones = Phones::bind(ip, ip).await?;
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/office/rusterisk.toml");
+    let text =
+        std::fs::read_to_string(&file).map_err(|e| failure(format!("{}: {e}", file.display())))?;
+    let text = text.replace("127.0.0.1:5070", &phones.gateway.contact()?.to_string());
+    let mut config = Config::from_toml(&text).map_err(ControlError::Configuration)?;
+    assert!(!config.http_enabled());
+    config.transports[0].bind.set_port(0);
+    config.rtp.start = 0;
+    config.rtp.end = 0;
+    let data = tempfile::tempdir().map_err(failure)?;
+    let server = Server::bind(config.clone(), 16, data.path().into()).await?;
+    assert!(matches!(
+        server.local_addr(),
+        Err(ControlError::Unsupported)
+    ));
+    let target = server.sip_listeners()?[0].1;
+    let controller = server.controller();
+    let serving = tokio::spawn(server.run());
+    let result = Wait::Scenario
+        .bounded(phones.exercise(&config, target, path, 603))
+        .await
+        .map_err(failure)
+        .and_then(std::convert::identity);
+    controller.shutdown();
+    let stopped = Wait::Shutdown
+        .bounded(serving)
+        .await
+        .map_err(failure)?
+        .map_err(failure)?;
+    let result = combine(result, stopped);
+    let result = combine(
+        result,
+        tokio::net::UdpSocket::bind(target)
+            .await
+            .map(drop)
+            .map_err(failure),
+    );
+    combine(result, data.close().map_err(failure))
+}
+
+#[tokio::test]
+async fn registered_phones_exchange_audio_without_http() -> Result<(), ControlError> {
+    exercise(CallPath::RegisteredExtensions).await
+}
+
+#[tokio::test]
+async fn answer_cancel_hold_and_busy_forwarding_work_without_http() -> Result<(), ControlError> {
+    exercise(CallPath::IncomingTrunk).await
+}
+
+#[tokio::test]
+async fn a_permitted_external_number_exchanges_audio_without_http() -> Result<(), ControlError> {
+    exercise(CallPath::OutgoingTrunk).await
+}

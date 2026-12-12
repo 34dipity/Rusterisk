@@ -19,6 +19,8 @@ use rusterisk_server::ControlError;
 mod crossed_answers;
 #[path = "number_cutover.rs"]
 mod number_cutover;
+#[path = "office.rs"]
+mod office;
 
 #[derive(Clone, Copy)]
 pub(super) enum CallPath {
