@@ -70,3 +70,43 @@ fn only_active_time_counts_toward_the_recording_limit() {
     kani::cover!(!first && expired && active == last_allowed + 1);
     kani::cover!(first && expired);
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn resumed_silence_starts_at_the_first_active_interval() {
+    use crate::RecordingSilence;
+    let seconds: u32 = kani::any();
+    let paused: u64 = kani::any();
+    let resumed: u64 = kani::any();
+    let limit = u64::from(seconds) * 1000;
+    let mut silence = RecordingSilence::new(seconds);
+    let stopped = silence.observe(paused, true, gate(true, kani::any()));
+    assert!(stopped == (limit != 0 && paused > limit));
+    let saved = silence;
+    assert!(silence.observe(0, true, gate(false, kani::any())) == stopped);
+    assert!(silence == saved);
+    let expired = silence.observe(resumed, true, gate(false, kani::any()));
+    assert!(expired == (stopped || (limit != 0 && resumed > limit)));
+    let expected = if limit == 0 {
+        0
+    } else if stopped || resumed == 0 {
+        paused
+    } else {
+        resumed
+    };
+    assert!(silence.trailing_milliseconds() == expected);
+    let end = silence;
+    assert!(silence.observe(kani::any(), false, gate(kani::any(), kani::any())) == expired);
+    assert!(
+        silence
+            == if expired {
+                end
+            } else {
+                RecordingSilence::new(seconds)
+            }
+    );
+    kani::cover!(stopped && resumed == 0);
+    kani::cover!(!stopped && paused > 0 && expired && resumed == u64::MAX);
+    kani::cover!(limit > 0 && paused == limit && resumed == limit && !expired);
+    kani::cover!(limit == 0 && paused == u64::MAX && !expired);
+}

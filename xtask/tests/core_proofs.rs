@@ -102,6 +102,11 @@ fn native_proofs_respect_recording_time_boundaries() -> Result<(), ProofError> {
 }
 
 #[test]
+fn native_proofs_retain_silence_across_zero_time_and_pause() -> Result<(), ProofError> {
+    requires(&["proofs::recording::resumed_silence_starts_at_the_first_active_interval"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for harness in WAKE_HARNESSES {
