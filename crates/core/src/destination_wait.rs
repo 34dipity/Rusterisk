@@ -17,34 +17,56 @@ pub enum DestinationAction {
 }
 
 #[derive(Debug)]
+enum Decision {
+    Waiting { deadline: u64 },
+    FallbackQueued,
+    Complete,
+}
+
+#[derive(Debug)]
 pub struct DestinationWait {
-    deadline: Option<u64>,
+    decision: Decision,
 }
 
 impl DestinationWait {
     pub fn new(now_ms: u64, timeout_seconds: u16) -> Self {
+        let deadline = now_ms.saturating_add(u64::from(timeout_seconds) * 1000);
         Self {
-            deadline: Some(now_ms.saturating_add(u64::from(timeout_seconds) * 1000)),
+            decision: Decision::Waiting { deadline },
         }
     }
 
     pub fn wake(&self) -> Wake {
-        self.deadline.map_or(Wake::Idle, Wake::At)
+        match self.decision {
+            Decision::Waiting { deadline } => Wake::At(deadline),
+            Decision::FallbackQueued => Wake::Now,
+            Decision::Complete => Wake::Idle,
+        }
+    }
+
+    pub fn queue_fallback_if_due(&mut self, now_ms: u64, connected: bool) -> bool {
+        if let Decision::Waiting { deadline } = self.decision {
+            if !connected || now_ms >= deadline {
+                self.decision = Decision::FallbackQueued;
+            }
+        }
+        matches!(self.decision, Decision::FallbackQueued)
     }
 
     pub fn observe(&mut self, now_ms: u64, event: DestinationEvent) -> DestinationAction {
-        let Some(deadline) = self.deadline else {
-            return DestinationAction::Ignore;
-        };
         let action = match event {
             DestinationEvent::Cancelled => DestinationAction::Ignore,
-            DestinationEvent::Tick if now_ms < deadline => return DestinationAction::Ignore,
-            DestinationEvent::Choice if now_ms < deadline => DestinationAction::Accept,
-            DestinationEvent::Disconnected | DestinationEvent::Tick | DestinationEvent::Choice => {
+            _ if self.queue_fallback_if_due(now_ms, event != DestinationEvent::Disconnected) => {
                 DestinationAction::Fallback
             }
+            DestinationEvent::Choice if matches!(self.decision, Decision::Waiting { .. }) => {
+                DestinationAction::Accept
+            }
+            DestinationEvent::Tick | DestinationEvent::Disconnected | DestinationEvent::Choice => {
+                return DestinationAction::Ignore;
+            }
         };
-        self.deadline = None;
+        self.decision = Decision::Complete;
         action
     }
 }
