@@ -158,3 +158,22 @@ fn stale_tone_completions_never_free_a_reused_slot() {
     kani::cover!(result.is_ok() && index == 7 && !cancel);
     kani::cover!(result.is_ok() && index == 4 && cancel);
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn recording_stop_keys_accept_only_the_configured_events() {
+    use crate::RecordingStopKey;
+    let event = kani::any::<u8>() % 16;
+    let Some(digit) = DtmfDigit::from_event(event) else {
+        assert!(false, "all negotiated keypad events have digits");
+        return;
+    };
+    assert!(RecordingStopKey::default() == RecordingStopKey::None);
+    assert!(!RecordingStopKey::None.accepts(digit));
+    assert!(RecordingStopKey::Any.accepts(digit));
+    assert!(RecordingStopKey::Star.accepts(digit) == (event == 10));
+    assert!(RecordingStopKey::Hash.accepts(digit) == (event == 11));
+    kani::cover!(event == 10 && !RecordingStopKey::Hash.accepts(digit));
+    kani::cover!(event == 11 && !RecordingStopKey::Star.accepts(digit));
+    kani::cover!(event == 15 && RecordingStopKey::Any.accepts(digit));
+}
