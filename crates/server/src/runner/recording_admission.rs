@@ -85,16 +85,12 @@ impl Runner {
             | Signal::MediaReleased { .. }
             | Signal::Terminated { .. } => None,
         };
-        let recording = self.recording_result(&signal);
         self.probe_signal(&signal);
         let room = self.effect_room();
         let mut outcome = self
             .control
             .signal_in_turn(signal, &timestamp(), now, room)?;
         self.publish(&mut outcome)?;
-        if let Some((app, event)) = recording {
-            self.apps.send(&app, event);
-        }
         if let Some((owner, token, result)) = completion {
             if self
                 .recording_admissions

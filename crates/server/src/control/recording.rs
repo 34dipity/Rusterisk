@@ -131,7 +131,7 @@ impl Control {
             if self.recording_call(owner, token).is_some() {
                 return Ok(Outcome::empty());
             }
-            return self.finish_recording(owner, token);
+            return self.finish_recording(owner, token, false);
         }
         if let Some(entry) = self
             .recordings
@@ -185,6 +185,7 @@ impl Control {
         &mut self,
         owner: &MediaOwner,
         token: MediaTaskToken,
+        stored: bool,
     ) -> Result<Outcome, ControlError> {
         let Some((name, root)) = self.recordings.values().find_map(|entry| {
             (entry.owner == *owner && entry.token == token)
@@ -201,9 +202,21 @@ impl Control {
             Err(ControlError::NotFound(_)) => {}
             Err(error) => return Err(error),
         }
-        self.recordings
+        let entry = self
+            .recordings
             .remove(&name)
             .ok_or(ControlError::NotFound("Recording not found"))?;
-        Ok(Outcome::empty())
+        let mut outcome = Outcome::empty();
+        if matches!(
+            entry.phase,
+            Phase::Active | Phase::Ending(RecordingEnd::Finish)
+        ) {
+            outcome.updates.push(super::CallUpdate::RecordingFinished {
+                recipient: entry.recipient,
+                name,
+                stored,
+            });
+        }
+        Ok(outcome)
     }
 }

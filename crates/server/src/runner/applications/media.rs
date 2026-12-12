@@ -88,34 +88,29 @@ impl Runner {
                 .is_ok_and(|routes| routes.app(app).is_some_and(|account| account.media))
     }
 
-    pub(in crate::runner) fn recording_result(
-        &self,
-        signal: &crate::Signal,
-    ) -> Option<(String, CallEvent)> {
-        let crate::Signal::RecordingFinished {
-            owner,
-            token,
-            result,
-        } = signal
-        else {
-            return None;
-        };
-        let (recipient, name) = self.control.recording_call(owner, *token)?;
-        let ((app, id), live) = self
+    pub(in crate::runner) fn send_recording_result(
+        &mut self,
+        recipient: rusterisk_core::CallHandle,
+        name: rusterisk_api::ChannelId,
+        stored: bool,
+    ) {
+        let Some(((app, id), live)) = self
             .apps
             .active
             .iter()
-            .find(|(_, call)| call.initial == recipient)?;
-        self.media_permitted(app, &live.root).then(|| {
-            (
-                app.clone(),
-                CallEvent::RecordingFinished {
-                    id: id.clone(),
-                    name: name.clone(),
-                    stored: result.is_ok(),
-                },
-            )
-        })
+            .find(|(_, call)| call.initial == recipient)
+        else {
+            return;
+        };
+        if self.media_permitted(app, &live.root) {
+            let app = app.clone();
+            let event = CallEvent::RecordingFinished {
+                id: id.clone(),
+                name,
+                stored,
+            };
+            self.apps.send(&app, event);
+        }
     }
 
     pub(in crate::runner) fn received_digit(

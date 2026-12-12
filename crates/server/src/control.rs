@@ -359,7 +359,15 @@ pub enum CallHistoryEvent {
 
 #[derive(Debug)]
 pub(crate) enum CallUpdate {
-    Handoff { previous: CallKey, current: CallKey },
+    RecordingFinished {
+        recipient: CallHandle,
+        name: ChannelId,
+        stored: bool,
+    },
+    Handoff {
+        previous: CallKey,
+        current: CallKey,
+    },
 }
 
 #[derive(Debug)]
@@ -801,7 +809,11 @@ impl Control {
                 token,
                 result,
             } => self.recording_admitted(&owner, token, result),
-            Signal::RecordingFinished { owner, token, .. } => self.finish_recording(&owner, token),
+            Signal::RecordingFinished {
+                owner,
+                token,
+                result,
+            } => self.finish_recording(&owner, token, result.is_ok()),
             Signal::MediaPlaybackFinished { owner, token, .. } => {
                 self.finish_playback(&owner, token)
             }

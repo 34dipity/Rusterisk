@@ -473,6 +473,13 @@ impl Runner {
     fn publish(&mut self, outcome: &mut Outcome) -> Result<(), ControlError> {
         for update in outcome.updates.drain(..) {
             match update {
+                crate::control::CallUpdate::RecordingFinished {
+                    recipient,
+                    name,
+                    stored,
+                } => {
+                    self.send_recording_result(recipient, name, stored);
+                }
                 crate::control::CallUpdate::Handoff { previous, current } => {
                     self.apps.handoff(&previous, &current);
                 }
