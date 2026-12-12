@@ -170,8 +170,7 @@ fn effect_call(effect: &Effect) -> Option<&CallKey> {
             MediaOwner::Bridge { .. } => None,
         },
         Effect::StartMusic { key, .. }
-        | Effect::PrepareEarlyMusic { key, .. }
-        | Effect::MusicClassUnavailable { key }
+        | Effect::PrepareEarlyMedia { key }
         | Effect::Playback { key, .. }
         | Effect::Dtmf { key, .. }
         | Effect::Gate { key, .. }
@@ -1087,20 +1086,17 @@ impl Signaling {
             } => {
                 self.start_music(key, token, selection).await?;
             }
-            Effect::PrepareEarlyMusic { key, token } => {
-                let result = match self.start_early_media(&key, token, now) {
+            Effect::PrepareEarlyMedia { key } => {
+                let result = match self.start_early_media(&key, now) {
                     Ok(true) => return Ok(()),
                     Ok(false) => Ok(()),
                     Err(error) => {
-                        tracing::warn!(channel = %key.id, generation = key.generation, ?token, %error, "early media preparation failed");
+                        tracing::warn!(channel = %key.id, generation = key.generation, %error, "early media preparation failed");
                         Err(error)
                     }
                 };
-                self.notify(Signal::EarlyMediaPrepared { key, token, result })
+                self.notify(Signal::EarlyMediaPrepared { key, result })
                     .await?;
-            }
-            Effect::MusicClassUnavailable { key } => {
-                tracing::warn!(channel = %key.id, generation = key.generation, "music class lookup failed; current source retained");
             }
             Effect::ControlPlayback { token, operation } => self
                 .media

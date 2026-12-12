@@ -2,7 +2,7 @@ use super::{media::PreparedAnswer, DigitDelivery, Signaling};
 use crate::media::AttachmentRelease;
 use crate::signaling::calls;
 use crate::{CallKey, ControlError, Effect, Milestone, Signal};
-use rusterisk_core::{MediaTaskToken, PeerMediaDirection, Wake};
+use rusterisk_core::{PeerMediaDirection, Wake};
 use rusterisk_media::MediaError;
 use rusterisk_sip::SipEvent;
 use std::collections::VecDeque;
@@ -27,7 +27,6 @@ pub(super) enum Waiting {
     Early {
         release: AttachmentRelease,
         listener: usize,
-        token: MediaTaskToken,
         answer: PreparedAnswer,
     },
     Direction {
@@ -198,7 +197,6 @@ impl Signaling {
             Waiting::Early {
                 release,
                 listener,
-                token,
                 answer,
             } => {
                 let attached = self.attachment(&key, outcome, release);
@@ -206,11 +204,10 @@ impl Signaling {
                     .early_attached(&key, listener, answer, attached, now)
                     .await;
                 if let Err(error) = &result {
-                    tracing::warn!(channel = %key.id, generation = key.generation, ?token, %error, "early media preparation failed");
+                    tracing::warn!(channel = %key.id, generation = key.generation, %error, "early media preparation failed");
                 }
                 self.notify(Signal::EarlyMediaPrepared {
                     key: key.clone(),
-                    token,
                     result,
                 })
                 .await?;

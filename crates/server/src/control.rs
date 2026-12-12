@@ -234,11 +234,7 @@ pub enum Effect {
         token: MediaTaskToken,
         selection: Result<crate::storage::MusicSelection, ControlError>,
     },
-    PrepareEarlyMusic {
-        key: CallKey,
-        token: MediaTaskToken,
-    },
-    MusicClassUnavailable {
+    PrepareEarlyMedia {
         key: CallKey,
     },
     ControlPlayback {
@@ -322,7 +318,6 @@ pub enum Signal {
     },
     EarlyMediaPrepared {
         key: CallKey,
-        token: MediaTaskToken,
         result: Result<(), ControlError>,
     },
     RecordingAdmitted {
@@ -715,7 +710,7 @@ impl Control {
             Signal::BlindTransferRequested { key, refer } => {
                 self.blind_transfer(key, refer, now, timestamp)
             }
-            Signal::EarlyMediaPrepared { key, result, .. } => {
+            Signal::EarlyMediaPrepared { key, result } => {
                 let mut outcome = Outcome::empty();
                 if let Some(entry) = self.channels.by_key_mut(&key).filter(|entry| {
                     result.is_ok()

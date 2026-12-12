@@ -148,11 +148,8 @@ fn early_media_opens_only_generated_audio_until_the_phone_answers() -> Result<()
         "now",
     )?;
     let key = control.key(&id)?;
-    let mut tasks = rusterisk_core::MediaTasks::new(key.generation);
-    let token = tasks.reserve(rusterisk_core::MediaTaskKind::Playback)?;
     let prepared = Signal::EarlyMediaPrepared {
         key: key.clone(),
-        token,
         result: Ok(()),
     };
     let early = control.signal(prepared.clone(), "progress")?;
