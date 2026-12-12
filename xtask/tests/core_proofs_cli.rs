@@ -18,13 +18,14 @@ fn proof_dry_runs_require_an_immutable_image_and_never_contact_the_daemon(
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
+    let count = format!("{} harnesses", xtask::core_proofs::HARNESSES.len());
     for expected in [
         "Kani 0.68.0",
         "budget=900s",
         "--cpus=2",
         "--memory=2g",
         "--network=none",
-        "25 harnesses",
+        count.as_str(),
         image,
         "docker rm --force",
     ] {

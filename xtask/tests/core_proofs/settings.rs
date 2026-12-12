@@ -3,7 +3,7 @@ use xtask::core_proofs::{
     validate_harnesses, validate_results, CoreProofPlan, ProofError, HARNESSES, HARNESS_COVERS,
 };
 
-const SETTINGS: [&str; 4] = [
+pub(super) const SETTINGS: [&str; 4] = [
     "proofs::settings_references_preserve_their_generation_until_release",
     "proofs::settings_candidates_cannot_cross_domains_or_replace_later_candidates",
     "proofs::settings_foreign_references_leave_both_domains_unchanged",

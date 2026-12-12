@@ -184,95 +184,65 @@ fn complete() -> serde_json::Value {
     serde_json::json!({"metadata":{"version":"1.0", "kani_version":"0.68.0"}, "tools":{"kani":"0.68.0", "cbmc":"6.11.0", "solvers":solvers}, "cbmc":cbmc, "verification_results":{"summary":{"total_harnesses":HARNESSES.len(), "executed":HARNESSES.len(), "successful":HARNESSES.len(), "failed":0, "status":"completed"}, "results":results}})
 }
 
-#[test]
-fn results_without_the_attended_contracts_are_rejected() -> Result<(), ProofError> {
-    let mut prior = complete();
-    let results = prior["verification_results"]["results"]
-        .as_array_mut()
-        .ok_or(ProofError::Results)?;
-    results.retain(|result| {
-        result["harness_id"].as_str().is_some_and(|name| {
-            !ATTENDED_HARNESSES.contains(&name)
-                && !PAIR_HARNESSES.contains(&name)
-                && !WAKE_HARNESSES.contains(&name)
-                && !name.starts_with("proofs::settings_")
-                && !SLOT_HARNESSES.contains(&name)
-        })
-    });
-    let count = results.len();
-    for field in ["total_harnesses", "executed", "successful"] {
-        prior["verification_results"]["summary"][field] = serde_json::json!(count);
+fn report_for(selected: &[&str]) -> Result<Vec<u8>, ProofError> {
+    let mut report = complete();
+    for path in ["/cbmc", "/verification_results/results"] {
+        let entries = report
+            .pointer_mut(path)
+            .and_then(serde_json::Value::as_array_mut)
+            .ok_or(ProofError::Results)?;
+        entries.retain(|entry| {
+            entry["harness_id"]
+                .as_str()
+                .is_some_and(|name| selected.contains(&name))
+        });
+        assert_eq!(entries.len(), selected.len());
     }
-    assert_eq!(count, 9);
-    assert!(validate_results(&serde_json::to_vec(&prior).map_err(ProofError::Json)?).is_err());
+    for field in ["total_harnesses", "executed", "successful"] {
+        report["verification_results"]["summary"][field] = selected.len().into();
+    }
+    serde_json::to_vec(&report).map_err(ProofError::Json)
+}
+
+#[test]
+fn historical_sets_of_successful_proofs_remain_incomplete() -> Result<(), ProofError> {
+    let mut scope = Vec::from([
+        "proofs::terminal_release_is_absorbing",
+        "proofs::connection_claims_are_exclusive",
+        "proofs::bridge_membership_is_exclusive",
+        "proofs::cancellation_releases_every_media_slot",
+        "proofs::media_tokens_do_not_cross_generations",
+    ]);
+    for addition in [
+        TRANSFER_HARNESSES.as_slice(),
+        ATTENDED_HARNESSES.as_slice(),
+        PAIR_HARNESSES.as_slice(),
+        settings::SETTINGS.as_slice(),
+        WAKE_HARNESSES.as_slice(),
+        SLOT_HARNESSES.as_slice(),
+    ] {
+        assert!(validate_results(&report_for(&scope)?).is_err());
+        scope.extend_from_slice(addition);
+    }
+    for name in &scope {
+        assert!(HARNESSES.contains(name), "{name}");
+    }
     Ok(())
 }
 
 #[test]
-fn results_without_owned_pair_contracts_are_rejected() -> Result<(), ProofError> {
-    let mut prior = complete();
-    let results = prior["verification_results"]["results"]
-        .as_array_mut()
-        .ok_or(ProofError::Results)?;
-    results.retain(|result| {
-        result["harness_id"].as_str().is_some_and(|name| {
-            !PAIR_HARNESSES.contains(&name)
-                && !WAKE_HARNESSES.contains(&name)
-                && !name.starts_with("proofs::settings_")
-                && !SLOT_HARNESSES.contains(&name)
-        })
-    });
-    let count = results.len();
-    for field in ["total_harnesses", "executed", "successful"] {
-        prior["verification_results"]["summary"][field] = serde_json::json!(count);
+fn a_consistent_report_missing_any_one_harness_is_incomplete() -> Result<(), ProofError> {
+    validate_results(&report_for(&HARNESSES)?)?;
+    for missing in HARNESSES {
+        let selected: Vec<_> = HARNESSES
+            .into_iter()
+            .filter(|name| *name != missing)
+            .collect();
+        assert!(
+            validate_results(&report_for(&selected)?).is_err(),
+            "{missing}"
+        );
     }
-    assert_eq!(count, 12);
-    assert!(validate_results(&serde_json::to_vec(&prior).map_err(ProofError::Json)?).is_err());
-    Ok(())
-}
-
-#[test]
-fn results_without_the_wake_contracts_are_rejected() -> Result<(), ProofError> {
-    let mut prior = complete();
-    let results = prior["verification_results"]["results"]
-        .as_array_mut()
-        .ok_or(ProofError::Results)?;
-    results.retain(|result| {
-        result["harness_id"]
-            .as_str()
-            .is_some_and(|name| !WAKE_HARNESSES.contains(&name) && !SLOT_HARNESSES.contains(&name))
-    });
-    let count = results.len();
-    for field in ["total_harnesses", "executed", "successful"] {
-        prior["verification_results"]["summary"][field] = serde_json::json!(count);
-    }
-    assert_eq!(count, 18);
-    assert!(validate_results(&serde_json::to_vec(&prior).map_err(ProofError::Json)?).is_err());
-    Ok(())
-}
-
-#[test]
-fn results_without_any_transfer_contracts_are_rejected() -> Result<(), ProofError> {
-    let mut old = complete();
-    let results = old["verification_results"]["results"]
-        .as_array_mut()
-        .ok_or(ProofError::Results)?;
-    results.retain(|result| {
-        result["harness_id"].as_str().is_some_and(|name| {
-            !TRANSFER_HARNESSES.contains(&name)
-                && !ATTENDED_HARNESSES.contains(&name)
-                && !PAIR_HARNESSES.contains(&name)
-                && !WAKE_HARNESSES.contains(&name)
-                && !name.starts_with("proofs::settings_")
-                && !SLOT_HARNESSES.contains(&name)
-        })
-    });
-    let count = results.len();
-    for field in ["total_harnesses", "executed", "successful"] {
-        old["verification_results"]["summary"][field] = serde_json::json!(count);
-    }
-    assert_eq!(count, 5);
-    assert!(validate_results(&serde_json::to_vec(&old).map_err(ProofError::Json)?).is_err());
     Ok(())
 }
 
