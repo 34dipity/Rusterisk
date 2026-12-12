@@ -1,4 +1,4 @@
-use rusterisk_config::{Application, Config, ConfigError};
+use rusterisk_config::{Config, ConfigError, Destination};
 use std::path::Path;
 
 #[test]
@@ -19,33 +19,31 @@ fn loopback_extensions_route_to_registered_phones_without_an_app() -> Result<(),
 #[test]
 fn test_line_rings_two_desks_and_offers_a_third_phone_and_an_outbound_number() -> std::io::Result<()>
 {
-    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config");
-    let directory = tempfile::tempdir()?;
-    for name in ["http.conf", "ari.conf", "rtp.conf"] {
-        std::fs::copy(base.join(name), directory.path().join(name))?;
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/office");
+    let config = Config::load(&base).map_err(std::io::Error::other)?;
+    assert!(!config.http_enabled());
+    let routes = config
+        .phone_routes()
+        .ok_or_else(|| std::io::Error::other("Missing routes"))?;
+    for number in ["5550100", "5550101"] {
+        let route = routes
+            .lookup("gateway", number)
+            .ok_or_else(|| std::io::Error::other("Missing incoming line"))?;
+        assert_eq!(route.destination, Destination::Local("600".into()));
+        assert!(route.delegation.is_none());
     }
-    for name in ["pjsip.conf", "extensions.conf"] {
-        let mut text = std::fs::read_to_string(base.join(name))?;
-        text.push_str(&std::fs::read_to_string(
-            base.join(format!("test-line-{name}")),
-        )?);
-        std::fs::write(directory.path().join(name), text)?;
-    }
-    let config = Config::load(directory.path()).map_err(std::io::Error::other)?;
-    for (context, number, priority, targets) in [
-        ("from-line", "5550101", 1, &["PJSIP/alice", "PJSIP/bob"][..]),
-        ("from-line", "5550101", 2, &["PJSIP/charlie"]),
-        ("internal", "103", 1, &["PJSIP/charlie"]),
-        ("internal", "901", 1, &["PJSIP/5551200@gateway"]),
-    ] {
-        let index = config
-            .dialplan
-            .position(context, number, priority)
-            .ok_or_else(|| std::io::Error::other("Missing test line route"))?;
-        assert!(
-            matches!(&config.dialplan.steps[usize::from(index)].application, Application::Dial { destinations, .. } if destinations == targets)
-        );
-    }
+    let group = routes
+        .ring("600")
+        .ok_or_else(|| std::io::Error::other("Missing desks"))?;
+    assert_eq!(group.members, ["101", "102"]);
+    assert_eq!(group.timeout, 15);
+    assert_eq!(group.busy.as_deref(), Some("103"));
+    assert_eq!(group.no_answer.as_deref(), Some("103"));
+    assert!(matches!(
+        routes.lookup("101","901").map(|route|route.destination),
+        Some(Destination::Trunk {trunk, send}) if trunk == "gateway" && send == "5551200"
+    ));
+    assert!(routes.lookup("102", "901").is_none());
     for account in ["alice", "bob", "charlie", "gateway"] {
         assert!(config.auth.iter().any(|auth| auth.username == account));
     }
