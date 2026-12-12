@@ -75,6 +75,7 @@ fn mutants() -> Vec<Mutant> {
         ("src/lib.rs", "Call::shares_connected_bridge"),
         ("src/media_tasks.rs", "MediaTasks::cancel"),
         ("src/media_tasks.rs", "MediaTasks::next_playback"),
+        ("src/media_tasks.rs", "MediaTasks::start"),
         ("src/recording_session.rs", "RecordingSession::end"),
         ("src/recording_silence.rs", "RecordingTail::observe"),
         ("src/digit_admission.rs", "DtmfOutbox::finish"),

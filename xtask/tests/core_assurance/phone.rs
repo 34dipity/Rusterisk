@@ -168,3 +168,13 @@ fn playback_order_needs_a_caught_change_to_the_queue_selection() -> Result<(), A
         &["MediaTasks::next_playback"],
     )
 }
+
+#[test]
+fn starting_or_pausing_a_task_needs_a_caught_transition_change() -> Result<(), AssuranceError> {
+    require_scope(
+        "src/media_tasks.rs",
+        "MediaTasks::start",
+        "media task transitions",
+        &["MediaTasks::(start|pause|resume)"],
+    )
+}
