@@ -5,8 +5,6 @@ pub mod calls;
 pub use calls::openapi;
 pub mod capabilities;
 pub mod diagnosis;
-mod event_filter;
-mod event_source;
 pub mod history;
 mod published_event;
 pub use published_event::PublishedEvent;
@@ -27,8 +25,6 @@ pub use media_commands::{MediaCommand, MediaCommandError, MediaControlFormat, Me
 pub use sound_id::{InvalidSoundId, SoundId};
 mod recording_options;
 mod recording_policy;
-pub use event_filter::EventFilterRequest;
-pub use event_source::{EventSource, InvalidEventSource, ResourceEventSource};
 pub use external_rtp::{ExternalRtpTarget, InvalidExternalRtpTarget, StaticRtpCodec};
 pub use media_uri::{InvalidMediaUri, MediaUri};
 pub use playback_options::{InvalidPlaybackOption, PlaybackMilliseconds, PlaybackOptions};
@@ -172,24 +168,6 @@ pub enum BridgeVideoMode {
     Talker,
     Sfu,
     Single,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[schemars(rename = "Application")]
-pub struct Application<Bridge = ChannelId> {
-    pub name: String,
-    pub channel_ids: Vec<ChannelId>,
-    pub bridge_ids: Vec<Bridge>,
-    pub endpoint_ids: Vec<String>,
-    pub device_names: Vec<String>,
-    pub events_allowed: Vec<EventFilter>,
-    pub events_disallowed: Vec<EventFilter>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct EventFilter {
-    #[serde(rename = "type")]
-    pub event_type: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -707,8 +685,6 @@ pub fn schemas() -> Value {
     let mut generator = settings.into_generator();
     let _channel = generator.subschema_for::<Channel>();
     let _bridge = generator.subschema_for::<Bridge>();
-    let _application = generator.subschema_for::<Application>();
-    let _filter = generator.subschema_for::<EventFilterRequest>();
     let _endpoint = generator.subschema_for::<Endpoint>();
     let _playback = generator.subschema_for::<Playback>();
     let _live = generator.subschema_for::<LiveRecording>();
