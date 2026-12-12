@@ -236,6 +236,36 @@ fn report_for(selected: &[&str]) -> Result<Vec<u8>, ProofError> {
 }
 
 #[test]
+fn every_harness_must_report_no_verification_error() -> Result<(), ProofError> {
+    let mut report = complete();
+    let errors = report["error_details"]
+        .as_array_mut()
+        .ok_or(ProofError::Results)?;
+    errors.reverse();
+    validate_results(&serde_json::to_vec(&report).map_err(ProofError::Json)?)?;
+    for (pointer, value) in [
+        ("/error_details/0/has_errors", serde_json::json!(true)),
+        (
+            "/error_details/0/harness_id",
+            report["error_details"][1]["harness_id"].clone(),
+        ),
+        (
+            "/error_details/0/harness_id",
+            serde_json::json!("unexpected"),
+        ),
+        ("/error_details", serde_json::json!([])),
+    ] {
+        let mut rejected = report.clone();
+        *rejected.pointer_mut(pointer).ok_or(ProofError::Results)? = value;
+        assert!(
+            validate_results(&serde_json::to_vec(&rejected).map_err(ProofError::Json)?).is_err(),
+            "{pointer}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn repeating_one_reached_goal_cannot_stand_in_for_another() -> Result<(), ProofError> {
     let mut report = complete();
     let checks = report

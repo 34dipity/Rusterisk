@@ -316,6 +316,7 @@ struct Export {
     metadata: Metadata,
     tools: Tools,
     cbmc: Vec<CbmcHarness>,
+    error_details: Vec<HarnessErrors>,
     verification_results: Verification,
 }
 #[derive(Deserialize)]
@@ -333,6 +334,11 @@ struct SolverVersion {
 struct CbmcHarness {
     harness_id: String,
     configuration: CbmcConfiguration,
+}
+#[derive(Deserialize)]
+struct HarnessErrors {
+    harness_id: String,
+    has_errors: bool,
 }
 #[derive(Deserialize)]
 struct CbmcConfiguration {
@@ -407,6 +413,7 @@ pub fn validate_results(bytes: &[u8]) -> Result<(), ProofError> {
         || summary.failed != 0
         || verification.results.len() != HARNESSES.len()
         || export.cbmc.len() != HARNESSES.len()
+        || export.error_details.len() != HARNESSES.len()
     {
         return Err(ProofError::Results);
     }
@@ -419,7 +426,11 @@ pub fn validate_results(bytes: &[u8]) -> Result<(), ProofError> {
             return Err(ProofError::Results);
         }
     }
-    seen.clear();
+    for errors in export.error_details {
+        if errors.has_errors || !seen.remove(&errors.harness_id) {
+            return Err(ProofError::Results);
+        }
+    }
     for result in verification.results {
         let expected = cover_count(&result.harness_id).ok_or(ProofError::Results)?;
         if result.status != HarnessStatus::Success
