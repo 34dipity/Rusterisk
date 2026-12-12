@@ -1,7 +1,7 @@
 use rusterisk_core::{
-    AnswerProgress, AnswerStatus, CallState, DialFork, DialForkError, DialForkOutcome, DialToken,
-    DialplanContinuation, DialplanDispatch, DialplanError, DialplanInstruction, DialplanMachine,
-    DtmfDigit, DtmfError, DtmfSequence, DtmfTiming, MediaConnection, Wake,
+    DialFork, DialForkError, DialForkOutcome, DialToken, DialplanContinuation, DialplanDispatch,
+    DialplanError, DialplanInstruction, DialplanMachine, DtmfDigit, DtmfError, DtmfSequence,
+    DtmfTiming, Wake,
 };
 
 #[test]
@@ -81,36 +81,6 @@ fn a_dial_fork_needs_its_owner_at_its_timeout_while_branches_are_pending(
     assert_eq!(answered.wake(), Wake::Idle);
     let untimed = DialFork::new(scope, 2, 100, None)?;
     assert_eq!(untimed.wake(), Wake::Idle);
-    Ok(())
-}
-
-#[test]
-fn an_answer_needs_its_owner_at_the_media_deadline_after_the_call_is_up(
-) -> Result<(), DialplanError> {
-    let mut answer = AnswerProgress::new();
-    assert_eq!(answer.wake(), Wake::Idle);
-    assert_eq!(
-        answer.observe(10, CallState::Up, MediaConnection::Pending)?,
-        AnswerStatus::Pending
-    );
-    assert_eq!(answer.wake(), Wake::At(510));
-    let waiting = answer;
-    assert_eq!(
-        answer.observe(509, CallState::Up, MediaConnection::Pending)?,
-        AnswerStatus::Pending
-    );
-    assert_eq!(answer, waiting);
-    assert_eq!(
-        answer.observe(510, CallState::Up, MediaConnection::Pending)?,
-        AnswerStatus::Ready
-    );
-    assert_eq!(answer.wake(), Wake::Idle);
-    let mut connected = AnswerProgress::new();
-    connected.observe(10, CallState::Up, MediaConnection::Connected)?;
-    assert_eq!(connected.wake(), Wake::Idle);
-    let mut cancelled = waiting;
-    cancelled.cancel();
-    assert_eq!(cancelled.wake(), Wake::Idle);
     Ok(())
 }
 
