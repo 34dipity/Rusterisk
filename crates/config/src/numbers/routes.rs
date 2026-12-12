@@ -96,6 +96,10 @@ impl PhoneRoutes {
         Ok(())
     }
 
+    pub fn apps(&self) -> impl Iterator<Item = (&String, &AppPermissions)> {
+        self.apps.iter()
+    }
+
     pub fn app(&self, name: &str) -> Option<&AppPermissions> {
         self.apps.get(name)
     }
