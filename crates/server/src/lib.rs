@@ -28,7 +28,7 @@ mod utc_timestamps;
 pub mod webrtc;
 pub use call_profiles::NativeCallProfile;
 pub use control::{
-    Action, CallHistoryEvent, CallKey, Control, ControlError, Effect, EndpointKey, IncomingCall,
+    CallHistoryEvent, CallKey, Control, ControlError, Effect, EndpointKey, IncomingCall,
     MediaOwner, Milestone, Outcome, PlaybackCompletion, Signal,
 };
 pub(crate) use runner::StoredRecordingOperation;
