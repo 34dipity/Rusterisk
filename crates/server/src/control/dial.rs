@@ -698,7 +698,6 @@ impl Control {
                     dial: None,
                     after_pickup: None,
                     media_tasks: rusterisk_core::MediaTasks::new(generation),
-                    music: None,
                     settings,
                     pending_native: Some(capsule),
                 },

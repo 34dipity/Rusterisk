@@ -133,3 +133,46 @@ fn stale_and_ended_direction_updates_do_not_control_a_replacement() -> Result<()
     )?;
     Ok(())
 }
+
+#[test]
+fn early_media_opens_only_generated_audio_until_the_phone_answers() -> Result<(), ControlError> {
+    let mut control = configured(2)?;
+    let id = rusterisk_api::ChannelId::try_from("incoming".to_owned())?;
+    control.incoming(
+        crate::IncomingCall {
+            id: id.clone(),
+            endpoint: "101".into(),
+            caller: "caller".into(),
+            extension: "102".into(),
+        },
+        "now",
+    )?;
+    let key = control.key(&id)?;
+    let mut tasks = rusterisk_core::MediaTasks::new(key.generation);
+    let token = tasks.reserve(rusterisk_core::MediaTaskKind::Playback)?;
+    let prepared = Signal::EarlyMediaPrepared {
+        key: key.clone(),
+        token,
+        result: Ok(()),
+    };
+    let early = control.signal(prepared.clone(), "progress")?;
+    assert!(
+        matches!(&early.effects[..], [Effect::Gate {key: actual, gate:AudioGate::Closed, generated_audio_gate: AudioGate::Open}] if actual == &key)
+    );
+    assert!(control
+        .signal(prepared.clone(), "repeated")?
+        .effects
+        .is_empty());
+    let answered = control.signal(
+        Signal::Milestone {
+            key: key.clone(),
+            milestone: Milestone::Answered,
+        },
+        "answer",
+    )?;
+    assert!(
+        matches!(&answered.effects[..], [Effect::Gate {key: actual, gate:AudioGate::Open, generated_audio_gate: AudioGate::Open}] if actual == &key)
+    );
+    assert!(control.signal(prepared, "late")?.effects.is_empty());
+    Ok(())
+}

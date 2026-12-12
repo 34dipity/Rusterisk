@@ -28,7 +28,7 @@ impl Control {
         sound: SoundId,
     ) -> Result<Outcome, ControlError> {
         let owner = MediaOwner::Channel(self.key(&channel)?);
-        if self.music_source_count() >= 64 {
+        if self.playbacks.len() >= 64 {
             return Err(ControlError::Capacity);
         }
         let token = self.media_tasks(&owner)?.reserve(MediaTaskKind::Playback)?;
@@ -44,7 +44,7 @@ impl Control {
         Ok(outcome)
     }
 
-    pub(super) fn next_playback(
+    fn next_playback(
         &mut self,
         owner: &MediaOwner,
         outcome: &mut Outcome,
@@ -52,9 +52,6 @@ impl Control {
         let Some(token) = self.media_tasks(owner)?.next_playback() else {
             return Ok(());
         };
-        if self.next_music(owner, token, outcome)? {
-            return Ok(());
-        }
         let playback = self
             .playbacks
             .get(&token)
@@ -77,9 +74,6 @@ impl Control {
         owner: &MediaOwner,
         token: MediaTaskToken,
     ) -> Result<Outcome, ControlError> {
-        if let Some(outcome) = self.finish_music(owner, token)? {
-            return Ok(outcome);
-        }
         let mut outcome = Outcome::empty();
         if self
             .playbacks

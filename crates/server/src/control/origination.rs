@@ -43,7 +43,6 @@ impl Control {
                 dial: None,
                 after_pickup: destination,
                 media_tasks: MediaTasks::new(generation),
-                music: None,
                 settings: self.settings.retain(profile)?,
                 pending_native: Some(capsule),
             },

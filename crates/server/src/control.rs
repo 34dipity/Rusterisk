@@ -24,7 +24,6 @@ use rusterisk_core::{CallHandle, TeardownStep};
 mod diagnosis;
 mod dial;
 mod endpoints;
-mod music;
 mod native_start;
 mod observation;
 pub(crate) use observation::Observations;
@@ -417,7 +416,6 @@ struct ChannelEntry {
     dial: Option<dial::DialBranches>,
     after_pickup: Option<rusterisk_config::Destination>,
     media_tasks: MediaTasks,
-    music: Option<music::MusicTask>,
     settings: rusterisk_core::SettingsReference,
     pending_native: Option<NativeStartCapsule>,
 }
@@ -499,7 +497,6 @@ impl Control {
                 dial: None,
                 after_pickup: None,
                 media_tasks: MediaTasks::new(call.generation()),
-                music: None,
                 settings,
                 pending_native: None,
             },
@@ -718,8 +715,21 @@ impl Control {
             Signal::BlindTransferRequested { key, refer } => {
                 self.blind_transfer(key, refer, now, timestamp)
             }
-            Signal::EarlyMediaPrepared { key, token, result } => {
-                self.early_media_prepared(key, token, result)
+            Signal::EarlyMediaPrepared { key, result, .. } => {
+                let mut outcome = Outcome::empty();
+                if let Some(entry) = self.channels.by_key_mut(&key).filter(|entry| {
+                    result.is_ok()
+                        && entry.call.state() == CallState::Ringing
+                        && entry.call.media() == MediaState::Waiting
+                }) {
+                    entry.call = entry.call.admit_early_media()?;
+                    outcome.effects.push(Effect::Gate {
+                        key,
+                        gate: entry.call.audio_gate(),
+                        generated_audio_gate: entry.call.generated_audio_gate(),
+                    });
+                }
+                Ok(outcome)
             }
             Signal::EndpointContact { key, presence } => {
                 self.endpoints.observe(&key, presence);
