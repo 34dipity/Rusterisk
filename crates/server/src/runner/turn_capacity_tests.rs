@@ -14,6 +14,66 @@ fn fill(runner: &mut Runner, key: &crate::CallKey, count: usize) -> Result<(), C
 }
 
 #[test]
+fn fallback_holds_the_caller_until_both_retiring_slots_are_free() -> Result<(), ControlError> {
+    let config = rusterisk_config::Config::from_toml(super::number_tests::OFFICE)
+        .map_err(ControlError::Configuration)?;
+    let mut runner = crate::Controller::new(config, 3).1.compose();
+    let first = runner.incoming_call(call("101", "102")?, 0)??;
+    let peer = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing ringing peer"))?
+        .0;
+    let mut events = runner.open_app(&desk()?)?;
+    assert!(matches!(events.try_recv(), Ok(CallEvent::Snapshot { .. })));
+    let mut incoming = call("gateway", "5550100")?;
+    incoming.id = "waiting".to_owned().try_into()?;
+    let waiting = runner.incoming_call(incoming, 10)??;
+    let Ok(CallEvent::Incoming { call }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    runner.apply_signal(
+        Signal::Terminated {
+            key: first.clone(),
+            cause: 16,
+        },
+        5_009,
+    )?;
+    assert!(starts(&mut runner).is_empty());
+    runner.settle(5_010)?;
+    assert!(
+        runner.control.has_channel(&waiting),
+        "Fallback lost the caller during media release"
+    );
+    assert_eq!(runner.control.call_slots().capacity_refusals, 0);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(20_010));
+    assert!(matches!(
+        runner.app_call(
+            &desk()?,
+            call.id.clone(),
+            CallCommand::Choose("102".into()),
+            5_011
+        ),
+        Err(ControlError::Conflict(_))
+    ));
+    runner.apply_signal(Signal::MediaReleased { key: peer }, 5_012)?;
+    runner.settle(5_012)?;
+    assert!(runner.take_effect().is_none());
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(20_010));
+    runner.apply_signal(Signal::MediaReleased { key: first }, 5_013)?;
+    runner.settle(5_013)?;
+    let targets = starts(&mut runner)
+        .into_iter()
+        .map(|(_, target)| target)
+        .collect::<Vec<_>>();
+    assert_eq!(targets, ["101", "102"]);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(20_010));
+    let current = runner.app_call(&desk()?, call.id, CallCommand::Get, 5_013)?;
+    assert_eq!(current.state, CallState::Ringing);
+    assert_eq!(current.destination.as_deref(), Some("600"));
+    Ok(())
+}
+
+#[test]
 fn calling_a_group_requires_room_for_the_source_and_every_member() -> Result<(), ControlError> {
     let settings = super::number_tests::OFFICE
         .replace(

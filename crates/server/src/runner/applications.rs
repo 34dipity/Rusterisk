@@ -713,22 +713,7 @@ impl Runner {
         call.route = choice.map_or(AppRoute::Fallback, AppRoute::Chosen);
         let key = call.root.clone();
         let timestamp = super::timestamp();
-        let mut outcome = match self.control.ring_number(
-            &key,
-            Destination::Local(destination.clone()),
-            now,
-            &timestamp,
-        ) {
-            Ok(started) => {
-                call.snapshot.destination = Some(destination);
-                call.snapshot.state = CallState::Ringing;
-                let call = call.snapshot.clone();
-                self.apps.send(&id.0, CallEvent::Updated { call });
-                started
-            }
-            Err(ControlError::Capacity) => self.control.hangup(&key, &timestamp, now)?,
-            Err(error) => return Err(error),
-        };
+        let mut outcome = self.control.forward(&key, destination, now, &timestamp)?;
         self.publish(&mut outcome)
     }
 }

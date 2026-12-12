@@ -37,7 +37,7 @@ impl Control {
         }
     }
 
-    pub(super) fn forward(
+    pub(crate) fn forward(
         &mut self,
         parent: &CallKey,
         number: String,
