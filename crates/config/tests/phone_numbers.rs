@@ -59,6 +59,20 @@ fn invalid_settings_identify_the_source_without_repeating_secrets() -> io::Resul
 }
 
 #[test]
+fn routing_a_call_grants_no_implicit_access_to_media() -> io::Result<()> {
+    for (settings, expected) in [("", false), ("media = true", true)] {
+        let text = format!("{PHONES}\n[applications.desk]\npassword = \"desk-pass\"\ndestinations = [\"101\"]\n{settings}");
+        let config = read(&text)?.map_err(io::Error::other)?;
+        let app = config
+            .phone_routes()
+            .and_then(|r| r.app("desk"))
+            .ok_or_else(|| io::Error::other("Missing app"))?;
+        assert_eq!(app.media, expected);
+    }
+    Ok(())
+}
+
+#[test]
 fn browser_extensions_share_one_http_listener_and_can_call_desk_phones() -> io::Result<()> {
     use rusterisk_config::{Codec, Dtmf, Protocol};
     let text = format!(

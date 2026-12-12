@@ -23,6 +23,7 @@ pub struct AppPermissions {
     pub password: crate::Secret,
     pub destinations: Vec<String>,
     pub originate_from: Vec<String>,
+    pub media: bool,
 }
 
 #[derive(Deserialize)]
@@ -32,6 +33,8 @@ pub(super) struct App {
     destinations: Spanned<Vec<String>>,
     #[serde(default)]
     originate_from: Vec<String>,
+    #[serde(default)]
+    media: bool,
 }
 
 #[derive(Deserialize)]
@@ -143,6 +146,7 @@ impl PhoneRoutes {
                     password: crate::Secret(password.clone()),
                     originate_from: app.originate_from.clone(),
                     destinations: destinations.clone(),
+                    media: app.media,
                 },
             );
         }
