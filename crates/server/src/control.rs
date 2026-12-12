@@ -12,6 +12,8 @@ use rusterisk_core::{
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 mod attended;
+#[cfg(test)]
+mod attended_tests;
 mod call_pairs;
 mod channel_slots;
 use channel_slots::ChannelSlots;

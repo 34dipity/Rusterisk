@@ -1,3 +1,6 @@
+use crate::{
+    CallKey, Control, ControlError, Effect, IncomingCall, IncomingTarget, Milestone, Signal,
+};
 use rsipstack::sip::{
     headers::{
         auth::{Algorithm, AuthQop},
@@ -9,9 +12,6 @@ use rsipstack::sip::{
 };
 use rusterisk_api::ChannelId;
 use rusterisk_config::Config;
-use rusterisk_server::{
-    CallKey, Control, ControlError, Effect, IncomingCall, IncomingTarget, Milestone, Signal,
-};
 use rusterisk_sip::{AttendedDialogRefer, Engine, Output, ReplacementDialog, Replaces, SipEvent};
 use std::net::SocketAddr;
 
@@ -20,11 +20,45 @@ pub(super) fn failure(error: impl std::fmt::Display) -> ControlError {
 }
 
 pub(super) fn configuration() -> Result<Config, ControlError> {
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n", "[app]\ntype=user\npassword=test\n",
-        "[source-udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n[consultation-udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5070\n[shared]\ntype=auth\nusername=phone\npassword=password\nrealm=house\n[other]\ntype=auth\nusername=phone\npassword=password\nrealm=house\n[source-aor]\ntype=aor\n[consultation-aor]\ntype=aor\n[bob-aor]\ntype=aor\ncontact=sip:bob@127.0.0.1:5062\n[target-aor]\ntype=aor\ncontact=sip:target@127.0.0.1:5072\n[source]\ntype=endpoint\ntransport=source-udp\nauth=shared\naors=source-aor\ncontext=internal\nallow=ulaw\n[consultation]\ntype=endpoint\ntransport=consultation-udp\nauth=shared\naors=consultation-aor\ncontext=internal\nallow=ulaw\n[bob]\ntype=endpoint\ntransport=source-udp\nauth=shared\naors=bob-aor\ncontext=internal\nallow=ulaw\n[target]\ntype=endpoint\ntransport=consultation-udp\nauth=shared\naors=target-aor\ncontext=internal\nallow=ulaw\n",
-        "", "[internal]\nexten => 100,1,Dial(PJSIP/bob,5)\nexten => 200,1,Dial(PJSIP/target,5)\n[outside]\nexten => 200,1,Dial(PJSIP/target,5)\n",
-    ).map_err(failure)
+    let mut settings = Config::from_toml(
+        r#"
+sip = "127.0.0.1:5060"
+[extensions.101]
+username = "phone"
+password = "password"
+[extensions.102]
+password = "consultation-pass"
+[extensions.100]
+password = "bob-pass"
+[extensions.200]
+password = "target-pass"
+"#,
+    )
+    .map_err(failure)?;
+    let mut other = settings.transports[0].clone();
+    other.name = "second".into();
+    other.bind.set_port(5070);
+    settings.transports.push(other);
+    let shared = settings
+        .auth
+        .iter_mut()
+        .find(|auth| auth.name == "101")
+        .ok_or(ControlError::Capacity)?;
+    shared.name = "shared".into();
+    shared.realm = "house".into();
+    let mut alternative = shared.clone();
+    alternative.name = "other".into();
+    settings.auth.push(alternative);
+    for endpoint in &mut settings.endpoints {
+        endpoint.context = "internal".into();
+        if endpoint.name == "101" || endpoint.name == "102" {
+            endpoint.auth = "shared".into();
+        }
+        if endpoint.name == "102" || endpoint.name == "200" {
+            endpoint.transport = "second".into();
+        }
+    }
+    Ok(settings)
 }
 
 pub(super) struct Dialog {
@@ -57,23 +91,22 @@ impl Fixture {
         let mut source_config = config.clone();
         source_config
             .endpoints
-            .retain(|endpoint| endpoint.name == "source");
+            .retain(|endpoint| endpoint.name == "101");
         let mut consultation_config = consultation.clone();
         consultation_config
             .endpoints
-            .retain(|endpoint| endpoint.name == "consultation");
+            .retain(|endpoint| endpoint.name == "102");
         let mut engines = [
             Engine::new(source_config, [7; 32]),
             Engine::new(consultation_config, [11; 32]),
         ];
         let mut control = Control::with_configuration(16, &config);
-        control.subscribe("calls")?;
         let source = establish(
             &mut control,
             &mut engines[0],
             &config,
             Invitation {
-                endpoint: "source",
+                endpoint: "101",
                 extension: "100",
                 call_id: "source-dialog",
                 tag: "Source",
@@ -86,7 +119,7 @@ impl Fixture {
             &mut engines[1],
             &consultation,
             Invitation {
-                endpoint: "consultation",
+                endpoint: "102",
                 extension: "200",
                 call_id: "consultation-dialog",
                 tag: "Consultation",
@@ -295,7 +328,12 @@ fn establish(
         "incoming",
     )?;
     let source = control.key(&id)?;
-    let started = control.start_dialplan(&source, config.dialplan.clone(), now + 1, "dial")?;
+    let destination = control
+        .phone_routes(&source)?
+        .lookup(invite.endpoint, invite.extension)
+        .ok_or(ControlError::Invalid("Missing destination"))?
+        .destination;
+    let started = control.ring_number(&source, destination, now + 1, "dial")?;
     let [Effect::Start { key: peer, .. }] = started.effects.as_slice() else {
         return Err(ControlError::Invalid("Expected one Dial branch"));
     };

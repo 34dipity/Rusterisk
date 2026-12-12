@@ -1,9 +1,9 @@
+use crate::{ControlError, Effect};
 use rusterisk_api::ChannelState;
-use rusterisk_server::{ControlError, Effect};
-#[path = "attended_control/support.rs"]
+#[path = "attended_tests/support.rs"]
 mod support;
 use support::Fixture;
-#[path = "attended_control/handoff.rs"]
+#[path = "attended_tests/handoff.rs"]
 mod handoff;
 
 #[test]

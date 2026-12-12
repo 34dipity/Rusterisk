@@ -1,8 +1,6 @@
 use super::support::{configuration, Fixture};
+use crate::{CallKey, ControlError, Effect, IncomingCall, IncomingTarget, Outcome, Signal};
 use rusterisk_api::ChannelState;
-use rusterisk_server::{
-    CallKey, ControlError, Effect, IncomingCall, IncomingTarget, Outcome, Signal,
-};
 use rusterisk_sip::{ReferFailure, ReferProgress};
 
 fn handoff(fixture: &mut Fixture) -> Result<(Outcome, u64), ControlError> {
@@ -208,14 +206,14 @@ fn mismatched_starting_authentication_and_context_preserve_both_dial_owners(
             config
                 .endpoints
                 .iter_mut()
-                .find(|endpoint| endpoint.name == "consultation")
+                .find(|endpoint| endpoint.name == "102")
                 .ok_or(ControlError::Invalid("Missing consultation endpoint"))?
                 .auth = "other".into();
         } else if changed == 3 {
             config
                 .endpoints
                 .iter_mut()
-                .find(|endpoint| endpoint.name == "consultation")
+                .find(|endpoint| endpoint.name == "102")
                 .ok_or(ControlError::Invalid("Missing consultation endpoint"))?
                 .context = "outside".into();
         } else {
@@ -376,7 +374,7 @@ fn a_reused_consultation_identifier_does_not_reuse_its_generation_or_authority(
     fixture.control.incoming(
         IncomingCall {
             id: id.clone(),
-            endpoint: "consultation".into(),
+            endpoint: "102".into(),
             caller: "replacement".into(),
             context: "internal".into(),
             extension: "200".into(),
