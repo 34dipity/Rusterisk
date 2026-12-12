@@ -51,6 +51,8 @@ password = "test-password"
 [extensions.100]
 password = "bob-password"
 timeout = 5
+[extensions.104]
+password = "consultation-password"
 [extensions.200]
 password = "charlie-password"
 timeout = 5

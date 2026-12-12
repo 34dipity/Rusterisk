@@ -6,15 +6,12 @@ use super::{
     AudioPeer, BranchNamespace, Invitation,
 };
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Request, Response, SipMessage};
-use rusterisk_config::{Codec, Config};
+use rusterisk_config::Codec;
 use rusterisk_media::{AudioFormat, RtpSender};
 use rusterisk_server::{media::MediaHub, signaling::Signaling, ControlError, Controller};
 use rusterisk_sip::Session;
 use rusterisk_test_support::Wait;
-use std::{
-    net::{IpAddr, Ipv4Addr, SocketAddr},
-    time::Duration,
-};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use tokio::{net::UdpSocket, sync::mpsc};
 #[path = "attended_reference.rs"]
 mod reference;
@@ -340,14 +337,7 @@ async fn native_on(operation: Exercise, layout: CallListeners) -> Result<(), Con
     let bob = Peer::bind(ip, ip).await?;
     let second = Peer::bind(ip, ip).await?;
     let charlie = Peer::bind(ip, ip).await?;
-    let sip = format!("[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n[alice-auth]\ntype=auth\nusername=phone\npassword=test-password\n[bob-auth]\ntype=auth\nusername=bob\npassword=bob-password\n[charlie-auth]\ntype=auth\nusername=charlie\npassword=charlie-password\n[alice-aor]\ntype=aor\n[bob-aor]\ntype=aor\ncontact=sip:bob@{}\n[charlie-aor]\ntype=aor\ncontact=sip:charlie@{}\n[alice]\ntype=endpoint\ntransport=udp\nauth=alice-auth\naors=alice-aor\ncontext=internal\nallow=ulaw\n[bob]\ntype=endpoint\ntransport=udp\nauth=bob-auth\naors=bob-aor\ncontext=internal\nallow=ulaw\n[charlie]\ntype=endpoint\ntransport=udp\nauth=charlie-auth\naors=charlie-aor\ncontext=internal\nallow=ulaw\n", bob.contact()?, charlie.contact()?);
-    let mut config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test-password\n",
-        &sip,
-        "",
-        "[internal]\nexten => 100,1,Dial(PJSIP/${EXTEN}@bob,5)\nsame => n,Hangup()\nexten => 200,1,Dial(PJSIP/${EXTEN}@charlie,5)\nsame => n,Hangup()\n",
-    ).map_err(failure)?;
+    let mut config = super::transfer_peer::phones(&bob, &charlie)?;
     if matches!(layout, CallListeners::Separate) {
         let mut transport = config
             .transports
@@ -360,21 +350,23 @@ async fn native_on(operation: Exercise, layout: CallListeners) -> Result<(), Con
         let mut endpoint = config
             .endpoints
             .iter()
-            .find(|endpoint| endpoint.name == "alice")
+            .find(|endpoint| endpoint.name == "101")
             .ok_or(ControlError::Invalid("Missing source endpoint"))?
             .clone();
-        endpoint.name = "consultation".into();
+        endpoint.name = "104".into();
         endpoint.transport = "consultation-udp".into();
-        config.endpoints.push(endpoint);
+        *config
+            .endpoints
+            .iter_mut()
+            .find(|entry| entry.name == "104")
+            .ok_or(ControlError::Invalid("Missing consultation endpoint"))? = endpoint;
         config
             .endpoints
             .iter_mut()
-            .find(|endpoint| endpoint.name == "charlie")
+            .find(|endpoint| endpoint.name == "200")
             .ok_or(ControlError::Invalid("Missing consultation target"))?
             .transport = "consultation-udp".into();
     }
-    config.rtp.start = 0;
-    config.rtp.end = 0;
     let (controller, runner, _effects) = Controller::new(config.clone(), 8);
     let (media, hub, notices) = MediaHub::new(8);
     let signaling = Signaling::bind(config, controller.clone(), runner, media, notices).await?;
@@ -417,22 +409,7 @@ async fn native_on(operation: Exercise, layout: CallListeners) -> Result<(), Con
     let mut result = finish(worker).await;
     if result.is_ok() && matches!(operation, Exercise::RetireSource | Exercise::PeerEnded(_)) {
         let idle = Wait::Ready
-            .bounded(async {
-                let mut tick = tokio::time::interval(Duration::from_millis(20));
-                loop {
-                    tick.tick().await;
-                    let channels = controller
-                        .execute(
-                            super::credentials()?,
-                            None,
-                            rusterisk_server::Action::ListChannels,
-                        )
-                        .await?;
-                    if channels.body == Some(serde_json::json!([])) {
-                        return Ok(());
-                    }
-                }
-            })
+            .bounded(controller.wait_until_idle())
             .await
             .map_err(|_| ControlError::Invalid("Attended transfer left a live channel"));
         result = idle.and_then(|observation| observation);
