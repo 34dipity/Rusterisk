@@ -40,9 +40,8 @@ fn require_scope(file: &str, label: &str, selectors: &[&str]) -> Result<(), Assu
         let outcome = &mut report["outcomes"][index + 1];
         assert_eq!(outcome["scenario"]["Mutant"], *case);
         outcome["summary"] = serde_json::json!("Unviable");
-        outcome["phase_results"] = serde_json::json!([{
-            "phase": "Build", "process_status": {"Failure": 101}
-        }]);
+        let build = serde_json::json!({"phase": "Build", "process_status": {"Failure": 101}});
+        outcome["phase_results"] = serde_json::Value::Array([build].into());
     }
     report["caught"] = serde_json::json!(missing.len());
     report["unviable"] = serde_json::json!(cases.len() - missing.len());
