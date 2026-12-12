@@ -41,6 +41,9 @@ mod normal_logs;
 mod process;
 #[path = "outbound_registration/registrar.rs"]
 mod registrar;
+#[path = "sip_call/wire.rs"]
+mod wire;
+use wire::{finish_bye, response};
 #[path = "sip_call/registration.rs"]
 mod registration;
 #[path = "sip_call/test_line.rs"]
@@ -759,19 +762,6 @@ async fn control_requests_establish_two_sip_calls_and_bridge_received_audio(
     result
 }
 
-async fn response(signal: &UdpSocket) -> Result<rsipstack::sip::Response, ControlError> {
-    let mut bytes = vec![0; 16385];
-    let (size, _) = Wait::Ready
-        .bounded(signal.recv_from(&mut bytes))
-        .await
-        .map_err(failure)?
-        .map_err(failure)?;
-    match SipMessage::try_from(&bytes[..size]).map_err(failure)? {
-        SipMessage::Response(response) => Ok(response),
-        SipMessage::Request(_) => Err(ControlError::Invalid("Expected a signaling response")),
-    }
-}
-
 async fn invite(
     signal: &UdpSocket,
     target: SocketAddr,
@@ -1385,32 +1375,6 @@ async fn dialplan_and_http_playback_deliver_sound_and_recording_audio_before_com
     hub.await.map_err(failure)?.map_err(failure)?;
     worker.close().await.map_err(failure)?;
     result
-}
-
-async fn finish_bye(socket: &UdpSocket) -> Result<(), ControlError> {
-    let mut bytes = vec![0; 16385];
-    for _ in 0..4 {
-        let (size, peer) = Wait::Ready
-            .bounded(socket.recv_from(&mut bytes))
-            .await
-            .map_err(failure)?
-            .map_err(failure)?;
-        let SipMessage::Request(request) = SipMessage::try_from(&bytes[..size]).map_err(failure)?
-        else {
-            return Err(ControlError::Invalid("Expected dialog request"));
-        };
-        if request.method == Method::Ack {
-            continue;
-        }
-        assert_eq!(request.method, Method::Bye);
-        let reply = format!("SIP/2.0 200 OK\r\nVia: {}\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {}\r\nContent-Length: 0\r\n\r\n", request.top_via_header().map_err(failure)?.value(), request.from_header().map_err(failure)?.value(), request.to_header().map_err(failure)?.value(), request.call_id_header().map_err(failure)?.value(), request.cseq_header().map_err(failure)?.value());
-        socket
-            .send_to(reply.as_bytes(), peer)
-            .await
-            .map_err(failure)?;
-        return Ok(());
-    }
-    Err(ControlError::Invalid("Expected dialog hangup"))
 }
 
 #[tokio::test]

@@ -17,44 +17,7 @@ fn check(condition: bool, reason: &'static str) -> Result<(), ControlError> {
     }
 }
 
-pub(super) async fn receive(
-    socket: &UdpSocket,
-    expected: Method,
-) -> Result<(Request, SocketAddr), ControlError> {
-    let mut bytes = vec![0; 16385];
-    let (size, peer) = Wait::Ready
-        .bounded(socket.recv_from(&mut bytes))
-        .await
-        .map_err(|_| failure(format!("Timed out waiting for SIP {expected}")))?
-        .map_err(failure)?;
-    match SipMessage::try_from(&bytes[..size]).map_err(failure)? {
-        SipMessage::Request(request) if request.method == expected => Ok((request, peer)),
-        SipMessage::Request(request) => Err(failure(format!(
-            "Expected SIP {expected}, received {}",
-            request.method
-        ))),
-        SipMessage::Response(response) => Err(failure(format!(
-            "Expected SIP {expected}, received response {}",
-            response.status_code.code()
-        ))),
-    }
-}
-
-pub(super) fn reply(
-    request: &Request,
-    status: &str,
-    to: &str,
-    headers: &str,
-    body: &str,
-) -> Result<String, ControlError> {
-    Ok(format!("SIP/2.0 {status}\r\nVia: {}\r\nFrom: {}\r\nTo: {to}\r\nCall-ID: {}\r\nCSeq: {}\r\n{headers}Content-Length: {}\r\n\r\n{body}",
-        request.top_via_header().map_err(failure)?.value(),
-        request.from_header().map_err(failure)?.value(),
-        request.call_id_header().map_err(failure)?.value(),
-        request.cseq_header().map_err(failure)?.value(),
-        body.len(),
-    ))
-}
+pub(super) use super::wire::{receive, reply};
 
 pub(super) fn cancellation(invite: &Request, cancel: &Request) -> Result<(), ControlError> {
     let sequence = cancel
