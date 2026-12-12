@@ -89,7 +89,19 @@ fn core_assurance_phases_bound_resources_and_own_cleanup() -> Result<(), Assuran
         "src/owned_call_pair.rs",
         "src/call_table.rs",
         "src/settings_lifetimes.rs",
-        "(Call::(apply|claim_connection|join|leave)|DestinationWait::(new|observe)|MediaTasks::(reserve|index|cancel|finish)|DialFork::(answer|failed|tick|cancel)|Transfer::(begin|finish|recover|participant_ended)|AttendedTransfer::(begin|finish|participant_ended)|OwnedCallPair::(new|participant_ended|retire)|SettingsLifetimes::(slot|available|prepare|cancel|commit|retain|retain_unpublished|release)|SettingsError::into_reference|CallTable.*::(available|admit|teardown|await_media|acknowledge)|Teardown.*::next)\\b",
+        concat!(
+    "(Call::(apply|claim_connection|join|leave)",
+    "|DestinationWait::(new|observe)",
+    "|MediaTasks::(reserve|index|cancel|finish)",
+    "|DialFork::(answer|failed|tick|cancel)",
+    "|Transfer::(begin|finish|recover|participant_ended)",
+    "|AttendedTransfer::(begin|finish|participant_ended)",
+    "|OwnedCallPair::(new|participant_ended|retire)",
+    "|SettingsLifetimes::(slot|available|prepare|cancel|commit|retain|retain_unpublished|release)",
+    "|SettingsError::into_reference",
+    "|CallTable.*::(available|admit|teardown|await_media|acknowledge)",
+    "|Teardown.*::next)\\b",
+),
     ] {
         assert!(
             mutation

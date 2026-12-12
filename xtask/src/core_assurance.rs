@@ -29,7 +29,19 @@ pub(crate) fn validate_mutation_campaign(
 }
 
 pub const NIGHTLY: &str = "nightly-2026-08-21";
-pub const MUTATION_FILTER: &str = "(Call::(apply|claim_connection|join|leave)|DestinationWait::(new|observe)|MediaTasks::(reserve|index|cancel|finish)|DialFork::(answer|failed|tick|cancel)|Transfer::(begin|finish|recover|participant_ended)|AttendedTransfer::(begin|finish|participant_ended)|OwnedCallPair::(new|participant_ended|retire)|SettingsLifetimes::(slot|available|prepare|cancel|commit|retain|retain_unpublished|release)|SettingsError::into_reference|CallTable.*::(available|admit|teardown|await_media|acknowledge)|Teardown.*::next)\\b";
+pub const MUTATION_FILTER: &str = concat!(
+    "(Call::(apply|claim_connection|join|leave)",
+    "|DestinationWait::(new|observe)",
+    "|MediaTasks::(reserve|index|cancel|finish)",
+    "|DialFork::(answer|failed|tick|cancel)",
+    "|Transfer::(begin|finish|recover|participant_ended)",
+    "|AttendedTransfer::(begin|finish|participant_ended)",
+    "|OwnedCallPair::(new|participant_ended|retire)",
+    "|SettingsLifetimes::(slot|available|prepare|cancel|commit|retain|retain_unpublished|release)",
+    "|SettingsError::into_reference",
+    "|CallTable.*::(available|admit|teardown|await_media|acknowledge)",
+    "|Teardown.*::next)\\b",
+);
 
 #[derive(Debug)]
 pub enum AssuranceError {
