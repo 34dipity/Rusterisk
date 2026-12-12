@@ -76,3 +76,63 @@ async fn the_local_demo_serves_two_temporary_accounts_and_offline_assets() -> io
     })
     .await
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_demo_command_needs_no_files_and_cleans_up_on_interrupt() -> io::Result<()> {
+    use std::process::Stdio;
+    use tokio::{
+        io::{AsyncBufReadExt, BufReader},
+        process::Command,
+    };
+    let working = tempfile::tempdir()?;
+    let mut process = Command::new(env!("CARGO_BIN_EXE_rusterisk"))
+        .arg("demo")
+        .current_dir(working.path())
+        .env("TMPDIR", working.path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    let out = process
+        .stdout
+        .take()
+        .ok_or_else(|| io::Error::other("Missing demo output"))?;
+    let first = Wait::Ready
+        .bounded(BufReader::new(out).lines().next_line())
+        .await
+        .map_err(io::Error::other)??
+        .ok_or_else(|| io::Error::other("Missing demo link"))?;
+    let url = first
+        .split_whitespace()
+        .find(|part| part.starts_with("http://127.0.0.1:"))
+        .ok_or_else(|| io::Error::other("Expected the first phone address"))?;
+    let page = reqwest::get(url)
+        .await
+        .map_err(io::Error::other)?
+        .text()
+        .await
+        .map_err(io::Error::other)?;
+    assert!(page.contains("Phone 101"));
+    assert!(!first.contains(password(&page)?));
+    let pid = process
+        .id()
+        .ok_or_else(|| io::Error::other("Missing demo process"))?;
+    let status = Wait::Ready
+        .bounded(
+            Command::new("/bin/kill")
+                .args(["-INT", &pid.to_string()])
+                .kill_on_drop(true)
+                .status(),
+        )
+        .await
+        .map_err(io::Error::other)??;
+    assert!(status.success());
+    let exit = Wait::Shutdown
+        .bounded(process.wait())
+        .await
+        .map_err(io::Error::other)??;
+    assert!(exit.success());
+    assert!(working.path().read_dir()?.next().is_none());
+    working.close()
+}
