@@ -91,6 +91,50 @@ async fn app_events_require_header_credentials_and_start_with_a_line_of_current_
 }
 
 #[tokio::test]
+async fn a_delayed_destination_cannot_redirect_a_reused_incoming_dialog() -> io::Result<()> {
+    let config = Config::from_toml(SETTINGS).map_err(io::Error::other)?;
+    let (controller, runner, mut effects) = Controller::new(config, 8);
+    let app = router(controller.clone());
+    let task = tokio::spawn(runner.run());
+    let (prior, stream) = first_call(&app, &controller).await?;
+    let path = format!("/calls/{}", prior.id.as_str());
+    assert_eq!(
+        request(&app, "DELETE", &path, "desk:desk-pass", "")
+            .await?
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    drop(stream);
+    assert!(matches!(
+        effects.try_recv(),
+        Ok(rusterisk_server::Effect::Release { .. })
+    ));
+    let (current, _stream) = first_call(&app, &controller).await?;
+    assert_ne!(prior.id, current.id);
+    let stale = request(
+        &app,
+        "PUT",
+        &format!("{path}/destination"),
+        "desk:desk-pass",
+        r#"{"destination":"102"}"#,
+    )
+    .await?;
+    assert_eq!(stale.status(), StatusCode::NOT_FOUND);
+    let response = get(
+        &app,
+        &format!("/calls/{}", current.id.as_str()),
+        Some("desk:desk-pass"),
+    )
+    .await?;
+    assert_eq!(snapshot(response).await?, current);
+    assert!(effects.try_recv().is_err());
+    controller.shutdown();
+    task.await
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)
+}
+
+#[tokio::test]
 async fn runtime_reports_the_running_phone_version_and_one_start_time() -> io::Result<()> {
     let config = Config::from_toml(&format!(
         "{SETTINGS}\n[management]\nusername = 'reader'\npassword = 'read-only'\nread_only = true\n"
