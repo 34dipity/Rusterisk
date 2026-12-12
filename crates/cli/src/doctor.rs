@@ -47,8 +47,6 @@ struct Activity {
 #[derive(Deserialize)]
 struct Channel {
     id: String,
-    state: String,
-    creationtime: String,
     dialplan: Option<Location>,
 }
 #[derive(Deserialize)]
@@ -59,6 +57,7 @@ struct Location {
 #[derive(Deserialize)]
 struct Signaling {
     id: String,
+    state: String,
     creationtime: String,
     generation: u64,
     held: bool,
@@ -271,18 +270,14 @@ async fn packet_sample(remote: &Remote<'_>, path: &[&str]) -> Result<Option<Samp
     }
 }
 
-async fn traffic(
-    remote: &Remote<'_>,
-    channel: &Channel,
-    generation: Option<u64>,
-) -> Result<Traffic, Error> {
+async fn traffic(remote: &Remote<'_>, channel: &Signaling) -> Result<Traffic, Error> {
     let path = ["rusterisk", "channels", &channel.id, "rtp-statistics"];
     let Some(first) = packet_sample(remote, &path).await? else {
         return Ok(Traffic::unavailable("unavailable"));
     };
     if first.channel_id != channel.id
         || first.creationtime != channel.creationtime
-        || generation.is_some_and(|g| g != first.generation)
+        || channel.generation != first.generation
     {
         return Ok(Traffic::unavailable("lifetime_changed"));
     }
@@ -297,21 +292,15 @@ async fn traffic(
 }
 
 async fn channel(remote: &Remote<'_>, id: &str) -> Result<Report, Error> {
-    let leg: Channel = remote.get(&["ari", "channels", id]).await?;
+    let leg: Signaling = remote
+        .get(&["rusterisk", "diagnostics", "channels", id])
+        .await?;
     if leg.id != id {
         return Err(Error::Response("Channel identity differs from the request"));
     }
-    let signaling: Option<Signaling> =
-        optional(remote, &["rusterisk", "diagnostics", "channels", id]).await?;
-    if signaling
-        .as_ref()
-        .is_some_and(|s| s.id != id || s.creationtime != leg.creationtime)
-    {
-        return Err(Error::Response("Channel lifetime changed during diagnosis"));
-    }
-    let held = signaling.as_ref().map(|s| s.held);
-    let hold_source = signaling.as_ref().and_then(|s| s.hold_source.clone());
-    let traffic = traffic(remote, &leg, signaling.as_ref().map(|s| s.generation)).await?;
+    let traffic = traffic(remote, &leg).await?;
+    let held = Some(leg.held);
+    let hold_source = leg.hold_source;
     let next_check = match (held, traffic.observation) {
         (Some(true), _) if hold_source.as_deref() == Some("peer") => {
             "Check the direction negotiated by the remote endpoint."
@@ -334,7 +323,7 @@ async fn channel(remote: &Remote<'_>, id: &str) -> Result<Report, Error> {
         creationtime: leg.creationtime,
         held,
         hold_source,
-        endpoint: signaling.map(|s| s.endpoint),
+        endpoint: Some(leg.endpoint),
         traffic,
         next_check,
     })

@@ -1,6 +1,5 @@
 use crate::{http::Remote, Error};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 pub enum Inspection {
     Status,
@@ -22,22 +21,17 @@ struct Endpoint {
 #[derive(Deserialize)]
 struct Channel {
     id: String,
-    name: String,
+    endpoint: String,
     state: String,
     creationtime: String,
-}
-
-#[derive(Deserialize)]
-struct Bridge {
-    id: String,
-    channels: Vec<String>,
+    bridge_id: Option<String>,
 }
 
 #[derive(Serialize)]
 struct Leg {
     kind: &'static str,
     id: String,
-    name: String,
+    endpoint: String,
     state: String,
     creationtime: String,
     bridge_ids: Vec<String>,
@@ -63,7 +57,7 @@ fn leg_text(leg: &Leg) -> String {
     format!(
         "Call leg {}  {}  {}  created {}  bridges [{}]",
         leg.id.escape_debug(),
-        leg.name.escape_debug(),
+        leg.endpoint.escape_debug(),
         leg.state.escape_debug(),
         leg.creationtime.escape_debug(),
         leg.bridge_ids.join(", ").escape_debug()
@@ -121,16 +115,20 @@ impl Inspection {
                 }
             }
             Self::Channels => {
-                let channels = remote.get(&["ari", "channels"]).await?;
-                let legs = legs(remote, channels).await?;
+                let channels: Vec<Channel> = remote
+                    .get(&["rusterisk", "diagnostics", "channels"])
+                    .await?;
+                let legs: Vec<_> = channels.into_iter().map(leg).collect();
                 list(&legs, json, "No active call legs.", leg_text)
             }
             Self::Channel(id) => {
-                let channel: Channel = remote.get(&["ari", "channels", id]).await?;
+                let channel: Channel = remote
+                    .get(&["rusterisk", "diagnostics", "channels", id])
+                    .await?;
                 if channel.id != *id {
                     return Err(Error::Response("Channel identity differs from the request"));
                 }
-                let row = leg(channel, &mut memberships(remote).await?);
+                let row = leg(channel);
                 if json {
                     encode(&row)
                 } else {
@@ -141,38 +139,13 @@ impl Inspection {
     }
 }
 
-async fn memberships(remote: &Remote<'_>) -> Result<BTreeMap<String, Vec<String>>, Error> {
-    let bridges: Vec<Bridge> = remote.get(&["ari", "bridges"]).await?;
-    let mut by_channel: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for bridge in bridges {
-        for id in bridge.channels {
-            by_channel.entry(id).or_default().push(bridge.id.clone());
-        }
-    }
-    Ok(by_channel)
-}
-
-fn leg(channel: Channel, memberships: &mut BTreeMap<String, Vec<String>>) -> Leg {
-    let mut bridge_ids = memberships.remove(&channel.id).unwrap_or_default();
-    bridge_ids.sort();
-    bridge_ids.dedup();
+fn leg(channel: Channel) -> Leg {
     Leg {
         kind: "call_leg",
         id: channel.id,
-        name: channel.name,
+        endpoint: channel.endpoint,
         state: channel.state,
         creationtime: channel.creationtime,
-        bridge_ids,
+        bridge_ids: channel.bridge_id.into_iter().collect(),
     }
-}
-
-async fn legs(remote: &Remote<'_>, channels: Vec<Channel>) -> Result<Vec<Leg>, Error> {
-    if channels.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut memberships = memberships(remote).await?;
-    Ok(channels
-        .into_iter()
-        .map(|channel| leg(channel, &mut memberships))
-        .collect())
 }

@@ -34,22 +34,18 @@ fn fixture(
             r#"{"version":"0.2.0","startup_time":"2026-11-21T04:25:00Z","control":{"turns":3,"late_turns":1,"drops":0},"signaling":{"turns":5,"late_turns":0,"drops":1},"media":{"turns":21,"late_turns":2,"drops":4},"call_slots":{"active":11,"awaiting_release":3,"limit":64,"capacity_refusals":7},"storage":{"active_recordings":0,"recording_limit":16,"available_recordings":16,"failed_recordings":1,"last_failure":"disk_full"}}"#
         }
         "/rusterisk/diagnostics/channels/leg-a" => {
-            r#"{"id":"leg-a","generation":8,"creationtime":"t1","endpoint":"desk","state":"Up","held":true}"#
+            r#"{"id":"leg-a","generation":8,"creationtime":"t1","endpoint":"desk","state":"Up","held":true,"bridge_id":"mix"}"#
         }
         "/rusterisk/diagnostics/extensions/home/201" => {
             r#"{"context":"home","extension":"201","steps":[{"context":"home","pattern":"201","priority":1,"operation":"Stasis"}],"disposition":"stasis","application":"phone","destinations":[],"channels":["leg-a","leg-b"]}"#
         }
-        "/ari/bridges" if !empty => r#"[{"id":"mix","channels":["leg-a","leg-b"]}]"#,
-        "/ari/channels" if !empty => {
+        "/rusterisk/diagnostics/channels" if !empty => {
             r#"[
-            {"id":"leg-a","name":"PJSIP/a","state":"Up","creationtime":"t1","channelvars":{"PRIVATE":"omit-me"}},
-            {"id":"leg-b","name":"PJSIP/b","state":"Ringing","creationtime":"t2"}
+            {"id":"leg-a","endpoint":"desk","state":"Up","creationtime":"t1","bridge_id":"mix","private":"omit-me"},
+            {"id":"leg-b","endpoint":"102","state":"Up","creationtime":"t2","bridge_id":"mix"}
         ]"#
         }
-        "/ari/channels/leg-a" if !empty => {
-            r#"{"id":"leg-a","name":"PJSIP/a","state":"Up","creationtime":"t1"}"#
-        }
-        "/ari/channels" | "/ari/bridges" | "/rusterisk/diagnostics/endpoints" => "[]",
+        "/rusterisk/diagnostics/channels" | "/rusterisk/diagnostics/endpoints" => "[]",
         "/rusterisk/diagnostics/endpoints/static" => {
             r#"{"resource":"static","available":true,"registration":"absent","static_contact":true,"channel_ids":["leg-a"]}"#
         }
@@ -144,6 +140,7 @@ async fn inspection_counts_legs_and_correlates_bridge_membership() -> io::Result
         assert_eq!(legs[index]["id"], id);
         assert_eq!(legs[index]["bridge_ids"], serde_json::to_value(["mix"])?);
     }
+    assert_eq!(legs[0]["endpoint"], "desk");
     assert!(!legs.to_string().contains("omit-me"));
     assert_eq!(
         document(&["channel", "leg-a", "--json"], false).await?,
