@@ -148,4 +148,10 @@ To play `sounds/welcome.wav` from the data directory to the source phone, send `
 
 Send `{"operation":"record","name":"desk-test"}` to record both sides and `{"operation":"stop_recording","name":"desk-test"}` to finish.
 While the call is active, wait for `recording_finished` with the matching ID and name and check `stored` before starting another recording.
+
+A [transfer](adr/deliver-recording-results-to-the-original-app-call.md) ends recording on the original bridge.
+The result uses the same call ID while the call remains active and the app has media access.
+Start another recording for the new pair after the destination answers.
+The [transfer test](../crates/server/tests/sip_transfer/recording_handoff.rs) checks the signal in each audio file.
+
 Use the [management client](../crates/cli/README.md) to archive a recording.
