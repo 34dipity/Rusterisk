@@ -3,30 +3,32 @@ const SETTINGS_SLOT_CAPACITY: usize = 2;
 #[cfg(not(kani))]
 const SETTINGS_SLOT_CAPACITY: usize = 65;
 
+use core::num::NonZeroU64;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SettingsGeneration {
     owner: u128,
-    sequence: u64,
+    sequence: NonZeroU64,
     slot: SettingsSlot,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SettingsCandidate {
     owner: u128,
-    sequence: u64,
+    sequence: NonZeroU64,
 }
 
 impl SettingsGeneration {
     /// Compares the domain and sequence without establishing token liveness.
     pub const fn matches_candidate(self, candidate: SettingsCandidate) -> bool {
-        self.owner == candidate.owner && self.sequence == candidate.sequence
+        self.owner == candidate.owner && self.sequence.get() == candidate.sequence.get()
     }
 }
 
 impl SettingsCandidate {
     /// Checks domain membership and sequence order without establishing token liveness.
     pub const fn follows(self, generation: SettingsGeneration) -> bool {
-        self.owner == generation.owner && self.sequence > generation.sequence
+        self.owner == generation.owner && self.sequence.get() > generation.sequence.get()
     }
 }
 
@@ -97,12 +99,12 @@ impl SettingsPublication {
 
 #[derive(Clone, Copy)]
 struct Generation {
-    sequence: u64,
+    sequence: NonZeroU64,
     references: u64,
 }
 
 pub struct SettingsLifetimes {
-    sequence: u64,
+    sequence: NonZeroU64,
     current: SettingsGeneration,
     slots: [Option<Generation>; SETTINGS_SLOT_CAPACITY],
     candidate: Option<SettingsCandidate>,
@@ -115,7 +117,7 @@ impl SettingsLifetimes {
     pub const fn new(owner: u128) -> Self {
         let current = SettingsGeneration {
             owner,
-            sequence: 1,
+            sequence: NonZeroU64::MIN,
             slot: SettingsSlot { index: 0 },
         };
         let mut slots = [None; SETTINGS_SLOT_CAPACITY];
@@ -124,7 +126,7 @@ impl SettingsLifetimes {
             references: 0,
         });
         Self {
-            sequence: 1,
+            sequence: NonZeroU64::MIN,
             current,
             slots,
             candidate: None,
@@ -142,13 +144,15 @@ impl SettingsLifetimes {
         let mut slots = [None; Self::CAPACITY];
         let mut references = [const { None }; Self::CAPACITY];
         let mut index = 0_usize;
-        let mut sequence = 1_u64;
+        let mut current = Self::new(owner).current;
+        let mut sequence = current.sequence;
         while index < Self::CAPACITY {
             let generation = SettingsGeneration {
                 owner,
                 sequence,
                 slot: SettingsSlot { index },
             };
+            current = generation;
             slots[index] = Some(Generation {
                 sequence: generation.sequence,
                 references: 1,
@@ -157,13 +161,6 @@ impl SettingsLifetimes {
             index = index.saturating_add(1);
             sequence = sequence.saturating_add(1);
         }
-        let current = SettingsGeneration {
-            owner,
-            sequence: sequence.saturating_sub(1),
-            slot: SettingsSlot {
-                index: Self::CAPACITY - 1,
-            },
-        };
         let candidate = SettingsCandidate { owner, sequence };
         (
             Self {
@@ -218,17 +215,17 @@ impl SettingsLifetimes {
                 return false;
             };
             let (expected, references) = if index == released_index {
-                (publication.generation.sequence, 0)
+                (publication.generation.sequence.get(), 0)
             } else {
                 (sequence, 1)
             };
-            if generation.sequence != expected || generation.references != references {
+            if generation.sequence.get() != expected || generation.references != references {
                 return false;
             }
         }
         self.sequence == publication.generation.sequence
             && publication.generation.owner == owner
-            && publication.generation.sequence == sequence.saturating_add(1)
+            && publication.generation.sequence.get() == sequence.saturating_add(1)
     }
 
     pub const fn current(&self) -> SettingsGeneration {
@@ -418,7 +415,7 @@ mod tests {
     #[test]
     fn each_slot_stores_only_a_sequence_and_reference_count() {
         assert_eq!(
-            core::mem::size_of::<super::Generation>(),
+            core::mem::size_of::<Option<super::Generation>>(),
             core::mem::size_of::<[u64; 2]>()
         );
     }
@@ -456,7 +453,7 @@ mod tests {
     fn generation_exhaustion_refuses_preparation_without_changing_publication() {
         let mut settings = SettingsLifetimes::new(1);
         let current = settings.current();
-        settings.sequence = u64::MAX;
+        settings.sequence = core::num::NonZeroU64::MAX;
         assert_eq!(settings.prepare(), Err(SettingsError::Capacity));
         assert_eq!(settings.current(), current);
         assert!(settings.candidate.is_none());
