@@ -2,7 +2,6 @@ mod calls;
 use crate::clock::Clock;
 use crate::storage::{StoragePort, WorkerError};
 use crate::{Action, CallKey, Control, ControlError, Effect, IncomingCall, Outcome, Signal};
-use rusterisk_api::{Event, EventKind};
 use rusterisk_config::Config;
 use rusterisk_core::Wake;
 use std::collections::{BTreeMap, VecDeque};
@@ -193,22 +192,6 @@ enum Request {
         variables: BTreeMap<String, String>,
         reply: oneshot::Sender<Result<Outcome, ControlError>>,
     },
-    Subscribe {
-        credentials: Credentials,
-        origin: Option<String>,
-        application: String,
-        events: mpsc::Sender<Event>,
-        lifetime: mpsc::Receiver<()>,
-        reply: oneshot::Sender<Result<u64, ControlError>>,
-    },
-}
-
-struct Subscriber {
-    events: mpsc::Sender<Event>,
-}
-
-struct Session {
-    lifetime: mpsc::Receiver<()>,
 }
 
 #[derive(Clone)]
@@ -244,22 +227,10 @@ pub struct Runner {
     stop: watch::Sender<bool>,
     reload: reload::ReloadCoordinator,
     apps: applications::Applications,
-    subscribers: BTreeMap<String, Subscriber>,
-    sessions: BTreeMap<u64, Session>,
-    subscription_generation: u64,
     storage: Option<StorageServices>,
     history_jobs: JoinSet<Result<(), WorkerError>>,
     stored_jobs: JoinSet<()>,
     recording_admissions: BTreeMap<rusterisk_core::MediaTaskToken, recording_admission::Pending>,
-}
-
-pub struct Subscription {
-    pub application: String,
-    pub token: u64,
-    pub events: mpsc::Receiver<Event>,
-    _controller: Controller,
-    _lifetime: mpsc::Sender<()>,
-    _closure: ClosureNotice,
 }
 
 impl Controller {
@@ -322,12 +293,9 @@ impl Controller {
                 shutdown: shutdown_receiver,
                 stop: shutdown,
                 reload: reload::ReloadCoordinator::new(reload_receiver, directory_reload_receiver),
-                subscribers: BTreeMap::new(),
                 apps: applications::Applications::default(),
                 last_observed: crate::control::Observations::default(),
                 observations: tokio::sync::broadcast::channel(128).0,
-                sessions: BTreeMap::new(),
-                subscription_generation: 0,
                 storage: None,
                 history_jobs: JoinSet::new(),
                 stored_jobs: JoinSet::new(),
@@ -413,37 +381,6 @@ impl Controller {
             })
             .map_err(ControlError::queue)?;
         self.receive(receiver).await
-    }
-
-    pub async fn subscribe(
-        &self,
-        credentials: Credentials,
-        origin: Option<String>,
-        application: String,
-    ) -> Result<Subscription, ControlError> {
-        let closure = self.closures.notice();
-        let (events, receiver) = mpsc::channel(64);
-        let (lifetime, lifetime_receiver) = mpsc::channel(1);
-        let (reply, response) = oneshot::channel();
-        self.requests
-            .try_send(Request::Subscribe {
-                credentials,
-                origin,
-                application: application.clone(),
-                events,
-                lifetime: lifetime_receiver,
-                reply,
-            })
-            .map_err(ControlError::queue)?;
-        let token = self.receive(response).await?;
-        Ok(Subscription {
-            application,
-            token,
-            events: receiver,
-            _controller: self.clone(),
-            _lifetime: lifetime,
-            _closure: closure,
-        })
     }
 }
 
@@ -599,34 +536,9 @@ impl Runner {
     fn publish(&mut self, outcome: &mut Outcome) -> Result<(), ControlError> {
         self.apps.refresh(&self.control, &outcome.handoffs)?;
         self.publish_observations()?;
-        self.control.route_resource_events(outcome);
         self.publish_history(outcome)?;
         for effect in outcome.effects.drain(..) {
             self.emit_effect(effect)?;
-        }
-        let mut disconnected = Vec::new();
-        for event in outcome.events.drain(..) {
-            if !self.control.event_permitted(&event) {
-                continue;
-            }
-            if let Some(subscriber) = self.subscribers.get(&event.application) {
-                let application = event.application.clone();
-                if subscriber.events.try_send(event).is_err() {
-                    self.activity.control.dropped();
-                    if !disconnected.contains(&application) {
-                        disconnected.push(application);
-                    }
-                }
-            }
-        }
-        for application in disconnected {
-            self.subscribers.remove(&application);
-            let mut cleanup = self.control.unsubscribe(&application, &timestamp())?;
-            self.publish_observations()?;
-            self.publish_history(&mut cleanup)?;
-            for effect in cleanup.effects.drain(..) {
-                self.emit_effect(effect)?;
-            }
         }
         let slots = self.control.call_slots();
         let idle = slots.active == 0 && slots.awaiting_release == 0;
@@ -945,60 +857,6 @@ impl Runner {
                     });
                 self.reply_after_admission(result, reply, now_ms)?;
             }
-            Request::Subscribe {
-                credentials,
-                origin,
-                application,
-                events,
-                lifetime,
-                reply,
-            } => {
-                if reply.is_closed() {
-                    return Ok(());
-                }
-                if self.admissions_paused() {
-                    if reply.send(Err(ControlError::Capacity)).is_err() {
-                        tracing::debug!("Event subscriber disconnected during publication");
-                    }
-                    return Ok(());
-                }
-                let result = self
-                    .authorize(&credentials, origin.as_deref(), true)
-                    .and_then(|()| {
-                        self.sessions
-                            .retain(|_, session| !session.lifetime.is_closed());
-                        if self.sessions.len() >= 64 {
-                            return Err(ControlError::Capacity);
-                        }
-                        self.control.subscribe(&application)?;
-                        self.subscription_generation = self
-                            .subscription_generation
-                            .checked_add(1)
-                            .ok_or(ControlError::Capacity)?;
-                        let token = self.subscription_generation;
-                        self.sessions.insert(token, Session { lifetime });
-                        if let Some(previous) = self
-                            .subscribers
-                            .insert(application.clone(), Subscriber { events })
-                        {
-                            if previous
-                                .events
-                                .try_send(Event {
-                                    timestamp: timestamp(),
-                                    application,
-                                    kind: EventKind::ApplicationReplaced {},
-                                })
-                                .is_err()
-                            {
-                                tracing::debug!("replaced application receiver disconnected");
-                            }
-                        }
-                        Ok(token)
-                    });
-                if reply.send(result).is_err() {
-                    tracing::debug!("event subscriber disconnected");
-                }
-            }
         }
         Ok(())
     }
@@ -1076,24 +934,11 @@ impl Runner {
 
     pub(crate) fn settle(&mut self, now: u64) -> Result<(), ControlError> {
         self.tick_reload()?;
-        self.sessions
-            .retain(|_, session| !session.lifetime.is_closed());
         let mut outcome = self.control.expire(now, &timestamp())?;
         self.publish(&mut outcome)?;
         if self.effects_flowing() && !self.admissions_paused() {
             self.settle_destinations(now)?;
             let mut outcome = self.control.tick_dialplans(now, &timestamp())?;
-            self.publish(&mut outcome)?;
-        }
-        let disconnected = self
-            .subscribers
-            .iter()
-            .filter(|(_, subscriber)| subscriber.events.is_closed())
-            .map(|(application, _)| application.clone())
-            .collect::<Vec<_>>();
-        for application in disconnected {
-            self.subscribers.remove(&application);
-            let mut outcome = self.control.unsubscribe(&application, &timestamp())?;
             self.publish(&mut outcome)?;
         }
         self.expire_recording_admissions(now)?;
@@ -1199,7 +1044,6 @@ impl Runner {
             .control
             .shutdown(&timestamp())
             .and_then(|mut outcome| self.publish(&mut outcome));
-        self.subscribers.clear();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         let mut cleanup = self.close_reload(deadline).await;
         if let Err(error) = self.drain_effects(deadline).await {
@@ -1210,7 +1054,6 @@ impl Runner {
                 ))),
             };
         }
-        self.sessions.clear();
         if let Err(error) = self.close_stored_queries(deadline).await {
             if cleanup.is_ok() {
                 cleanup = Err(error);
