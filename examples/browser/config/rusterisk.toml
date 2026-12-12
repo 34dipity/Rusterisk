@@ -1,0 +1,11 @@
+origins = ["http://127.0.0.1:3000"]
+
+[extensions.101]
+username = "alice"
+password = "test-password"
+webrtc = true
+
+[extensions.102]
+username = "bob"
+password = "test-password"
+webrtc = true
