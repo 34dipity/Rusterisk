@@ -19,8 +19,14 @@ pub fn report(scope: &[(&str, usize)]) -> Value {
         }));
         let mut checks = Vec::new();
         checks.push(json!({"id": 1, "category": "assertion", "status": "Success"}));
+        let module = name.rsplit_once("::").map_or(name, |(module, _)| module);
+        let file = format!("../src/{}.rs", module.replace("::", "/"));
         for index in 0..goals {
-            checks.push(json!({"id": index + 2, "category": "cover", "status": "Satisfied"}));
+            checks.push(json!({
+                "id": index + 2, "category": "cover", "status": "Satisfied",
+                "function": name,
+                "location": {"file": file, "line": (index + 1).to_string(), "column": "5"}
+            }));
         }
         results.push(json!({"harness_id": name, "status": "Success", "checks": checks}));
     }

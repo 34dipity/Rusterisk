@@ -581,7 +581,16 @@ struct Check {
 
 #[derive(Deserialize)]
 struct CheckLocation {
+    file: String,
     line: String,
+    column: String,
+}
+
+impl CheckLocation {
+    fn position(self) -> Result<(String, std::num::NonZeroU32, std::num::NonZeroU32), ProofError> {
+        let number = |value: &str| value.parse().map_err(|_| ProofError::Results);
+        Ok((self.file, number(&self.line)?, number(&self.column)?))
+    }
 }
 #[derive(Deserialize, PartialEq, Eq)]
 enum CheckStatus {
@@ -668,7 +677,7 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> 
             ..PropertyCounts::default()
         };
         let mut assertion = false;
-        let mut covered = 0;
+        let mut covered = std::collections::BTreeSet::new();
         for (index, check) in result.checks.into_iter().enumerate() {
             if check.id != index + 1 {
                 return Err(ProofError::Results);
@@ -705,11 +714,16 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> 
                 | CheckStatus::Uncovered => return Err(ProofError::Results),
             }
             assertion |= check.category == "assertion" && check.status == CheckStatus::Success;
-            covered += usize::from(check.category == "cover");
+            if check.category == "cover" {
+                let source = check.location.ok_or(ProofError::Results)?;
+                if !covered.insert(source.position()?) {
+                    return Err(ProofError::Results);
+                }
+            }
         }
         if !assertion
-            || covered == 0
-            || covered != expected
+            || covered.is_empty()
+            || covered.len() != expected
             || properties.remove(&result.harness_id) != Some(actual)
         {
             return Err(ProofError::Results);

@@ -202,3 +202,19 @@ fn solver_profile_rejects_incomplete_foreign_or_different_native_configuration(
     }
     Ok(())
 }
+
+#[test]
+fn renumbering_a_cover_at_the_same_position_does_not_prove_another_goal() -> Result<(), ProofError>
+{
+    let mut report = complete();
+    let checks = &mut report["verification_results"]["results"][0]["checks"];
+    let location = serde_json::json!({"file":"../src/proofs.rs","line":"1916","column":"9"});
+    for index in [1, 2] {
+        checks[index]["function"] = HARNESSES[0].into();
+        checks[index]["location"] = location.clone();
+    }
+    assert_ne!(checks[1]["id"], checks[2]["id"]);
+    let bytes = serde_json::to_vec(&report).map_err(ProofError::Json)?;
+    assert!(super::validate_results(&bytes).is_err());
+    Ok(())
+}
