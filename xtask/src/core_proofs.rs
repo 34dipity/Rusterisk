@@ -575,6 +575,7 @@ struct Tools {
 #[derive(Deserialize)]
 struct SolverVersion {
     name: Solver,
+    #[serde(deserialize_with = "Option::deserialize")]
     version: Option<String>,
 }
 #[derive(Deserialize)]
