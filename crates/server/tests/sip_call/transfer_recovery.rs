@@ -12,62 +12,81 @@ use std::net::{Ipv4Addr, SocketAddr};
 
 #[tokio::test]
 async fn a_busy_target_leaves_fresh_audio_in_both_directions() -> Result<(), ControlError> {
-    super::run(async |phones, config, target| {
-        let ip = Ipv4Addr::LOCALHOST.into();
-        let third = Peer::bind(ip, ip).await?;
-        let alice = account(config, "alice")?;
-        let bob = account(config, "bob")?;
-        let charlie = account(config, "charlie")?;
-        for (phone, user) in [
-            (&phones.alice, alice),
-            (&phones.bob, bob),
-            (&third, charlie),
-        ] {
-            contact(phone, user, target, 300).await?;
-        }
-        let desk = &phones.bob;
-        call_during(
-            target,
-            &phones.alice,
-            (&alice.username, alice.password.expose()),
-            "102",
-            desk,
-            "bob",
-            async |dialog| {
-                update_direction(
-                    &desk.signal,
-                    target,
-                    &dialog,
-                    desk.media()?,
-                    1,
-                    2,
-                    "sendonly",
-                )
-                .await?;
-                let call_id = request_transfer(desk, target, &dialog).await?;
-                tokio::try_join!(
-                    test_line::decline(&third, "charlie"),
-                    observe_failure(desk, target, &call_id, "486 Busy Here")
-                )?;
-                update_direction(
-                    &desk.signal,
-                    target,
-                    &dialog,
-                    desk.media()?,
-                    3,
-                    3,
-                    "sendrecv",
-                )
-                .await
-            },
-        )
-        .await?;
-        call(target, desk, bob, "103", &third, "charlie").await?;
-        for (phone, user) in [(&phones.alice, alice), (desk, bob), (&third, charlie)] {
-            contact(phone, user, target, 0).await?;
-        }
-        Ok(())
-    })
+    check_recovery(false).await
+}
+
+#[tokio::test]
+async fn an_unanswered_target_leaves_fresh_audio_in_both_directions() -> Result<(), ControlError> {
+    check_recovery(true).await
+}
+
+async fn check_recovery(unanswered: bool) -> Result<(), ControlError> {
+    super::run(
+        |text| text.replace("[extensions.103]", "[extensions.103]\ntimeout = 1"),
+        async |phones, config, target| {
+            let ip = Ipv4Addr::LOCALHOST.into();
+            let third = Peer::bind(ip, ip).await?;
+            let alice = account(config, "alice")?;
+            let bob = account(config, "bob")?;
+            let charlie = account(config, "charlie")?;
+            for (phone, user) in [
+                (&phones.alice, alice),
+                (&phones.bob, bob),
+                (&third, charlie),
+            ] {
+                contact(phone, user, target, 300).await?;
+            }
+            let desk = &phones.bob;
+            call_during(
+                target,
+                &phones.alice,
+                (&alice.username, alice.password.expose()),
+                "102",
+                desk,
+                "bob",
+                async |dialog| {
+                    update_direction(
+                        &desk.signal,
+                        target,
+                        &dialog,
+                        desk.media()?,
+                        1,
+                        2,
+                        "sendonly",
+                    )
+                    .await?;
+                    let call_id = request_transfer(desk, target, &dialog).await?;
+                    if unanswered {
+                        tokio::try_join!(
+                            test_line::ring_until_cancelled(&third, "charlie"),
+                            observe_failure(desk, target, &call_id, "408 Request Timeout")
+                        )?;
+                    } else {
+                        tokio::try_join!(
+                            test_line::decline(&third, "charlie"),
+                            observe_failure(desk, target, &call_id, "486 Busy Here")
+                        )?;
+                    }
+                    update_direction(
+                        &desk.signal,
+                        target,
+                        &dialog,
+                        desk.media()?,
+                        3,
+                        3,
+                        "sendrecv",
+                    )
+                    .await
+                },
+            )
+            .await?;
+            call(target, desk, bob, "103", &third, "charlie").await?;
+            for (phone, user) in [(&phones.alice, alice), (desk, bob), (&third, charlie)] {
+                contact(phone, user, target, 0).await?;
+            }
+            Ok(())
+        },
+    )
     .await
 }
 
@@ -102,7 +121,8 @@ async fn observe_failure(
     call_id: &str,
     status: &str,
 ) -> Result<(), ControlError> {
-    for expected in ["100 Trying", status] {
+    let ringing = (status == "408 Request Timeout").then_some("180 Ringing");
+    for expected in ["100 Trying"].into_iter().chain(ringing).chain([status]) {
         let (notice, remote) = late_answer::receive(&desk.signal, Method::Notify).await?;
         assert_eq!(remote, target);
         assert_eq!(notice.call_id_header().map_err(failure)?.value(), call_id);

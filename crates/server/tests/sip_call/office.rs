@@ -8,10 +8,14 @@ use std::{net::Ipv4Addr, path::Path};
 mod recovery;
 
 async fn exercise(path: CallPath) -> Result<(), ControlError> {
-    run(async |phones, config, target| phones.exercise(config, target, path, 603).await).await
+    run(std::convert::identity, async |phones, config, target| {
+        phones.exercise(config, target, path, 603).await
+    })
+    .await
 }
 
 async fn run(
+    configure: impl FnOnce(String) -> String,
     trial: impl AsyncFnOnce(&Phones, &Config, std::net::SocketAddr) -> Result<(), ControlError>,
 ) -> Result<(), ControlError> {
     let ip = Ipv4Addr::LOCALHOST.into();
@@ -20,7 +24,7 @@ async fn run(
     let text =
         std::fs::read_to_string(&file).map_err(|e| failure(format!("{}: {e}", file.display())))?;
     let text = text.replace("127.0.0.1:5070", &phones.gateway.contact()?.to_string());
-    let mut config = Config::from_toml(&text).map_err(ControlError::Configuration)?;
+    let mut config = Config::from_toml(&configure(text)).map_err(ControlError::Configuration)?;
     assert!(!config.http_enabled());
     config.transports[0].bind.set_port(0);
     config.rtp.start = 0;
