@@ -1,6 +1,7 @@
 use md5::Md5;
 use rsipstack::sip::{headers::typed::WwwAuthenticate, HeadersExt, Response, SipMessage};
-use rusterisk_config::{Config, Protocol};
+mod profiles;
+use rusterisk_config::Protocol;
 use rusterisk_sip::{parse_registration_contacts, Engine, Output, RegistrationContacts, SipError};
 use sha2::Digest;
 
@@ -12,28 +13,20 @@ struct Registrar {
 
 impl Registrar {
     fn new(protocol: Protocol) -> Result<Self, SipError> {
-        let (name, token, bind, files) = match protocol {
-            Protocol::Tls => (
-                "tls",
-                "TLS",
-                "127.0.0.1:5061",
-                "cert_file=certificate.pem\npriv_key_file=private.pem\n",
-            ),
-            Protocol::Wss => ("wss", "WSS", "0.0.0.0", ""),
+        let token = match protocol {
+            Protocol::Tls => "TLS",
+            Protocol::Wss => "WSS",
             Protocol::Udp | Protocol::Tcp | Protocol::Ws => return Err(SipError::Unsupported),
         };
-        let http = if protocol == Protocol::Wss {
-            "[general]\nbindaddr=127.0.0.1\ntlsenable=yes\ntlsbindaddr=127.0.0.1:8089\ntlscertfile=certificate.pem\ntlsprivatekey=private.pem\n"
-        } else {
-            "[general]\nbindaddr=127.0.0.1\n"
-        };
-        let config = Config::parse(
-            http,
-            "[app]\ntype=user\npassword=sample\n",
-            &format!("[native]\ntype=transport\nprotocol={name}\nbind={bind}\n{files}[credential]\ntype=auth\nusername=account\npassword=sample\n[phone]\ntype=aor\nmax_contacts=4\nminimum_expiration=1\ndefault_expiration=120\n[phone-endpoint]\ntype=endpoint\ntransport=native\nauth=credential\naors=phone\n"),
-            "",
-            "",
-        )?;
+        let mut config =
+            profiles::phone("phone-endpoint", "credential", "phone", "account", "sample")?;
+        profiles::transport(&mut config, "native", protocol);
+        if protocol == Protocol::Tls {
+            config.transports[0].bind.set_port(5061);
+        }
+        config.aors[0].max_contacts = 4;
+        config.aors[0].minimum_expiration = 1;
+        config.aors[0].default_expiration = 120;
         Ok(Self {
             engine: Engine::new(config, [7; 32]).with_transport(protocol),
             token,
