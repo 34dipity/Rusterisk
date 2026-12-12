@@ -17,8 +17,7 @@ struct Leg {
     generation: u64,
     state: String,
     endpoint: String,
-    #[serde(default)]
-    bridge_ids: Vec<String>,
+    bridge_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -46,7 +45,6 @@ enum Entry {
         event: String,
         channel: Option<Leg>,
         endpoint: Option<Endpoint>,
-        bridge_id: Option<String>,
     },
     Gap {
         reason: String,
@@ -86,7 +84,6 @@ impl Record {
                     event,
                     channel,
                     endpoint,
-                    bridge_id,
                 } => {
                     write!(out, "{}", event.escape_debug()).map_err(Error::Runtime)?;
                     if let Some(leg) = channel {
@@ -105,10 +102,6 @@ impl Record {
                                 .escape_debug()
                         )
                         .map_err(Error::Runtime)?;
-                    }
-                    if let Some(bridge) = bridge_id {
-                        write!(out, "  bridge {}", bridge.escape_debug())
-                            .map_err(Error::Runtime)?;
                     }
                 }
                 Entry::Gap { reason, skipped } => {
@@ -133,7 +126,7 @@ fn write_leg(out: &mut impl Write, leg: &Leg) -> Result<(), Error> {
         leg.generation,
         leg.state.escape_debug(),
         leg.endpoint.escape_debug(),
-        leg.bridge_ids.join(", ").escape_debug()
+        leg.bridge_id.as_deref().unwrap_or_default().escape_debug()
     )
     .map_err(Error::Runtime)
 }
@@ -208,13 +201,11 @@ impl Watch {
                     endpoint: None,
                     ..
                 },
-            ) if &leg.id == id && &leg.generation == generation => {
-                Some(if event == "ChannelDestroyed" {
-                    Progress::Terminal
-                } else {
-                    Progress::Continue
-                })
-            }
+            ) if &leg.id == id && &leg.generation == generation => Some(if event == "ended" {
+                Progress::Terminal
+            } else {
+                Progress::Continue
+            }),
             (
                 Phase::Endpoint,
                 Self::Endpoint {
