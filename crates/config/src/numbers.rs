@@ -265,6 +265,19 @@ impl Config {
         &self.numbers
     }
 
+    pub fn bind_phone_realm(&mut self, identifier: [u8; 16]) {
+        let realm = format!("rusterisk.{:032x}.invalid", u128::from_be_bytes(identifier));
+        for auth in &mut self.auth {
+            if self
+                .endpoints
+                .iter()
+                .any(|endpoint| endpoint.auth == auth.name)
+            {
+                auth.realm.clone_from(&realm);
+            }
+        }
+    }
+
     pub fn http_enabled(&self) -> bool {
         !self.users.is_empty()
             || !self.numbers.apps.is_empty()

@@ -37,3 +37,19 @@ fn named_realms_match_exactly_and_an_outbound_wildcard_remains_explicit() -> Res
     assert!(wildcard.matches_outbound_realm("provider.example"));
     Ok(())
 }
+
+#[test]
+fn the_server_realm_applies_to_inbound_phone_and_trunk_challenges_only() -> Result<(), ConfigError>
+{
+    let mut config = config(None)?;
+    config.bind_phone_realm(0x0011_2233_4455_6677_8899_aabb_ccdd_eeff_u128.to_be_bytes());
+    for index in [0, 2] {
+        assert_eq!(
+            config.auth[index].inbound_realm(),
+            "rusterisk.00112233445566778899aabbccddeeff.invalid"
+        );
+    }
+    assert!(config.auth[1].realm.is_empty());
+    assert!(config.auth[1].matches_outbound_realm("provider.example"));
+    Ok(())
+}
