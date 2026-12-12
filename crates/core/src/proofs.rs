@@ -23,6 +23,8 @@ mod wake;
 
 mod settings;
 
+mod media;
+
 #[derive(Clone, Copy, kani::Arbitrary)]
 enum Input {
     Ring,

@@ -147,6 +147,11 @@ fn native_proofs_preserve_silence_across_frame_boundaries() -> Result<(), ProofE
 }
 
 #[test]
+fn native_proofs_preserve_playback_order_after_slot_reuse() -> Result<(), ProofError> {
+    requires(&["proofs::media::slot_reuse_cannot_move_new_playback_ahead_of_the_queue"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for harness in WAKE_HARNESSES {
