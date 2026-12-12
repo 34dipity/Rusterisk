@@ -229,6 +229,14 @@ fn native_proofs_check_playback_order_in_every_queue_position() -> Result<(), Pr
 }
 
 #[test]
+fn native_proofs_check_media_reservation_at_both_capacity_limits() -> Result<(), ProofError> {
+    let name = "proofs::media::a_media_reservation_requires_space_and_a_fresh_sequence";
+    requires(&[name])?;
+    assert!(HARNESS_COVERS.contains(&(name, 8)));
+    Ok(())
+}
+
+#[test]
 fn native_proofs_preserve_playback_order_after_slot_reuse() -> Result<(), ProofError> {
     requires(&["proofs::media::slot_reuse_cannot_move_new_playback_ahead_of_the_queue"])
 }
