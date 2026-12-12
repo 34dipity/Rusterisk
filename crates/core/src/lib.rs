@@ -27,7 +27,9 @@ mod transfer;
 mod wake;
 pub use attended_transfer::{AttendedStart, AttendedTransfer};
 pub use dial_failure::DialFailure;
-pub use dial_fork::{DialFork, DialForkDecision, DialForkError, DialForkOutcome, DialForkState};
+pub use dial_fork::{
+    DialFork, DialForkDecision, DialForkError, DialForkOutcome, DialForkState, DialToken,
+};
 pub use dialplan::{
     DialplanContinuation, DialplanDispatch, DialplanError, DialplanExecution, DialplanInstruction,
     DialplanMachine, DialplanState, DialplanToken,

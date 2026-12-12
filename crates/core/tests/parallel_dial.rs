@@ -124,3 +124,18 @@ fn foreign_tokens_and_invalid_branches_leave_ownership_unchanged() -> Result<(),
     assert_eq!(fork, terminal);
     Ok(())
 }
+
+#[test]
+fn replies_from_an_earlier_destination_do_not_answer_a_forwarded_call() -> Result<(), TestError> {
+    use rusterisk_core::DialToken;
+    let first = DialToken::new(19, 1);
+    let forwarded = DialToken::new(19, 2);
+    let mut fork = DialFork::new(forwarded, 1, 5000, Some(15_000))?;
+    assert_eq!(fork.answer(first, 0, 5001), Err(DialForkError::Stale));
+    assert_eq!(fork.failed(first, 0, 5002), Err(DialForkError::Stale));
+    assert_eq!(
+        fork.answer(forwarded, 0, 5003)?.outcome,
+        DialForkOutcome::Connect { winner: 0 }
+    );
+    Ok(())
+}

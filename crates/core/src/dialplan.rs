@@ -13,11 +13,7 @@ pub enum DialplanInstruction {
     Hangup,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DialplanToken {
-    generation: u64,
-    sequence: u64,
-}
+pub use crate::DialToken as DialplanToken;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DialplanError {
@@ -149,10 +145,7 @@ impl DialplanMachine {
             return Ok(DialplanDispatch::Yield);
         }
         let issued = self.issued.checked_add(1).ok_or(DialplanError::Capacity)?;
-        let token = DialplanToken {
-            generation: self.generation,
-            sequence: issued,
-        };
+        let token = DialplanToken::new(self.generation, issued);
         let phase = match instruction {
             DialplanInstruction::Wait(duration) => Phase::Waiting {
                 deadline: now
