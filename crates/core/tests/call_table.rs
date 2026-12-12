@@ -83,3 +83,33 @@ fn every_slot_keeps_its_last_generation_after_saturation() -> Result<(), &'stati
     }
     Ok(())
 }
+
+fn completed_teardown(key: CallHandle) -> Result<rusterisk_core::Teardown, &'static str> {
+    let mut source = CallTable::<64>::new();
+    assert!(source.admit(key));
+    let mut cleanup = source.teardown(key).ok_or("missing teardown")?;
+    for _step in cleanup.by_ref() {}
+    Ok(cleanup)
+}
+
+#[test]
+fn a_completed_teardown_needs_an_ending_slot_with_the_same_generation() -> Result<(), &'static str>
+{
+    let mut table = CallTable::<1>::new();
+    let current = CallHandle::new(65);
+    let stale = CallHandle::new(1);
+    assert!(!table.await_media(completed_teardown(stale)?));
+    assert!(table.admit(current));
+    assert!(!table.await_media(completed_teardown(current)?));
+    assert!(!table.acknowledge(current));
+    let mut cleanup = table
+        .teardown(current)
+        .ok_or("live call lost its teardown")?;
+    for _step in cleanup.by_ref() {}
+    assert!(!table.await_media(completed_teardown(stale)?));
+    assert!(!table.acknowledge(stale));
+    assert!(table.await_media(cleanup));
+    assert!(!table.await_media(completed_teardown(current)?));
+    assert!(table.acknowledge(current));
+    Ok(())
+}
