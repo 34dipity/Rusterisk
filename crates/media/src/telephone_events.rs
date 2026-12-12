@@ -492,7 +492,8 @@ impl TelephoneSender {
         if ended {
             self.repeat_report(payload, timestamp, next)?;
         } else {
-            active.next = next;
+            let end = active.started + u64::from(active.tone.duration_ms);
+            active.next = next.min(end);
             active.first = false;
             self.active = Some(active);
         }
