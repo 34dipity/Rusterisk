@@ -1,8 +1,13 @@
-use super::{failure, Signaling};
+use super::{
+    failure,
+    test_phone::{self, answered, idle, probe},
+    Signaling,
+};
 use crate::{
     encryption::{TlsClientContext, TlsContext},
     media::MediaHub,
-    Action, ControlError, Controller, Credentials,
+    runner::ProbeLease,
+    ControlError, Controller,
 };
 use rsipstack::sip::{
     headers::{
@@ -12,7 +17,7 @@ use rsipstack::sip::{
     services::DigestGenerator,
     HeadersExt, Method, Request, SipMessage, Uri,
 };
-use rusterisk_api::{Channel, ChannelId, ChannelState};
+use rusterisk_config::Protocol;
 use rusterisk_config::{Codec, Config, TlsFiles};
 use rusterisk_sip::{Session, SipStreamDecoder, StreamItem};
 use rusterisk_test_support::Wait;
@@ -25,8 +30,26 @@ use tokio_rustls::rustls::pki_types::ServerName;
 mod domain_verification;
 mod starting_profile;
 
-fn configuration(protocol: &str, files: &str) -> Result<Config, ControlError> {
-    Config::parse("[general]\nbindaddr=127.0.0.1\n", "[app]\ntype=user\npassword=test-password\n", &format!("[stream]\ntype=transport\nprotocol={protocol}\nbind=127.0.0.1:0\n{files}[auth]\ntype=auth\nusername=phone\npassword=test-password\n[phone]\ntype=aor\nmax_contacts=1\n[phone]\ntype=endpoint\ntransport=stream\nauth=auth\naors=phone\ncontext=internal\nallow=ulaw\n"), "", "[internal]\nexten => 100,1,Stasis(calls)\n").map_err(failure)
+fn configuration(
+    protocol: &str,
+    certificate: &std::path::Path,
+    private_key: &std::path::Path,
+    ca: &std::path::Path,
+) -> Result<Config, ControlError> {
+    let protocol = match protocol {
+        "tcp" => Protocol::Tcp,
+        "tls" => Protocol::Tls,
+        _ => return Err(ControlError::Unsupported),
+    };
+    let mut config = test_phone::configuration(protocol, None)?;
+    if protocol == Protocol::Tls {
+        config.transports[0].tls = Some(TlsFiles {
+            certificate: certificate.to_string_lossy().into(),
+            private_key: private_key.to_string_lossy().into(),
+        });
+        config.transports[0].ca_list_file = Some(ca.to_string_lossy().into());
+    }
+    Ok(config)
 }
 
 async fn receive<S: AsyncRead + Unpin>(
@@ -98,7 +121,7 @@ async fn registered<S: AsyncRead + AsyncWrite + Unpin>(
     };
     let digest = DigestGenerator {
         username: "phone",
-        password: "test-password",
+        password: "password",
         nonce: &challenge.nonce,
         uri: &uri,
         realm: &challenge.realm,
@@ -119,38 +142,6 @@ async fn registered<S: AsyncRead + AsyncWrite + Unpin>(
     };
     assert_eq!(response.status_code.code(), 200);
     Ok(())
-}
-
-fn credentials() -> Result<Credentials, ControlError> {
-    Credentials::new("app".into(), "test-password".into())
-}
-
-async fn channel_state(
-    controller: &Controller,
-    id: &ChannelId,
-    expected: Option<ChannelState>,
-) -> Result<(), ControlError> {
-    Wait::Ready
-        .bounded(async {
-            loop {
-                match controller
-                    .execute(credentials()?, None, Action::GetChannel(id.clone()))
-                    .await
-                {
-                    Ok(response) => {
-                        let channel: Channel =
-                            serde_json::from_value(response.body.ok_or(ControlError::Capacity)?)?;
-                        if Some(channel.state) == expected {
-                            return Ok::<(), ControlError>(());
-                        }
-                    }
-                    Err(ControlError::NotFound(_)) if expected.is_none() => return Ok(()),
-                    Err(error) => return Err(error),
-                }
-            }
-        })
-        .await
-        .map_err(failure)?
 }
 
 fn answer(request: &Request, local: SocketAddr) -> Result<String, ControlError> {
@@ -176,24 +167,9 @@ async fn originated<S: AsyncRead + AsyncWrite + Unpin>(
     peer: &mut S,
     decoder: &mut SipStreamDecoder,
     controller: &Controller,
-    id: &str,
     token: &str,
-) -> Result<(ChannelId, Request), ControlError> {
-    let id = ChannelId::try_from(id.to_owned())?;
-    controller
-        .execute(
-            credentials()?,
-            None,
-            Action::Originate {
-                id: id.clone(),
-                endpoint: "PJSIP/phone".into(),
-                app: "app".into(),
-                args: Vec::new(),
-                caller: "100".into(),
-                timeout: 30,
-            },
-        )
-        .await?;
+) -> Result<(ProbeLease, Request), ControlError> {
+    let call = probe(controller).await?;
     let SipMessage::Request(request) = receive(peer, decoder).await? else {
         return Err(ControlError::Unsupported);
     };
@@ -208,7 +184,7 @@ async fn originated<S: AsyncRead + AsyncWrite + Unpin>(
         .bounded(peer.read(&mut byte))
         .await
         .is_err());
-    Ok((id, request))
+    Ok((call, request))
 }
 
 async fn exercise<S: AsyncRead + AsyncWrite + Unpin>(
@@ -219,9 +195,6 @@ async fn exercise<S: AsyncRead + AsyncWrite + Unpin>(
     controller: &Controller,
 ) -> Result<(), ControlError> {
     let mut decoder = SipStreamDecoder::new();
-    let subscription = controller
-        .subscribe(credentials()?, None, "app".into())
-        .await?;
     registered(&mut peer, local, target, token, &mut decoder).await?;
     let options = |sequence| {
         format!(
@@ -241,8 +214,7 @@ async fn exercise<S: AsyncRead + AsyncWrite + Unpin>(
             format!("{sequence} OPTIONS")
         );
     }
-    let (id, invite) =
-        originated(&mut peer, &mut decoder, controller, "native-call", token).await?;
+    let (mut call, invite) = originated(&mut peer, &mut decoder, controller, token).await?;
     let response = answer(&invite, local)?;
     for bytes in response.as_bytes().chunks(13) {
         peer.write_all(bytes).await.map_err(failure)?;
@@ -251,10 +223,8 @@ async fn exercise<S: AsyncRead + AsyncWrite + Unpin>(
         return Err(ControlError::Unsupported);
     };
     assert_eq!(ack.method, Method::Ack);
-    channel_state(controller, &id, Some(ChannelState::Up)).await?;
-    controller
-        .execute(credentials()?, None, Action::Hangup(id.clone()))
-        .await?;
+    answered(&mut call).await?;
+    drop(call);
     let SipMessage::Request(bye) = receive(&mut peer, &mut decoder).await? else {
         return Err(ControlError::Unsupported);
     };
@@ -273,18 +243,10 @@ async fn exercise<S: AsyncRead + AsyncWrite + Unpin>(
         bye.cseq_header().map_err(failure)?.value()
     );
     peer.write_all(response.as_bytes()).await.map_err(failure)?;
-    channel_state(controller, &id, None).await?;
-    let (id, _) = originated(
-        &mut peer,
-        &mut decoder,
-        controller,
-        "disconnected-call",
-        token,
-    )
-    .await?;
+    idle(controller).await?;
+    let (_call, _) = originated(&mut peer, &mut decoder, controller, token).await?;
     drop(peer);
-    channel_state(controller, &id, None).await?;
-    drop(subscription);
+    idle(controller).await?;
     Ok(())
 }
 
@@ -298,17 +260,7 @@ async fn native_tcp_and_tls_reuse_registered_flows_for_calls_and_release_disconn
     std::fs::write(&certificate, identity.cert.pem()).map_err(failure)?;
     std::fs::write(&private_key, identity.signing_key.serialize_pem()).map_err(failure)?;
     for (protocol, token) in [("tcp", "TCP"), ("tls", "TLS")] {
-        let files = if protocol == "tls" {
-            format!(
-                "cert_file={}\npriv_key_file={}\nca_list_file={}\n",
-                certificate.display(),
-                private_key.display(),
-                certificate.display()
-            )
-        } else {
-            String::new()
-        };
-        let config = configuration(protocol, &files)?;
+        let config = configuration(protocol, &certificate, &private_key, &certificate)?;
         let (controller, runner, _effects) = Controller::new(config.clone(), 4);
         let (media, hub, notices) = MediaHub::new(4);
         let signaling = Signaling::bind(config, controller.clone(), runner, media, notices).await?;
@@ -349,7 +301,7 @@ async fn initial_call<S: AsyncRead + AsyncWrite + Unpin>(
     local: SocketAddr,
     token: &str,
     controller: &Controller,
-    id: &ChannelId,
+    mut call: ProbeLease,
     target: &str,
 ) -> Result<(), ControlError> {
     let mut decoder = SipStreamDecoder::new();
@@ -370,9 +322,9 @@ async fn initial_call<S: AsyncRead + AsyncWrite + Unpin>(
         return Err(ControlError::Unsupported);
     };
     assert_eq!(ack.method, Method::Ack);
-    channel_state(controller, id, Some(ChannelState::Up)).await?;
+    answered(&mut call).await?;
     drop(peer);
-    channel_state(controller, id, None).await
+    idle(controller).await
 }
 
 #[tokio::test]
@@ -416,17 +368,7 @@ async fn initial_outbound_connections_use_tcp_or_verified_tls_and_fail_closed(
         } else {
             &other_certificate
         };
-        let files = if protocol == "tls" {
-            format!(
-                "cert_file={}\npriv_key_file={}\nca_list_file={}\n",
-                certificate.display(),
-                private_key.display(),
-                ca.display()
-            )
-        } else {
-            String::new()
-        };
-        let mut config = configuration(protocol, &files)?;
+        let mut config = configuration(protocol, &certificate, &private_key, ca)?;
         let target = if hostname {
             format!("sip:phone@localhost:{}", peer_address.port())
         } else {
@@ -439,31 +381,16 @@ async fn initial_outbound_connections_use_tcp_or_verified_tls_and_fail_closed(
         let hub = tokio::spawn(hub.run(controller.shutdown_signal()));
         let signaling = tokio::spawn(signaling.run(controller.shutdown_signal()));
         let result = async {
-            let subscription = controller
-                .subscribe(credentials()?, None, "app".into())
-                .await?;
-            let id = ChannelId::try_from("initial-call".to_owned())?;
-            controller
-                .execute(
-                    credentials()?,
-                    None,
-                    Action::Originate {
-                        id: id.clone(),
-                        endpoint: "PJSIP/phone".into(),
-                        app: "app".into(),
-                        args: Vec::new(),
-                        caller: "100".into(),
-                        timeout: 30,
-                    },
-                )
-                .await?;
+            let call = probe(&controller).await?;
             let (peer, _) = Wait::Ready
                 .bounded(peer_listener.accept())
                 .await
                 .map_err(failure)?
                 .map_err(failure)?;
             match protocol {
-                "tcp" => initial_call(peer, peer_address, token, &controller, &id, &target).await?,
+                "tcp" => {
+                    initial_call(peer, peer_address, token, &controller, call, &target).await?
+                }
                 "tls" => {
                     let context = TlsContext::load(&TlsFiles {
                         certificate: remote_certificate.to_string_lossy().into(),
@@ -472,7 +399,7 @@ async fn initial_outbound_connections_use_tcp_or_verified_tls_and_fail_closed(
                     .await?;
                     let accepted = context.accept(peer).await;
                     if name_matches && trusted {
-                        initial_call(accepted?, peer_address, token, &controller, &id, &target)
+                        initial_call(accepted?, peer_address, token, &controller, call, &target)
                             .await?;
                     } else {
                         if let Ok(mut peer) = accepted {
@@ -483,12 +410,11 @@ async fn initial_outbound_connections_use_tcp_or_verified_tls_and_fail_closed(
                                 .map_err(failure)?;
                             assert!(matches!(read, Ok(0) | Err(_)));
                         }
-                        channel_state(&controller, &id, None).await?;
+                        idle(&controller).await?;
                     }
                 }
                 _ => return Err(ControlError::Unsupported),
             }
-            drop(subscription);
             Ok(())
         }
         .await;

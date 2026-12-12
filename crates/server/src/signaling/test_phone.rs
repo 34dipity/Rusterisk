@@ -8,6 +8,10 @@ pub(super) fn configuration(
 ) -> Result<Config, ControlError> {
     let mut config = Config::from_toml(
         "sip = '127.0.0.1:0'
+        [management]
+        username = 'operator'
+        password = 'test'
+        read_only = false
         [extensions.101]
         username = 'phone'
         password = 'password'
@@ -72,4 +76,37 @@ pub(super) fn outbound(
     config.endpoints[0].outbound_auth.push(remote.name.clone());
     config.auth.push(remote);
     Ok(())
+}
+
+pub(super) async fn probe(
+    controller: &crate::Controller,
+) -> Result<crate::runner::ProbeLease, ControlError> {
+    controller
+        .start_probe(
+            crate::Credentials::new("operator".into(), "test".into())?,
+            None,
+            "101".into(),
+            30,
+        )
+        .await
+}
+
+pub(super) async fn answered(probe: &mut crate::runner::ProbeLease) -> Result<(), ControlError> {
+    rusterisk_test_support::Wait::Ready
+        .bounded(
+            probe
+                .progress
+                .wait_for(|state| *state == crate::runner::ProbeState::Answered),
+        )
+        .await
+        .map_err(failure)?
+        .map(drop)
+        .map_err(failure)
+}
+
+pub(super) async fn idle(controller: &crate::Controller) -> Result<(), ControlError> {
+    rusterisk_test_support::Wait::Ready
+        .bounded(controller.wait_until_idle())
+        .await
+        .map_err(failure)?
 }
