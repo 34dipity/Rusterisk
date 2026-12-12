@@ -346,7 +346,6 @@ impl Config {
         }
         let mut config = Config {
             websocket: Default::default(),
-            music_on_hold: Default::default(),
             http: Http {
                 bind: SocketAddr::from(([127, 0, 0, 1], 8088)),
                 tls: settings.https.clone(),

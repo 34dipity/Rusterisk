@@ -16,7 +16,7 @@ mod wait_duration;
 mod websocket;
 pub use digest_algorithms::{DigestAlgorithm, DigestAlgorithms, InvalidDigestAlgorithms};
 pub use expansion::{expand_variables, ExpansionError};
-pub use music_on_hold::{MusicClassName, MusicDirectory, MusicFilesClass, MusicOnHold, MusicSort};
+pub use music_on_hold::{MusicClassName, MusicDirectory, MusicFilesClass, MusicOnHold};
 pub use registration_uri::{RegistrarUri, RegistrationAddress, RegistrationUriError};
 pub use wait_duration::{InvalidWaitDuration, WaitDuration};
 pub use websocket::{WebSocketClient, WebSocketConfig, WebSocketControlFormat};
@@ -400,7 +400,6 @@ pub struct Rtp {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
     pub websocket: WebSocketConfig,
-    pub music_on_hold: MusicOnHold,
     pub http: Http,
     pub users: Vec<ManagementUser>,
     pub origins: Vec<String>,
@@ -499,7 +498,6 @@ impl Config {
         }
         let mut config = Self {
             websocket: WebSocketConfig::default(),
-            music_on_hold: MusicOnHold::default(),
             http: Http { bind, tls },
             users: Vec::new(),
             origins: Vec::new(),
