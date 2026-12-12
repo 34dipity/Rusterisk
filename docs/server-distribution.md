@@ -1,152 +1,130 @@
-# Server candidate packages
+# Rusterisk server packages
 
-Each candidate contains the `rusterisk` server, the `rusterisk-cli` client, configuration examples, and both license texts.
-Unix candidates use `tar.gz` and Windows candidates use `zip`.
-Unpack a candidate into an empty directory and run commands from its root.
+Unpack the archive into an empty directory and run the commands from its root.
+Unix archives use `tar.gz` and Windows archives use `zip`.
+Each archive includes the server, the management client, two phone configurations, and both licenses.
+
+## Call between browser tabs
+
+Run `./bin/rusterisk demo` on Linux or macOS or `.\bin\rusterisk.exe demo` on Windows.
+Open the local address in the terminal and select **Open phone 102 in a new tab**.
+Keep both tabs open and use headphones.
+Select **Call 102** on phone 101 and **Answer** on phone 102.
+Give the browser microphone access when prompted.
+Select **End call** on either phone.
+Press Ctrl+C in the terminal to stop the demo and remove its temporary data.
+The demo uses separate settings and passwords for each run.
 
 ## Make the first call
 
-Choose a password for the `api` account in `config/ari.conf`.
-Choose a separate password for each phone account in `config/pjsip.conf`.
-The sample HTTP and Session Initiation Protocol (SIP) listeners bind to loopback.
+Choose a different password for each phone in `config/rusterisk.toml`.
 Run both phones on the same computer as the server.
+The sample binds to the loopback address and starts without a web server or a call app.
 
-On Linux and macOS, check both versions and validate the configuration before starting the server.
+On Linux and macOS, validate the configuration and read the routes before starting the server.
 
 ```sh
-./bin/rusterisk --version
-./bin/rusterisk-cli --version
-./bin/rusterisk --check-config --config-dir config
+./bin/rusterisk --check-config --explain --config-dir config
 ./bin/rusterisk --config-dir config --data-dir data
 ```
 
-On Windows, use the executable with the `.exe` extension.
+On Windows, run the same commands with the `.exe` extension.
 
 ```powershell
-.\bin\rusterisk.exe --version
-.\bin\rusterisk-cli.exe --version
-.\bin\rusterisk.exe --check-config --config-dir config
+.\bin\rusterisk.exe --check-config --explain --config-dir config
 .\bin\rusterisk.exe --config-dir config --data-dir data
 ```
 
-Register two softphones using SIP over User Datagram Protocol (UDP) at `127.0.0.1:5060`.
-Use `alice` and `bob` as their respective SIP usernames and authentication IDs.
-Enter the matching passwords from `config/pjsip.conf` and enable G.711 μ-law on both phones.
-Dial `102` on Alice's phone, answer on Bob's phone, and speak in each direction.
+Register two softphones using the Session Initiation Protocol (SIP) over the User Datagram Protocol (UDP) at `127.0.0.1:5060`.
+Use `alice` for both the username and authentication name on one phone and `bob` on the other.
+Enter the matching passwords and enable G.711 μ-law on both phones.
+Dial `102` on Alice's phone, answer on Bob's phone and speak in each direction.
+Put the call on hold, resume it, and check both directions again.
 Hang up and dial `101` from Bob's phone to reach Alice.
-Extension `100` enters the Stasis app `calls`.
 
-For local diagnostics, save the Asterisk REST Interface (ARI) password for `api` in a file readable only by your account.
-Open another terminal to check the destination and its registration before dialing.
+## Try the office numbers
 
-```sh
-./bin/rusterisk-cli doctor extension internal 102 --server http://127.0.0.1:8088 --username api --password-stdin < ari-password.txt
-```
-
-For an answered call with no sound, list the active channels and substitute the affected channel identifier for `CHANNEL_ID`.
-The runtime diagnosis reports the occupied slots, slots awaiting media release, configured limit, and capacity refusals.
+Stop the first server before starting another on the same ports.
+In `office/rusterisk.toml`, set separate passwords for `alice`, `bob`, `charlie` and `gateway`.
+Check the source and number pairs and the forwarding rules.
 
 ```sh
-./bin/rusterisk-cli channels --server http://127.0.0.1:8088 --username api --password-stdin < ari-password.txt
-./bin/rusterisk-cli doctor channel CHANNEL_ID --server http://127.0.0.1:8088 --username api --password-stdin < ari-password.txt
-./bin/rusterisk-cli doctor runtime --server http://127.0.0.1:8088 --username api --password-stdin < ari-password.txt
+./bin/rusterisk --check-config --explain --config-dir office
+./bin/rusterisk --config-dir office --data-dir office-data
 ```
 
-In PowerShell, pipe the password file to the packaged client.
+Register Charlie's phone as `charlie` alongside Alice and Bob.
+Call `600` from Charlie's phone.
+Both desks ring until one answers, the caller ends the call, or the group timeout expires.
+To try a transfer, call Alice at `101` from Charlie's phone.
+Use Alice's transfer control to call Bob at `102`.
+Consult Bob before completing the transfer or cancel the consultation and resume the original call.
+For a direct transfer, transfer to Bob without consulting him.
+If Bob declines while Alice and Charlie still have their calls open, resume their conversation.
 
-```powershell
-Get-Content -Raw .\ari-password.txt | .\bin\rusterisk-cli.exe doctor extension internal 102 --server http://127.0.0.1:8088 --username api --password-stdin
-```
-
-## Try an incoming test line
-
-Work in a private copy of the sample configuration.
-Add the two test line fragments once to the copy.
-
-```sh
-cp -R config trial-config
-cat config/test-line-pjsip.conf >> trial-config/pjsip.conf
-cat config/test-line-extensions.conf >> trial-config/extensions.conf
-```
-
-Set separate passwords for `alice`, `bob`, `charlie`, and `gateway` in `trial-config/pjsip.conf`.
-Choose the management password in `trial-config/ari.conf`.
-Use SIP over UDP and G.711 μ-law for all four accounts.
-Register the phones as `alice`, `bob`, and `charlie` to receive calls at `101`, `102`, and `103`, respectively.
-Configure a local test gateway at `127.0.0.1:5070` to authenticate to Rusterisk as `gateway`.
-Extension `901` sends the number `5551200` to the gateway.
-The sample uses loopback for the gateway, phones, and listeners.
-
-Validate the trial settings and inspect the dialed numbers before starting Rusterisk.
-Stop the first-call server before starting a trial server on the same ports.
-
-```sh
-./bin/rusterisk --check-config --explain --config-dir trial-config
-./bin/rusterisk --config-dir trial-config --data-dir trial-data
-```
-
-The offline report follows fixed destinations, shows where control continues after `Dial` or `Stasis` returns, and marks routes selected during a call.
-For unsupported operations such as `AGI`, the report identifies the migration location and the command returns a failing exit status.
-Port availability, live registration, and received audio require a running server.
-
+For outside calls, configure a local test gateway at `127.0.0.1:5070` with the account `gateway`.
+Use the same transport and codec as the phones.
 Call `5550101` from the gateway.
-Alice and Bob ring together for up to 15 seconds.
-Answer on either phone and listen in both directions.
-Hang up and call again without answering either phone to reach Charlie.
-Call `5550100` to enter the Stasis app `reception`.
-An unavailable app sends the caller to the same ring group.
+Both `5550101` and `5550100` call group `600`.
+Charlie rings immediately if Alice and Bob are both busy or after 15 seconds if neither answers.
+Only Alice can dial `901` to send `5551200` to the gateway.
+Check registration and received audio with live calls before directing a real line to a number.
 
 ## Diagnose a missed call and restore the route
 
-Keep a copy of the working dialplan before changing one number.
+For optional diagnostics and reloads, add a management account to `office/rusterisk.toml` before starting the office server.
+Replace the sample password and keep a copy of the password in a protected file named `operator-password.txt`.
 
-```sh
-cp trial-config/extensions.conf trial-extensions.backup
+```toml
+[management]
+username = "operator"
+password = "<operator-password>"
 ```
 
-After the phones register, run the live diagnosis for the incoming number.
+Save a private copy of the working settings.
+Run the live diagnosis after the phones register.
 
 ```sh
-./bin/rusterisk-cli doctor extension from-line 5550101 --server http://127.0.0.1:8088 --username api --password-stdin < ari-password.txt
+cp office/rusterisk.toml office-backup.toml
+./bin/rusterisk-cli doctor extension gateway 5550101 --server http://127.0.0.1:8088 --username operator --password-stdin < operator-password.txt
 ```
 
-Check the context and the dialed digits if the diagnosis has no matching route.
-If the route names the expected phone but its registration is absent, check its SIP server, authentication username, and password, then register it again.
-If the phone answers but speech is missing, inspect both channels with `doctor channel` and repeat the two-way audio test.
+Check the source and dialed digits if the server finds no route.
+For a missing registration, check the phone's server address, username, and password.
+For missing speech, run `channels` and then `doctor channel ID` with the same credentials for each call leg.
 
-To rehearse a cutover, keep an answered call to `5550101` open.
-In `trial-config/extensions.conf`, change only the first `Dial` for `5550101` to `Dial(PJSIP/charlie,15)`.
-Check the configuration before asking the running server to reload it.
+Keep an answered call to `5550101` open.
+In the route for `5550101`, change `destination = "600"` to `destination = "103"`.
+Validate and reload the settings.
 
 ```sh
-./bin/rusterisk --check-config --explain --config-dir trial-config
-./bin/rusterisk-cli reload --server http://127.0.0.1:8088 --username api --password-stdin < ari-password.txt
+./bin/rusterisk --check-config --explain --config-dir office
+./bin/rusterisk-cli reload --server http://127.0.0.1:8088 --username operator --password-stdin < operator-password.txt
 ```
 
-Place a second gateway call to `5550101` and answer as Charlie.
-Hang up the second call and keep the first call connected.
-To rehearse a missed call, unregister Charlie and call `5550101` again from the gateway.
-Use the live diagnosis to identify the unavailable destination.
-Restore the saved dialplan, validate it, and reload the running server.
+Place another gateway call to `5550101` and answer as Charlie.
+Hang up the second call, unregister Charlie, and repeat the diagnosis.
+Restore the saved settings and repeat the validation and reload commands.
 
 ```sh
-cp trial-extensions.backup trial-config/extensions.conf
-./bin/rusterisk --check-config --explain --config-dir trial-config
-./bin/rusterisk-cli reload --server http://127.0.0.1:8088 --username api --password-stdin < ari-password.txt
+cp office-backup.toml office/rusterisk.toml
+./bin/rusterisk --check-config --explain --config-dir office
+./bin/rusterisk-cli reload --server http://127.0.0.1:8088 --username operator --password-stdin < operator-password.txt
 ```
 
-Repeat the live diagnosis and call the number again to reach Alice or Bob.
-Speak in both directions on the original call before hanging up.
-Before distribution, ask an administrator using Rusterisk for the first time to diagnose the missed call, restore the saved route, and verify speech on the original and new calls.
-For a carrier trial, direct only the selected number or line to the tested route and keep its previous destination for rollback.
+Call the number again to reach Alice or Bob.
+Check speech in both directions on the original call before hanging up.
+For a carrier trial, keep the previous destination available for rollback.
 
 ## Upgrade or restore a backup
 
 Stop the server and all standalone recording writers that share the data directory.
-Back up the entire `config` directory and the entire directory selected by `--data-dir`.
+Back up the directory selected by `--config-dir` and the entire directory selected by `--data-dir`.
 Keep the SQLite database, recording files, and pending recording stages together.
 Unpack the new package into a fresh directory.
-Copy the backed-up configuration and data into the directory.
+Copy the backed-up data into the directory.
+If the previous installation used Asterisk configuration files, recreate its numbers in `rusterisk.toml` before startup.
+Otherwise, copy the backed-up phone settings.
 Grant write access to the new data directory only to accounts running upgraded software.
 If legacy writers must stay in service, run them under separate accounts and give them separate data directories.
 Validate the copied configuration with `--check-config`.
@@ -178,8 +156,8 @@ The startup check selects the host operating system and processor.
 It checks version output and the packaged configuration before starting an extracted executable.
 On Linux and macOS, it also checks system library resolution before startup.
 On Windows, it checks loaded dynamic-link library paths while the extracted executable runs.
-A separate configuration copy changes only the sample HTTP and SIP listener ports.
-The runner retains bounded command logs under `.cache/distributions/server-startup`.
+For the trial, the runner adds temporary management and app accounts and selects unused ports on loopback.
+The runner keeps bounded command logs under `.cache/distributions/server-startup`.
 It requires a complete readiness record, graceful shutdown, and both listener ports to become available.
 It removes the owned extraction and runtime data after the check.
 The software development kit (SDK) check connects an independent client to the packaged server.
@@ -191,14 +169,16 @@ The release gate uses one Cargo job for the SDK consumer on Windows.
 mise x -- cargo run --locked --target-dir target/xtask --package xtask -- distribution server verify --candidate "$server_candidate" --sdk-candidate "$sdk_candidate" --consumer-jobs 1
 ```
 
-To exercise a native archive with two phones, set `RUSTERISK_PACKAGED_ROOT` to its extracted directory.
-To check an upgrade and restore a stopped backup, set `RUSTERISK_BASELINE_SERVER` to the previous release executable and `RUSTERISK_CANDIDATE_SERVER` to the extracted candidate executable.
-The upgrade test accepts a baseline with schema version 2 or 3.
+To test calls with the package, set `RUSTERISK_PACKAGED_ROOT` to the extracted directory.
+Set `RUSTERISK_CANDIDATE_SERVER` to the absolute path of the extracted server for the backup and restore test.
+The phone tests run without a call app before they exercise optional app features.
+They cover registration, calls through a test gateway, group ringing, hold, transfer, and recovery.
+The app tests cover routing deadlines, repeated requests, authorization, digits, playback, and recording.
 The checks create temporary settings and data directories and use loopback ports.
 
 ```sh
-cargo test --locked -p rusterisk-server --test sip_call the_packaged_phones -- --ignored
-cargo test --locked -p rusterisk-server --test process_recovery the_candidate_upgrades -- --ignored
+mise x -- cargo test --locked -p rusterisk-server --test sip_call the_packaged_phones -- --ignored
+mise x -- cargo test --locked -p rusterisk-server --test process_recovery the_candidate_restores -- --ignored
 ```
 
 On Apple silicon, request [Rosetta execution](https://developer.apple.com/documentation/apple-silicon/building-a-universal-macos-binary) explicitly when checking a macOS Intel candidate.
@@ -215,7 +195,7 @@ Use `distribution-server-check-startup-target <candidate-directory> <target>` to
 
 The native plan and build commands accept a Cargo job count and a build timeout in seconds.
 The defaults are two Cargo jobs and a 900-second build timeout.
-The following commands use one Cargo job and a build timeout of 1,800 seconds.
+The Windows build example uses one Cargo job and a build timeout of 1,800 seconds.
 
 ```powershell
 mise x -- just distribution-server-plan x86_64-pc-windows-msvc 1 1800
