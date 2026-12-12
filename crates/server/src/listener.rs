@@ -124,14 +124,10 @@ impl HttpServer {
             None => None,
         };
         let listener = TcpListener::bind(config.bind).await.map_err(failure)?;
-        let scheme = match &encryption {
-            Some(_) => http::HttpScheme::Https,
-            None => http::HttpScheme::Http,
-        };
-        let application = http::router_for_scheme(controller.clone(), scheme).layer(
-            TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, Duration::from_secs(10)),
-        );
-        let application = http::with_management(application, controller.clone(), None);
+        let application = http::router(controller.clone()).layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            Duration::from_secs(10),
+        ));
         Ok(Self {
             listener: Some(listener),
             requested_bind: config.bind,
@@ -177,10 +173,8 @@ impl HttpServer {
             None => http::HttpScheme::Http,
         };
         let application = match &self.media {
-            Some(media) => {
-                http::router_with_media_for_scheme(self.controller.clone(), media.clone(), scheme)
-            }
-            None => http::router_for_scheme(self.controller.clone(), scheme),
+            Some(media) => http::media_router(self.controller.clone(), media.clone()),
+            None => axum::Router::new(),
         };
         let application = match &self.signaling {
             Some(signaling) => {
@@ -188,12 +182,13 @@ impl HttpServer {
             }
             None => application,
         };
-        let application = application.layer(TimeoutLayer::with_status_code(
-            StatusCode::REQUEST_TIMEOUT,
-            Duration::from_secs(10),
-        ));
         self.application =
-            http::with_management(application, self.controller.clone(), self.media.clone());
+            http::with_management(application, self.controller.clone(), self.media.clone()).layer(
+                TimeoutLayer::with_status_code(
+                    StatusCode::REQUEST_TIMEOUT,
+                    Duration::from_secs(10),
+                ),
+            );
     }
 
     pub async fn run(mut self) -> Result<(), ControlError> {

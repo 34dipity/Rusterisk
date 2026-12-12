@@ -27,7 +27,6 @@ pub mod storage;
 pub mod test_time;
 mod utc_timestamps;
 pub mod webrtc;
-mod websocket;
 pub use call_profiles::NativeCallProfile;
 pub use control::{
     Action, CallHistoryEvent, CallKey, Control, ControlError, Effect, EndpointKey, IncomingCall,

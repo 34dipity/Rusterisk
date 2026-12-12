@@ -91,6 +91,40 @@ async fn app_events_require_header_credentials_and_start_with_a_line_of_current_
 }
 
 #[tokio::test]
+async fn the_phone_service_has_no_asterisk_http_routes() -> io::Result<()> {
+    let text = format!("{SETTINGS}\n[management]\nusername = \"admin\"\npassword = \"manager\"\n");
+    let config = Config::from_toml(&text).map_err(io::Error::other)?;
+    let (controller, runner, mut effects) = Controller::new(config, 8);
+    let app = router(controller.clone());
+    let running = tokio::spawn(runner.run());
+    for path in [
+        "/ari/events",
+        "/ari/asterisk/ping",
+        "/ari/api-docs/resources.json",
+        "/ari/channels",
+        "/ari/recordings/stored",
+    ] {
+        assert_eq!(
+            get(&app, path, Some("admin:manager")).await?.status(),
+            StatusCode::NOT_FOUND,
+            "{path}"
+        );
+    }
+    assert_eq!(
+        request(&app, "POST", "/ari/channels", "admin:manager", "{}")
+            .await?
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert!(effects.try_recv().is_err());
+    controller.shutdown();
+    running
+        .await
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)
+}
+
+#[tokio::test]
 async fn call_routing_does_not_authorize_media_and_the_phone_must_answer_first() -> io::Result<()> {
     for (settings, status) in [
         ("", StatusCode::FORBIDDEN),
