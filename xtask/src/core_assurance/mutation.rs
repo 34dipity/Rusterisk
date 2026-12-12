@@ -9,7 +9,7 @@ enum Invariant {
     Destination,
     Bridge,
     MediaTasks,
-    Subscriptions,
+    Ringing,
     Transfer,
     AttendedTransfer,
     OwnedCallPair,
@@ -24,7 +24,7 @@ impl Invariant {
         Self::Destination,
         Self::Bridge,
         Self::MediaTasks,
-        Self::Subscriptions,
+        Self::Ringing,
         Self::Transfer,
         Self::AttendedTransfer,
         Self::OwnedCallPair,
@@ -47,14 +47,10 @@ impl Invariant {
                 | "MediaTasks::cancel"
                 | "MediaTasks::finish",
             ) => Some(Self::MediaTasks),
-            ("src/resource_subscriptions.rs", function)
-                if function.starts_with("ResourceSubscriptions")
-                    && ["::subscribe", "::unsubscribe", "::expire"]
-                        .iter()
-                        .any(|suffix| function.ends_with(suffix)) =>
-            {
-                Some(Self::Subscriptions)
-            }
+            (
+                "src/dial_fork.rs",
+                "DialFork::answer" | "DialFork::failed" | "DialFork::tick" | "DialFork::cancel",
+            ) => Some(Self::Ringing),
             (
                 "src/transfer.rs",
                 "Transfer::begin"
@@ -110,7 +106,7 @@ impl Invariant {
             Self::Destination => "destination choice",
             Self::Bridge => "bridge exclusivity",
             Self::MediaTasks => "media ownership",
-            Self::Subscriptions => "subscription bounds",
+            Self::Ringing => "ringing branches",
             Self::Transfer => "transfer ownership",
             Self::AttendedTransfer => "attended transfer ownership",
             Self::OwnedCallPair => "paired call ownership",
