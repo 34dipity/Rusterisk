@@ -2373,18 +2373,18 @@ impl Control {
                 if milestone == Milestone::Ringing {
                     outcome.append(self.ring_dial_branch(&key)?);
                 } else if milestone == Milestone::Answered {
+                    if entry
+                        .deadline
+                        .take()
+                        .is_some_and(|deadline| now >= deadline)
+                    {
+                        return self.end_at(&key.id, timestamp, 19, now);
+                    }
                     if let Some(destination) = entry
                         .dialplan
                         .as_mut()
                         .and_then(|frame| frame.after_pickup.take())
                     {
-                        if entry
-                            .deadline
-                            .take()
-                            .is_some_and(|deadline| now >= deadline)
-                        {
-                            return self.end_at(&key.id, timestamp, 19, now);
-                        }
                         match self.ring_number(&key, destination, now, timestamp) {
                             Ok(started) => outcome.append(started),
                             Err(ControlError::Capacity) => {

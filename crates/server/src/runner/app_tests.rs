@@ -70,6 +70,7 @@ fn a_test_call_only_rings_one_extension_until_the_requester_leaves() -> Result<(
     assert_eq!(starts(&mut runner), [(key.clone(), "PJSIP/101".into())]);
     answer(&mut runner, &key, 1)?;
     assert_eq!(*progress.borrow_and_update(), super::ProbeState::Answered);
+    assert_eq!(runner.wake()?, Wake::Idle);
     assert!(starts(&mut runner).is_empty());
     drop(progress);
     runner.settle(2)?;
