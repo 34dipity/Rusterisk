@@ -217,6 +217,22 @@ fn native_proofs_keep_unpublished_settings_private() -> Result<(), ProofError> {
 }
 
 #[test]
+fn native_proofs_link_acknowledgement_to_every_slot_of_the_released_table() -> Result<(), ProofError>
+{
+    requires(&[
+        "proofs::slots::acknowledgement_records_the_released_generation_and_preserves_other_slots",
+    ])
+}
+
+#[test]
+fn native_proofs_cover_the_start_and_end_of_media_ownership() -> Result<(), ProofError> {
+    requires(&[
+        "proofs::slots::completed_cleanup_places_only_the_live_generation_in_media_wait",
+        "proofs::slots::released_slots_ignore_duplicate_media_and_teardown_notices",
+    ])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     requires(&WAKE_HARNESSES)
 }

@@ -27,6 +27,28 @@ pub struct CallTable<const N: usize> {
     slots: [Slot; N],
 }
 
+impl CallTable<64> {
+    #[cfg(kani)]
+    pub(crate) fn waiting_state(handle: CallHandle) -> Self {
+        let mut table = Self::new();
+        table.slots[usize::from(handle.slot())] = Slot::AwaitingMedia(handle);
+        table
+    }
+
+    #[cfg(kani)]
+    pub(crate) fn released_state(handle: CallHandle) -> Self {
+        let mut table = Self::new();
+        table.slots[usize::from(handle.slot())] = Slot::Vacant(handle.generation());
+        table
+    }
+
+    #[cfg(kani)]
+    pub(crate) fn matches_slot(&self, other: &Self, key: CallHandle) -> bool {
+        let index = usize::from(key.slot());
+        self.slots[index] == other.slots[index]
+    }
+}
+
 impl<const N: usize> Default for CallTable<N> {
     fn default() -> Self {
         Self::new()
