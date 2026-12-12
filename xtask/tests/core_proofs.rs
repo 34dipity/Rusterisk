@@ -70,7 +70,7 @@ fn native_proofs_check_forwarding_at_full_occupancy() -> Result<(), ProofError> 
 }
 
 #[test]
-fn constant_assertions_do_not_check_the_property_between_reachable_cases() -> Result<(), ProofError>
+fn every_proof_needs_a_condition_that_kani_can_attribute_to_the_harness() -> Result<(), ProofError>
 {
     let source = include_str!("../../crates/core/src/proofs.rs");
     let (head, rest) = source
@@ -80,6 +80,9 @@ fn constant_assertions_do_not_check_the_property_between_reachable_cases() -> Re
         .split_once("kani::cover!(answered);")
         .ok_or(ProofError::Harnesses)?;
     for replacement in [
+        "assert_eq!(answered, true);",
+        "assert_ne!(answered, false);",
+        "assert!(answered, \"answered\");",
         "assert!(true);",
         "assert!((!false), \"always\");",
         "assert_eq!(1, 1);",
@@ -87,7 +90,7 @@ fn constant_assertions_do_not_check_the_property_between_reachable_cases() -> Re
     ] {
         let changed = format!("{head}fn connection_claims_are_exclusive() {{ let answered: bool = kani::any(); {replacement} kani::cover!(answered);{tail}");
         assert!(
-            matches!(validate_harnesses(&changed), Err(ProofError::Harnesses)),
+            matches!(validate_harnesses(&changed), Err(ProofError::MissingAssertion(name)) if name == "proofs::connection_claims_are_exclusive"),
             "{replacement}"
         );
     }
