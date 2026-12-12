@@ -28,17 +28,17 @@ pub struct CallTable<const N: usize> {
 }
 
 impl CallTable<64> {
-    #[cfg(kani)]
-    pub(crate) fn waiting_state(handle: CallHandle) -> Self {
+    #[cfg(any(test, kani))]
+    pub(crate) const fn waiting_state(handle: CallHandle) -> Self {
         let mut table = Self::new();
-        table.slots[usize::from(handle.slot())] = Slot::AwaitingMedia(handle);
+        table.slots[handle.slot() as usize] = Slot::AwaitingMedia(handle);
         table
     }
 
-    #[cfg(kani)]
-    pub(crate) fn released_state(handle: CallHandle) -> Self {
+    #[cfg(any(test, kani))]
+    pub(crate) const fn released_state(handle: CallHandle) -> Self {
         let mut table = Self::new();
-        table.slots[usize::from(handle.slot())] = Slot::Vacant(handle.generation());
+        table.slots[handle.slot() as usize] = Slot::Vacant(handle.generation());
         table
     }
 
@@ -136,5 +136,26 @@ impl Iterator for Teardown {
             TeardownStep::Media => None,
         };
         Some(step)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CallHandle, CallTable};
+
+    #[test]
+    fn every_proof_slot_matches_the_reachable_wait_and_release() -> Result<(), &'static str> {
+        for generation in (1..=64).chain(u64::MAX - 63..=u64::MAX) {
+            let current = CallHandle::new(generation);
+            let mut table = CallTable::<64>::new();
+            assert!(table.admit(current));
+            let mut teardown = table.teardown(current).ok_or("Missing teardown")?;
+            for _step in teardown.by_ref() {}
+            assert!(table.await_media(teardown));
+            assert_eq!(table.slots, CallTable::waiting_state(current).slots);
+            assert!(table.acknowledge(current));
+            assert_eq!(table.slots, CallTable::released_state(current).slots);
+        }
+        Ok(())
     }
 }
