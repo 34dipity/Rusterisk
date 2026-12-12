@@ -71,6 +71,11 @@ fn native_proofs_intersect_peer_permissions_and_local_audio_controls() -> Result
 }
 
 #[test]
+fn native_proofs_check_each_call_event_and_its_effect() -> Result<(), ProofError> {
+    requires(&["proofs::calls::signaling_preserves_the_lifecycle_and_releases_once"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for harness in WAKE_HARNESSES {

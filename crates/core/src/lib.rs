@@ -130,6 +130,7 @@ impl AudioGate {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum CallEvent {
     Ring,
     Answer,

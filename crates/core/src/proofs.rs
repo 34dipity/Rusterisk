@@ -11,6 +11,8 @@ use crate::{
 
 mod audio;
 
+mod calls;
+
 #[derive(Clone, Copy, kani::Arbitrary)]
 enum Input {
     Ring,
