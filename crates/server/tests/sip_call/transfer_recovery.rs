@@ -1,12 +1,11 @@
 use super::super::super::{
-    failure, final_response, late_answer,
+    failed_transfer::{observe_failure, request_transfer},
     loopback_extensions::{call, call_during},
-    test_line,
+    survivor_shutdown, test_line,
     transfer_peer::Peer,
-    update_direction, BranchNamespace,
+    update_direction,
 };
 use super::super::{account, contact};
-use rsipstack::sip::{HeadersExt, Method, SipMessage};
 use rusterisk_server::ControlError;
 use std::net::{Ipv4Addr, SocketAddr};
 
@@ -88,14 +87,26 @@ impl Recovery {
                         call(target, &consultation, bob, "103", &third, "charlie").await?;
                     }
                     Recovery::Unanswered => {
-                        let call_id = request_transfer(desk, target, &dialog).await?;
+                        let call_id = request_transfer(
+                            desk,
+                            target,
+                            &survivor_shutdown::dialog(&dialog)?,
+                            "103",
+                        )
+                        .await?;
                         tokio::try_join!(
                             test_line::ring_until_cancelled(&third, "charlie"),
                             observe_failure(desk, target, &call_id, "408 Request Timeout")
                         )?;
                     }
                     Recovery::Busy => {
-                        let call_id = request_transfer(desk, target, &dialog).await?;
+                        let call_id = request_transfer(
+                            desk,
+                            target,
+                            &survivor_shutdown::dialog(&dialog)?,
+                            "103",
+                        )
+                        .await?;
                         tokio::try_join!(
                             test_line::decline(&third, "charlie"),
                             observe_failure(desk, target, &call_id, "486 Busy Here")
@@ -121,67 +132,4 @@ impl Recovery {
         }
         Ok(())
     }
-}
-
-async fn request_transfer(
-    desk: &Peer,
-    target: SocketAddr,
-    dialog: &str,
-) -> Result<String, ControlError> {
-    let SipMessage::Request(ack) = SipMessage::try_from(dialog).map_err(failure)? else {
-        return Err(ControlError::Invalid("Missing desk dialog"));
-    };
-    let call_id = ack.call_id_header().map_err(failure)?.value();
-    let from = ack.from_header().map_err(failure)?.value();
-    let to = ack.to_header().map_err(failure)?.value();
-    let local = desk.contact()?;
-    let branch = BranchNamespace::random()?.branch(0);
-    let remote = &ack.uri;
-    let packet = format!("REFER {remote} SIP/2.0\r\nVia: SIP/2.0/UDP {local};branch={branch};rport\r\nFrom: {from}\r\nTo: {to}\r\nCall-ID: {call_id}\r\nCSeq: 2 REFER\r\nContact: <sip:bob@{local}>\r\nRefer-To: <sip:103@{target}>\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n");
-    desk.signal
-        .send_to(packet.as_bytes(), target)
-        .await
-        .map_err(failure)?;
-    let reply = final_response(&desk.signal).await?;
-    assert_eq!(reply.status_code.code(), 202);
-    assert_eq!(reply.call_id_header().map_err(failure)?.value(), call_id);
-    Ok(call_id.to_string())
-}
-
-async fn observe_failure(
-    desk: &Peer,
-    target: SocketAddr,
-    call_id: &str,
-    status: &str,
-) -> Result<(), ControlError> {
-    let ringing = (status == "408 Request Timeout").then_some("180 Ringing");
-    for expected in ["100 Trying"].into_iter().chain(ringing).chain([status]) {
-        let (notice, remote) = late_answer::receive(&desk.signal, Method::Notify).await?;
-        assert_eq!(remote, target);
-        assert_eq!(notice.call_id_header().map_err(failure)?.value(), call_id);
-        assert_eq!(notice.body, format!("SIP/2.0 {expected}\r\n").as_bytes());
-        assert!(notice.headers.iter().any(
-            |entry| entry.name().eq_ignore_ascii_case("Event") && entry.value() == "refer;id=2"
-        ));
-        assert!(notice.headers.iter().any(|entry| entry
-            .name()
-            .eq_ignore_ascii_case("Subscription-State")
-            && entry.value().starts_with(if expected == status {
-                "terminated;"
-            } else {
-                "active;"
-            })));
-        let reply = late_answer::reply(
-            &notice,
-            "200 OK",
-            notice.to_header().map_err(failure)?.value(),
-            "",
-            "",
-        )?;
-        desk.signal
-            .send_to(reply.as_bytes(), target)
-            .await
-            .map_err(failure)?;
-    }
-    Ok(())
 }

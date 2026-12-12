@@ -44,6 +44,8 @@ mod acknowledgements;
 mod attended_transfer;
 #[path = "sip_transfer/blind.rs"]
 mod blind_transfer;
+#[path = "sip_transfer/failed_attempt.rs"]
+mod failed_transfer;
 #[path = "sip_transfer/survivor_shutdown.rs"]
 mod survivor_shutdown;
 #[path = "sip_transfer/lifetime.rs"]
