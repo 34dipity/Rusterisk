@@ -73,9 +73,10 @@ async fn exchange(reply: ReloadReply) -> Result<ReloadExchange, Error> {
                 Ok(()) => "reload completed".to_owned(),
                 Err(error) => error.to_string(),
             };
-            return Err(Error::Cleanup(format!(
+            return Err(std::io::Error::other(format!(
                 "reload: {primary}; fixture cleanup: {cleanup:?}"
-            )));
+            ))
+            .into());
         }
     }
     Ok(ReloadExchange {

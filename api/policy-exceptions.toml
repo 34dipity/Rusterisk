@@ -65,9 +65,3 @@ path = "crates/server/src/signaling/transport/websocket.rs"
 item = "connection"
 adr = "docs/adr/wake-each-task-at-its-earliest-deadline.md"
 rationale = "Send the heartbeat of one signaling WebSocket connection."
-
-[[timers]]
-path = "crates/client/src/session.rs"
-item = "run"
-adr = "docs/adr/wake-each-task-at-its-earliest-deadline.md"
-rationale = "Send the heartbeat of the event connection."
