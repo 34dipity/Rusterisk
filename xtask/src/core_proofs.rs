@@ -221,6 +221,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::branch_failures_have_an_order_independent_outcome",
         2,
     ),
+    (
+        "proofs::restored_calls_ignore_retired_bridges_after_a_second_transfer",
+        6,
+    ),
 ];
 
 pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {

@@ -987,6 +987,120 @@ fn owned_pair_departures_stay_with_the_current_bridge_and_generations() {
 
 #[kani::proof]
 #[kani::unwind(17)]
+fn restored_calls_ignore_retired_bridges_after_a_second_transfer() {
+    let generations = kani::any::<[u64; 4]>();
+    let handoff_token = TransferToken::new(3);
+    let Ok(mut handoff) = attended_proof_start(generations, handoff_token) else {
+        assert!(generations
+            .iter()
+            .enumerate()
+            .any(|(i, g)| generations[..i].contains(g)));
+        return;
+    };
+    assert_eq!(
+        handoff
+            .transfer
+            .finish(handoff_token, TransferOutcome::Succeeded),
+        TransferDecision::Finished {
+            outcome: TransferOutcome::Succeeded,
+            release: handoff_token
+        }
+    );
+    let reverse: bool = kani::any();
+    let (source, other) = if reverse {
+        (handoff.target, handoff.transferee)
+    } else {
+        (handoff.transferee, handoff.target)
+    };
+    let token = TransferToken::new(4);
+    let Ok(mut next) = Transfer::begin(token, source, other) else {
+        assert!(false, "both surviving phones can transfer");
+        return;
+    };
+    let retired = handoff.pair.bridge();
+    assert_eq!(next.release_bridge, retired);
+    assert_eq!(
+        handoff.pair.retire(retired),
+        CallPairDecision::ReleaseBridge { release: retired }
+    );
+    assert_eq!(handoff.pair.retire(retired), CallPairDecision::Ignore);
+    assert_eq!(
+        next.transfer
+            .finish(handoff_token, kani::any::<AttendedOutcome>().value()),
+        TransferDecision::Ignore
+    );
+    let bridge = kani::any::<u64>().max(5);
+    let Ok(expected_source) = source.leave(retired).and_then(|call| call.join(bridge)) else {
+        assert!(false, "the source must still be on the transfer bridge");
+        return;
+    };
+    let Some((left, right)) =
+        next.transfer
+            .recover(token, bridge, next.transferor, next.transferee)
+    else {
+        assert!(false, "both live phones must regain their call");
+        return;
+    };
+    assert_eq!(left, expected_source);
+    assert_eq!(right.leave(bridge), other.leave(retired));
+    assert!(calls::consistent(left) && calls::consistent(right));
+    let (parent, peer) = if reverse {
+        (right, left)
+    } else {
+        (left, right)
+    };
+    let Ok(mut pair) = OwnedCallPair::new(parent, peer) else {
+        assert!(false, "recovery must recreate the pair");
+        return;
+    };
+    assert_eq!(pair.generations(), handoff.pair.generations());
+    assert_eq!(pair.bridge(), bridge);
+    let (ending, survivor) = if kani::any() {
+        (parent, peer)
+    } else {
+        (peer, parent)
+    };
+    let stale = kani::any::<u64>();
+    let linked = pair;
+    if stale != bridge {
+        assert_eq!(pair.retire(stale), CallPairDecision::Ignore);
+        assert_eq!(
+            pair.participant_ended(stale, ending.generation(), Some(survivor)),
+            CallPairDecision::Ignore
+        );
+        assert_eq!(pair, linked);
+    }
+    assert_eq!(
+        handoff
+            .pair
+            .participant_ended(retired, ending.generation(), Some(survivor)),
+        CallPairDecision::Ignore
+    );
+    assert_eq!(
+        pair.participant_ended(bridge, ending.generation(), Some(survivor)),
+        CallPairDecision::EndPeer {
+            peer: survivor.generation(),
+            release: bridge
+        }
+    );
+    assert_eq!(pair.retire(bridge), CallPairDecision::Ignore);
+    assert_eq!(
+        pair.participant_ended(bridge, survivor.generation(), Some(ending)),
+        CallPairDecision::Ignore
+    );
+    let source_ended = ending.generation() == source.generation();
+    assert_eq!(source_ended, ending == left);
+    assert_eq!(!source_ended, ending == right);
+    kani::cover!(reverse && stale == retired && source_ended);
+    kani::cover!(!reverse && stale == retired && !source_ended);
+    kani::cover!(stale == 1 && parent.media() == MediaState::Held);
+    kani::cover!(stale == 2 && peer.media() == MediaState::Active);
+    kani::cover!(bridge == u64::MAX && stale == bridge - 1);
+    kani::cover!(stale > bridge && source_ended);
+}
+
+#[kani::proof]
+#[kani::unwind(17)]
 fn owned_pair_release_is_absorbing() {
     let generations: [u64; 2] = kani::any();
     let bridge = kani::any();

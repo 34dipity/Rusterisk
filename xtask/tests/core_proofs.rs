@@ -34,9 +34,10 @@ const ATTENDED_HARNESSES: [&str; 3] = [
     "proofs::attended_progress_stays_in_the_current_generation",
     "proofs::attended_completion_is_absorbing",
 ];
-const PAIR_HARNESSES: [&str; 2] = [
+const PAIR_HARNESSES: [&str; 3] = [
     "proofs::owned_pair_departures_stay_with_the_current_bridge_and_generations",
     "proofs::owned_pair_release_is_absorbing",
+    "proofs::restored_calls_ignore_retired_bridges_after_a_second_transfer",
 ];
 const WAKE_HARNESSES: [&str; 4] = [
     "proofs::destination_waits_expire_at_their_reported_deadline",
