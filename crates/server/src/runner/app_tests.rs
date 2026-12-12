@@ -385,6 +385,73 @@ fn local_pair(
 }
 
 #[test]
+fn a_recording_on_the_original_bridge_reports_once_after_the_source_transfers(
+) -> Result<(), ControlError> {
+    use crate::{Effect, Signal};
+    use rusterisk_api::calls::MediaRequest;
+    for stored in [true, false] {
+        let mut runner = media_office()?;
+        let (id, origin, _) = local_pair(&mut runner)?;
+        let name = rusterisk_api::ChannelId::try_from("meeting".to_owned())?;
+        assert!(starts(&mut runner).is_empty());
+        let (reply, mut response) = tokio::sync::oneshot::channel();
+        runner.request(
+            super::Request::AppMedia {
+                credentials: desk()?,
+                id: id.clone(),
+                request: MediaRequest::Record { name: name.clone() },
+                reply,
+            },
+            2,
+        )?;
+        let Some(Effect::RecordMedia { owner, token, .. }) = runner.take_effect() else {
+            return Err(ControlError::Invalid("Missing recording task"));
+        };
+        runner.apply_signal(
+            Signal::RecordingAdmitted {
+                owner: owner.clone(),
+                token,
+                result: Ok(()),
+            },
+            2,
+        )?;
+        assert!(matches!(response.try_recv(), Ok(Ok(_))));
+        super::number_tests::transfer(&mut runner, &origin, "103")?;
+        let target = starts(&mut runner)
+            .pop()
+            .ok_or(ControlError::Invalid("Missing transfer target"))?
+            .0;
+        answer(&mut runner, &target, 4)?;
+        assert!(!runner.control.has_channel(&origin));
+        let mut events = runner.open_app_at(&desk()?, 5)?;
+        assert!(
+            matches!(events.try_recv(), Ok(CallEvent::Snapshot { calls })
+            if matches!(calls.as_slice(), [current] if current.id == id && current.destination.as_deref() == Some("103")))
+        );
+        for now in [6, 7] {
+            runner.apply_signal(
+                Signal::RecordingFinished {
+                    owner: owner.clone(),
+                    token,
+                    result: if stored {
+                        Ok(())
+                    } else {
+                        Err(ControlError::Capacity)
+                    },
+                },
+                now,
+            )?;
+        }
+        assert_eq!(
+            events.try_recv(),
+            Ok(CallEvent::RecordingFinished { id, name, stored })
+        );
+        assert_eq!(events.try_recv(), Err(mpsc::error::TryRecvError::Empty));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_failed_transfer_tracks_the_original_pair_under_the_same_id() -> Result<(), ControlError> {
     let mut runner = office()?;
     let (id, origin, _) = local_pair(&mut runner)?;
