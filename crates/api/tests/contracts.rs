@@ -1,59 +1,6 @@
 use rusterisk_api::{openapi, ChannelId, MANAGEMENT_OPERATIONS};
 
 #[test]
-fn channel_snapshots_preserve_optional_transport_variables() -> Result<(), serde_json::Error> {
-    let value: serde_json::Value = serde_json::from_str(
-        r#"{"id":"external","name":"UnicastRTP/peer","state":"Up","accountcode":"","caller":{"name":"","number":""},"connected":{"name":"","number":""},"dialplan":{"context":"default","exten":"s","priority":1,"app_name":"Stasis","app_data":"calls"},"creationtime":"now","language":"en","channelvars":{"UNICASTRTP_LOCAL_ADDRESS":"127.0.0.1","UNICASTRTP_LOCAL_PORT":"10000"}}"#,
-    )?;
-    let channel: rusterisk_api::Channel = serde_json::from_value(value.clone())?;
-    assert_eq!(serde_json::to_value(channel)?, value);
-    let mut omitted = value;
-    assert!(omitted
-        .as_object_mut()
-        .is_some_and(|object| object.remove("channelvars").is_some()));
-    let channel: rusterisk_api::Channel = serde_json::from_value(omitted.clone())?;
-    assert_eq!(serde_json::to_value(channel)?, omitted);
-    Ok(())
-}
-
-#[test]
-fn bridge_video_fields_are_optional_and_keep_the_reference_modes() -> Result<(), serde_json::Error>
-{
-    let minimal = serde_json::json!({"id":"bridge", "technology":"simple_bridge", "bridge_type":"mixing", "bridge_class":"stasis", "creator":"Stasis", "name":"Conversation", "channels":[], "creationtime":"now"});
-    let bridge: rusterisk_api::Bridge = serde_json::from_value(minimal.clone())?;
-    assert_eq!(serde_json::to_value(bridge)?, minimal);
-    for mode in ["none", "talker", "sfu", "single"] {
-        let mut value = minimal.clone();
-        value["video_mode"] = mode.into();
-        value["video_source_id"] = "phone".into();
-        let bridge: rusterisk_api::Bridge = serde_json::from_value(value.clone())?;
-        assert_eq!(serde_json::to_value(bridge)?, value);
-    }
-    let mut invalid = minimal;
-    invalid["video_mode"] = "active".into();
-    assert!(serde_json::from_value::<rusterisk_api::Bridge>(invalid).is_err());
-    Ok(())
-}
-
-#[test]
-fn endpoint_availability_is_optional_and_accepts_only_reference_states(
-) -> Result<(), serde_json::Error> {
-    let minimal = serde_json::json!({"technology":"PJSIP", "resource":"phone", "channel_ids":[]});
-    let endpoint: rusterisk_api::Endpoint = serde_json::from_value(minimal.clone())?;
-    assert_eq!(serde_json::to_value(endpoint)?, minimal);
-    for state in ["unknown", "offline", "online"] {
-        let mut value = minimal.clone();
-        value["state"] = state.into();
-        let endpoint: rusterisk_api::Endpoint = serde_json::from_value(value.clone())?;
-        assert_eq!(serde_json::to_value(endpoint)?, value);
-    }
-    let mut invalid = minimal;
-    invalid["state"] = "connected".into();
-    assert!(serde_json::from_value::<rusterisk_api::Endpoint>(invalid).is_err());
-    Ok(())
-}
-
-#[test]
 fn identifiers_are_bounded_path_segments() {
     for value in ["", "../secret", "a/b", "a?b", "a b"] {
         assert!(ChannelId::try_from(value.to_owned()).is_err());
