@@ -42,3 +42,36 @@ fn digit_commands_reserve_bounded_slots_and_only_matching_completions_release_th
     assert!(DtmfOutbox::new(0).is_err());
     Ok(())
 }
+
+#[test]
+fn equal_sequence_numbers_from_other_calls_and_standalone_senders_never_match(
+) -> Result<(), DtmfError> {
+    use rusterisk_core::CallHandle;
+    let timing = DtmfTiming::new(0, 100, 100, 0)?;
+    let digits = [DtmfDigit::Zero];
+    for (first, second) in [(1, 2), (1, 65), (0, u64::MAX)] {
+        let mut left = DtmfOutbox::for_call(CallHandle::new(first), 1)?;
+        let mut right = DtmfOutbox::for_call(CallHandle::new(second), 1)?;
+        let mut independent = DtmfOutbox::new(1)?;
+        for _ in 0..2 {
+            let a = left.admit(&digits, timing)?.token;
+            let b = right.admit(&digits, timing)?.token;
+            let c = independent.admit(&digits, timing)?.token;
+            assert_ne!(a, b);
+            assert_ne!(a, c);
+            assert!(!left.finish(b));
+            assert!(!left.finish(c));
+            assert!(!right.finish(a));
+            assert!(!independent.finish(a));
+            assert!(left.finish(a));
+            assert!(right.finish(b));
+            assert!(independent.finish(c));
+            assert!(!left.finish(a));
+        }
+    }
+    assert!(matches!(
+        DtmfOutbox::for_call(CallHandle::new(1), 0),
+        Err(DtmfError::Unsupported)
+    ));
+    Ok(())
+}

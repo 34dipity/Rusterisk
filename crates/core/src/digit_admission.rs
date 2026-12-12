@@ -1,7 +1,10 @@
-use crate::{DtmfDigit, DtmfError, DtmfSequence, DtmfTiming};
+use crate::{CallHandle, DtmfDigit, DtmfError, DtmfSequence, DtmfTiming};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DtmfToken(u64);
+pub struct DtmfToken {
+    call: Option<CallHandle>,
+    sequence: u64,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DtmfCommand {
@@ -17,18 +20,30 @@ enum Admission {
 
 pub struct DtmfOutbox {
     state: Admission,
-    tokens: [Option<DtmfToken>; 8],
+    call: Option<CallHandle>,
+    sequences: [Option<u64>; 8],
     issued: u64,
 }
 
 impl DtmfOutbox {
+    /// Creates a standalone outbox for a single sender.
     pub const fn new(events: u16) -> Result<Self, DtmfError> {
+        Self::with_call(None, events)
+    }
+
+    /// Binds completions to the lifetime of a single call.
+    pub const fn for_call(call: CallHandle, events: u16) -> Result<Self, DtmfError> {
+        Self::with_call(Some(call), events)
+    }
+
+    const fn with_call(call: Option<CallHandle>, events: u16) -> Result<Self, DtmfError> {
         if events == 0 {
             return Err(DtmfError::Unsupported);
         }
         Ok(Self {
             state: Admission::Ready(events),
-            tokens: [None; 8],
+            call,
+            sequences: [None; 8],
             issued: 0,
         })
     }
@@ -47,19 +62,29 @@ impl DtmfOutbox {
             return Err(DtmfError::Unsupported);
         }
         let slot = self
-            .tokens
+            .sequences
             .iter()
             .position(Option::is_none)
             .ok_or(DtmfError::Capacity)?;
         let issued = self.issued.checked_add(1).ok_or(DtmfError::Capacity)?;
-        let token = DtmfToken(issued);
-        self.tokens[slot] = Some(token);
+        let token = DtmfToken {
+            call: self.call,
+            sequence: issued,
+        };
+        self.sequences[slot] = Some(issued);
         self.issued = issued;
         Ok(DtmfCommand { token, sequence })
     }
 
     pub fn finish(&mut self, token: DtmfToken) -> bool {
-        if let Some(slot) = self.tokens.iter_mut().find(|slot| **slot == Some(token)) {
+        if token.call != self.call {
+            return false;
+        }
+        if let Some(slot) = self
+            .sequences
+            .iter_mut()
+            .find(|slot| **slot == Some(token.sequence))
+        {
             *slot = None;
             true
         } else {
@@ -69,6 +94,6 @@ impl DtmfOutbox {
 
     pub fn cancel(&mut self) {
         self.state = Admission::Ended;
-        self.tokens.fill(None);
+        self.sequences.fill(None);
     }
 }
