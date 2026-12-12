@@ -127,6 +127,11 @@ impl Control {
             },
         );
         let mut outcome = Outcome::empty();
+        if source_pair.parent != transferee {
+            outcome
+                .handoffs
+                .push((source_pair.parent.clone(), transferee.clone()));
+        }
         outcome.effects.push(Effect::ReferProgress {
             source: source.clone(),
             refer: reference,

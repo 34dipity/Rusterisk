@@ -42,7 +42,15 @@ impl Peer {
 }
 
 pub(super) fn phones(bob: &Peer, charlie: &Peer) -> Result<rusterisk_config::Config, ControlError> {
-    let mut config = rusterisk_config::Config::from_toml(
+    with_routes(bob, charlie, "")
+}
+
+pub(super) fn with_routes(
+    bob: &Peer,
+    charlie: &Peer,
+    routes: &str,
+) -> Result<rusterisk_config::Config, ControlError> {
+    let mut config = rusterisk_config::Config::from_toml(&format!(
         r#"
 sip = "127.0.0.1:0"
 [extensions.101]
@@ -60,10 +68,11 @@ timeout = 5
 username = "spoofed"
 password = "spoofed-password"
 contact = "sip:spoofed@127.0.0.1:5070"
-"#,
-    )
+{routes}
+"#
+    ))
     .map_err(ControlError::Configuration)?;
-    assert!(!config.http_enabled());
+    assert_eq!(config.http_enabled(), !routes.is_empty());
     for (number, peer) in [("100", bob), ("200", charlie)] {
         let desk = config
             .aors

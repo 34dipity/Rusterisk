@@ -66,6 +66,17 @@ impl Control {
         use rusterisk_api::calls::CallState as State;
         use rusterisk_core::MediaConnection;
         let entry = self.channels.by_key(root)?;
+        if let Some(peer) = self.paired_peer(root) {
+            let target = self.channels.by_key(&peer)?;
+            let state = if entry.call.media_connection() == MediaConnection::Connected
+                && target.call.media_connection() == MediaConnection::Connected
+            {
+                State::Connected
+            } else {
+                State::Answered
+            };
+            return Some((state, target.endpoint.clone()));
+        }
         let dial = entry.dialplan.as_ref()?.dial.as_ref()?;
         let number = match dial.destination.as_ref()? {
             Destination::Local(number) => number,

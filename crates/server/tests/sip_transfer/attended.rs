@@ -33,7 +33,10 @@ async fn connect(
     invitation: Invitation<'_>,
     media_ports: &mpsc::Sender<SocketAddr>,
 ) -> Result<Dialog, ControlError> {
-    let dialed = invitation.extension;
+    let dialed = match invitation.extension {
+        "700" => "100",
+        number => number,
+    };
     start_invitation(
         &caller.signal,
         target,
@@ -107,7 +110,47 @@ enum Survivor {
 
 enum CallListeners {
     Shared,
+    Tracked,
     Separate,
+}
+
+async fn current_call(
+    controller: &Controller,
+    destination: &str,
+) -> Result<rusterisk_api::calls::CallId, ControlError> {
+    use axum::{body::Body, http::Request};
+    use base64::Engine;
+    use futures_util::StreamExt;
+    use rusterisk_api::calls::{CallEvent, CallState};
+    use tower::ServiceExt;
+    let login = base64::engine::general_purpose::STANDARD.encode("desk:app-pass");
+    let request = Request::get("/events")
+        .header("Authorization", format!("Basic {login}"))
+        .body(Body::empty())
+        .map_err(failure)?;
+    let response = rusterisk_server::http::router(controller.clone())
+        .oneshot(request)
+        .await
+        .map_err(failure)?;
+    let mut events = response.into_body().into_data_stream();
+    let first = Wait::Ready
+        .bounded(events.next())
+        .await
+        .map_err(failure)?
+        .ok_or(ControlError::Invalid("Missing snapshot"))?
+        .map_err(failure)?;
+    let CallEvent::Snapshot { calls } = serde_json::from_slice(&first).map_err(failure)? else {
+        return Err(ControlError::Invalid("Expected a snapshot"));
+    };
+    let [call] = calls.as_slice() else {
+        return Err(failure(format!(
+            "Expected one live call to {destination}, found {calls:?}"
+        )));
+    };
+    assert_eq!(call.number, "700");
+    assert_eq!(call.state, CallState::Connected);
+    assert_eq!(call.destination.as_deref(), Some(destination));
+    Ok(call.id.clone())
 }
 
 async fn exercise(
@@ -116,6 +159,7 @@ async fn exercise(
     media_ports: mpsc::Sender<SocketAddr>,
     operation: Exercise,
     requests: [RequestRoute; 2],
+    tracker: Option<Controller>,
 ) -> Result<(), ControlError> {
     let [first, bob, second, charlie] = peers;
     let [target, consultation_target] = targets;
@@ -124,7 +168,7 @@ async fn exercise(
         &bob,
         target,
         Invitation {
-            extension: "100",
+            extension: if tracker.is_some() { "700" } else { "100" },
             call_id: "attended-source",
             from_tag: "source-caller",
         },
@@ -180,6 +224,10 @@ async fn exercise(
             .map_err(|error| failure(format!("consultation received audio: {error}")))
     };
     tokio::try_join!(source_audio, consultation_audio)?;
+    let tracked = match &tracker {
+        Some(controller) => Some((controller, current_call(controller, "100").await?)),
+        None => None,
+    };
     if matches!(operation, Exercise::Consultation) {
         return Ok(());
     }
@@ -288,6 +336,9 @@ async fn exercise(
                 ))
             })?;
     }
+    if let Some((controller, id)) = tracked {
+        assert_eq!(current_call(controller, "200").await?, id);
+    }
     println!("Observed attended transfer event={:?}", source.event()?);
     match operation {
         Exercise::Consultation | Exercise::Transfer => Ok(()),
@@ -337,7 +388,24 @@ async fn native_on(operation: Exercise, layout: CallListeners) -> Result<(), Con
     let bob = Peer::bind(ip, ip).await?;
     let second = Peer::bind(ip, ip).await?;
     let charlie = Peer::bind(ip, ip).await?;
-    let mut config = super::transfer_peer::phones(&bob, &charlie)?;
+    let mut config = if matches!(layout, CallListeners::Tracked) {
+        super::transfer_peer::with_routes(
+            &bob,
+            &charlie,
+            r#"
+[applications.desk]
+password = "app-pass"
+destinations = ["100"]
+[[routes]]
+from = ["101"]
+number = "700"
+application = "desk"
+destination = "100"
+"#,
+        )?
+    } else {
+        super::transfer_peer::phones(&bob, &charlie)?
+    };
     if matches!(layout, CallListeners::Separate) {
         let mut transport = config
             .transports
@@ -377,7 +445,7 @@ async fn native_on(operation: Exercise, layout: CallListeners) -> Result<(), Con
         .ok_or(ControlError::Invalid("Missing source listener"))?
         .1;
     let consultation = match layout {
-        CallListeners::Shared => target,
+        CallListeners::Shared | CallListeners::Tracked => target,
         CallListeners::Separate => {
             let consultation = listeners
                 .iter()
@@ -405,6 +473,7 @@ async fn native_on(operation: Exercise, layout: CallListeners) -> Result<(), Con
             RequestRoute::Direct(target),
             RequestRoute::Direct(consultation),
         ],
+        matches!(layout, CallListeners::Tracked).then(|| controller.clone()),
     ));
     let mut result = finish(worker).await;
     if result.is_ok() && matches!(operation, Exercise::RetireSource | Exercise::PeerEnded(_)) {
@@ -445,6 +514,11 @@ async fn native_on(operation: Exercise, layout: CallListeners) -> Result<(), Con
         }
     }
     result
+}
+
+#[tokio::test]
+async fn tracked_call_keeps_its_id_after_an_attended_transfer() -> Result<(), ControlError> {
+    native_on(Exercise::Transfer, CallListeners::Tracked).await
 }
 
 #[tokio::test]
