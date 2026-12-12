@@ -1907,7 +1907,7 @@ fn terminal_release_is_absorbing() {
             return;
         };
         let canonical = canonical.apply(terminal.event()).call();
-        assert_eq!(call, canonical);
+        assert!(call == canonical);
         kani::cover!(before == CallState::Down);
         kani::cover!(before == CallState::Ringing);
         kani::cover!(before == CallState::Up);
@@ -1924,7 +1924,7 @@ fn terminal_release_is_absorbing() {
         let ended = call;
         for operation in kani::any::<[Input; 4]>() {
             call = input(call, operation);
-            assert_eq!(call, ended);
+            assert!(call == ended);
         }
         assert_eq!(call.connect_media().transition(), Transition::Ignore);
     }
