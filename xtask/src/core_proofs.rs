@@ -184,6 +184,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         4,
     ),
     (
+        "proofs::recording::recording_results_follow_admission_and_the_first_stop",
+        25,
+    ),
+    (
         "proofs::recording::pausing_and_muting_preserve_each_other",
         4,
     ),

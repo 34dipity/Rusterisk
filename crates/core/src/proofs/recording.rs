@@ -212,3 +212,93 @@ fn resume_starts_a_fresh_sample_interval_after_any_nonempty_pause() {
         seconds == u32::MAX && before + paused == cutoff - 1 && resumed == u64::MAX && expired
     );
 }
+
+#[derive(Clone, Copy, PartialEq, Eq, kani::Arbitrary)]
+enum StorageState {
+    Pending,
+    Active,
+    Cancelling,
+    Saving,
+    Discarding,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, kani::Arbitrary)]
+enum StorageEvent {
+    Accept,
+    Refuse,
+    Save,
+    Cancel,
+    Release,
+}
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn recording_results_follow_admission_and_the_first_stop() {
+    use crate::{CallHandle, RecordingEnd, RecordingSession};
+    use StorageEvent::{Accept, Cancel, Refuse, Release, Save};
+    use StorageState::{Active, Cancelling, Discarding, Pending, Saving};
+
+    let recipient = CallHandle::new(kani::any());
+    let state: StorageState = kani::any();
+    let event: StorageEvent = kani::any();
+    let mut session = RecordingSession::new(recipient);
+    let admitted = matches!(state, Active | Saving | Discarding);
+    let cancelled = matches!(state, Cancelling | Discarding);
+    let stopping = cancelled || state == Saving;
+    if admitted {
+        session.admit();
+    }
+    if cancelled {
+        assert!(session.end(RecordingEnd::Cancel));
+    } else if state == Saving {
+        assert!(session.end(RecordingEnd::Finish));
+    }
+    assert!(session.pending() == (state == Pending));
+    assert!(session.accepts_refusal() == !admitted);
+    assert!(session.ending() == stopping);
+
+    let refused = event == Refuse && session.accepts_refusal();
+    match event {
+        Accept => session.admit(),
+        Refuse => assert!(refused == !admitted),
+        Save => assert!(session.end(RecordingEnd::Finish) == (state == Active)),
+        Cancel => assert!(session.end(RecordingEnd::Cancel) == !stopping),
+        Release => session.release(),
+    }
+    let accepted = admitted || event == Accept;
+    let discard = cancelled || (event == Cancel && !stopping);
+    let save = state == Saving || (state == Active && matches!(event, Save | Release));
+    if !refused {
+        assert!(session.pending() == (!accepted && !discard));
+        assert!(session.accepts_refusal() == !accepted);
+        assert!(session.ending() == (save || discard));
+    }
+    let expected = (accepted && !discard).then_some(recipient);
+    assert!(session.finish() == expected);
+
+    kani::cover!(state == Pending && event == Accept);
+    kani::cover!(state == Pending && event == Refuse);
+    kani::cover!(state == Pending && event == Save);
+    kani::cover!(state == Pending && event == Cancel);
+    kani::cover!(state == Pending && event == Release);
+    kani::cover!(state == Active && event == Accept);
+    kani::cover!(state == Active && event == Refuse);
+    kani::cover!(state == Active && event == Save);
+    kani::cover!(state == Active && event == Cancel);
+    kani::cover!(state == Active && event == Release);
+    kani::cover!(state == Cancelling && event == Accept);
+    kani::cover!(state == Cancelling && event == Refuse);
+    kani::cover!(state == Cancelling && event == Save);
+    kani::cover!(state == Cancelling && event == Cancel);
+    kani::cover!(state == Cancelling && event == Release);
+    kani::cover!(state == Saving && event == Accept);
+    kani::cover!(state == Saving && event == Refuse);
+    kani::cover!(state == Saving && event == Save);
+    kani::cover!(state == Saving && event == Cancel);
+    kani::cover!(state == Saving && event == Release);
+    kani::cover!(state == Discarding && event == Accept);
+    kani::cover!(state == Discarding && event == Refuse);
+    kani::cover!(state == Discarding && event == Save);
+    kani::cover!(state == Discarding && event == Cancel);
+    kani::cover!(state == Discarding && event == Release);
+}
