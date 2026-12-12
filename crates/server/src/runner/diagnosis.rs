@@ -35,7 +35,18 @@ impl Runner {
     pub(super) fn diagnose(&self, target: Target) -> Result<Value, ControlError> {
         Ok(match target {
             Target::Capabilities => to_value(capabilities())?,
-            Target::Runtime => to_value(self.activity.snapshot(self.control.call_slots()))?,
+            Target::Runtime => {
+                let activity = self.activity.snapshot(self.control.call_slots());
+                to_value(rusterisk_api::diagnosis::RuntimeObservation {
+                    version: env!("CARGO_PKG_VERSION").into(),
+                    startup_time: self.startup_time.clone(),
+                    call_slots: Some(activity.call_slots),
+                    control: activity.control,
+                    media: activity.media,
+                    signaling: activity.signaling,
+                    storage: None,
+                })?
+            }
             Target::Channel(id) => to_value(self.control.diagnose_channel(&id)?)?,
             Target::Extension { context, extension } => {
                 to_value(self.control.diagnose_extension(context, extension)?)?

@@ -91,6 +91,41 @@ async fn app_events_require_header_credentials_and_start_with_a_line_of_current_
 }
 
 #[tokio::test]
+async fn runtime_reports_the_running_phone_version_and_one_start_time() -> io::Result<()> {
+    let config = Config::from_toml(&format!(
+        "{SETTINGS}\n[management]\nusername = 'reader'\npassword = 'read-only'\nread_only = true\n"
+    ))
+    .map_err(io::Error::other)?;
+    let (controller, runner, _effects) = Controller::new(config, 8);
+    let app = router(controller.clone());
+    let task = tokio::spawn(runner.run());
+    let path = "/rusterisk/diagnostics/runtime";
+    assert_eq!(
+        get(&app, path, Some("desk:desk-pass")).await?.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let mut start = None;
+    for _ in 0..2 {
+        let response = get(&app, path, Some("reader:read-only")).await?;
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), 16384)
+            .await
+            .map_err(io::Error::other)?;
+        let report: serde_json::Value = serde_json::from_slice(&bytes)?;
+        assert_eq!(report["version"], env!("CARGO_PKG_VERSION"));
+        let time = report["startup_time"]
+            .as_str()
+            .ok_or_else(|| io::Error::other("Missing startup time"))?;
+        time.parse::<jiff::Timestamp>().map_err(io::Error::other)?;
+        assert_eq!(start.get_or_insert_with(|| time.to_owned()), time);
+    }
+    controller.shutdown();
+    task.await
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)
+}
+
+#[tokio::test]
 async fn the_phone_service_has_no_asterisk_http_routes() -> io::Result<()> {
     let text = format!("{SETTINGS}\n[management]\nusername = \"admin\"\npassword = \"manager\"\n");
     let config = Config::from_toml(&text).map_err(io::Error::other)?;

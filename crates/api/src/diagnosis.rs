@@ -105,8 +105,10 @@ pub struct StorageObservation {
     pub last_failure: Option<RecordingFailure>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 pub struct RuntimeObservation {
+    pub version: String,
+    pub startup_time: String,
     pub call_slots: Option<CallSlots>,
     pub control: LoopActivity,
     pub signaling: LoopActivity,

@@ -223,6 +223,7 @@ pub struct Controller {
 }
 
 pub struct Runner {
+    startup_time: String,
     idle: watch::Sender<bool>,
     pub(crate) activity: crate::activity::Meters,
     records: crate::call_records::CallRecords<calls::Resources>,
@@ -303,6 +304,7 @@ impl Controller {
                 directory_reload_requests,
             },
             Runner {
+                startup_time: timestamp(),
                 idle,
                 activity,
                 clock,
