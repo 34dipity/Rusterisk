@@ -35,3 +35,22 @@ fn cancelling_before_admission_excludes_every_later_result() {
     assert!(!session.end(RecordingEnd::Finish));
     assert_eq!(session.finish(), None);
 }
+
+#[test]
+fn only_the_first_stop_decides_whether_storage_reports_to_the_app() {
+    for first in [RecordingEnd::Finish, RecordingEnd::Cancel] {
+        let recipient = CallHandle::new(u64::MAX);
+        let mut session = RecordingSession::new(recipient);
+        session.admit();
+        assert!(session.end(first));
+        assert!(!session.pending());
+        assert!(session.ending());
+        session.admit();
+        assert!(!session.end(RecordingEnd::Cancel));
+        assert!(!session.end(RecordingEnd::Finish));
+        assert_eq!(
+            session.finish(),
+            (first == RecordingEnd::Finish).then_some(recipient)
+        );
+    }
+}
