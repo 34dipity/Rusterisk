@@ -42,6 +42,8 @@ Keep passwords out of URLs, logs, and browser scripts.
 Open `GET /events` and keep reading the response.
 The server sends one UTF-8 JSON object per line using [newline-delimited JSON](https://github.com/ndjson/ndjson-spec) and `Content-Type: application/x-ndjson`.
 A new stream replaces the previous stream for the app.
+Replacing a live stream keeps the original deadline for a pending choice.
+After a disconnect, reconnecting leaves the fallback in place.
 Each stream starts with the app's current calls.
 
 ```json
