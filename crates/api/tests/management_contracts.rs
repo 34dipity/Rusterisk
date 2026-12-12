@@ -1,11 +1,11 @@
 use rusterisk_api::{
-    openapi, resources_for, swagger_for, DiscoveryFormat, ManagementOperation, Method,
+    management_openapi, resources_for, swagger_for, DiscoveryFormat, ManagementOperation, Method,
     MANAGEMENT_OPERATIONS, OPERATIONS,
 };
 
 #[test]
 fn history_and_conditional_archiving_have_authenticated_management_routes() {
-    let document = openapi();
+    let document = management_openapi();
     let history = &document["paths"]["/rusterisk/call-history"]["get"];
     assert_eq!(history["operationId"], "history.list");
     let metadata = ManagementOperation::CallHistory.metadata();
@@ -66,7 +66,7 @@ fn configuration_reload_has_a_separate_closed_management_contract() {
 fn test_call_contract_carries_the_nominated_endpoint_and_deadline() {
     let operation = ManagementOperation::TestCall.metadata();
     assert_eq!(operation.path, rusterisk_api::test_call::PATH);
-    let entry = &openapi()["paths"][operation.path];
+    let entry = &management_openapi()["paths"][operation.path];
     assert_eq!(entry["servers"][0]["url"], "/");
     let method = &entry["post"];
     assert_eq!(method["operationId"], "testCalls.probe");
@@ -86,11 +86,11 @@ fn test_call_contract_carries_the_nominated_endpoint_and_deadline() {
 }
 
 #[test]
-fn management_openapi_overrides_the_ari_server_at_its_full_path() {
-    let document = openapi();
+fn management_openapi_describes_only_the_native_management_routes() {
+    let document = management_openapi();
     let metadata = ManagementOperation::ReloadConfiguration.metadata();
-    assert_eq!(document["openapi"], "3.1.0");
-    assert_eq!(document["servers"][0]["url"], "/ari");
+    assert_eq!(document["openapi"], "3.2.0");
+    assert_eq!(document["servers"][0]["url"], "/");
     assert_eq!(document["servers"].as_array().map(Vec::len), Some(1));
     let path = &document["paths"][metadata.path];
     assert_eq!(path["servers"][0]["url"], "/");
@@ -113,11 +113,22 @@ fn management_openapi_overrides_the_ari_server_at_its_full_path() {
                 .is_some_and(Vec::is_empty)
         })
     }));
-    assert!(document["paths"]["/channels"].get("servers").is_none());
-    assert!(document["paths"]
-        .get("/ari/rusterisk/configuration/reload")
-        .is_none());
-    for operation in OPERATIONS {
+    let paths = &document["paths"];
+    assert!(paths
+        .as_object()
+        .is_some_and(|routes| routes.keys().all(|path| path.starts_with("/rusterisk/"))));
+    let schemas = &document["components"]["schemas"];
+    for name in [
+        "Application",
+        "AsteriskInfo",
+        "Event",
+        "Channel",
+        "CallEvent",
+    ] {
+        assert!(schemas.get(name).is_none(), "{name}");
+    }
+    for operation in MANAGEMENT_OPERATIONS {
+        let operation = operation.metadata();
         assert_eq!(
             document["paths"][operation.path][operation.method.as_str()]["operationId"],
             operation.id
@@ -127,7 +138,7 @@ fn management_openapi_overrides_the_ari_server_at_its_full_path() {
 
 #[test]
 fn capabilities_publish_verified_paths_separately_from_operation_coverage() {
-    let document = openapi();
+    let document = management_openapi();
     let operation = &document["paths"]["/rusterisk/capabilities"]["get"];
     assert_eq!(operation["operationId"], "capabilities.get");
     let schemas = &document["components"]["schemas"];
@@ -171,7 +182,7 @@ fn both_swagger_formats_keep_management_outside_ari_discovery(
 
 #[test]
 fn runtime_diagnosis_requires_authentication_and_defines_all_counters() {
-    let document = openapi();
+    let document = management_openapi();
     let operation = ManagementOperation::DiagnoseRuntime.metadata();
     let get = &document["paths"][operation.path]["get"];
     assert!(get["security"][0]["basicAuth"].is_array());
@@ -201,7 +212,7 @@ fn runtime_diagnosis_requires_authentication_and_defines_all_counters() {
 }
 #[test]
 fn endpoint_reports_distinguish_fixed_destinations_and_current_registrations() {
-    let document = openapi();
+    let document = management_openapi();
     for path in [
         "/rusterisk/diagnostics/channels",
         "/rusterisk/diagnostics/endpoints",
@@ -224,7 +235,7 @@ fn endpoint_reports_distinguish_fixed_destinations_and_current_registrations() {
 
 #[test]
 fn call_legs_include_the_current_media_bridge_when_connected() {
-    let document = openapi();
+    let document = management_openapi();
     let fields = &document["components"]["schemas"]["ChannelDiagnosis"]["properties"];
     assert!(fields.get("bridge_id").is_some());
 }
@@ -236,7 +247,7 @@ fn route_diagnosis_identifies_the_source_and_dialed_number() {
         operation.path,
         "/rusterisk/diagnostics/extensions/{from}/{number}"
     );
-    let document = openapi();
+    let document = management_openapi();
     let fields = &document["components"]["schemas"]["RouteDiagnosis"]["properties"];
     assert!(fields.get("from").is_some());
     assert!(fields.get("number").is_some());
@@ -258,7 +269,7 @@ fn endpoint_watches_use_one_name_and_the_current_diagnostic_types() {
         rusterisk_api::observation::ENDPOINT_PATH,
         "/rusterisk/observe/endpoints/{resource}"
     );
-    let document = openapi();
+    let document = management_openapi();
     let schemas = &document["components"]["schemas"];
     let watch = schemas["WatchRecord"].to_string();
     for name in ["ChannelDiagnosis", "EndpointDiagnosis", "WatchChange"] {

@@ -1,8 +1,8 @@
-use rusterisk_api::openapi;
+use rusterisk_api::management_openapi;
 
 #[test]
 fn live_rtp_statistics_bind_documented_server_and_peer_measurements_to_one_channel() {
-    let api = openapi();
+    let api = management_openapi();
     let path = &api["paths"]["/rusterisk/channels/{channelId}/rtp-statistics"];
     assert_eq!(path["servers"][0]["url"], "/");
     let get = &path["get"];

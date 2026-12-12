@@ -1389,11 +1389,10 @@ pub struct StatusInfo {
     pub last_reload_time: String,
 }
 
-pub fn schemas() -> Value {
+fn management_schemas() -> Value {
     let mut settings = schemars::generate::SchemaSettings::draft2020_12();
     settings.definitions_path = "/components/schemas".into();
     let mut generator = settings.into_generator();
-    let _channel = generator.subschema_for::<Channel>();
     let _observation = generator.subschema_for::<observation::WatchRecord>();
     let _route_diagnosis = generator.subschema_for::<diagnosis::RouteDiagnosis>();
     let _history = generator.subschema_for::<history::CallHistoryPage>();
@@ -1404,6 +1403,15 @@ pub fn schemas() -> Value {
     let _rtp = generator.subschema_for::<RtpObservation>();
     let _test_call = generator.subschema_for::<test_call::TestCallResult>();
     let _capabilities = generator.subschema_for::<capabilities::Capabilities>();
+    let _error = generator.subschema_for::<ApiError>();
+    Value::Object(generator.take_definitions(true))
+}
+
+pub fn schemas() -> Value {
+    let mut settings = schemars::generate::SchemaSettings::draft2020_12();
+    settings.definitions_path = "/components/schemas".into();
+    let mut generator = settings.into_generator();
+    let _channel = generator.subschema_for::<Channel>();
     let _bridge = generator.subschema_for::<Bridge>();
     let _application = generator.subschema_for::<Application>();
     let _filter = generator.subschema_for::<EventFilterRequest>();
@@ -1563,6 +1571,12 @@ pub fn openapi() -> Value {
             entry[operation.method.as_str()]["requestBody"] = json!({"content": {"application/json": {"schema": {"$ref": "#/components/schemas/EventFilterRequest"}}}});
         }
     }
+    let servers = json_array([json!({"url": "/ari"})]);
+    json!({"openapi": "3.1.0", "info": {"title": "Rusterisk", "version": env!("CARGO_PKG_VERSION")}, "servers": servers, "paths": paths, "components": {"schemas": schemas(), "securitySchemes": {"basicAuth": {"type": "http", "scheme": "basic"}}}})
+}
+
+pub fn management_openapi() -> Value {
+    let mut paths = Map::new();
     for operation in MANAGEMENT_OPERATIONS {
         let operation = operation.metadata();
         let mut responses = Map::new();
@@ -1591,9 +1605,9 @@ pub fn openapi() -> Value {
         let security = json_array([json!({"basicAuth": []})]);
         entry[operation.method.as_str()] = json!({"operationId": operation.id, "parameters": parameters(operation, None), "responses": responses, "security": security});
     }
-    let servers = json_array([json!({"url": "/ari"})]);
+    let servers = json_array([json!({"url": "/"})]);
     observation::describe(&mut paths);
-    json!({"openapi": "3.1.0", "info": {"title": "Rusterisk", "version": env!("CARGO_PKG_VERSION")}, "servers": servers, "paths": paths, "components": {"schemas": schemas(), "securitySchemes": {"basicAuth": {"type": "http", "scheme": "basic"}}}})
+    json!({"openapi": "3.2.0", "info": {"title": "Rusterisk management", "version": env!("CARGO_PKG_VERSION")}, "servers": servers, "paths": paths, "components": {"schemas": management_schemas(), "securitySchemes": {"basicAuth": {"type": "http", "scheme": "basic"}}}})
 }
 
 fn json_array<const N: usize>(values: [Value; N]) -> Value {
