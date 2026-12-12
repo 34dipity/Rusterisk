@@ -181,13 +181,18 @@ async fn retry_transfer(
     Ok((media, survivor_shutdown::dialog(&answered)?, ack.peer()))
 }
 
+struct Tracker {
+    controller: Controller,
+    recordings: Option<rusterisk_client::Client>,
+}
+
 async fn exercise(
     peers: [Peer; 4],
     targets: [SocketAddr; 2],
     media_ports: mpsc::Sender<SocketAddr>,
     operation: Exercise,
     requests: [RequestRoute; 2],
-    tracker: Option<Controller>,
+    tracker: Option<Tracker>,
 ) -> Result<(), ControlError> {
     let [first, bob, second, charlie] = peers;
     let [target, consultation_target] = targets;
@@ -253,8 +258,17 @@ async fn exercise(
     };
     tokio::try_join!(source_audio, consultation_audio)?;
     let tracked = match &tracker {
-        Some(controller) => Some((controller, current_call(controller, "100").await?)),
+        Some(app) => Some((&app.controller, current_call(&app.controller, "100").await?)),
         None => None,
+    };
+    let capture = match (
+        tracker.as_ref().and_then(|app| app.recordings.as_ref()),
+        &tracked,
+    ) {
+        (Some(client), Some((_, id))) => {
+            Some(recording::Capture::start(client, id, &mut first_voice, &mut bob_voice).await?)
+        }
+        _ => None,
     };
     if matches!(operation, Exercise::Consultation) {
         return Ok(());
@@ -352,6 +366,9 @@ async fn exercise(
             source.observed(),
             consultation.observed()
         )));
+    }
+    if let Some(capture) = capture {
+        capture.finish(&mut bob_voice, &mut charlie_voice).await?;
     }
     if let Exercise::BusyAfterHandoff(number) | Exercise::RetryAfterBusy(number) = operation {
         let call_id =
@@ -566,7 +583,10 @@ destination = "100"
             RequestRoute::Direct(target),
             RequestRoute::Direct(consultation),
         ],
-        matches!(layout, CallListeners::Tracked).then(|| controller.clone()),
+        matches!(layout, CallListeners::Tracked).then(|| Tracker {
+            controller: controller.clone(),
+            recordings: None,
+        }),
     ));
     let mut result = finish(worker).await;
     if result.is_ok()
