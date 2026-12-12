@@ -256,21 +256,22 @@ fn each_report_requires_exactly_the_expected_solver() -> Result<(), ProofError> 
         serde_json::from_slice(&super::report_for(suite.harnesses())?).map_err(ProofError::Json)?;
     let built_in = serde_json::json!({"name":"cadical", "version": null});
     let external = serde_json::json!({"name":"kissat", "version":"4.0.1"});
+    let wrong_version = serde_json::json!({"name":"cadical", "version":"6.11.0"});
     for tools in [
-        serde_json::json!([]),
-        serde_json::json!([built_in, built_in]),
-        serde_json::json!([built_in, external]),
-        serde_json::json!([external]),
-        serde_json::json!([{"name":"cadical", "version":"6.11.0"}]),
+        &[][..],
+        &[&built_in, &built_in],
+        &[&built_in, &external],
+        &[&external],
+        &[&wrong_version],
     ] {
         let mut changed = native.clone();
-        changed["tools"]["solvers"] = tools;
+        changed["tools"]["solvers"] = serde_json::to_value(tools).map_err(ProofError::Json)?;
         assert!(suite
             .validate(&serde_json::to_vec(&changed).map_err(ProofError::Json)?)
             .is_err());
     }
     let mut swapped = native;
-    swapped["tools"]["solvers"] = serde_json::json!([external]);
+    swapped["tools"]["solvers"] = serde_json::to_value([external]).map_err(ProofError::Json)?;
     for harness in swapped["cbmc"].as_array_mut().ok_or(ProofError::Results)? {
         harness["configuration"]["solver"] = "kissat".into();
     }
