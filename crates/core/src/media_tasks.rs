@@ -5,12 +5,14 @@ pub struct MediaTaskToken {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum MediaTaskKind {
     Playback,
     Recording,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum MediaTaskState {
     Queued,
     Active,

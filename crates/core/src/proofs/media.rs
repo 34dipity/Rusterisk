@@ -1,4 +1,4 @@
-use crate::{MediaTaskError, MediaTaskKind, MediaTaskState, MediaTasks};
+use crate::{MediaTaskError, MediaTaskKind, MediaTaskState, MediaTaskToken, MediaTasks};
 
 fn playback_order(owner: u64, pause: bool, resume: bool) -> Result<(), MediaTaskError> {
     let mut tasks = MediaTasks::new(owner);
@@ -86,4 +86,60 @@ fn recording_is_exclusive_during_playback_until_it_finishes() {
     kani::cover!(result.is_ok() && !start);
     kani::cover!(result.is_ok() && start && !pause);
     kani::cover!(result.is_ok() && start && pause);
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn only_the_earliest_playback_is_ready_across_all_eight_slots() {
+    use MediaTaskKind::{Playback, Recording};
+    use MediaTaskState::{Active, Paused, Queued};
+
+    let slots: [Option<(u64, MediaTaskKind, MediaTaskState)>; 8] = kani::any();
+    let owner = kani::any();
+    let queue = MediaTasks::open_with_slots(owner, u64::MAX, slots);
+    let next = queue.next_playback();
+    let mut selected = None;
+    let mut waiting = 0;
+    let mut playing = false;
+    let mut paused = false;
+    let mut recording = false;
+    for slot in slots {
+        match slot {
+            None => {}
+            Some((_, Recording, _)) => recording = true,
+            Some((_, Playback, Active)) => playing = true,
+            Some((_, Playback, Paused)) => paused = true,
+            Some((sequence, Playback, Queued)) => {
+                waiting += 1;
+                if next == Some(MediaTaskToken::for_sequence(owner, sequence)) {
+                    selected = Some(sequence);
+                }
+            }
+        }
+    }
+    assert!(next.is_some() == (waiting > 0 && !playing && !paused));
+    assert!(selected.is_some() == next.is_some());
+    let probe = usize::from(kani::any::<u8>() % 8);
+    if let (Some(first), Some((sequence, Playback, Queued))) = (selected, slots[probe]) {
+        assert!(first <= sequence);
+    }
+
+    kani::cover!(slots == [None; 8] && next.is_none());
+    kani::cover!(
+        waiting == 8
+            && selected == Some(8)
+            && slots[7] == Some((8, Playback, Queued))
+            && slots[0] == Some((9, Playback, Queued))
+    );
+    kani::cover!(waiting == 7 && playing && next.is_none());
+    kani::cover!(waiting == 7 && paused && next.is_none());
+    kani::cover!(recording && !playing && !paused && waiting == 0 && next.is_none());
+    kani::cover!(recording && waiting == 7 && next.is_some());
+    kani::cover!(waiting == 1 && selected == Some(u64::MAX));
+    kani::cover!(
+        slots[0] == Some((4, Playback, Queued))
+            && slots[1].is_none()
+            && slots[2] == Some((3, Playback, Queued))
+            && selected == Some(3)
+    );
 }

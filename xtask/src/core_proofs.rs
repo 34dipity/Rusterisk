@@ -151,6 +151,7 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::digits::every_requested_key_must_be_supported_before_admission",
         5,
     ),
+    ("proofs::media::only_the_earliest_playback_is_ready_across_all_eight_slots", 8),
     (
         "proofs::media::slot_reuse_cannot_move_new_playback_ahead_of_the_queue",
         3,
