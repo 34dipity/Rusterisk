@@ -12,7 +12,7 @@ use rusterisk_server::{
     http::router_with_media,
     media::MediaHub,
     rtp::{RtpSession, SocketPair},
-    ControlError, Controller, IncomingCall, IncomingTarget, Signal,
+    ControlError, Controller, IncomingCall, Signal,
 };
 use rusterisk_test_support::Wait;
 use serde_json::Value;
@@ -77,7 +77,6 @@ password = "second-password"
                 caller: "100".into(),
                 context: "internal".into(),
                 extension: "200".into(),
-                target: IncomingTarget::Dialplan,
             })
         };
         assert_eq!(read(&app, "a", false).await?.0, StatusCode::UNAUTHORIZED);

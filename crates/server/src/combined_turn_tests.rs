@@ -1,9 +1,7 @@
 // Measures one thread that owns the SIP engine and the control decisions.
 // Each turn takes one input through the engine, the control decision, and the engine work that the decision asks for.
 use crate::control::CallSettings;
-use crate::{
-    CallKey, Control, ControlError, Effect, IncomingCall, IncomingTarget, Milestone, Signal,
-};
+use crate::{CallKey, Control, ControlError, Effect, IncomingCall, Milestone, Signal};
 use rsipstack::sip::{
     headers::{
         auth::{Algorithm, AuthQop},
@@ -219,7 +217,6 @@ impl Combined {
                     caller,
                     context,
                     extension,
-                    target: IncomingTarget::Dialplan,
                 },
                 STAMP,
             )?;

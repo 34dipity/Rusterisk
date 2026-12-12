@@ -1,7 +1,7 @@
 use rusterisk_api::ChannelId;
 use rusterisk_config::Config;
 use rusterisk_server::storage::StorageWorker;
-use rusterisk_server::{ControlError, Controller, IncomingCall, IncomingTarget};
+use rusterisk_server::{ControlError, Controller, IncomingCall};
 use rusterisk_storage::CallOutcome;
 
 fn failure(error: impl std::fmt::Display) -> ControlError {
@@ -29,7 +29,6 @@ fn incoming() -> Result<IncomingCall, ControlError> {
         caller: "100".into(),
         context: "internal".into(),
         extension: "200".into(),
-        target: IncomingTarget::Dialplan,
     })
 }
 

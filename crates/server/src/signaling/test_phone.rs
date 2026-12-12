@@ -133,6 +133,5 @@ pub(super) fn incoming(name: &str) -> Result<crate::IncomingCall, ControlError> 
         caller: "displayed-caller".into(),
         context: "101".into(),
         extension: "100".into(),
-        target: crate::IncomingTarget::Dialplan,
     })
 }

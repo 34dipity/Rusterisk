@@ -1,4 +1,4 @@
-use crate::{CallHistoryEvent, Control, ControlError, IncomingCall, IncomingTarget, Signal};
+use crate::{CallHistoryEvent, Control, ControlError, IncomingCall, Signal};
 use rusterisk_api::ChannelId;
 
 fn configured(capacity: usize) -> Result<Control, ControlError> {
@@ -24,7 +24,6 @@ fn an_incoming_call_records_its_start_and_finish_once() -> Result<(), ControlErr
             caller: "100".into(),
             context: "101".into(),
             extension: "102".into(),
-            target: IncomingTarget::Dialplan,
         },
         "started",
     )?;

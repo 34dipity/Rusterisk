@@ -135,7 +135,7 @@ async fn a_stream_acknowledges_release_after_its_worker_exits() -> Result<(), Me
 #[tokio::test]
 #[ignore = "measures simultaneous disconnects under a two-CPU limit"]
 async fn sixty_four_active_rtp_disconnects_finish_within_one_frame() -> std::io::Result<()> {
-    use crate::{Control, Effect, IncomingCall, IncomingTarget};
+    use crate::{Control, Effect, IncomingCall};
     use std::{
         collections::BTreeSet,
         io,
@@ -158,7 +158,6 @@ async fn sixty_four_active_rtp_disconnects_finish_within_one_frame() -> std::io:
                     caller: "100".into(),
                     context: "internal".into(),
                     extension: "100".into(),
-                    target: IncomingTarget::Dialplan,
                 },
                 "incoming",
             )

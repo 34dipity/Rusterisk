@@ -1,6 +1,4 @@
-use super::{
-    CallKey, Control, ControlError, Effect, IncomingCall, IncomingTarget, Milestone, Signal,
-};
+use super::{CallKey, Control, ControlError, Effect, IncomingCall, Milestone, Signal};
 use rusterisk_api::ChannelId;
 
 fn incoming(control: &mut Control, id: &str, endpoint: &str) -> Result<CallKey, ControlError> {
@@ -12,7 +10,6 @@ fn incoming(control: &mut Control, id: &str, endpoint: &str) -> Result<CallKey, 
             caller: "100".into(),
             context: "internal".into(),
             extension: "100".into(),
-            target: IncomingTarget::Dialplan,
         },
         "incoming",
     )?;

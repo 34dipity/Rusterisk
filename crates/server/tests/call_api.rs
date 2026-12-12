@@ -560,7 +560,6 @@ async fn first_call(
             caller: "display".into(),
             context: "101".into(),
             extension: "700".into(),
-            target: rusterisk_server::IncomingTarget::Dialplan,
         })
         .await
         .map_err(io::Error::other)?;

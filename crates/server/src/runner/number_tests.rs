@@ -1,7 +1,5 @@
 use super::Runner;
-use crate::{
-    CallKey, ControlError, Controller, Effect, IncomingCall, IncomingTarget, Milestone, Signal,
-};
+use crate::{CallKey, ControlError, Controller, Effect, IncomingCall, Milestone, Signal};
 use rusterisk_config::Config;
 use rusterisk_sip::{ReferFailure, ReferProgress};
 
@@ -53,7 +51,6 @@ pub(super) fn call(source: &str, number: &str) -> Result<IncomingCall, ControlEr
         caller: "101".into(),
         context: "101".into(),
         extension: number.into(),
-        target: IncomingTarget::Dialplan,
     })
 }
 

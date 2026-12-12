@@ -6,9 +6,7 @@ use axum::{
 use futures_util::StreamExt;
 use rusterisk_api::ChannelId;
 use rusterisk_config::Config;
-use rusterisk_server::{
-    http::router, ControlError, Controller, EndpointKey, IncomingCall, IncomingTarget, Signal,
-};
+use rusterisk_server::{http::router, ControlError, Controller, EndpointKey, IncomingCall, Signal};
 use rusterisk_test_support::Wait;
 use serde_json::Value;
 use tower::ServiceExt;
@@ -61,7 +59,6 @@ fn incoming(id: &str) -> Result<IncomingCall, ControlError> {
         caller: "123".into(),
         context: "101".into(),
         extension: "200".into(),
-        target: IncomingTarget::Dialplan,
     })
 }
 

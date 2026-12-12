@@ -781,46 +781,23 @@ impl Runner {
         mut call: IncomingCall,
         now_ms: u64,
     ) -> Result<(CallKey, Outcome), ControlError> {
-        let dialplan = matches!(&call.target, crate::IncomingTarget::Dialplan);
         let route = self
             .config
             .phone_routes()
-            .map(|numbers| {
-                numbers
-                    .lookup(&call.endpoint, &call.extension)
-                    .ok_or(ControlError::NotFound("Number not found"))
-            })
-            .transpose()?;
-        if route.is_none()
-            && dialplan
-            && self
-                .control
-                .published_routes()?
-                .position(&call.context, &call.extension, 1)
-                .is_none()
-        {
-            return Err(ControlError::NotFound("Extension not found"));
-        }
+            .and_then(|numbers| numbers.lookup(&call.endpoint, &call.extension))
+            .ok_or(ControlError::NotFound("Number not found"))?;
         let id = call.id.clone();
         let source = call.endpoint.clone();
-        if route.is_some() {
-            call.context.clone_from(&source);
-        }
+        call.context.clone_from(&source);
         let timestamp = timestamp();
         let mut outcome = self.control.incoming(call, &timestamp)?;
         let key = self.control.key(&id)?;
-        if dialplan {
-            let started = match route {
-                Some(route) => self.route_call(&key, source, route, now_ms, &timestamp),
-                None => self.control.start_bound_dialplan(&key, now_ms, &timestamp),
-            };
-            match started {
-                Ok(executed) => outcome.append(executed),
-                Err(error) => {
-                    outcome.append(self.control.hangup(&key, &timestamp, now_ms)?);
-                    self.publish(&mut outcome)?;
-                    return Err(error);
-                }
+        match self.route_call(&key, source, route, now_ms, &timestamp) {
+            Ok(executed) => outcome.append(executed),
+            Err(error) => {
+                outcome.append(self.control.hangup(&key, &timestamp, now_ms)?);
+                self.publish(&mut outcome)?;
+                return Err(error);
             }
         }
         Ok((key, outcome))

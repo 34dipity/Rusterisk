@@ -2,9 +2,7 @@ use axum::{body::Body, http::Request, Router};
 use http_body_util::BodyExt;
 use rusterisk_api::ChannelId;
 use rusterisk_config::Config;
-use rusterisk_server::{
-    http::router, ControlError, Controller, IncomingCall, IncomingTarget, Signal,
-};
+use rusterisk_server::{http::router, ControlError, Controller, IncomingCall, Signal};
 use rusterisk_test_support::Wait;
 use serde_json::Value;
 use tower::ServiceExt;
@@ -118,7 +116,6 @@ destination = "600"
                 caller: "101".into(),
                 context: "101".into(),
                 extension: "5550100".into(),
-                target: IncomingTarget::Dialplan,
             })
             .await?;
         let route = read(&app, "/rusterisk/diagnostics/extensions/line/5550100").await?;

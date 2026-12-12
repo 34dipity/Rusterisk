@@ -1,7 +1,6 @@
 use super::ActivePair;
 use crate::control::{
-    CallKey, Control, ControlError, Effect, IncomingCall, IncomingTarget, Milestone, Outcome,
-    Signal,
+    CallKey, Control, ControlError, Effect, IncomingCall, Milestone, Outcome, Signal,
 };
 use rusterisk_api::{ChannelId, ChannelState};
 use rusterisk_core::{Call, CallEvent, OwnedCallPair};
@@ -15,7 +14,6 @@ fn participant(control: &mut Control, name: &str, bridge: u64) -> Result<CallKey
             caller: "100".into(),
             context: "internal".into(),
             extension: "100".into(),
-            target: IncomingTarget::Dialplan,
         },
         "incoming",
     )?;

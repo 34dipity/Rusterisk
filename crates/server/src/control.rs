@@ -207,16 +207,6 @@ pub struct IncomingCall {
     pub caller: String,
     pub context: String,
     pub extension: String,
-    pub target: IncomingTarget,
-}
-
-#[derive(Clone, Debug)]
-pub enum IncomingTarget {
-    Dialplan,
-    Stasis {
-        application: String,
-        arguments: Vec<String>,
-    },
 }
 
 #[derive(Clone, Debug)]
@@ -963,27 +953,6 @@ impl Control {
             ));
         }
         self.require_call_slots(1)?;
-        let (application, arguments, app_name, app_data) = match incoming.target {
-            IncomingTarget::Dialplan => (None, Vec::new(), String::new(), String::new()),
-            IncomingTarget::Stasis {
-                application,
-                arguments,
-            } => {
-                let token = self
-                    .applications
-                    .get(&application)
-                    .copied()
-                    .ok_or(ControlError::NotFound("Application not found"))?;
-                if arguments.len() > 32 || arguments.iter().any(|argument| argument.len() > 256) {
-                    return Err(ControlError::Invalid("Invalid incoming channel parameters"));
-                }
-                let data = std::iter::once(application.as_str())
-                    .chain(arguments.iter().map(String::as_str))
-                    .collect::<Vec<_>>()
-                    .join(",");
-                (Some(token), arguments, "Stasis".into(), data)
-            }
-        };
         ChannelId::try_from(incoming.endpoint.clone())?;
         if incoming.caller.len() > 128
             || incoming.context.is_empty()
@@ -994,10 +963,7 @@ impl Control {
             return Err(ControlError::Invalid("Invalid incoming channel parameters"));
         }
         let generation = self.call_generation(0)?;
-        let mut call = Call::incoming(generation).apply(CallEvent::Ring).call();
-        if let Some(application) = application {
-            call = call.enter_stasis(application)?;
-        }
+        let call = Call::incoming(generation).apply(CallEvent::Ring).call();
         let snapshot = Channel {
             id: incoming.id.clone(),
             name: format!("PJSIP/{}-{generation:08x}", incoming.endpoint),
@@ -1012,14 +978,14 @@ impl Control {
                 context: incoming.context,
                 exten: incoming.extension,
                 priority: 1,
-                app_name,
-                app_data,
+                app_name: String::new(),
+                app_data: String::new(),
             },
             creationtime: timestamp.into(),
             language: "en".into(),
             channelvars: None,
         };
-        let mut outcome = Outcome::json(&snapshot)?;
+        let mut outcome = Outcome::empty();
         outcome.history.push(CallHistoryEvent::Started {
             key: CallKey {
                 id: incoming.id.clone(),
@@ -1027,23 +993,6 @@ impl Control {
             },
             timestamp: timestamp.into(),
         });
-        outcome.optional_event(
-            application_name(&self.applications, call.stasis())?,
-            timestamp,
-            EventKind::ChannelCreated {
-                channel: snapshot.clone(),
-            },
-        );
-        if matches!(call.stasis(), StasisMembership::Entered(_)) {
-            outcome.optional_event(
-                application_name(&self.applications, call.stasis())?,
-                timestamp,
-                EventKind::StasisStart {
-                    channel: snapshot.clone(),
-                    args: arguments.clone(),
-                },
-            );
-        }
         let settings = self.settings.retain(self.settings.current())?;
         self.channels.insert(
             incoming.id,
@@ -1052,7 +1001,7 @@ impl Control {
                 call,
                 endpoint: incoming.endpoint,
                 snapshot,
-                arguments,
+                arguments: Vec::new(),
                 deadline: None,
                 variables: BTreeMap::new(),
                 dtmf: None,

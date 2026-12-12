@@ -1,5 +1,5 @@
 use super::support::{configuration, Fixture};
-use crate::{CallKey, ControlError, Effect, IncomingCall, IncomingTarget, Outcome, Signal};
+use crate::{CallKey, ControlError, Effect, IncomingCall, Outcome, Signal};
 use rusterisk_api::ChannelState;
 use rusterisk_sip::{ReferFailure, ReferProgress};
 
@@ -378,7 +378,6 @@ fn a_reused_consultation_identifier_does_not_reuse_its_generation_or_authority(
             caller: "replacement".into(),
             context: "internal".into(),
             extension: "200".into(),
-            target: IncomingTarget::Dialplan,
         },
         "reused id",
     )?;

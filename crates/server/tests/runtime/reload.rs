@@ -289,7 +289,6 @@ impl Fixture {
                 caller: "101".into(),
                 context: "101".into(),
                 extension: "700".into(),
-                target: rusterisk_server::IncomingTarget::Dialplan,
             })
             .await?;
         let Some(CallEvent::Incoming { call }) = events.next().await.map_err(failure)? else {

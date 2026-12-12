@@ -29,7 +29,7 @@ pub mod webrtc;
 pub use call_profiles::NativeCallProfile;
 pub use control::{
     Action, CallHistoryEvent, CallKey, Control, ControlError, Effect, EndpointKey, IncomingCall,
-    IncomingTarget, MediaOwner, Milestone, Outcome, PlaybackCompletion, Signal,
+    MediaOwner, Milestone, Outcome, PlaybackCompletion, Signal,
 };
 pub(crate) use runner::StoredRecordingOperation;
 pub(crate) use runner::StoredRecordingResponse;

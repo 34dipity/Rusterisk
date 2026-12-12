@@ -121,7 +121,6 @@ async fn the_client_reads_a_snapshot_and_the_next_incoming_call() -> io::Result<
             caller: "display".into(),
             context: "101".into(),
             extension: "700".into(),
-            target: rusterisk_server::IncomingTarget::Dialplan,
         }).await.map_err(io::Error::other)?;
         let Some(CallEvent::Incoming { call }) = next(&mut events).await? else {
             return Err(io::Error::other("Expected incoming call"));

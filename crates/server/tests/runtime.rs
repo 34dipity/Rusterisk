@@ -110,7 +110,6 @@ async fn server_shutdown_flushes_history_before_releasing_its_store() -> Result<
             caller: "100".into(),
             context: "101".into(),
             extension: "102".into(),
-            target: rusterisk_server::IncomingTarget::Dialplan,
         })
         .await;
     controller.shutdown();

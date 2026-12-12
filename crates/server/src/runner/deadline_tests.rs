@@ -1,7 +1,5 @@
 use super::{clock_tests::configuration, Request};
-use crate::{
-    ControlError, Controller, Credentials, Effect, IncomingCall, IncomingTarget, Milestone, Signal,
-};
+use crate::{ControlError, Controller, Credentials, Effect, IncomingCall, Milestone, Signal};
 use rusterisk_api::{
     calls::{CallId, CallRequest, MediaRequest},
     ChannelId,
@@ -152,7 +150,6 @@ fn waiting_call() -> Result<IncomingCall, ControlError> {
         caller: "100".into(),
         context: "101".into(),
         extension: "200".into(),
-        target: IncomingTarget::Dialplan,
     })
 }
 

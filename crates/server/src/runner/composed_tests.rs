@@ -1,6 +1,4 @@
-use crate::{
-    CallKey, ControlError, Controller, Credentials, Effect, IncomingCall, IncomingTarget, Signal,
-};
+use crate::{CallKey, ControlError, Controller, Credentials, Effect, IncomingCall, Signal};
 use rusterisk_api::ChannelId;
 use rusterisk_config::Config;
 
@@ -31,7 +29,6 @@ fn call(name: &str) -> Result<IncomingCall, ControlError> {
         caller: "100".into(),
         context: "101".into(),
         extension: "102".into(),
-        target: IncomingTarget::Dialplan,
     })
 }
 

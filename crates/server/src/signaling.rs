@@ -686,7 +686,6 @@ impl Signaling {
                         caller,
                         context,
                         extension,
-                        target: crate::IncomingTarget::Dialplan,
                     };
                     match self.admit(listener, incoming).await {
                         Ok((key, direction)) => {

@@ -30,7 +30,6 @@ password = "second-password"
             caller: "101".into(),
             context: "101".into(),
             extension: "200".into(),
-            target: rusterisk_server::IncomingTarget::Dialplan,
         })
         .await?;
     controller

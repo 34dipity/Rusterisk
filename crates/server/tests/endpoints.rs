@@ -5,9 +5,7 @@ use axum::{
 };
 use rusterisk_config::Config;
 use rusterisk_core::ContactPresence;
-use rusterisk_server::{
-    http::router, ControlError, Controller, EndpointKey, IncomingCall, IncomingTarget, Signal,
-};
+use rusterisk_server::{http::router, ControlError, Controller, EndpointKey, IncomingCall, Signal};
 use rusterisk_test_support::Wait;
 use serde_json::Value;
 use tower::ServiceExt;
@@ -94,7 +92,6 @@ async fn registration_changes_do_not_remove_the_current_leg() -> Result<(), Cont
                 caller: "102".into(),
                 context: "101".into(),
                 extension: "102".into(),
-                target: IncomingTarget::Dialplan,
             })
             .await?;
         let legs = "/rusterisk/diagnostics/channels";

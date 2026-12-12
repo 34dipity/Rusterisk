@@ -1,6 +1,4 @@
-use crate::{
-    CallKey, Control, ControlError, Effect, IncomingCall, IncomingTarget, Milestone, Signal,
-};
+use crate::{CallKey, Control, ControlError, Effect, IncomingCall, Milestone, Signal};
 use rsipstack::sip::{
     headers::{
         auth::{Algorithm, AuthQop},
@@ -120,7 +118,6 @@ timeout = 5
                 caller,
                 context,
                 extension,
-                target: IncomingTarget::Dialplan,
             },
             "incoming",
         )?;
