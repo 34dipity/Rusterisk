@@ -120,3 +120,48 @@ await test("browser call markup gives every input an explicit visible label and 
 		);
 	}
 });
+
+await test("the two-tab demo names each phone and exposes keyboard controls without account fields", async (): Promise<void> => {
+	const markup = await readFile(
+		new URL("../src/demo.html", import.meta.url),
+		"utf8",
+	);
+	const nodes = elements(parse(markup));
+	const byId = (id: string): Element => {
+		const found = nodes.find(
+			(node: Element): boolean => attribute(node, "id") === id,
+		);
+		assert.ok(found, id);
+		return found;
+	};
+	assert.ok(
+		!nodes.some((node: Element): boolean =>
+			["input", "textarea", "select"].includes(node.tagName),
+		),
+	);
+	assert.equal(text(byId("phone-title")), "Phone {{phone}}");
+	const link = byId("second-phone");
+	assert.equal(link.tagName, "a");
+	assert.equal(attribute(link, "href"), "/102");
+	assert.equal(attribute(link, "target"), "_blank");
+	assert.match(text(link), /102.*new tab/u);
+	for (const id of ["connect", "call", "answer", "hangup"]) {
+		const button = byId(id);
+		assert.equal(button.tagName, "button");
+		assert.equal(attribute(button, "type"), "button");
+		assert.ok(text(button).trim().length);
+		assert.equal(
+			elements(button).filter(
+				(node: Element): boolean =>
+					node.tagName === "svg" && attribute(node, "aria-hidden") === "true",
+			).length,
+			1,
+		);
+	}
+	assert.equal(attribute(byId("connection-status"), "role"), "status");
+	assert.equal(attribute(byId("call-status"), "role"), "status");
+	assert.equal(attribute(byId("problem"), "role"), "alert");
+	assert.equal(attribute(byId("remote-audio"), "controls"), "");
+	assert.match(text(byId("startup-help")), /JavaScript/u);
+	assert.match(text(byId("microphone-help")), /microphone.*Call or Answer/u);
+});

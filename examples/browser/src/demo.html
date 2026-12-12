@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<title>Phone {{phone}} · Rusterisk</title>
+		<link rel="stylesheet" href="/demo.css">
+		<script type="module" src="/demo.js"></script>
+	</head>
+	<body>
+		<main data-phone="{{phone}}" data-password="{{password}}">
+			<header>
+				<strong>Rusterisk</strong>
+				<span>Local call demo</span>
+			</header>
+			<h1 id="phone-title">Phone {{phone}}</h1>
+			<p id="connection-status" role="status">Connecting</p>
+			<p id="startup-help">Enable JavaScript or reload the page if the phone stays disconnected.</p>
+			<p id="open-peer"><a id="second-phone" href="/102" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4H4v16h16v-6M14 3h7v7M21 3 10 14"/></svg><span>Open phone 102 in a new tab</span></a></p>
+			<p>Keep both tabs open.
+Call {{peer}}, then switch tabs and select Answer.</p>
+			<p id="microphone-help">Use headphones to prevent feedback.
+The browser requests microphone access when you select Call or Answer.</p>
+			<section aria-labelledby="call-status">
+				<h2><span id="call-status" role="status" aria-atomic="true">No active call</span></h2>
+				<div class="actions">
+					<button id="connect" type="button" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 0 5M4 4v6h6"/></svg>Reconnect</button>
+					<button id="call" type="button" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 3H3v4c0 8 6 14 14 14h4v-4l-5-2-2 3a17 17 0 0 1-8-8l3-2zM14 3h7v7M21 3l-7 7"/></svg>Call {{peer}}</button>
+					<button id="answer" type="button" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 3H3v4c0 8 6 14 14 14h4v-4l-5-2-2 3a17 17 0 0 1-8-8l3-2zM14 3v7h7m0-7-7 7"/></svg>Answer</button>
+					<button id="hangup" type="button" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 15v5h5v-5a10 10 0 0 1 8 0v5h5v-5C17 9 7 9 3 15M4 4l16 16"/></svg>End call</button>
+				</div>
+				<p id="problem" role="alert" hidden></p>
+				<!-- biome-ignore lint/a11y/useMediaCaption: Live audio-only calls fall outside https://www.w3.org/TR/WCAG22/#captions-live. -->
+				<audio id="remote-audio" controls aria-label="Received call audio"></audio>
+				<p id="playback-help" hidden>Use the audio player's Play control to hear the call.</p>
+			</section>
+		</main>
+	</body>
+</html>
