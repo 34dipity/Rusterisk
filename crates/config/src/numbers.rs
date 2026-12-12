@@ -210,6 +210,20 @@ impl Settings {
 struct Source<'a>(&'a str);
 
 impl Source<'_> {
+    fn limit<T>(
+        &self,
+        entries: &BTreeMap<String, Spanned<T>>,
+        maximum: usize,
+        object: &str,
+    ) -> Result<(), ConfigError> {
+        if entries.len() > maximum {
+            let mut offsets: Vec<_> = entries.values().map(|entry| entry.span().start).collect();
+            offsets.sort_unstable();
+            return Err(self.error(offsets[maximum], &format!("at most {maximum} {object}")));
+        }
+        Ok(())
+    }
+
     fn timeout(&self, value: Option<&Spanned<u16>>, default: u16) -> Result<u16, ConfigError> {
         match value {
             Some(seconds) if (1..=300).contains(seconds.get_ref()) => Ok(*seconds.get_ref()),
@@ -471,9 +485,7 @@ impl Config {
                 },
             )?;
         }
-        if settings.trunks.len() > crate::MAX_REGISTRATIONS {
-            return Err(source.error(0, "too many trunks"));
-        }
+        source.limit(&settings.trunks, crate::MAX_REGISTRATIONS, "trunks")?;
         for (name, trunk) in settings.trunks {
             if !object_name(&name) || number(&name) {
                 return Err(source.error(trunk.span().start, "expected a named trunk"));
