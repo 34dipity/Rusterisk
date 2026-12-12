@@ -59,6 +59,33 @@ fn invalid_settings_identify_the_source_without_repeating_secrets() -> io::Resul
 }
 
 #[test]
+fn management_is_an_optional_account_separate_from_call_permissions() -> io::Result<()> {
+    let settings = format!("http = \"127.0.0.1:0\"\n{PHONES}\n[management]\nusername = \"operator\"\npassword = \"control-pass\"\n");
+    let config = read(&settings)?.map_err(io::Error::other)?;
+    assert!(config.http_enabled());
+    assert_eq!(config.http.bind.port(), 0);
+    assert_eq!(config.users.len(), 1);
+    assert_eq!(config.users[0].name, "operator");
+    assert!(!config.users[0].read_only);
+    assert!(!format!("{config:?}").contains("control-pass"));
+    assert!(config
+        .phone_routes()
+        .and_then(|routes| routes.app("operator"))
+        .is_none());
+    let phones = read(PHONES)?.map_err(io::Error::other)?;
+    assert_eq!(config.reload(&phones), Reload::RestartRequired);
+    for invalid in [
+        settings.replace("127.0.0.1", "0.0.0.0"),
+        settings.replace("operator", "bad:name"),
+        settings.replace("control-pass", ""),
+        format!("{settings}\n[applications.operator]\npassword=\"control-pass\"\ndestinations=[\"102\"]"),
+    ] {
+        assert!(read(&invalid)?.is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn a_phone_login_can_differ_from_its_number_without_granting_another_line() -> io::Result<()> {
     let phones = PHONES.replace("[extensions.101]", "[extensions.101]\nusername = \"alice\"");
     let config = read(&phones)?.map_err(io::Error::other)?;

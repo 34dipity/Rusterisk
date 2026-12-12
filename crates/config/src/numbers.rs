@@ -121,6 +121,8 @@ impl PhoneRoutes {
 #[serde(deny_unknown_fields)]
 struct Settings {
     sip: Option<SocketAddr>,
+    http: Option<Spanned<SocketAddr>>,
+    management: Option<Management>,
     extensions: BTreeMap<String, Spanned<Phone>>,
     #[serde(default)]
     groups: BTreeMap<String, Spanned<Group>>,
@@ -130,6 +132,15 @@ struct Settings {
     routes: Vec<Spanned<Route>>,
     #[serde(default)]
     applications: BTreeMap<String, Spanned<routes::App>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Management {
+    username: Spanned<String>,
+    password: Spanned<String>,
+    #[serde(default)]
+    read_only: bool,
 }
 
 #[derive(Deserialize)]
@@ -351,6 +362,32 @@ impl Config {
             dialplan: Dialplan { steps: Vec::new() },
             numbers: Some(PhoneRoutes::compile(&settings, &source)?),
         };
+        if let Some(bind) = settings.http {
+            if !bind.get_ref().ip().is_loopback() {
+                return Err(source.error(bind.span().start, "use a loopback HTTP address"));
+            }
+            config.http.bind = bind.into_inner();
+        }
+        if let Some(account) = settings.management {
+            let name = account.username.get_ref();
+            if !object_name(name) || settings.applications.contains_key(name) {
+                return Err(source.error(
+                    account.username.span().start,
+                    "use a distinct management name",
+                ));
+            }
+            let password = account.password.get_ref();
+            if !(1..=256).contains(&password.len()) || password.chars().any(char::is_control) {
+                return Err(
+                    source.error(account.password.span().start, "invalid management password")
+                );
+            }
+            config.users.push(crate::ManagementUser {
+                name: account.username.into_inner(),
+                password: Secret(account.password.into_inner()),
+                read_only: account.read_only,
+            });
+        }
         for (name, phone) in settings.extensions {
             if !number(&name) {
                 return Err(source.error(phone.span().start, "expected a numeric extension"));

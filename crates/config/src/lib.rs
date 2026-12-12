@@ -276,7 +276,7 @@ pub struct Http {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AriUser {
+pub struct ManagementUser {
     pub name: String,
     pub password: Secret,
     pub read_only: bool,
@@ -401,7 +401,7 @@ pub struct Config {
     pub websocket: WebSocketConfig,
     pub music_on_hold: MusicOnHold,
     pub http: Http,
-    pub users: Vec<AriUser>,
+    pub users: Vec<ManagementUser>,
     pub origins: Vec<String>,
     pub transports: Vec<Transport>,
     pub auth: Vec<Auth>,
@@ -658,7 +658,7 @@ impl Config {
                         "expected type=user",
                     ));
                 }
-                config.users.push(AriUser {
+                config.users.push(ManagementUser {
                     name: section.name.clone(),
                     password: Secret(section.required("ari.conf", "password")?.into()),
                     read_only: section.flag("ari.conf", "read_only", false)?,
