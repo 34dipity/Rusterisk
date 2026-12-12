@@ -190,7 +190,7 @@ impl Control {
                 }
                 Err(_) => {
                     let reconnected = self
-                        .recover_transfer(&survivor, DialFailure::Unavailable)?
+                        .recover_transfer(&survivor, DialFailure::Unavailable, now, timestamp)?
                         .ok_or(ControlError::Conflict("Original call disappeared"))?;
                     outcome.append(reconnected);
                 }
@@ -240,15 +240,25 @@ impl Control {
         &mut self,
         survivor: &CallKey,
         failure: DialFailure,
+        now: u64,
+        timestamp: &str,
     ) -> Result<Option<Outcome>, ControlError> {
-        let Some(token) = self.transfers.iter().find_map(|(token, transfer)| {
-            (transfer.survivor == *survivor
-                && transfer.original.is_some()
-                && self.channels.by_key(&transfer.source).is_some())
-            .then_some(*token)
-        }) else {
+        let Some((&token, transfer)) = self
+            .transfers
+            .iter()
+            .find(|(_, transfer)| transfer.survivor == *survivor && transfer.original.is_some())
+        else {
             return Ok(None);
         };
+        if self.channels.by_key(&transfer.source).is_none() {
+            let mut outcome = self.finish_transfer(
+                token,
+                TransferOutcome::Failed,
+                ReferProgress::Failed(refer_failure(failure)),
+            );
+            outcome.append(self.end_at(&survivor.id, timestamp, 16, now)?);
+            return Ok(Some(outcome));
+        }
         let bridge = self.generation()?;
         let mut transfer = self
             .transfers

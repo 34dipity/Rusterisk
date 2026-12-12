@@ -120,6 +120,40 @@ fn a_local_call_bridges_the_answer_and_releases_both_legs() -> Result<(), Contro
 }
 
 #[test]
+fn transfer_timeout_after_source_departure_keeps_the_failure_reason() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let (source, _) = answered_pair(&mut runner)?;
+    transfer(&mut runner, &source, "103")?;
+    assert_eq!(starts(&mut runner).len(), 1);
+    runner.apply_signal(
+        Signal::Terminated {
+            key: source,
+            cause: 16,
+        },
+        4,
+    )?;
+    assert_eq!(runner.control.call_slots().active, 2);
+    runner.settle(15_003)?;
+    let mut progress = Vec::new();
+    while let Some(effect) = runner.take_effect() {
+        if let Effect::ReferProgress {
+            progress: event, ..
+        } = effect
+        {
+            progress.push(event);
+        }
+    }
+    assert_eq!(
+        progress,
+        [rusterisk_sip::ReferProgress::Failed(
+            rusterisk_sip::ReferFailure::Timeout
+        )]
+    );
+    assert_eq!(runner.control.call_slots().active, 0);
+    Ok(())
+}
+
+#[test]
 fn the_transferee_hanging_up_cancels_the_target_and_ends_the_source() -> Result<(), ControlError> {
     let mut runner = office()?;
     let (source, peer) = answered_pair(&mut runner)?;

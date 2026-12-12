@@ -631,7 +631,7 @@ impl Control {
                 result => return result,
             }
         }
-        if let Some(reconnected) = self.recover_transfer(parent, failure)? {
+        if let Some(reconnected) = self.recover_transfer(parent, failure, now, timestamp)? {
             return Ok(reconnected);
         }
         let cause = match failure {
