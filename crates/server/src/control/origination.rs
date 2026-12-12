@@ -1,6 +1,4 @@
-use super::{
-    CallKey, ChannelEntry, ChannelKind, Control, ControlError, DialplanFrame, Effect, Outcome,
-};
+use super::{CallKey, ChannelEntry, ChannelKind, Control, ControlError, Effect, Outcome};
 use rusterisk_api::{calls::CallRequest, Caller, Channel, ChannelId, ChannelState, Dialplan};
 use rusterisk_core::{Call, MediaTasks};
 use std::collections::BTreeMap;
@@ -48,8 +46,6 @@ impl Control {
             language: "en".into(),
             channelvars: None,
         };
-        let mut routing = DialplanFrame::dormant();
-        routing.after_pickup = destination;
         self.channels.insert(
             id,
             ChannelEntry {
@@ -61,7 +57,8 @@ impl Control {
                 deadline: Some(deadline),
                 variables: BTreeMap::new(),
                 dtmf: None,
-                dialplan: Some(routing),
+                dial: None,
+                after_pickup: destination,
                 media_tasks: MediaTasks::new(generation),
                 music: None,
                 settings: self.settings.retain(profile)?,

@@ -5,11 +5,11 @@ use rusterisk_api::{
 };
 use rusterisk_core::{
     AudioGate, Call, CallEvent, CallState, ContactPresence, DtmfCommand, DtmfError, DtmfOutbox,
-    DtmfToken, MediaConnection, MediaState, MediaTaskError, MediaTaskToken, MediaTasks,
-    PeerMediaDirection, RecordingControl, StasisApplication, StasisMembership, Transition, Wake,
+    DtmfToken, MediaState, MediaTaskError, MediaTaskToken, MediaTasks, PeerMediaDirection,
+    RecordingControl, StasisApplication, StasisMembership, Transition, Wake,
 };
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 mod attended;
 #[cfg(test)]
 mod attended_tests;
@@ -27,7 +27,6 @@ use channel_slots::ChannelSlots;
 use rusterisk_core::{CallHandle, TeardownStep};
 mod diagnosis;
 mod dial;
-mod dialplan;
 mod endpoints;
 mod external_media;
 mod initial_variables;
@@ -49,7 +48,6 @@ mod transfer;
 #[cfg(test)]
 mod transfer_tests;
 mod websocket_profiles;
-use dialplan::DialplanFrame;
 pub use endpoints::EndpointKey;
 use endpoints::Endpoints;
 pub(crate) use native_start::CallSettings;
@@ -524,7 +522,8 @@ struct ChannelEntry {
     deadline: Option<u64>,
     variables: BTreeMap<String, String>,
     dtmf: Option<DtmfOutbox>,
-    dialplan: Option<DialplanFrame>,
+    dial: Option<dial::DialBranches>,
+    after_pickup: Option<rusterisk_config::Destination>,
     media_tasks: MediaTasks,
     music: Option<music::MusicTask>,
     settings: rusterisk_core::SettingsReference,
@@ -539,32 +538,6 @@ impl ChannelEntry {
             .as_ref()
             .unwrap_or(&self.settings)
             .generation()
-    }
-
-    fn variable(&self, name: &str) -> Result<String, ControlError> {
-        let value = match name {
-            "EXTEN" => self.snapshot.dialplan.exten.clone(),
-            "CONTEXT" => self.snapshot.dialplan.context.clone(),
-            "PRIORITY" => self.snapshot.dialplan.priority.to_string(),
-            "CALLERID(num)" => self.snapshot.caller.number.clone(),
-            "CALLERID(name)" => self.snapshot.caller.name.clone(),
-            "CALLERID(all)" => format!(
-                "\"{}\" <{}>",
-                self.snapshot.caller.name, self.snapshot.caller.number
-            ),
-            "RUSTERISK_MEDIA_CONNECTED" => match self.call.media_connection() {
-                MediaConnection::Connected => "1".into(),
-                MediaConnection::Pending | MediaConnection::Released => "0".into(),
-            },
-            _ => {
-                validate_variable(name)?;
-                self.variables
-                    .get(name)
-                    .cloned()
-                    .ok_or(ControlError::NotFound("Provided variable was not found"))?
-            }
-        };
-        Ok(value)
     }
 }
 
@@ -617,22 +590,6 @@ enum CallerField {
     All,
 }
 
-#[derive(Clone, Copy)]
-enum VariableAccess {
-    Stasis,
-    Dialplan,
-}
-
-impl VariableAccess {
-    fn check(self, membership: StasisMembership) -> Result<(), ControlError> {
-        match self {
-            Self::Stasis if !matches!(membership, StasisMembership::Entered(_)) => {
-                Err(ControlError::Conflict("Channel not in Stasis application"))
-            }
-            Self::Stasis | Self::Dialplan => Ok(()),
-        }
-    }
-}
 struct BridgeEntry {
     token: u64,
     snapshot: Bridge,
@@ -726,7 +683,8 @@ impl Control {
                 deadline: None,
                 variables: BTreeMap::new(),
                 dtmf: None,
-                dialplan: Some(DialplanFrame::dormant()),
+                dial: None,
+                after_pickup: None,
                 media_tasks: MediaTasks::new(call.generation()),
                 music: None,
                 settings,
@@ -888,185 +846,6 @@ impl Control {
             .ok_or(ControlError::NotFound("Bridge not found"))
     }
 
-    fn membership(
-        &mut self,
-        id: ChannelId,
-        channels: Vec<ChannelId>,
-        adding: bool,
-        timestamp: &str,
-    ) -> Result<Outcome, ControlError> {
-        let bridge = self
-            .bridges
-            .get(&id)
-            .ok_or(ControlError::NotFound("Bridge not found"))?;
-        if channels.len() > self.capacity
-            || channels.iter().collect::<BTreeSet<_>>().len() != channels.len()
-        {
-            return Err(ControlError::Invalid("Invalid channel list"));
-        }
-        let token = bridge.token;
-        let mut updates = Vec::new();
-        for channel in &channels {
-            let entry = self
-                .channels
-                .get(channel)
-                .ok_or(ControlError::NotFound("Channel not found"))?;
-            if !matches!(entry.call.stasis(), StasisMembership::Entered(_)) {
-                return Err(ControlError::Conflict("Channel not in Stasis application"));
-            }
-            let call = if adding {
-                entry.call.join(token)?
-            } else {
-                entry.call.leave(token)?
-            };
-            updates.push((channel.clone(), call));
-        }
-        let bridge = self
-            .bridges
-            .get_mut(&id)
-            .ok_or(ControlError::NotFound("Bridge not found"))?;
-        for (channel, _) in &updates {
-            if adding {
-                bridge.snapshot.channels.push(channel.clone());
-            } else {
-                bridge.snapshot.channels.retain(|value| value != channel);
-            }
-        }
-        let snapshot = bridge.snapshot.clone();
-        let mut outcome = Outcome::empty();
-        for (channel, call) in updates {
-            let entry = self
-                .channels
-                .get_mut(&channel)
-                .ok_or(ControlError::NotFound("Channel not found"))?;
-            entry.call = call;
-            let kind = if adding {
-                EventKind::ChannelEnteredBridge {
-                    bridge: snapshot.clone(),
-                    channel: entry.snapshot.clone(),
-                }
-            } else {
-                EventKind::ChannelLeftBridge {
-                    bridge: snapshot.clone(),
-                    channel: entry.snapshot.clone(),
-                }
-            };
-            outcome.optional_event(
-                application_name(&self.applications, entry.call.stasis())?,
-                timestamp,
-                kind,
-            );
-        }
-        let keys = snapshot
-            .channels
-            .iter()
-            .map(|id| self.key(id))
-            .collect::<Result<Vec<_>, _>>()?;
-        outcome.effects.push(Effect::Bridge {
-            id,
-            generation: token,
-            channels: keys,
-        });
-        Ok(outcome)
-    }
-
-    fn set_variable(
-        &mut self,
-        id: &ChannelId,
-        variable: String,
-        value: Option<String>,
-        timestamp: &str,
-        access: VariableAccess,
-    ) -> Result<Outcome, ControlError> {
-        let field = match variable.as_str() {
-            "CALLERID(name)" => Some(CallerField::Name),
-            "CALLERID(num)" => Some(CallerField::Number),
-            "CALLERID(all)" => Some(CallerField::All),
-            _ => None,
-        };
-        if let Some(field) = field {
-            return self.set_caller(id, field, value.as_deref().unwrap_or(""), timestamp, access);
-        }
-        validate_variable(&variable)?;
-        if matches!(
-            variable.as_str(),
-            "EXTEN" | "CONTEXT" | "PRIORITY" | "RUSTERISK_MEDIA_CONNECTED"
-        ) {
-            return Err(ControlError::Unsupported);
-        }
-        if value
-            .as_ref()
-            .is_some_and(|value| value.len() > 4096 || value.chars().any(char::is_control))
-        {
-            return Err(ControlError::Invalid("Invalid variable value"));
-        }
-        let entry = self
-            .channels
-            .get_mut(id)
-            .ok_or(ControlError::NotFound("Channel not found"))?;
-        access.check(entry.call.stasis())?;
-        if let Some(value) = &value {
-            let system_variables = ["STASISSTATUS", "DIALSTATUS", "PLAYBACKSTATUS"]
-                .into_iter()
-                .filter(|name| entry.variables.contains_key(*name))
-                .count();
-            let user_variables = entry.variables.len() - system_variables;
-            if !matches!(
-                variable.as_str(),
-                "STASISSTATUS" | "DIALSTATUS" | "PLAYBACKSTATUS"
-            ) && user_variables >= 64
-                && !entry.variables.contains_key(&variable)
-            {
-                return Err(ControlError::Capacity);
-            }
-            entry.variables.insert(variable.clone(), value.clone());
-        } else {
-            entry.variables.remove(&variable);
-        }
-        let mut outcome = Outcome::empty();
-        outcome.optional_event(
-            application_name(&self.applications, entry.call.stasis())?,
-            timestamp,
-            EventKind::ChannelVarset {
-                variable,
-                value: value.unwrap_or_default(),
-                channel: entry.snapshot.clone(),
-            },
-        );
-        Ok(outcome)
-    }
-
-    fn set_caller(
-        &mut self,
-        id: &ChannelId,
-        field: CallerField,
-        value: &str,
-        timestamp: &str,
-        access: VariableAccess,
-    ) -> Result<Outcome, ControlError> {
-        if value.len() > 4096 || value.chars().any(char::is_control) {
-            return Err(ControlError::Invalid("Invalid caller identification"));
-        }
-        let entry = self
-            .channels
-            .get_mut(id)
-            .ok_or(ControlError::NotFound("Channel not found"))?;
-        access.check(entry.call.stasis())?;
-        entry.snapshot.caller =
-            initial_variables::caller_value(entry.snapshot.caller.clone(), field, value)?;
-        let mut outcome = Outcome::empty();
-        outcome.optional_event(
-            application_name(&self.applications, entry.call.stasis())?,
-            timestamp,
-            EventKind::ChannelCallerId {
-                caller_presentation: 0,
-                caller_presentation_txt: "Presentation Allowed, Not Screened".into(),
-                channel: entry.snapshot.clone(),
-            },
-        );
-        Ok(outcome)
-    }
-
     pub(crate) fn hangup(
         &mut self,
         key: &CallKey,
@@ -1147,10 +926,8 @@ impl Control {
                     self.finish_owner_recordings(&MediaOwner::Channel(key.clone()));
                 }
                 TeardownStep::Dial => {
-                    if let Some(frame) = &mut entry.dialplan {
-                        if let Some(mut dial) = frame.dial.take() {
-                            outcome.append(self.cancel_dial(&mut dial, timestamp)?);
-                        }
+                    if let Some(mut dial) = entry.dial.take() {
+                        outcome.append(self.cancel_dial(&mut dial, timestamp)?);
                     }
                 }
                 TeardownStep::Bridge => {
@@ -1522,11 +1299,7 @@ impl Control {
                     {
                         return self.end_at(&key.id, timestamp, 19, now);
                     }
-                    if let Some(destination) = entry
-                        .dialplan
-                        .as_mut()
-                        .and_then(|frame| frame.after_pickup.take())
-                    {
+                    if let Some(destination) = entry.after_pickup.take() {
                         match self.ring_number(&key, destination, now, timestamp) {
                             Ok(started) => outcome.append(started),
                             Err(ControlError::Capacity) => {

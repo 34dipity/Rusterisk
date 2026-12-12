@@ -292,10 +292,7 @@ impl Control {
             (playback.owner == *owner && playback.token == token).then_some(id.clone())
         });
         let Some(id) = id else {
-            return match owner {
-                MediaOwner::Channel(key) => self.finish_dialplan_playback(key, token, completion),
-                MediaOwner::Bridge { .. } => Ok(Outcome::empty()),
-            };
+            return Ok(Outcome::empty());
         };
         if !self.media_tasks(owner)?.finish(token) {
             return Err(ControlError::Conflict("Playback completion changed"));

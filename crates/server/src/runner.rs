@@ -806,7 +806,7 @@ impl Runner {
         let mut wake = self.control.expiry_wake();
         if self.effects_flowing() && !self.admissions_paused() {
             wake = wake
-                .earliest(self.control.dialplan_wake())
+                .earliest(self.control.dial_wake())
                 .earliest(self.apps.wake());
         }
         wake = wake.earliest(self.reload_wake()?);
@@ -829,7 +829,7 @@ impl Runner {
         self.publish(&mut outcome)?;
         if self.effects_flowing() && !self.admissions_paused() {
             self.settle_destinations(now)?;
-            let mut outcome = self.control.tick_dialplans(now, &timestamp())?;
+            let mut outcome = self.control.tick_numbers(now, &timestamp())?;
             self.publish(&mut outcome)?;
         }
         self.expire_recording_admissions(now)?;

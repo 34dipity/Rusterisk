@@ -278,23 +278,6 @@ impl Control {
         Ok(outcome)
     }
 
-    pub(super) fn transfer_dial_failed(
-        &mut self,
-        parent: &CallKey,
-        dial: DialToken,
-        failure: DialFailure,
-    ) -> Outcome {
-        let failure = refer_failure(failure);
-        self.transfer_for_dial(parent, dial)
-            .map_or_else(Outcome::empty, |token| {
-                self.finish_transfer(
-                    token,
-                    TransferOutcome::Failed,
-                    ReferProgress::Failed(failure),
-                )
-            })
-    }
-
     fn finish_transfer(
         &mut self,
         token: TransferToken,
