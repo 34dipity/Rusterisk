@@ -7,8 +7,8 @@ use crate::{DialForkError, Wake};
 /// use rusterisk_core::{ForwardAction, ForwardWait};
 ///
 /// fn dispatch_twice(plan: ForwardWait) -> (ForwardAction, ForwardAction) {
-///     let first = plan.decide(10, 2, 0);
-///     let second = plan.decide(11, 2, 0);
+///     let first = plan.decide(10, 2, 0, 2);
+///     let second = plan.decide(11, 2, 0, 2);
 ///     (first, second)
 /// }
 /// ```
@@ -65,12 +65,19 @@ impl ForwardWait {
         }
     }
 
-    pub fn decide(self, now: u64, available: usize, releasing: usize) -> ForwardAction {
+    pub fn decide(
+        self,
+        now: u64,
+        available: usize,
+        releasing: usize,
+        room: usize,
+    ) -> ForwardAction {
+        let ready = available >= self.required;
         if now >= self.deadline {
             ForwardAction::Congestion
-        } else if available >= self.required {
+        } else if ready && room >= self.required {
             ForwardAction::Ring { since: self.since }
-        } else if matches!(self.wake(available, releasing), Wake::At(_)) {
+        } else if ready || matches!(self.wake(available, releasing), Wake::At(_)) {
             ForwardAction::Wait(self)
         } else {
             ForwardAction::Congestion

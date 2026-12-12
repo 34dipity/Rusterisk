@@ -230,8 +230,8 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         9,
     ),
     (
-        "proofs::forwarding::forwarding_waits_only_for_releasing_slots_and_preserves_the_deadline",
-        10,
+        "proofs::forwarding::forwarding_requires_slots_and_invitation_room_before_one_deadline",
+        14,
     ),
 ];
 

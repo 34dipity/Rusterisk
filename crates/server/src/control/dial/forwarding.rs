@@ -60,7 +60,7 @@ impl Control {
         timestamp: &str,
     ) -> Result<Outcome, ControlError> {
         let (available, releasing) = self.forward_capacity();
-        match wait.decide(now, available, releasing) {
+        match wait.decide(now, available, releasing, usize::MAX) {
             ForwardAction::Wait(wait) => {
                 self.channels.require_key_mut(parent)?.pending_dial =
                     Some(PendingDial::Forward { number, wait });
