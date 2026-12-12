@@ -133,3 +133,29 @@ fn caller_departure_drops_the_pending_forward_before_slot_reuse() -> Result<(), 
     assert!(runner.take_effect().is_none());
     Ok(())
 }
+
+#[test]
+fn releasing_a_slot_at_the_deadline_never_places_a_late_call() -> Result<(), ControlError> {
+    let (mut runner, caller, phones) = group()?;
+    runner.settle(15_000)?;
+    assert!(starts(&mut runner).is_empty());
+    runner.apply_signal(
+        Signal::MediaReleased {
+            key: phones[1].clone(),
+        },
+        30_000,
+    )?;
+    runner.settle(30_000)?;
+    assert!(matches!(runner.take_effect(), Some(crate::Effect::Release { key }) if key == caller));
+    assert_eq!(runner.control.call_slots().active, 0);
+    assert_eq!(runner.control.call_slots().capacity_refusals, 1);
+    for key in [phones[0].clone(), caller] {
+        runner.apply_signal(Signal::MediaReleased { key }, 30_001)?;
+        runner.settle(30_001)?;
+    }
+    assert_eq!(runner.control.call_slots().awaiting_release, 0);
+    assert_eq!(runner.control.call_slots().capacity_refusals, 1);
+    assert_eq!(runner.wake()?, Wake::Idle);
+    assert!(runner.take_effect().is_none());
+    Ok(())
+}
