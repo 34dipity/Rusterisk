@@ -276,6 +276,7 @@ fn packaged_trials_use_both_shipped_directories_and_run_the_cli() {
         NativeTrial::Unanswered,
         NativeTrial::App(AppTrial::Offline),
         NativeTrial::App(AppTrial::Late),
+        NativeTrial::App(AppTrial::Disconnected),
         NativeTrial::App(AppTrial::Choose),
         NativeTrial::App(AppTrial::Originate),
         NativeTrial::App(AppTrial::Digits),
@@ -357,6 +358,12 @@ async fn a_repeated_destination_choice_rings_one_phone_and_preserves_the_id(
 }
 
 #[tokio::test]
+async fn a_disconnected_app_sends_the_live_call_to_the_configured_phone() -> Result<(), ControlError>
+{
+    run_native(NativeTrial::App(AppTrial::Disconnected)).await
+}
+
+#[tokio::test]
 async fn an_offline_app_and_a_late_choice_reach_the_configured_phone() -> Result<(), ControlError> {
     run_native(NativeTrial::App(AppTrial::Offline)).await?;
     run_native(NativeTrial::App(AppTrial::Late)).await
@@ -400,7 +407,7 @@ async fn run_native(trial: NativeTrial) -> Result<(), ControlError> {
     .await
 }
 
-fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 20] {
+fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 21] {
     let office = root.join("office");
     [
         (
@@ -426,6 +433,7 @@ fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 20] {
         (NativeTrial::Unanswered, office.clone()),
         (NativeTrial::App(AppTrial::Offline), office.clone()),
         (NativeTrial::App(AppTrial::Late), office.clone()),
+        (NativeTrial::App(AppTrial::Disconnected), office.clone()),
         (NativeTrial::App(AppTrial::Choose), office.clone()),
         (NativeTrial::App(AppTrial::Originate), office.clone()),
         (NativeTrial::App(AppTrial::Digits), office.clone()),

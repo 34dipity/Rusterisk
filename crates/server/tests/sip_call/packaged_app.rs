@@ -1,4 +1,4 @@
-use super::super::loopback_extensions::{call_after, call_during};
+use super::super::loopback_extensions::call_after;
 use super::{account, contact, failure, Phones};
 use rusterisk_client::{CallEvent, CallState, ChooseDestination, Client, Error};
 use rusterisk_config::Config;
@@ -12,6 +12,7 @@ mod media;
 pub(crate) enum AppTrial {
     Offline,
     Late,
+    Disconnected,
     Choose,
     Originate,
     Digits,
@@ -63,7 +64,9 @@ destination = "101"
             Self::Originate | Self::Digits | Self::Playback | Self::Recording => {
                 originate(&phones, &client, self, data).await?
             }
-            Self::Choose => choose(&phones, config, target, &client).await?,
+            Self::Choose | Self::Disconnected => {
+                offer(&phones, config, target, &client, self).await?
+            }
         }
         for (phone, username) in desks {
             contact(phone, account(config, username)?, target, 0).await?;
@@ -157,11 +160,12 @@ async fn originate(
     Ok(())
 }
 
-async fn choose(
+async fn offer(
     phones: &Phones,
     config: &Config,
     target: SocketAddr,
     client: &Client,
+    trial: AppTrial,
 ) -> Result<(), ControlError> {
     let gateway = account(config, "gateway")?;
     let mut events = client.events().await.map_err(failure)?;
@@ -169,10 +173,16 @@ async fn choose(
         events.next().await.map_err(failure)?,
         Some(CallEvent::Snapshot { calls: Vec::new() })
     );
-    let choose = async {
+    let disconnected = trial == AppTrial::Disconnected;
+    let handle = async {
         let Some(CallEvent::Incoming { call }) = events.next().await.map_err(failure)? else {
             return Err(ControlError::Invalid("Missing incoming call"));
         };
+        assert_eq!(call.state, CallState::AwaitingDestination);
+        if disconnected {
+            drop(events);
+            return Ok(call.id);
+        }
         let choice = ChooseDestination {
             destination: "102".into(),
         };
@@ -187,13 +197,18 @@ async fn choose(
         Ok(call.id)
     };
     let mut observed = None;
-    let conversation = call_during(
+    let (callee, number) = if disconnected {
+        ((&phones.alice, "alice"), "101")
+    } else {
+        ((&phones.bob, "bob"), "102")
+    };
+    let conversation = call_after(
         target,
         &phones.gateway,
-        (&gateway.username, gateway.password.expose()),
+        gateway,
         "5550102",
-        &phones.bob,
-        "bob",
+        callee,
+        0,
         async |_| {
             let mut reconnected = client.events().await.map_err(failure)?;
             let Some(CallEvent::Snapshot { mut calls }) =
@@ -206,11 +221,12 @@ async fn choose(
                 .pop()
                 .ok_or(ControlError::Invalid("Missing connected call"))?;
             assert_eq!(call.state, CallState::Connected);
+            assert_eq!(call.destination.as_deref(), Some(number));
             observed = Some(call.id);
             Ok(())
         },
     );
-    let (id, ()) = tokio::try_join!(choose, conversation)?;
+    let (id, ()) = tokio::try_join!(handle, conversation)?;
     assert_eq!(observed, Some(id));
     Ok(())
 }
