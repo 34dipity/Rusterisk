@@ -86,6 +86,10 @@ name = "recording_gate"
 path = "../tests/recording_gate.rs"
 
 [[test]]
+name = "recording_session"
+path = "../tests/recording_session.rs"
+
+[[test]]
 name = "recording_silence"
 path = "../tests/recording_silence.rs"
 
