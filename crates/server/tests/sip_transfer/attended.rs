@@ -96,6 +96,7 @@ enum Exercise {
     Transfer,
     RetireSource,
     BusyAfterHandoff(&'static str),
+    RetryAfterBusy(&'static str),
     PeerEnded(Survivor),
 }
 
@@ -148,6 +149,34 @@ async fn current_call(
     assert_eq!(call.state, CallState::Connected);
     assert_eq!(call.destination.as_deref(), Some(destination));
     Ok(call.id.clone())
+}
+
+async fn retry_transfer(
+    desk: &Peer,
+    dialog: &Request,
+    target: SocketAddr,
+    phone: &Peer,
+    number: &str,
+) -> Result<(SocketAddr, Request, SocketAddr), ControlError> {
+    use super::transfer_signals::ReferEvent;
+    let mut signals =
+        TransferSignals::in_dialog(dialog, dialog.uri.clone(), RequestRoute::Direct(target))?;
+    super::failed_transfer::send_transfer(desk, target, dialog, number, 3).await?;
+    signals.accepted(&desk.signal, target).await?;
+    signals.awaiting_answer(&desk.signal, target).await?;
+    let (media, answered, ack) = answer_dialog_at(
+        &phone.signal,
+        phone.contact()?,
+        phone.media()?,
+        Some("phone"),
+    )
+    .await?;
+    tokio::try_join!(
+        acknowledge(&phone.signal, &ack),
+        signals.settled(&desk.signal, target)
+    )?;
+    assert_eq!(signals.event()?, ReferEvent::Numbered);
+    Ok((media, survivor_shutdown::dialog(&answered)?, ack.peer()))
 }
 
 async fn exercise(
@@ -296,6 +325,7 @@ async fn exercise(
             Exercise::Consultation
             | Exercise::Transfer
             | Exercise::BusyAfterHandoff(_)
+            | Exercise::RetryAfterBusy(_)
             | Exercise::PeerEnded(_) => source.settled(&first.signal, target).await,
         };
         result.map_err(|error| failure(format!("attended source termination: {error}")))
@@ -321,7 +351,7 @@ async fn exercise(
             consultation.observed()
         )));
     }
-    if let Exercise::BusyAfterHandoff(number) = operation {
+    if let Exercise::BusyAfterHandoff(number) | Exercise::RetryAfterBusy(number) = operation {
         let call_id =
             super::failed_transfer::request_transfer(&bob, target, &initial.callee, number).await?;
         tokio::try_join!(
@@ -331,7 +361,7 @@ async fn exercise(
     }
     if matches!(
         operation,
-        Exercise::RetireSource | Exercise::BusyAfterHandoff(_)
+        Exercise::RetireSource | Exercise::BusyAfterHandoff(_) | Exercise::RetryAfterBusy(_)
     ) {
         bob_voice.sample = -5000;
         charlie_voice.sample = 10000;
@@ -345,8 +375,8 @@ async fn exercise(
                 ))
             })?;
     }
-    if let Some((controller, id)) = tracked {
-        assert_eq!(current_call(controller, "200").await?, id);
+    if let Some((controller, id)) = &tracked {
+        assert_eq!(&current_call(controller, "200").await?, id);
     }
     println!("Observed attended transfer event={:?}", source.event()?);
     match operation {
@@ -375,6 +405,30 @@ async fn exercise(
                 .await?;
             }
             Ok(())
+        }
+        Exercise::RetryAfterBusy(number) => {
+            let (media, dialog, peer) =
+                retry_transfer(&bob, &initial.callee, target, &first, number).await?;
+            media_ports.try_send(media).map_err(failure)?;
+            let mut recipient = AudioPeer {
+                socket: &first.audio,
+                target: media,
+                sender: RtpSender::new(AudioFormat::Pcmu, 0, [15; 10]).map_err(failure)?,
+                sample: -12000,
+            };
+            charlie_voice.sample = 6000;
+            exchange(&mut recipient, &mut charlie_voice, (6000, -12000)).await?;
+            if let Some((controller, id)) = tracked {
+                assert_eq!(current_call(controller, number).await?, id);
+            }
+            survivor_shutdown::end(
+                &first,
+                &dialog,
+                &charlie,
+                &consultation_dialog,
+                [peer, consultation_peer],
+            )
+            .await
         }
         Exercise::PeerEnded(Survivor::Charlie) => {
             survivor_shutdown::end(
@@ -433,7 +487,7 @@ destination = "100"
     } else {
         super::transfer_peer::phones(&bob, &charlie)?
     };
-    if let Exercise::BusyAfterHandoff(_) = operation {
+    if let Exercise::BusyAfterHandoff(_) | Exercise::RetryAfterBusy(_) = operation {
         let desk = config
             .aors
             .iter_mut()
@@ -498,7 +552,8 @@ destination = "100"
     }
     let hub = tokio::spawn(hub.run(controller.shutdown_signal()));
     let signaling = tokio::spawn(signaling.run(controller.shutdown_signal()));
-    let (media_ports, mut server_ports) = mpsc::channel(4);
+    let port_count = 4 + usize::from(matches!(operation, Exercise::RetryAfterBusy(_)));
+    let (media_ports, mut server_ports) = mpsc::channel(port_count);
     let worker = tokio::spawn(exercise(
         [first, bob, second, charlie],
         [target, consultation],
@@ -514,7 +569,10 @@ destination = "100"
     if result.is_ok()
         && matches!(
             operation,
-            Exercise::RetireSource | Exercise::BusyAfterHandoff(_) | Exercise::PeerEnded(_)
+            Exercise::RetireSource
+                | Exercise::BusyAfterHandoff(_)
+                | Exercise::RetryAfterBusy(_)
+                | Exercise::PeerEnded(_)
         )
     {
         let idle = Wait::Ready
@@ -528,7 +586,7 @@ destination = "100"
     for cleanup in [signaling, hub] {
         result = combine(result, cleanup);
     }
-    for _ in 0..4 {
+    for _ in 0..port_count {
         match server_ports.try_recv() {
             Ok(address) => {
                 addresses.push(address);
@@ -554,6 +612,12 @@ destination = "100"
         }
     }
     result
+}
+
+#[tokio::test]
+async fn a_transfer_retry_on_the_same_dialog_delivers_fresh_audio_to_the_new_phone(
+) -> Result<(), ControlError> {
+    native_on(Exercise::RetryAfterBusy("101"), CallListeners::Tracked).await
 }
 
 #[tokio::test]
