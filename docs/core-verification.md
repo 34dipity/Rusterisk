@@ -21,11 +21,16 @@ A complete check needs both reports and every registered cover goal.
 Repeat the check if a retained result has only one report.
 
 Add assertions to the [harnesses](../crates/core/src/proofs.rs) and register the name and number of cover goals in [the proof plan](../xtask/src/core_proofs.rs).
+Give each goal a distinct condition within its harness.
+The source check rejects Boolean literals and repeated conditions even when the labels differ.
 Check that each goal reaches a meaningful case.
 For example, a failed transfer can restore a pair whose generation numbers run in descending order.
 An unreachable goal leaves the check incomplete even if every assertion passed.
 
 Each result covers the modeled states and the stated loop bounds.
+The [phone command checks](adr/check-every-key-in-a-phone-command.md) use an unwinding bound of 33 for 32 keys and the loop exit.
+The [settings table check](../crates/core/src/proofs/settings.rs) uses an unwinding bound of 66 for 65 slots and the loop exit.
+A timeout or a missing verifier result leaves the check incomplete.
 Use [received audio tests](reference-comparisons.md) for the behavior of the network and media adapters.
 
 ## Exercise the integration tests
