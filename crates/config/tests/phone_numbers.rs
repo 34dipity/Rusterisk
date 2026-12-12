@@ -59,6 +59,24 @@ fn invalid_settings_identify_the_source_without_repeating_secrets() -> io::Resul
 }
 
 #[test]
+fn a_registration_address_can_differ_from_the_digest_login_and_number() -> io::Result<()> {
+    let phone = PHONES.replace(
+        "[extensions.101]",
+        "[extensions.101]\nusername = \"phone\"\naor = \"dynamic\"",
+    );
+    let config = Config::from_toml(&phone).map_err(io::Error::other)?;
+    assert_eq!(config.endpoints[0].name, "101");
+    assert_eq!(config.endpoints[0].aors, ["dynamic"]);
+    assert_eq!(config.auth[0].username, "phone");
+    assert_eq!(config.aors[0].name, "dynamic");
+    for invalid in ["102", "", "bad name", "x@y"] {
+        let error = Config::from_toml(&phone.replace("dynamic", invalid));
+        assert!(matches!(error, Err(e) if e.file=="rusterisk.toml" && e.line > 1));
+    }
+    Ok(())
+}
+
+#[test]
 fn only_the_native_file_can_configure_a_server() -> io::Result<()> {
     let root = tempfile::tempdir()?;
     for (file, text) in [

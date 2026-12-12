@@ -163,6 +163,7 @@ struct Phone {
     #[serde(default)]
     webrtc: bool,
     username: Option<Spanned<String>>,
+    aor: Option<Spanned<String>>,
     password: Spanned<String>,
     timeout: Option<Spanned<u16>>,
     busy: Option<Spanned<String>>,
@@ -242,6 +243,11 @@ fn number(text: &str) -> bool {
     (1..=32).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit())
 }
 
+enum RegistrationTarget {
+    Phone { aor: String, webrtc: bool },
+    Trunk { contact: String },
+}
+
 impl Config {
     pub fn phone_routes(&self) -> Option<&PhoneRoutes> {
         self.numbers.as_ref()
@@ -265,20 +271,20 @@ impl Config {
         name: String,
         username: String,
         password: Spanned<String>,
-        contact: Option<String>,
-        webrtc: bool,
+        target: RegistrationTarget,
     ) -> Result<(), ConfigError> {
         if !(1..=256).contains(&password.get_ref().len())
             || password.get_ref().chars().any(char::is_control)
         {
             return Err(source.error(password.span().start, "invalid password"));
         }
-        let trunk = contact.is_some();
-        let aor = if trunk {
-            format!("trunk.{name}")
-        } else {
-            username.clone()
+        let (aor, contact, webrtc) = match target {
+            RegistrationTarget::Phone { aor, webrtc } => (aor, None, webrtc),
+            RegistrationTarget::Trunk { contact } => {
+                (format!("trunk.{name}"), Some(contact), false)
+            }
         };
+        let trunk = contact.is_some();
         let mut auth = Auth {
             name: name.clone(),
             username,
@@ -449,7 +455,23 @@ impl Config {
             if !object_name(&username) || config.auth.iter().any(|auth| auth.username == username) {
                 return Err(source.error(position, "invalid or duplicate authentication name"));
             }
-            config.add_endpoint(&source, name, username, phone.password, None, phone.webrtc)?;
+            let (aor, position) = match phone.aor {
+                Some(value) => (value.get_ref().clone(), value.span().start),
+                None => (username.clone(), position),
+            };
+            if !object_name(&aor) || config.aors.iter().any(|entry| entry.name == aor) {
+                return Err(source.error(position, "invalid or duplicate registration address"));
+            }
+            config.add_endpoint(
+                &source,
+                name,
+                username,
+                phone.password,
+                RegistrationTarget::Phone {
+                    aor,
+                    webrtc: phone.webrtc,
+                },
+            )?;
         }
         if settings.trunks.len() > crate::MAX_REGISTRATIONS {
             return Err(source.error(0, "too many trunks"));
@@ -476,8 +498,9 @@ impl Config {
                 name.clone(),
                 user.clone(),
                 trunk.password,
-                Some(trunk.contact.into_inner()),
-                false,
+                RegistrationTarget::Trunk {
+                    contact: trunk.contact.into_inner(),
+                },
             )?;
             let contact_user = if let Some(contact) = trunk.contact_user {
                 if trunk.registrar.is_none()
