@@ -819,16 +819,10 @@ fn cover_condition(value: &syn::Macro) -> Option<syn::Expr> {
 }
 
 fn checks_a_value(value: &syn::Macro) -> bool {
-    let operands = if value.path.is_ident("assert") {
-        1
-    } else if value.path.is_ident("assert_eq") || value.path.is_ident("assert_ne") {
-        2
-    } else {
-        return false;
-    };
-    macro_arguments(value).is_some_and(|arguments| {
-        arguments.len() >= operands && arguments.iter().take(operands).any(nonliteral)
-    })
+    value.path.is_ident("assert")
+        && macro_arguments(value).is_some_and(|arguments| {
+            arguments.len() == 1 && arguments.first().is_some_and(nonliteral)
+        })
 }
 
 fn nonliteral(condition: &syn::Expr) -> bool {
@@ -986,8 +980,10 @@ fn validate_item(
             && bounds.next().is_none();
         let mut body = HarnessBody::default();
         body.visit_block(&function.block);
+        if body.assertions == 0 {
+            return Err(ProofError::MissingAssertion(name));
+        }
         if !bounded
-            || body.assertions == 0
             || body.covers.is_empty()
             || Some(body.covers.len()) != cover_count(&name)
             || !names.insert(name)
