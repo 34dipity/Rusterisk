@@ -4,31 +4,9 @@ const HTTP: &str = "[general]\nbindaddr=127.0.0.1\n";
 const ARI: &str = "[app]\ntype=user\npassword=test-password\n";
 
 #[test]
-fn loading_refuses_unsupported_music_mode_at_the_source_line() {
-    let result = load_from_file(Some("[default]\nmode=custom\ndirectory=moh\n"));
-    assert!(
-        matches!(&result, Err(error) if error.file == "musiconhold.conf" && error.line == 2),
-        "{result:?}"
-    );
-}
-
-#[test]
-fn missing_and_empty_optional_files_keep_the_five_argument_parser_empty() -> Result<(), ConfigError>
-{
-    let parsed = base()?;
-    assert!(parsed.music_on_hold.classes().is_empty());
-    for source in [None, Some(""), Some("; no classes\n[general]\n")] {
-        let loaded = load_from_file(source)?;
-        assert_eq!(loaded, parsed);
-    }
-    Ok(())
-}
-
-#[test]
 fn file_classes_preserve_paths_and_use_case_insensitive_identifiers() -> Result<(), ConfigError> {
     let source = "[GENERAL]\n\n[Default]\nMODE=FiLeS\nDIRECTORY=Music/Customer_A-1.2\nSORT=AlPhA\n[Other]\nmode=files\ndirectory=Music/Other\n";
     let parsed = base()?.with_music_on_hold_configuration(source)?;
-    assert_eq!(parsed, load_from_file(Some(source))?);
     let classes = parsed.music_on_hold.classes();
     assert_eq!(classes.len(), 2);
     assert_eq!(classes[0].name().as_str(), "Default");
@@ -314,7 +292,8 @@ fn class_capacity_counts_classes_without_counting_the_general_section() -> Resul
 
 #[test]
 fn loading_definitions_does_not_require_audio_assets() -> Result<(), ConfigError> {
-    let config = load_from_file(Some("[default]\nmode=files\ndirectory=Uncreated/Music\n"))?;
+    let config = base()?
+        .with_music_on_hold_configuration("[default]\nmode=files\ndirectory=Uncreated/Music\n")?;
     assert_eq!(
         config.music_on_hold.classes()[0].directory().as_str(),
         "Uncreated/Music"
@@ -349,33 +328,5 @@ fn fixture_error(error: impl std::fmt::Display) -> ConfigError {
         file: "music fixture".into(),
         line: 0,
         reason: error.to_string(),
-    }
-}
-
-fn load_from_file(source: Option<&str>) -> Result<Config, ConfigError> {
-    let directory = tempfile::tempdir().map_err(fixture_error)?;
-    let result = (|| {
-        for (file, contents) in [
-            ("http.conf", HTTP),
-            ("ari.conf", ARI),
-            ("pjsip.conf", ""),
-            ("rtp.conf", ""),
-            ("extensions.conf", ""),
-        ] {
-            std::fs::write(directory.path().join(file), contents).map_err(fixture_error)?;
-        }
-        if let Some(source) = source {
-            std::fs::write(directory.path().join("musiconhold.conf"), source)
-                .map_err(fixture_error)?;
-        }
-        Config::load(directory.path())
-    })();
-    let cleanup = directory.close().map_err(fixture_error);
-    match (result, cleanup) {
-        (Ok(config), Ok(())) => Ok(config),
-        (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error),
-        (Err(error), Err(cleanup)) => Err(fixture_error(format!(
-            "{error}; fixture cleanup failed: {cleanup}"
-        ))),
     }
 }

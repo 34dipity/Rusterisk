@@ -4,10 +4,6 @@ use std::io;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
-#[path = "cli_process/explain.rs"]
-mod explain;
-#[path = "cli_process/music.rs"]
-mod music;
 #[path = "cli_process/startup.rs"]
 mod startup;
 #[path = "cli_process/tls_files.rs"]
@@ -69,20 +65,24 @@ fn configuration_validation_does_not_bind_ports_or_start_the_server() -> Result<
     let settings = directory.path().join("settings with spaces");
     std::fs::create_dir(&settings)?;
     let occupied = std::net::TcpListener::bind("127.0.0.1:0")?;
-    let http = format!(
-        "[general]\nbindaddr=127.0.0.1\nbindport={}\n",
-        occupied.local_addr()?.port()
+    let phone = std::net::UdpSocket::bind("127.0.0.1:0")?;
+    let text = format!(
+        r#"http = "{}"
+sip = "{}"
+[management]
+username = "desk"
+password = "test-password"
+[extensions.101]
+password = "phone-password"
+"#,
+        occupied.local_addr()?,
+        phone.local_addr()?
     );
-    for (file, text) in [
-        ("http.conf", http.as_str()),
-        ("ari.conf", "[app]\ntype=user\npassword=test-password\n"),
-        ("pjsip.conf", ""),
-        ("rtp.conf", ""),
-        ("extensions.conf", ""),
-    ] {
-        std::fs::write(settings.join(file), text)?;
-    }
+    std::fs::write(settings.join("rusterisk.toml"), &text)?;
+    let missing = directory.path().join("missing/audio");
     let arguments = [
+        OsStr::new("--data-dir"),
+        missing.as_os_str(),
         OsStr::new("--check-config"),
         OsStr::new("--config-dir"),
         settings.as_os_str(),
@@ -94,43 +94,14 @@ fn configuration_validation_does_not_bind_ports_or_start_the_server() -> Result<
         String::from_utf8_lossy(&checked.stderr)
     );
     assert_eq!(checked.stdout, b"Configuration valid.\n");
+    assert!(!directory.path().join("missing").try_exists()?);
     std::fs::write(
-        settings.join("http.conf"),
-        format!("{http}unexpected=yes\n"),
+        settings.join("rusterisk.toml"),
+        format!("{text}unexpected = true\n"),
     )?;
     let invalid = run(directory.path(), &arguments)?;
     assert_eq!(invalid.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&invalid.stderr).contains("http.conf:4"));
-    Ok(())
-}
-
-#[test]
-fn configuration_validation_reads_optional_media_settings() -> Result<(), io::Error> {
-    let directory = tempfile::tempdir()?;
-    for (file, text) in [
-        ("http.conf", "[general]\nbindaddr=127.0.0.1\n"),
-        ("ari.conf", "[app]\ntype=user\npassword=test-password\n"),
-        ("pjsip.conf", ""), ("rtp.conf", ""), ("extensions.conf", ""),
-        ("chan_websocket.conf", "[global]\ncontrol_message_format=json\n"),
-        ("websocket_client.conf", "[agent]\ntype=websocket_client\nconnection_type=per_call_config\nuri=ws://127.0.0.1:8765/media\nprotocols=media\nreconnect_attempts=0\n"),
-    ] { std::fs::write(directory.path().join(file), text)?; }
-    let arguments = [
-        OsStr::new("--check-config"),
-        OsStr::new("--config-dir"),
-        directory.path().as_os_str(),
-    ];
-    let invalid = run(directory.path(), &arguments)?;
-    assert_eq!(invalid.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&invalid.stderr).contains("websocket_client.conf:6"));
-    std::fs::write(directory.path().join("websocket_client.conf"), "")?;
-    assert!(run(directory.path(), &arguments)?.status.success());
-    std::fs::write(
-        directory.path().join("chan_websocket.conf"),
-        "[global]\ncontrol_message_format=invalid\n",
-    )?;
-    let invalid = run(directory.path(), &arguments)?;
-    assert_eq!(invalid.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&invalid.stderr).contains("chan_websocket.conf:2"));
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("rusterisk.toml:8"));
     Ok(())
 }
 
@@ -139,55 +110,21 @@ fn configuration_inputs_have_the_same_file_diagnostics_on_check_and_startup() ->
     let directory = tempfile::tempdir()?;
     let settings = directory.path().join("config");
     std::fs::create_dir(&settings)?;
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config");
-    let required = [
-        "http.conf",
-        "ari.conf",
-        "pjsip.conf",
-        "rtp.conf",
-        "extensions.conf",
-    ];
-    for file in required {
-        std::fs::copy(source.join(file), settings.join(file))?;
-    }
+    let path = settings.join("rusterisk.toml");
     let check = [OsStr::new("--check-config")];
-    assert_eq!(
-        run(directory.path(), &check)?.stdout,
-        b"Configuration valid.\n"
-    );
-    for file in required.into_iter().chain([
-        "chan_websocket.conf",
-        "websocket_client.conf",
-        "musiconhold.conf",
-    ]) {
-        let path = settings.join(file);
-        if required.contains(&file) {
-            std::fs::remove_file(&path)?;
-            let missing = run(directory.path(), &check)?;
-            assert_eq!(missing.status.code(), Some(2));
-            assert!(String::from_utf8_lossy(&missing.stderr).contains(&format!("{file}:0:")));
-            assert_eq!(run(directory.path(), &[])?.stderr, missing.stderr);
-        }
-        std::fs::create_dir(&path)?;
-        let invalid = run(directory.path(), &check)?;
-        assert_eq!(invalid.status.code(), Some(2));
-        assert!(String::from_utf8_lossy(&invalid.stderr).contains(&format!(
-            "{file}:0: configuration input must be a regular file"
-        )));
-        assert_eq!(run(directory.path(), &[])?.stderr, invalid.stderr);
-        std::fs::remove_dir(&path)?;
-        if required.contains(&file) {
-            std::fs::copy(source.join(file), path)?;
-        }
-    }
-    std::fs::write(
-        settings.join("musiconhold.conf"),
-        vec![b' '; 1024 * 1024 + 1],
-    )?;
+    std::fs::create_dir(&path)?;
+    let invalid = run(directory.path(), &check)?;
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&invalid.stderr)
+        .contains("rusterisk.toml:0: configuration input must be a regular file"));
+    assert_eq!(run(directory.path(), &[])?.stderr, invalid.stderr);
+    std::fs::remove_dir(&path)?;
+    std::fs::write(path, vec![b' '; 1024 * 1024 + 1])?;
     let oversized = run(directory.path(), &check)?;
     assert_eq!(oversized.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&oversized.stderr)
-        .contains("musiconhold.conf:0: file exceeds 1 MiB"));
+    assert!(
+        String::from_utf8_lossy(&oversized.stderr).contains("rusterisk.toml:0: file exceeds 1 MiB")
+    );
     assert_eq!(run(directory.path(), &[])?.stderr, oversized.stderr);
     Ok(())
 }
