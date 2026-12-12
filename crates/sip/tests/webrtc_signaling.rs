@@ -17,8 +17,16 @@ mod direction;
 #[path = "webrtc_signaling/early_media.rs"]
 mod early_media;
 
+pub mod profiles;
+
 fn config(webrtc: bool) -> Result<Config, SipError> {
-    Ok(Config::parse("[general]\nbindaddr=127.0.0.1\n", "[app]\ntype=user\npassword=test\n", &format!("[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n[auth]\ntype=auth\nusername=phone\npassword=test-password\n[aor]\ntype=aor\ncontact=sip:phone@127.0.0.1:5061\n[phone]\ntype=endpoint\ntransport=udp\nauth=auth\naors=aor\nallow=ulaw,alaw,opus\nwebrtc={}\n", if webrtc { "yes" } else { "no" }), "", "")?)
+    let mut config = profiles::phone("phone", "auth", "aor", "phone", "test-password")?;
+    config.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
+    config.endpoints[0]
+        .codecs
+        .extend([rusterisk_config::Codec::Pcma, rusterisk_config::Codec::Opus]);
+    config.endpoints[0].webrtc = webrtc;
+    Ok(config)
 }
 
 fn outbound() -> Result<Outbound, SipError> {
