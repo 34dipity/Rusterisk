@@ -17,15 +17,15 @@ mod upgrades;
 
 const OPTIONS: &[u8] = b"OPTIONS sip:localhost SIP/2.0\r\nContent-Length: 0\r\n\r\n";
 
+fn stream_config() -> Result<Config, ControlError> {
+    let mut config = Config::from_toml("sip = '127.0.0.1:0'\n[extensions.101]\npassword = 'test'")
+        .map_err(failure)?;
+    config.transports[0].protocol = rusterisk_config::Protocol::Tcp;
+    Ok(config)
+}
+
 async fn network() -> Result<Network, ControlError> {
-    let mut config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        "[stream]\ntype=transport\nprotocol=tcp\nbind=127.0.0.1:0\n",
-        "",
-        "",
-    )
-    .map_err(failure)?;
+    let mut config = stream_config()?;
     Network::bind(&mut config).await
 }
 

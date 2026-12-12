@@ -4,7 +4,6 @@ use crate::signaling::calls;
 use crate::signaling::{Active, DigitDelivery, Signaling};
 use crate::{CallKey, ControlError, Controller, Effect};
 use rusterisk_api::ChannelId;
-use rusterisk_config::Config;
 use rusterisk_core::{AudioGate, PeerMediaDirection};
 use rusterisk_media::AudioFormat;
 use rusterisk_sip::{Datagram, Direction, Output, SipEvent};
@@ -31,14 +30,7 @@ fn answer(key: &CallKey, peer: SocketAddr, bytes: &[u8]) -> Output {
 #[tokio::test]
 async fn media_acknowledgements_never_send_old_answers_on_replacement_connections(
 ) -> Result<(), ControlError> {
-    let config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        "[stream]\ntype=transport\nprotocol=tcp\nbind=127.0.0.1:0\n",
-        "",
-        "",
-    )
-    .map_err(failure)?;
+    let config = super::stream_config()?;
     let (controller, runner, _effects) = Controller::new(config.clone(), 8);
     let (media, hub, notices) = MediaHub::new(8);
     let mut signaling =
@@ -133,14 +125,7 @@ async fn media_acknowledgements_never_send_old_answers_on_replacement_connection
 async fn closed_deferred_answers_suppress_cached_retries_on_replacement_connections(
 ) -> Result<(), ControlError> {
     for closing in [false, true] {
-        let config = Config::parse(
-            "[general]\nbindaddr=127.0.0.1\n",
-            "[app]\ntype=user\npassword=test\n",
-            "[stream]\ntype=transport\nprotocol=tcp\nbind=127.0.0.1:0\n",
-            "",
-            "",
-        )
-        .map_err(failure)?;
+        let config = super::stream_config()?;
         let (controller, runner, _effects) = Controller::new(config.clone(), 8);
         let (media, _hub, notices) = MediaHub::new(8);
         let mut signaling = Signaling::bind(config, controller, runner, media, notices).await?;
