@@ -70,6 +70,7 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::dial_capacity_and_clock_determine_initial_ownership",
         5,
     ),
+    ("proofs::dial_replies_cannot_cross_calls_or_destinations", 4),
 ];
 
 pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {

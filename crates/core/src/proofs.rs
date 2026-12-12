@@ -1474,6 +1474,66 @@ fn dial_capacity_and_clock_determine_initial_ownership() {
     kani::cover!(count == 1 && timeout == Some(0) && now == u64::MAX);
 }
 
+#[derive(Clone, Copy, kani::Arbitrary)]
+enum DialPhase {
+    Dialing,
+    Bridged,
+    Ended,
+}
+
+fn arbitrary_dial_state(count: u8) -> DialForkState {
+    match kani::any::<DialPhase>() {
+        DialPhase::Dialing => {
+            let mask = ((1_u32 << count) - 1) as u16;
+            let pending = kani::any::<u16>() & mask;
+            DialForkState::Dialing {
+                pending: pending.max(1),
+            }
+        }
+        DialPhase::Bridged => DialForkState::Bridged {
+            winner: kani::any::<u8>() % count,
+        },
+        DialPhase::Ended => DialForkState::Ended,
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn dial_replies_cannot_cross_calls_or_destinations() {
+    let generation: u64 = kani::any();
+    let sequence: u64 = kani::any();
+    let other_call: u64 = kani::any();
+    let other_dial: u64 = kani::any();
+    let token = DialToken::new(generation, sequence);
+    let reply = DialToken::new(other_call, other_dial);
+    let count = 1 + kani::any::<u8>() % 16;
+    let branch: u8 = kani::any();
+    let now: u64 = kani::any();
+    let state = arbitrary_dial_state(count);
+    let mut fork = DialFork::proof_state(token, count, kani::any(), state);
+    let before = fork;
+    let answered = fork.answer(reply, branch, now);
+    let mut failure = before;
+    let failed = failure.failed(reply, branch, now);
+    if generation != other_call || sequence != other_dial || branch >= count {
+        let reason = if generation != other_call || sequence != other_dial {
+            DialForkError::Stale
+        } else {
+            DialForkError::Branch
+        };
+        assert_eq!(answered, Err(reason));
+        assert_eq!(failed, Err(reason));
+        assert_eq!(fork, before);
+        assert_eq!(failure, before);
+    } else {
+        assert!(answered.is_ok() && failed.is_ok());
+    }
+    kani::cover!(generation != other_call && sequence == other_dial && branch < count);
+    kani::cover!(generation == other_call && sequence != other_dial && branch < count);
+    kani::cover!(reply == token && branch == count);
+    kani::cover!(reply == token && branch == 15 && answered.is_ok());
+}
+
 #[kani::proof]
 #[kani::unwind(12)]
 fn terminal_release_is_absorbing() {

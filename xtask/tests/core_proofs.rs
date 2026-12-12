@@ -50,7 +50,10 @@ fn requires(contracts: &[&str]) -> Result<(), ProofError> {
 
 #[test]
 fn native_proofs_check_competing_phones_and_late_replies() -> Result<(), ProofError> {
-    requires(&["proofs::dial_capacity_and_clock_determine_initial_ownership"])
+    requires(&[
+        "proofs::dial_capacity_and_clock_determine_initial_ownership",
+        "proofs::dial_replies_cannot_cross_calls_or_destinations",
+    ])
 }
 
 #[test]
