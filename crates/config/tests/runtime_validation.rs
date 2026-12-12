@@ -245,22 +245,18 @@ fn runtime_validation_checks_access_tls_and_object_shapes_before_io() -> Result<
 }
 
 #[derive(Clone, Copy, Debug)]
-enum ProfileMutation {
-    RegistrationCapacity,
-    RegistrationProtocol,
-    RegistrationContactUser,
+enum RegistrationMutation {
+    Capacity,
+    Protocol,
+    ContactUser,
 }
 
-impl ProfileMutation {
-    const ALL: [Self; 3] = [
-        Self::RegistrationCapacity,
-        Self::RegistrationProtocol,
-        Self::RegistrationContactUser,
-    ];
+impl RegistrationMutation {
+    const ALL: [Self; 3] = [Self::Capacity, Self::Protocol, Self::ContactUser];
 
     fn apply(self, config: &mut Config) -> Result<(), ConfigError> {
         match self {
-            Self::RegistrationCapacity => {
+            Self::Capacity => {
                 let prototype = first(&mut config.registrations)?.clone();
                 for index in config.registrations.len()..=MAX_REGISTRATIONS {
                     let mut registration = prototype.clone();
@@ -268,11 +264,11 @@ impl ProfileMutation {
                     config.registrations.push(registration);
                 }
             }
-            Self::RegistrationProtocol => {
+            Self::Protocol => {
                 config.transports.push(secure_transport());
                 first(&mut config.registrations)?.transport = "secure".into();
             }
-            Self::RegistrationContactUser => {
+            Self::ContactUser => {
                 first(&mut config.registrations)?.contact_user = "unsafe@host".into();
             }
         }
@@ -282,7 +278,7 @@ impl ProfileMutation {
 
 #[test]
 fn runtime_validation_checks_registration_profiles_before_io() -> Result<(), ConfigError> {
-    for mutation in ProfileMutation::ALL {
+    for mutation in RegistrationMutation::ALL {
         let mut candidate = configuration()?;
         mutation.apply(&mut candidate)?;
         refused(&candidate).map_err(|error| missing(format!("{mutation:?}: {error}")))?;
