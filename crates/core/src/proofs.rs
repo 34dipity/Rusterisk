@@ -1318,7 +1318,7 @@ fn settings_foreign_references_leave_both_domains_unchanged() {
     let first: u128 = kani::any();
     let second: u128 = kani::any();
     let result = foreign_reference(first, second);
-    assert_eq!(result, Ok(()));
+    assert!(result.is_ok());
     kani::cover!(first != second && result.is_ok());
 }
 
