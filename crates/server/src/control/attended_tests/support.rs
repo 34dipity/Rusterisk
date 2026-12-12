@@ -305,7 +305,6 @@ fn establish(
         id,
         endpoint,
         caller,
-        context,
         extension,
         ..
     }) = events.next()
@@ -319,7 +318,6 @@ fn establish(
             id: id.clone(),
             endpoint,
             caller,
-            context,
             extension,
         },
         "incoming",

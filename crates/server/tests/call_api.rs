@@ -558,7 +558,6 @@ async fn first_call(
                 .map_err(io::Error::other)?,
             endpoint: "101".into(),
             caller: "display".into(),
-            context: "101".into(),
             extension: "700".into(),
         })
         .await

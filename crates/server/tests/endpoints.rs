@@ -90,7 +90,6 @@ async fn registration_changes_do_not_remove_the_current_leg() -> Result<(), Cont
                 id: "caller".to_owned().try_into()?,
                 endpoint: "101".into(),
                 caller: "102".into(),
-                context: "101".into(),
                 extension: "102".into(),
             })
             .await?;

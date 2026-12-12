@@ -119,7 +119,6 @@ fn dial_children_and_their_parent_release_the_starting_settings_together(
             id: id.clone(),
             endpoint: "103".into(),
             caller: "100".into(),
-            context: "103".into(),
             extension: "600".into(),
         },
         "incoming",

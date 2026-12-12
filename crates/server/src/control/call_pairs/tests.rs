@@ -12,7 +12,6 @@ fn participant(control: &mut Control, name: &str, bridge: u64) -> Result<CallKey
             id: id.clone(),
             endpoint: "phone".into(),
             caller: "100".into(),
-            context: "internal".into(),
             extension: "100".into(),
         },
         "incoming",

@@ -28,7 +28,6 @@ password = "second-password"
             id: ChannelId::try_from("incoming".to_owned())?,
             endpoint: "101".into(),
             caller: "101".into(),
-            context: "101".into(),
             extension: "200".into(),
         })
         .await?;

@@ -108,7 +108,6 @@ async fn server_shutdown_flushes_history_before_releasing_its_store() -> Result<
             id: rusterisk_api::ChannelId::try_from("short".to_owned())?,
             endpoint: "101".into(),
             caller: "100".into(),
-            context: "101".into(),
             extension: "102".into(),
         })
         .await;

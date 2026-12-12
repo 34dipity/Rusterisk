@@ -119,7 +119,6 @@ async fn the_client_reads_a_snapshot_and_the_next_incoming_call() -> io::Result<
             id: "dialog".to_owned().try_into().map_err(io::Error::other)?,
             endpoint: "101".into(),
             caller: "display".into(),
-            context: "101".into(),
             extension: "700".into(),
         }).await.map_err(io::Error::other)?;
         let Some(CallEvent::Incoming { call }) = next(&mut events).await? else {

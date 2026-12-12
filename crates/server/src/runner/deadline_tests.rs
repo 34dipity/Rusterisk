@@ -148,7 +148,6 @@ fn waiting_call() -> Result<IncomingCall, ControlError> {
         id: ChannelId::try_from("parked".to_owned())?,
         endpoint: "101".into(),
         caller: "100".into(),
-        context: "101".into(),
         extension: "200".into(),
     })
 }

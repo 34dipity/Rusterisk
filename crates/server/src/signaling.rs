@@ -676,7 +676,6 @@ impl Signaling {
                     id,
                     endpoint,
                     caller,
-                    context,
                     extension,
                     ..
                 } => {
@@ -684,7 +683,6 @@ impl Signaling {
                         id: ChannelId::try_from(id.clone())?,
                         endpoint,
                         caller,
-                        context,
                         extension,
                     };
                     match self.admit(listener, incoming).await {

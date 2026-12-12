@@ -114,7 +114,6 @@ destination = "600"
                 id: ChannelId::try_from("first-leg".to_owned())?,
                 endpoint: "line".into(),
                 caller: "101".into(),
-                context: "101".into(),
                 extension: "5550100".into(),
             })
             .await?;

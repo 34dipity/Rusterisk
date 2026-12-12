@@ -778,7 +778,7 @@ impl Runner {
 
     fn admit_incoming(
         &mut self,
-        mut call: IncomingCall,
+        call: IncomingCall,
         now_ms: u64,
     ) -> Result<(CallKey, Outcome), ControlError> {
         let route = self
@@ -788,7 +788,6 @@ impl Runner {
             .ok_or(ControlError::NotFound("Number not found"))?;
         let id = call.id.clone();
         let source = call.endpoint.clone();
-        call.context.clone_from(&source);
         let timestamp = timestamp();
         let mut outcome = self.control.incoming(call, &timestamp)?;
         let key = self.control.key(&id)?;

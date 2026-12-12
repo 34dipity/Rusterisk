@@ -57,7 +57,6 @@ fn incoming(id: &str) -> Result<IncomingCall, ControlError> {
         id: ChannelId::try_from(id.to_owned())?,
         endpoint: "101".into(),
         caller: "123".into(),
-        context: "101".into(),
         extension: "200".into(),
     })
 }

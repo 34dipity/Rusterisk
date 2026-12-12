@@ -156,7 +156,6 @@ async fn sixty_four_active_rtp_disconnects_finish_within_one_frame() -> std::io:
                     id: id.clone(),
                     endpoint: "handset".into(),
                     caller: "100".into(),
-                    context: "internal".into(),
                     extension: "100".into(),
                 },
                 "incoming",

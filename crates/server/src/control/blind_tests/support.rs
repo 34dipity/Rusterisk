@@ -102,7 +102,6 @@ timeout = 5
             id,
             endpoint,
             caller,
-            context,
             extension,
             ..
         } = incoming
@@ -116,7 +115,6 @@ timeout = 5
                 id: id.clone(),
                 endpoint,
                 caller,
-                context,
                 extension,
             },
             "incoming",

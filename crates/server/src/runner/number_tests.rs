@@ -49,7 +49,6 @@ pub(super) fn call(source: &str, number: &str) -> Result<IncomingCall, ControlEr
         id: "incoming".to_string().try_into()?,
         endpoint: source.into(),
         caller: "101".into(),
-        context: "101".into(),
         extension: number.into(),
     })
 }

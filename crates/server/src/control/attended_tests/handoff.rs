@@ -376,7 +376,6 @@ fn a_reused_consultation_identifier_does_not_reuse_its_generation_or_authority(
             id: id.clone(),
             endpoint: "102".into(),
             caller: "replacement".into(),
-            context: "internal".into(),
             extension: "200".into(),
         },
         "reused id",

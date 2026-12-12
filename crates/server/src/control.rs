@@ -205,7 +205,6 @@ pub struct IncomingCall {
     pub id: ChannelId,
     pub endpoint: String,
     pub caller: String,
-    pub context: String,
     pub extension: String,
 }
 
@@ -955,8 +954,6 @@ impl Control {
         self.require_call_slots(1)?;
         ChannelId::try_from(incoming.endpoint.clone())?;
         if incoming.caller.len() > 128
-            || incoming.context.is_empty()
-            || incoming.context.len() > 128
             || incoming.extension.is_empty()
             || incoming.extension.len() > 128
         {
@@ -975,7 +972,7 @@ impl Control {
             },
             connected: Caller::default(),
             dialplan: Dialplan {
-                context: incoming.context,
+                context: incoming.endpoint.clone(),
                 exten: incoming.extension,
                 priority: 1,
                 app_name: String::new(),

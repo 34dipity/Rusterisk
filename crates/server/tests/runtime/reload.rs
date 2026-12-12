@@ -287,7 +287,6 @@ impl Fixture {
                 id: id.to_owned().try_into()?,
                 endpoint: "101".into(),
                 caller: "101".into(),
-                context: "101".into(),
                 extension: "700".into(),
             })
             .await?;

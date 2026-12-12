@@ -198,7 +198,6 @@ impl Combined {
                 id,
                 endpoint,
                 caller,
-                context,
                 extension,
                 ..
             }) = offered.events.into_iter().next()
@@ -215,7 +214,6 @@ impl Combined {
                     id: id.clone(),
                     endpoint,
                     caller,
-                    context,
                     extension,
                 },
                 STAMP,

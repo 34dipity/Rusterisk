@@ -131,7 +131,6 @@ pub(super) fn incoming(name: &str) -> Result<crate::IncomingCall, ControlError> 
         id: rusterisk_api::ChannelId::try_from(name.to_owned())?,
         endpoint: "101".into(),
         caller: "displayed-caller".into(),
-        context: "101".into(),
         extension: "100".into(),
     })
 }

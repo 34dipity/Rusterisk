@@ -22,7 +22,6 @@ fn an_incoming_call_records_its_start_and_finish_once() -> Result<(), ControlErr
             id: channel.clone(),
             endpoint: "101".into(),
             caller: "100".into(),
-            context: "101".into(),
             extension: "102".into(),
         },
         "started",
