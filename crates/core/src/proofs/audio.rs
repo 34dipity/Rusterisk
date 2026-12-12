@@ -1,7 +1,7 @@
 use super::attended_arbitrary_call;
 use crate::{AudioGate, MediaState, PeerMediaDirection};
 
-fn permissions(gate: AudioGate) -> (bool, bool) {
+pub(super) fn permissions(gate: AudioGate) -> (bool, bool) {
     match gate {
         AudioGate::Open => (true, true),
         AudioGate::IncomingMuted => (false, true),

@@ -130,3 +130,102 @@ fn signaling_preserves_the_lifecycle_and_releases_once() {
     kani::cover!(prior.state() == CallState::Ended && event == CallEvent::Answer);
     kani::cover!(prior.media() == MediaState::Held && event == CallEvent::Answer);
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn hold_and_resume_retain_media_permissions() {
+    use crate::CoreError;
+    let call = valid_call();
+    let held = call.hold();
+    let resumed = call.resume();
+    if call.state() == CallState::Ended {
+        assert_eq!(held, Err(CoreError::Ended));
+        assert_eq!(resumed, Err(CoreError::Ended));
+    } else {
+        if call.state() == CallState::Up {
+            let waiting = Call {
+                media: MediaState::Held,
+                ..call
+            };
+            assert_eq!(held, Ok(waiting));
+            assert_eq!(waiting.audio_gate(), AudioGate::Closed);
+            assert_eq!(waiting.generated_audio_gate(), call.generated_audio_gate());
+            assert_eq!(waiting.hold(), held);
+            assert_eq!(
+                waiting.resume(),
+                Ok(Call {
+                    media: MediaState::Active,
+                    ..call
+                })
+            );
+        } else {
+            assert_eq!(held, Err(CoreError::NotAnswered));
+        }
+        if call.media() == MediaState::Held {
+            assert_eq!(
+                resumed,
+                Ok(Call {
+                    media: MediaState::Active,
+                    ..call
+                })
+            );
+        } else {
+            assert_eq!(resumed, Err(CoreError::NotHeld));
+        }
+    }
+    kani::cover!(call.media() == MediaState::Active && call.audio_gate() == AudioGate::Open);
+    kani::cover!(call.media() == MediaState::Held && call.mute == AudioGate::OutgoingMuted);
+    kani::cover!(call.media() == MediaState::Early && held.is_err());
+    kani::cover!(call.state() == CallState::Ended && resumed.is_err());
+}
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn audio_control_changes_only_the_requested_directions() {
+    use super::audio::permissions;
+    use crate::{CoreError, MuteDirection};
+    let call = valid_call();
+    let direction = kani::any::<MuteDirection>();
+    let peer = kani::any::<super::SymbolicPeerDirection>().value();
+    let muted = call.mute(direction);
+    let unmuted = call.unmute(direction);
+    let negotiated = call.with_peer_direction(peer);
+    if call.state() == CallState::Ended {
+        assert_eq!(muted, Err(CoreError::Ended));
+        assert_eq!(unmuted, Err(CoreError::Ended));
+        assert_eq!(negotiated, Err(CoreError::Ended));
+    } else {
+        let (incoming, outgoing) = permissions(call.mute);
+        let receive = direction != MuteDirection::Outgoing;
+        let send = direction != MuteDirection::Incoming;
+        assert_eq!(
+            negotiated,
+            Ok(Call {
+                peer_direction: peer,
+                ..call
+            })
+        );
+        for (result, expected) in [
+            (muted, (incoming && !receive, outgoing && !send)),
+            (unmuted, (incoming || receive, outgoing || send)),
+        ] {
+            let Ok(changed) = result else {
+                assert!(false, "live audio control failed");
+                return;
+            };
+            assert_eq!(permissions(changed.mute), expected);
+            assert_eq!(
+                Call {
+                    mute: call.mute,
+                    ..changed
+                },
+                call
+            );
+            assert!(consistent(changed));
+        }
+    }
+    kani::cover!(call.media() == MediaState::Held && peer == PeerMediaDirection::Inactive);
+    kani::cover!(call.media() == MediaState::Early && direction == MuteDirection::Incoming);
+    kani::cover!(call.mute == AudioGate::IncomingMuted && direction == MuteDirection::Outgoing);
+    kani::cover!(call.state() == CallState::Ended && direction == MuteDirection::Both);
+}

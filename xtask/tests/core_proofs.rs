@@ -76,6 +76,14 @@ fn native_proofs_check_each_call_event_and_its_effect() -> Result<(), ProofError
 }
 
 #[test]
+fn native_proofs_keep_hold_and_mute_independent() -> Result<(), ProofError> {
+    requires(&[
+        "proofs::calls::hold_and_resume_retain_media_permissions",
+        "proofs::calls::audio_control_changes_only_the_requested_directions",
+    ])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for harness in WAKE_HARNESSES {
