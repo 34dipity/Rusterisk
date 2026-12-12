@@ -1,6 +1,6 @@
 use rusterisk_api::calls::{CallId, CallRequest, CallState};
 use rusterisk_client::{Client, Error};
-use rusterisk_server::Controller;
+use rusterisk_server::{test_time::Wait, Controller};
 use std::{io, time::Duration};
 use tokio::net::TcpListener;
 
@@ -46,17 +46,22 @@ where
             })
             .await
     });
-    let result =
-        tokio::time::timeout(Duration::from_secs(30), test(client, controller.clone())).await;
+    let result = test(client, controller.clone()).await;
     controller.shutdown();
     stop.send(())
         .map_err(|()| io::Error::other("HTTP server stopped early"))?;
-    server.await.map_err(io::Error::other)??;
-    running
+    Wait::Shutdown
+        .bounded(server)
         .await
         .map_err(io::Error::other)?
+        .map_err(io::Error::other)??;
+    Wait::Shutdown
+        .bounded(running)
+        .await
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)?
         .map_err(io::Error::other)?;
-    result.map_err(io::Error::other)?
+    result
 }
 
 #[tokio::test]
@@ -84,12 +89,22 @@ async fn a_typed_client_starts_reads_and_ends_one_call_by_id() -> io::Result<()>
     .await
 }
 
+async fn next(
+    events: &mut rusterisk_client::CallEvents,
+) -> io::Result<Option<rusterisk_api::calls::CallEvent>> {
+    Wait::Ready
+        .bounded(events.next())
+        .await
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)
+}
+
 #[tokio::test]
 async fn the_client_reads_a_snapshot_and_the_next_incoming_call() -> io::Result<()> {
     use rusterisk_api::calls::CallEvent;
     with_server(|client, controller| async move {
         let mut events = client.events().await.map_err(io::Error::other)?;
-        assert!(matches!(events.next().await.map_err(io::Error::other)?, Some(CallEvent::Snapshot { calls }) if calls.is_empty()));
+        assert!(matches!(next(&mut events).await?, Some(CallEvent::Snapshot { calls }) if calls.is_empty()));
         tokio::time::pause();
         tokio::time::advance(Duration::from_secs(12)).await;
         tokio::time::resume();
@@ -101,7 +116,7 @@ async fn the_client_reads_a_snapshot_and_the_next_incoming_call() -> io::Result<
             extension: "700".into(),
             target: rusterisk_server::IncomingTarget::Dialplan,
         }).await.map_err(io::Error::other)?;
-        let Some(CallEvent::Incoming { call }) = events.next().await.map_err(io::Error::other)? else {
+        let Some(CallEvent::Incoming { call }) = next(&mut events).await? else {
             return Err(io::Error::other("Expected incoming call"));
         };
         assert_eq!(call.number, "700");
@@ -110,9 +125,9 @@ async fn the_client_reads_a_snapshot_and_the_next_incoming_call() -> io::Result<
         let ringing = client.choose_destination(&call.id, &choice).await.map_err(io::Error::other)?;
         assert_eq!(ringing.state, CallState::Ringing);
         assert_eq!(ringing.destination.as_deref(), Some("102"));
-        assert_eq!(events.next().await.map_err(io::Error::other)?, Some(CallEvent::Updated { call: ringing }));
+        assert_eq!(next(&mut events).await?, Some(CallEvent::Updated { call: ringing }));
         client.end_call(&call.id).await.map_err(io::Error::other)?;
-        assert!(matches!(events.next().await.map_err(io::Error::other)?, Some(CallEvent::Updated { call: ended }) if ended.id == call.id && ended.state == CallState::Ended));
+        assert!(matches!(next(&mut events).await?, Some(CallEvent::Updated { call: ended }) if ended.id == call.id && ended.state == CallState::Ended));
         Ok(())
     }).await
 }
