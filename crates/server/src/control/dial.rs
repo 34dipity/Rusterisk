@@ -119,7 +119,10 @@ impl Control {
         })
     }
 
-    pub(super) fn detach_transfer_dial(&mut self, pair: &TransferPair) -> Result<(), ControlError> {
+    pub(super) fn detach_transfer_dial(
+        &mut self,
+        pair: &TransferPair,
+    ) -> Result<DialBranches, ControlError> {
         let frame = self
             .channels
             .by_handle_mut(pair.parent.handle())
@@ -132,8 +135,39 @@ impl Control {
         {
             return Err(ControlError::Conflict("Transfer Dial changed"));
         }
-        frame.dial = None;
-        Ok(())
+        frame
+            .dial
+            .take()
+            .ok_or(ControlError::Conflict("Transfer dial disappeared"))
+    }
+
+    pub(super) fn restore_dial(
+        &mut self,
+        mut dial: DialBranches,
+        generation: u64,
+    ) -> Result<Effect, ControlError> {
+        let DialForkState::Bridged { winner } = dial.fork.state() else {
+            return Err(ControlError::Conflict("Transfer pair changed"));
+        };
+        let peer = dial
+            .children
+            .get(usize::from(winner))
+            .ok_or(ControlError::Conflict("Transfer peer disappeared"))?
+            .clone();
+        let parent = dial.parent.clone();
+        let frame = self
+            .channels
+            .require_key_mut(&parent)?
+            .dialplan
+            .as_mut()
+            .ok_or(ControlError::Conflict("Transfer parent changed"))?;
+        dial.bridge = Some(generation);
+        frame.dial = Some(dial);
+        Ok(Effect::DialBridge {
+            parent,
+            generation,
+            peer: Some(peer),
+        })
     }
 
     pub(super) fn ring_dial_branch(&mut self, child: &CallKey) -> Result<Outcome, ControlError> {
@@ -591,6 +625,9 @@ impl Control {
                 Err(ControlError::Capacity) => return self.end_at(&parent.id, timestamp, 34, now),
                 result => return result,
             }
+        }
+        if let Some(reconnected) = self.recover_transfer(parent, failure)? {
+            return Ok(reconnected);
         }
         let cause = match failure {
             DialFailure::Busy => 17,

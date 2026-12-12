@@ -119,6 +119,87 @@ fn a_local_call_bridges_the_answer_and_releases_both_legs() -> Result<(), Contro
     Ok(())
 }
 
+fn answered_pair(runner: &mut Runner) -> Result<(CallKey, CallKey), ControlError> {
+    let parent = runner.incoming_call(call("101", "102")?, 0)??;
+    let peer = starts(runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing peer"))?
+        .0;
+    for key in [&peer, &parent] {
+        runner.apply_signal(
+            Signal::Milestone {
+                key: key.clone(),
+                milestone: Milestone::Answered,
+            },
+            2,
+        )?;
+    }
+    assert!(starts(runner).is_empty());
+    Ok((parent, peer))
+}
+
+fn transfer(runner: &mut Runner, source: &CallKey, number: &str) -> Result<(), ControlError> {
+    let mut config = runner.config.clone();
+    config.aors[0].contact = Some("sip:101@127.0.0.1:5061".into());
+    let refer = super::transfer_tests::refer(&config, source, "101", number)?;
+    runner.apply_signal(
+        Signal::BlindTransferRequested {
+            key: source.clone(),
+            refer,
+        },
+        3,
+    )
+}
+
+#[test]
+fn a_busy_transfer_target_returns_both_phones_to_the_original_call() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let (source, peer) = answered_pair(&mut runner)?;
+    transfer(&mut runner, &source, "103")?;
+    let requests = starts(&mut runner);
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].1.ends_with("103"));
+    assert_eq!(runner.control.call_slots().active, 3);
+    runner.apply_signal(
+        Signal::Terminated {
+            key: requests[0].0.clone(),
+            cause: 17,
+        },
+        4,
+    )?;
+    let mut bridged = false;
+    let mut busy = false;
+    while let Some(effect) = runner.take_effect() {
+        match effect {
+            Effect::DialBridge {
+                parent,
+                peer: Some(other),
+                ..
+            } => {
+                assert_eq!(parent, source);
+                assert_eq!(other, peer);
+                bridged = true;
+            }
+            Effect::ReferProgress {
+                progress: rusterisk_sip::ReferProgress::Failed(rusterisk_sip::ReferFailure::Busy),
+                ..
+            } => busy = true,
+            _ => {}
+        }
+    }
+    assert!(bridged && busy);
+    assert_eq!(runner.control.call_slots().active, 2);
+    runner.apply_signal(
+        Signal::Terminated {
+            key: peer,
+            cause: 16,
+        },
+        5,
+    )?;
+    assert_eq!(runner.control.call_slots().active, 0);
+    Ok(())
+}
+
 #[test]
 fn forwarding_uses_the_starting_number_and_phone_profile_after_reload() -> Result<(), ControlError>
 {

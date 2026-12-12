@@ -27,7 +27,12 @@ fn configuration() -> Result<Config, ControlError> {
     .map_err(failure)
 }
 
-fn refer(config: &Config, source: &CallKey) -> Result<DialogRefer, ControlError> {
+pub(super) fn refer(
+    config: &Config,
+    source: &CallKey,
+    endpoint: &str,
+    target: &str,
+) -> Result<DialogRefer, ControlError> {
     use rsipstack::sip::{HeadersExt, SipMessage};
     let mut engine = Engine::new(config.clone(), [7; 32]);
     let started = engine
@@ -35,7 +40,7 @@ fn refer(config: &Config, source: &CallKey) -> Result<DialogRefer, ControlError>
             Outbound {
                 id: source.id.as_str().into(),
                 generation: source.generation,
-                endpoint: "alice".into(),
+                endpoint: endpoint.into(),
                 caller: "100".into(),
                 local_rtp: "127.0.0.1:10000".parse().map_err(failure)?,
             },
@@ -74,7 +79,7 @@ fn refer(config: &Config, source: &CallKey) -> Result<DialogRefer, ControlError>
         .map_err(failure)?;
     assert!(answered.events.iter().any(|event| matches!(event, SipEvent::Answered { id, generation, .. } if id == source.id.as_str() && *generation == source.generation)));
     let packet = format!(
-        "REFER sip:100@127.0.0.1:5060 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1:5061;branch=z9hG4bK-refer;rport\r\nFrom: {to}\r\nTo: {from}\r\nCall-ID: {call_id}\r\nCSeq: 100 REFER\r\nContact: <sip:alice@127.0.0.1:5061>\r\nRefer-To: <sip:300@outside.invalid>\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n"
+        "REFER sip:100@127.0.0.1:5060 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1:5061;branch=z9hG4bK-refer;rport\r\nFrom: {to}\r\nTo: {from}\r\nCall-ID: {call_id}\r\nCSeq: 100 REFER\r\nContact: <sip:alice@127.0.0.1:5061>\r\nRefer-To: <sip:{target}@outside.invalid>\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n"
     );
     let requested = engine
         .receive(packet.as_bytes(), peer, 2)
@@ -129,7 +134,7 @@ fn prepare(runner: &mut Runner, index: usize) -> Result<CallKey, ControlError> {
             1,
         )?;
     }
-    let reference = refer(&runner.config, &source)?;
+    let reference = refer(&runner.config, &source, "alice", "300")?;
     let transferred = runner.control.signal_at(
         Signal::BlindTransferRequested {
             key: source.clone(),
