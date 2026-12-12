@@ -1,6 +1,5 @@
 use crate::{
-    Action, CallKey, ControlError, Controller, Credentials, Effect, IncomingCall, IncomingTarget,
-    Milestone, Signal,
+    CallKey, ControlError, Controller, Credentials, Effect, IncomingCall, IncomingTarget, Signal,
 };
 use rusterisk_api::ChannelId;
 use rusterisk_config::Config;
@@ -10,12 +9,17 @@ fn failure(error: impl std::fmt::Display) -> ControlError {
 }
 
 fn configuration() -> Result<Config, ControlError> {
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        "",
-        "",
-        "",
+    Config::from_toml(
+        r#"
+[management]
+username="app"
+password="test"
+[extensions.101]
+password="phone"
+[extensions.102]
+password="other"
+timeout=1
+"#,
     )
     .map_err(failure)
 }
@@ -23,14 +27,11 @@ fn configuration() -> Result<Config, ControlError> {
 fn call(name: &str) -> Result<IncomingCall, ControlError> {
     Ok(IncomingCall {
         id: ChannelId::try_from(name.to_owned())?,
-        endpoint: "phone".into(),
+        endpoint: "101".into(),
         caller: "100".into(),
-        context: "internal".into(),
-        extension: "100".into(),
-        target: IncomingTarget::Stasis {
-            application: "app".into(),
-            arguments: Vec::new(),
-        },
+        context: "101".into(),
+        extension: "102".into(),
+        target: IncomingTarget::Dialplan,
     })
 }
 
@@ -41,15 +42,7 @@ fn an_invitation_after_a_hangup_in_one_batch_is_admitted_before_the_release_appl
 ) -> Result<(), ControlError> {
     let (_controller, runner, _effects) = Controller::new(configuration()?, 4);
     let mut runner = runner.compose();
-    runner.control.subscribe("app")?;
     let ended = runner.incoming_call(call("ended")?, 0)??;
-    runner.apply_signal(
-        Signal::Milestone {
-            key: ended.clone(),
-            milestone: Milestone::Answered,
-        },
-        0,
-    )?;
     while runner.take_effect().is_some() {}
     runner.apply_signal(
         Signal::Terminated {
@@ -68,55 +61,27 @@ fn an_invitation_after_a_hangup_in_one_batch_is_admitted_before_the_release_appl
     Ok(())
 }
 
-fn waiting_configuration() -> Result<Config, ControlError> {
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        "",
-        "",
-        "[internal]\nexten => 200,1,Wait(0.25)\nsame => n,Hangup()\n",
-    )
-    .map_err(failure)
-}
-
-// A dialplan step falls due in the same turn as an effect that the composed task applies later.
 #[test]
-fn a_dialplan_step_falls_due_while_the_effects_of_its_turn_still_wait() -> Result<(), ControlError>
-{
-    let (_controller, runner, _effects) = Controller::new(waiting_configuration()?, 4);
+fn a_phone_deadline_fires_while_another_release_still_waits() -> Result<(), ControlError> {
+    let (_controller, runner, _effects) = Controller::new(configuration()?, 4);
     let mut runner = runner.compose();
-    runner.control.subscribe("app")?;
-    let waiting = runner.incoming_call(
-        IncomingCall {
-            target: IncomingTarget::Dialplan,
-            extension: "200".into(),
-            ..call("waiting")?
-        },
-        0,
-    )??;
+    let waiting = runner.incoming_call(call("waiting")?, 0)??;
     let ended = runner.incoming_call(call("ended")?, 0)??;
-    runner.apply_signal(
-        Signal::Milestone {
-            key: ended.clone(),
-            milestone: Milestone::Answered,
-        },
-        0,
-    )?;
     while runner.take_effect().is_some() {}
     runner.apply_signal(
         Signal::Terminated {
             key: ended,
             cause: 16,
         },
-        250,
+        1000,
     )?;
     assert!(!runner.pending_effects.is_empty());
-    runner.settle(250)?;
+    runner.settle(1000)?;
     let mut released = false;
     while let Some(effect) = runner.take_effect() {
         released |= matches!(effect, Effect::Release { key } if key == waiting);
     }
-    assert!(released, "the dialplan step waited for the queued effects");
+    assert!(released, "The phone timeout waited for the queued effects");
     Ok(())
 }
 
@@ -145,14 +110,8 @@ async fn a_control_loop_alone_delivers_waiting_effects_before_the_next_request(
     runner.pending_effects.push_back(Effect::Release {
         key: waiting.clone(),
     });
-    let requested = controller.execute(
-        Credentials::new("app".into(), "test".into())?,
-        None,
-        Action::CreateBridge {
-            id: ChannelId::try_from("held".to_owned())?,
-            name: "held".into(),
-        },
-    );
+    let requested =
+        controller.authorize(Credentials::new("app".into(), "test".into())?, None, true);
     tokio::pin!(requested);
     assert!(futures_util::poll!(requested.as_mut()).is_pending());
     assert_eq!(runner.requests.len(), 1);
