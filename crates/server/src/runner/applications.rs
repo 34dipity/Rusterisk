@@ -441,16 +441,18 @@ impl Runner {
             destination: None,
         };
         let application = delegation.name;
-        if !self.apps.send(
+        let connected = self.apps.send(
             &application,
             CallEvent::Incoming {
                 call: snapshot.clone(),
             },
-        ) {
-            return self
-                .control
-                .ring_number(key, route.destination, now, timestamp);
-        }
+        );
+        let outcome = if connected {
+            Outcome::empty()
+        } else {
+            self.control
+                .ring_number(key, route.destination.clone(), now, timestamp)?
+        };
         self.apps.active.insert(
             (application, id),
             LiveCall {
@@ -458,13 +460,13 @@ impl Runner {
                 choice: None,
                 root: key.clone(),
                 snapshot,
-                pending: Some(PendingChoice {
+                pending: connected.then(|| PendingChoice {
                     wait: DestinationWait::new(now, delegation.timeout),
                     fallback: fallback.clone(),
                 }),
             },
         );
-        Ok(Outcome::empty())
+        Ok(outcome)
     }
 
     pub(super) fn settle_destinations(&mut self, now: u64) -> Result<(), ControlError> {

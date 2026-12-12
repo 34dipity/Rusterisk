@@ -57,6 +57,22 @@ fn offline_and_ordinary_calls_ring_immediately() -> Result<(), ControlError> {
 }
 
 #[test]
+fn reconnecting_also_reports_calls_that_arrived_while_offline() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    runner.incoming_call(call("gateway", "5550100")?, 7)??;
+    assert_eq!(starts(&mut runner).len(), 2);
+    let mut events = runner.open_app(&desk()?)?;
+    let Ok(CallEvent::Snapshot { calls }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing snapshot"));
+    };
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].state, CallState::Ringing);
+    assert_eq!(calls[0].destination.as_deref(), Some("600"));
+    assert_eq!(runner.wake()?, Wake::At(15_007));
+    Ok(())
+}
+
+#[test]
 fn a_failed_transfer_tracks_the_original_pair_under_the_same_id() -> Result<(), ControlError> {
     let mut runner = office()?;
     let (id, origin) = originate(&mut runner)?;
