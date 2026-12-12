@@ -34,6 +34,8 @@ mod media_connections;
 mod observation;
 pub(crate) use observation::{Filter as WatchFilter, Target as WatchTarget};
 mod native_start;
+#[cfg(test)]
+mod number_tests;
 mod observed_channel;
 
 pub(crate) use diagnosis::Target as DiagnosisTarget;
@@ -949,7 +951,17 @@ impl Runner {
         now_ms: u64,
     ) -> Result<(CallKey, Outcome), ControlError> {
         let dialplan = matches!(&call.target, crate::IncomingTarget::Dialplan);
-        if dialplan
+        let route = self
+            .config
+            .phone_routes()
+            .map(|numbers| {
+                numbers
+                    .lookup(&call.endpoint, &call.extension)
+                    .ok_or(ControlError::NotFound("Number not found"))
+            })
+            .transpose()?;
+        if route.is_none()
+            && dialplan
             && self
                 .control
                 .published_routes()?
@@ -963,7 +975,14 @@ impl Runner {
         let mut outcome = self.control.incoming(call, &timestamp)?;
         let key = self.control.key(&id)?;
         if dialplan {
-            match self.control.start_bound_dialplan(&key, now_ms, &timestamp) {
+            let started = match route {
+                Some(route) => {
+                    self.control
+                        .ring_number(&key, route.destination, now_ms, &timestamp)
+                }
+                None => self.control.start_bound_dialplan(&key, now_ms, &timestamp),
+            };
+            match started {
                 Ok(executed) => outcome.append(executed),
                 Err(error) => {
                     outcome.append(self.control.apply(Action::Hangup(id), &timestamp, now_ms)?);

@@ -1,0 +1,120 @@
+use super::Runner;
+use crate::{
+    CallKey, ControlError, Controller, Effect, IncomingCall, IncomingTarget, Milestone, Signal,
+};
+use rusterisk_config::Config;
+
+const OFFICE: &str = r#"
+[extensions.101]
+password = "sample-a"
+[extensions.102]
+password = "sample-b"
+[extensions.103]
+password = "sample-c"
+[groups.600]
+members = ["101", "102"]
+busy = "103"
+no_answer = "103"
+[trunks.gateway]
+username = "line"
+password = "line-pass"
+contact = "sip:line@127.0.0.1:5070"
+[applications.reception]
+password = "app-pass"
+destinations = ["102", "103"]
+originate_from = ["101"]
+[[routes]]
+from = ["gateway"]
+number = "5550100"
+application = "reception"
+destination = "600"
+[[routes]]
+from = ["gateway"]
+number = "5550101"
+destination = "600"
+[[routes]]
+from = ["101"]
+number = "901"
+trunk = "gateway"
+send = "5551200"
+"#;
+
+fn office() -> Result<Runner, ControlError> {
+    let config = Config::from_toml(OFFICE).map_err(ControlError::Configuration)?;
+    let (_controller, runner, _effects) = Controller::new(config, 16);
+    Ok(runner.compose())
+}
+
+fn call(source: &str, number: &str) -> Result<IncomingCall, ControlError> {
+    Ok(IncomingCall {
+        id: "incoming".to_string().try_into()?,
+        endpoint: source.into(),
+        caller: "101".into(),
+        context: "101".into(),
+        extension: number.into(),
+        target: IncomingTarget::Dialplan,
+    })
+}
+
+fn starts(runner: &mut Runner) -> Vec<(CallKey, String)> {
+    let mut invitations = Vec::new();
+    while let Some(effect) = runner.take_effect() {
+        if let Effect::Start { key, endpoint, .. } = effect {
+            invitations.push((key, endpoint));
+        }
+    }
+    invitations
+}
+
+#[test]
+fn displayed_identity_and_context_never_grant_a_trunk_route() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    assert!(matches!(
+        runner.incoming_call(call("102", "901")?, 0)?,
+        Err(ControlError::NotFound(_))
+    ));
+    assert!(runner.take_effect().is_none());
+    assert_eq!(runner.control.call_slots().active, 0);
+    runner.incoming_call(call("101", "901")?, 0)??;
+    let invitations = starts(&mut runner);
+    assert_eq!(invitations.len(), 1);
+    assert!(invitations[0].1.ends_with("5551200@gateway"));
+    Ok(())
+}
+
+#[test]
+fn a_local_call_bridges_the_answer_and_releases_both_legs() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let parent = runner.incoming_call(call("101", "102")?, 0)??;
+    let invitations = starts(&mut runner);
+    assert_eq!(invitations.len(), 1);
+    let (peer, target) = &invitations[0];
+    assert!(target.ends_with("102"));
+    runner.apply_signal(
+        Signal::Milestone {
+            key: peer.clone(),
+            milestone: Milestone::Answered,
+        },
+        1,
+    )?;
+    assert!(matches!(runner.take_effect(), Some(Effect::Answer { key }) if key == parent));
+    runner.apply_signal(
+        Signal::Milestone {
+            key: parent.clone(),
+            milestone: Milestone::Answered,
+        },
+        2,
+    )?;
+    assert!(
+        matches!(runner.take_effect(), Some(Effect::DialBridge { peer: Some(other), .. }) if other == *peer)
+    );
+    runner.apply_signal(
+        Signal::Terminated {
+            key: parent,
+            cause: 16,
+        },
+        3,
+    )?;
+    assert_eq!(runner.control.call_slots().active, 0);
+    Ok(())
+}

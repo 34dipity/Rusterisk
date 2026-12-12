@@ -1,13 +1,14 @@
 use super::{CallKey, ChannelEntry, Control, ControlError, Effect, Outcome};
 use rusterisk_api::{Channel, ChannelId, ChannelState};
+use rusterisk_config::{Destination, PhoneRoutes};
 use rusterisk_core::{
     Call, CallState, DialFailure, DialFork, DialForkError, DialForkOutcome, DialForkState,
-    DialplanToken,
+    DialToken,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct DialBranches {
-    pub token: DialplanToken,
+    pub token: DialToken,
     pub fork: DialFork,
     children: Vec<CallKey>,
     failure: DialFailure,
@@ -18,14 +19,14 @@ pub(super) struct DialBranches {
 pub(super) struct DialBranch {
     parent: CallKey,
     index: u8,
-    token: DialplanToken,
+    token: DialToken,
 }
 
 pub(super) struct TransferPair {
     pub parent: CallKey,
     pub peer: CallKey,
     pub bridge: u64,
-    pub token: DialplanToken,
+    pub token: DialToken,
 }
 
 fn failure(cause: u16) -> DialFailure {
@@ -459,21 +460,68 @@ impl Control {
         Ok(outcome)
     }
 
+    pub(super) fn phone_routes(&self, parent: &CallKey) -> Result<&PhoneRoutes, ControlError> {
+        self.channel_settings(&parent.id)?
+            .native_profiles
+            .as_ref()
+            .and_then(crate::call_profiles::NativeProfileCatalog::phone_routes)
+            .ok_or(ControlError::NotFound("Phone routes not found"))
+    }
+
+    pub(crate) fn ring_number(
+        &mut self,
+        parent: &CallKey,
+        destination: Destination,
+        now: u64,
+        timestamp: &str,
+    ) -> Result<Outcome, ControlError> {
+        let (targets, timeout) = match destination {
+            Destination::Local(number) => {
+                let ring = self
+                    .phone_routes(parent)?
+                    .ring(&number)
+                    .ok_or(ControlError::NotFound("Number not found"))?;
+                let targets = ring
+                    .members
+                    .iter()
+                    .map(|number| format!("PJSIP/{number}"))
+                    .collect::<Vec<_>>();
+                (targets, Some(ring.timeout))
+            }
+            Destination::Trunk { trunk, send } => (vec![format!("PJSIP/{send}@{trunk}")], None),
+        };
+        let token = DialToken::new(parent.generation, self.generation()?);
+        let (dial, outcome) = self.begin_dial(
+            parent,
+            token,
+            &targets.iter().map(String::as_str).collect::<Vec<_>>(),
+            timeout,
+            now,
+            timestamp,
+        )?;
+        let frame = self
+            .channels
+            .by_handle_mut(parent.handle())
+            .and_then(|entry| entry.dialplan.as_mut())
+            .ok_or(ControlError::Conflict("Call ended before ringing"))?;
+        frame.dial = Some(dial);
+        Ok(outcome)
+    }
+
     pub(super) fn begin_dial(
         &mut self,
         parent: &CallKey,
-        token: DialplanToken,
-        destinations: &str,
+        token: DialToken,
+        destinations: &[&str],
         timeout: Option<u16>,
         now: u64,
         timestamp: &str,
     ) -> Result<(DialBranches, Outcome), ControlError> {
-        let destinations = destinations.split('&').collect::<Vec<_>>();
         if destinations.is_empty() || destinations.len() > 16 {
             return Err(ControlError::Capacity);
         }
         self.require_call_slots(destinations.len())?;
-        for destination in &destinations {
+        for destination in destinations {
             let endpoint = super::endpoint_resource(destination)?;
             ChannelId::try_from(endpoint.to_owned())?;
         }
@@ -497,7 +545,7 @@ impl Control {
         let mut children = Vec::with_capacity(destinations.len());
         let mut planned = Vec::with_capacity(destinations.len());
         let mut reserved = 0;
-        for endpoint in destinations {
+        for &endpoint in destinations {
             let mut selected = None;
             for _ in 0..=self.capacity {
                 let generation = self.call_generation(reserved)?;

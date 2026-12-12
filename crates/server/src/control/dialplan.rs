@@ -745,7 +745,7 @@ impl Control {
                     match self.begin_dial(
                         key,
                         execution.token,
-                        &destinations,
+                        &destinations.split('&').collect::<Vec<_>>(),
                         timeout,
                         now,
                         timestamp,

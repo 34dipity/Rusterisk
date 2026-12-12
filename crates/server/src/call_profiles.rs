@@ -167,6 +167,10 @@ impl NativeProfileCatalog {
         }
     }
 
+    pub(crate) fn phone_routes(&self) -> Option<&rusterisk_config::PhoneRoutes> {
+        self.config.phone_routes()
+    }
+
     pub(crate) fn is_bound_to(&self, bindings: &BoundNativeProfiles) -> Result<bool, ControlError> {
         if self.config.transports.len() != bindings.bindings.len() {
             return Err(ControlError::Conflict(
