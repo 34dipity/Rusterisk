@@ -44,3 +44,44 @@ fn browser_example_configuration_keeps_services_local_and_matches_registered_add
     assert!(!format!("{config:?}").contains("test-password"));
     Ok(())
 }
+
+#[test]
+fn encrypted_browser_and_management_connections_share_the_certificate() -> Result<(), ConfigError> {
+    let config = Config::from_toml(
+        r#"
+http = "0.0.0.0:8443"
+[https]
+certificate = "server.pem"
+private_key = "server.key"
+[extensions.101]
+password = "test-password"
+webrtc = true
+"#,
+    )?;
+    assert_eq!(
+        config
+            .http
+            .tls
+            .as_ref()
+            .map(|files| files.certificate.as_str()),
+        Some("server.pem")
+    );
+    assert_eq!(config.transports.len(), 1);
+    assert_eq!(config.transports[0].protocol, Protocol::Wss);
+    assert_eq!(config.transports[0].bind, config.http.bind);
+    Ok(())
+}
+
+#[test]
+fn a_non_local_browser_listener_requires_both_certificate_files() {
+    let phones =
+        "http = \"0.0.0.0:8443\"\n[extensions.101]\npassword = \"test-password\"\nwebrtc = true\n";
+    for incomplete in [
+        "",
+        "[https]\ncertificate = \"server.pem\"",
+        "[https]\nprivate_key = \"server.key\"",
+    ] {
+        let result = Config::from_toml(&format!("{phones}{incomplete}"));
+        assert!(matches!(result, Err(err) if err.file == "rusterisk.toml" && err.line > 0));
+    }
+}

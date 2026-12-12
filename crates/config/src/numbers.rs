@@ -122,6 +122,7 @@ impl PhoneRoutes {
 struct Settings {
     sip: Option<SocketAddr>,
     http: Option<Spanned<SocketAddr>>,
+    https: Option<crate::TlsFiles>,
     management: Option<Management>,
     #[serde(default)]
     origins: Vec<Spanned<String>>,
@@ -342,7 +343,7 @@ impl Config {
             music_on_hold: Default::default(),
             http: Http {
                 bind: SocketAddr::from(([127, 0, 0, 1], 8088)),
-                tls: None,
+                tls: settings.https.clone(),
             },
             users: Vec::new(),
             origins: Vec::new(),
@@ -373,8 +374,11 @@ impl Config {
             numbers: Some(PhoneRoutes::compile(&settings, &source)?),
         };
         if let Some(bind) = settings.http {
-            if !bind.get_ref().ip().is_loopback() {
-                return Err(source.error(bind.span().start, "use a loopback HTTP address"));
+            if !bind.get_ref().ip().is_loopback() && config.http.tls.is_none() {
+                return Err(source.error(
+                    bind.span().start,
+                    "a non-loopback HTTP address requires HTTPS",
+                ));
             }
             config.http.bind = bind.into_inner();
         }
@@ -401,7 +405,11 @@ impl Config {
             }
             config.transports.push(Transport {
                 name: "browser".into(),
-                protocol: Protocol::Ws,
+                protocol: if config.http.tls.is_some() {
+                    Protocol::Wss
+                } else {
+                    Protocol::Ws
+                },
                 bind: config.http.bind,
                 external_media_address: None,
                 tls: None,

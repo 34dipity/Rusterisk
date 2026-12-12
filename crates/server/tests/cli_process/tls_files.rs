@@ -161,20 +161,22 @@ fn check(root: &Path, material: Material) -> io::Result<()> {
         let key = settings.join("private-key.pem");
         fs::write(&certificate, b"not a certificate\n")?;
         fs::write(&key, b"not a private key\n")?;
-        let http = format!(
-            "[general]\nbindaddr=127.0.0.1\nbindport={}\ntlsenable=yes\ntlsbindaddr={tls_address}\ntlscertfile={}\ntlsprivatekey={}\n",
-            tls_address.port(), certificate.display(), key.display()
+        let text = format!(
+            r#"http = "{tls_address}"
+sip = "{sip_address}"
+[https]
+certificate = '{}'
+private_key = '{}'
+[management]
+username = "app"
+password = "test-password"
+[extensions.101]
+password = "test-phone"
+"#,
+            certificate.display(),
+            key.display()
         );
-        let pjsip = format!("[udp]\ntype=transport\nprotocol=udp\nbind={sip_address}\n");
-        for (name, source) in [
-            ("http.conf", http.as_str()),
-            ("ari.conf", "[app]\ntype=user\npassword=test-password\n"),
-            ("pjsip.conf", pjsip.as_str()),
-            ("rtp.conf", ""),
-            ("extensions.conf", ""),
-        ] {
-            fs::write(settings.join(name), source)?;
-        }
+        fs::write(settings.join("rusterisk.toml"), text)?;
         let arguments = [
             OsStr::new("--check-config"),
             OsStr::new("--config-dir"),
