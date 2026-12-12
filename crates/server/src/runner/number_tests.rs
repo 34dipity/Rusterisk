@@ -117,6 +117,47 @@ fn a_local_call_bridges_the_answer_and_releases_both_legs() -> Result<(), Contro
 }
 
 #[test]
+fn a_pending_forward_can_expire_back_to_the_original_pair() -> Result<(), ControlError> {
+    let config = Config::from_toml(OFFICE).map_err(ControlError::Configuration)?;
+    let mut runner = Controller::new(config, 4).1.compose();
+    let (source, peer) = answered_pair(&mut runner)?;
+    transfer(&mut runner, &source, "600")?;
+    let group = starts(&mut runner);
+    assert_eq!(group.len(), 2);
+    runner.settle(15_003)?;
+    assert!(starts(&mut runner).is_empty());
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(30_003));
+    assert_eq!(runner.control.call_slots().awaiting_release, 2);
+    assert_eq!(runner.control.call_slots().active, 2);
+
+    runner.settle(30_003)?;
+    assert_transfer(
+        &mut runner,
+        &source,
+        &peer,
+        ReferProgress::Failed(ReferFailure::Unavailable),
+    );
+    for (key, _) in group {
+        runner.apply_signal(Signal::MediaReleased { key }, 30_004)?;
+    }
+    runner.settle(30_004)?;
+    assert_eq!(runner.control.call_slots().active, 2);
+    assert_eq!(runner.control.call_slots().awaiting_release, 0);
+    assert!(runner.take_effect().is_none());
+    assert!(runner.control.has_channel(&source));
+    assert!(runner.control.has_channel(&peer));
+    runner.apply_signal(
+        Signal::Terminated {
+            key: peer,
+            cause: 16,
+        },
+        30_005,
+    )?;
+    assert_eq!(runner.control.call_slots().active, 0);
+    Ok(())
+}
+
+#[test]
 fn route_diagnosis_uses_the_same_source_number_and_permissions_as_calls() -> Result<(), ControlError>
 {
     let runner = office()?;
