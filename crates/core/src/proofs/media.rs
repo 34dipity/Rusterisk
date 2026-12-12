@@ -96,7 +96,7 @@ fn only_the_earliest_playback_is_ready_across_all_eight_slots() {
 
     let slots: [Option<(u64, MediaTaskKind, MediaTaskState)>; 8] = kani::any();
     let owner = kani::any();
-    let queue = MediaTasks::open_with_slots(owner, u64::MAX, slots);
+    let queue = MediaTasks::open_with_slots(owner, kani::any(), slots);
     let next = queue.next_playback();
     let mut selected = None;
     let mut waiting = 0;
