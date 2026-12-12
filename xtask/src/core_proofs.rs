@@ -225,6 +225,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::restored_calls_ignore_retired_bridges_after_a_second_transfer",
         6,
     ),
+    (
+        "proofs::origination::only_fresh_or_matching_deferred_requests_can_dial",
+        9,
+    ),
 ];
 
 pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {

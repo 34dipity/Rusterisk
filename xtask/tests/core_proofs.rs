@@ -62,6 +62,11 @@ fn requires(contracts: &[&str]) -> Result<(), ProofError> {
 }
 
 #[test]
+fn native_proofs_check_call_reservations_before_dialing() -> Result<(), ProofError> {
+    requires(&["proofs::origination::only_fresh_or_matching_deferred_requests_can_dial"])
+}
+
+#[test]
 fn native_proofs_keep_a_queued_fallback_until_admission_or_cancellation() -> Result<(), ProofError>
 {
     requires(&["proofs::a_queued_fallback_survives_reconnects_until_dispatch_or_cancellation"])
