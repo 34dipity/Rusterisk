@@ -7,6 +7,7 @@ const SETTINGS_SLOT_CAPACITY: usize = 65;
 pub struct SettingsGeneration {
     owner: u128,
     sequence: u64,
+    slot: SettingsSlot,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,7 +113,11 @@ impl SettingsLifetimes {
 
     /// Callers must use a distinct owner for each settings lifetime domain.
     pub const fn new(owner: u128) -> Self {
-        let current = SettingsGeneration { owner, sequence: 1 };
+        let current = SettingsGeneration {
+            owner,
+            sequence: 1,
+            slot: SettingsSlot { index: 0 },
+        };
         let mut slots = [None; SETTINGS_SLOT_CAPACITY];
         slots[0] = Some(Generation {
             key: current,
@@ -134,7 +139,11 @@ impl SettingsLifetimes {
         [Option<SettingsReference>; Self::CAPACITY],
         SettingsCandidate,
     ) {
-        let first = SettingsGeneration { owner, sequence: 1 };
+        let first = SettingsGeneration {
+            owner,
+            sequence: 1,
+            slot: SettingsSlot { index: 0 },
+        };
         let mut slots = [Some(Generation {
             key: first,
             references: 1,
@@ -143,7 +152,11 @@ impl SettingsLifetimes {
         let mut index = 0_usize;
         let mut sequence = 1_u64;
         while index < Self::CAPACITY {
-            let generation = SettingsGeneration { owner, sequence };
+            let generation = SettingsGeneration {
+                owner,
+                sequence,
+                slot: SettingsSlot { index },
+            };
             slots[index] = Some(Generation {
                 key: generation,
                 references: 1,
@@ -155,6 +168,9 @@ impl SettingsLifetimes {
         let current = SettingsGeneration {
             owner,
             sequence: sequence.saturating_sub(1),
+            slot: SettingsSlot {
+                index: Self::CAPACITY - 1,
+            },
         };
         let candidate = SettingsCandidate { owner, sequence };
         (
@@ -212,7 +228,14 @@ impl SettingsLifetimes {
             let (key, references) = if index == released_index {
                 (publication.generation, 0)
             } else {
-                (SettingsGeneration { owner, sequence }, 1)
+                (
+                    SettingsGeneration {
+                        owner,
+                        sequence,
+                        slot: SettingsSlot { index },
+                    },
+                    1,
+                )
             };
             if generation.key != key || generation.references != references {
                 return false;
@@ -229,9 +252,10 @@ impl SettingsLifetimes {
 
     pub fn slot(&self, generation: SettingsGeneration) -> Result<SettingsSlot, SettingsError> {
         self.slots
-            .iter()
-            .position(|slot| slot.is_some_and(|slot| slot.key == generation))
-            .map(|index| SettingsSlot { index })
+            .get(generation.slot.index)
+            .and_then(Option::as_ref)
+            .filter(|entry| entry.key == generation)
+            .map(|_| generation.slot)
             .ok_or(SettingsError::UnknownGeneration)
     }
 
@@ -281,6 +305,7 @@ impl SettingsLifetimes {
         let generation = SettingsGeneration {
             owner: self.current.owner,
             sequence,
+            slot: SettingsSlot { index },
         };
         self.slots[index] = Some(Generation {
             key: generation,
@@ -317,6 +342,7 @@ impl SettingsLifetimes {
         let generation = SettingsGeneration {
             owner: candidate.owner,
             sequence: candidate.sequence,
+            slot: available,
         };
         self.slots[available.index] = Some(Generation {
             key: generation,
@@ -350,15 +376,12 @@ impl SettingsLifetimes {
         &mut self,
         reference: SettingsReference,
     ) -> Result<Option<SettingsSlot>, SettingsError> {
-        if reference.generation.owner != self.current.owner {
-            return Err(SettingsError::ForeignReference(reference));
-        }
-        let Some((index, retained)) =
-            self.slots.iter_mut().enumerate().find_map(|(index, slot)| {
-                slot.as_mut()
-                    .filter(|retained| retained.key == reference.generation)
-                    .map(|retained| (index, retained))
-            })
+        let index = reference.generation.slot.index;
+        let Some(retained) = self
+            .slots
+            .get_mut(index)
+            .and_then(Option::as_mut)
+            .filter(|entry| entry.key == reference.generation)
         else {
             return Err(SettingsError::ForeignReference(reference));
         };
@@ -404,6 +427,35 @@ mod tests {
         let candidate = settings.prepare()?;
         references[SettingsLifetimes::CAPACITY - 1] = Some(settings.retain(settings.current())?);
         Ok((settings, references, candidate))
+    }
+
+    #[test]
+    fn a_mismatched_slot_cannot_borrow_or_release_another_generation() -> Result<(), SettingsError>
+    {
+        let mut settings = SettingsLifetimes::new(1);
+        let original = settings.current();
+        let live = settings.retain(original)?;
+        let (private, slot) = settings.retain_unpublished()?;
+        for slot in [slot, super::SettingsSlot { index: usize::MAX }] {
+            let generation = super::SettingsGeneration { slot, ..original };
+            assert_eq!(
+                settings.slot(generation),
+                Err(SettingsError::UnknownGeneration)
+            );
+            assert_eq!(
+                settings.retain(generation),
+                Err(SettingsError::UnknownGeneration)
+            );
+            assert_eq!(
+                settings.release(SettingsReference { generation }),
+                Err(SettingsError::ForeignReference(SettingsReference {
+                    generation
+                }))
+            );
+        }
+        assert_eq!(settings.release(live)?, None);
+        assert_eq!(settings.release(private)?, Some(slot));
+        Ok(())
     }
 
     #[test]
