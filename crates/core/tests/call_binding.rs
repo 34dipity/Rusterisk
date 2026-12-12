@@ -36,3 +36,23 @@ fn two_handoffs_and_a_rollback_keep_the_original_call_and_media_setting() {
         }
     }
 }
+
+#[test]
+fn a_different_phone_or_generation_cannot_move_the_call() {
+    let initial = CallHandle::new(41);
+    let source = ("desk", initial);
+    let current = ("hall", CallHandle::new(46));
+    let other = ("group", CallHandle::new(107));
+    let mut call = CallBinding::new(initial, source, true);
+    call.handoff(&source, &current);
+    for stale in [
+        source,
+        (current.0, CallHandle::new(110)),
+        (source.0, current.1),
+    ] {
+        call.handoff(&stale, &other);
+        assert_eq!(call.current(), &current);
+        assert_eq!(call.initial(), initial);
+        assert!(call.media_permitted(true, true));
+    }
+}
