@@ -16,6 +16,7 @@ Discarding fractions on every frame can delay the cutoff.
 Give incoming silence and saved silence distinct counters in the core.
 Count samples at the recording rate of 8,000 per second.
 Carry fractions across frames.
+Start a fresh active interval even after a single paused sample.
 The input clock determines when to stop.
 Limit trimming to the shorter of the detected interval and the saved silent tail.
 Keep up to 200 milliseconds of that tail.
