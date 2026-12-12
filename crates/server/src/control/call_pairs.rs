@@ -21,10 +21,14 @@ impl ActivePair {
 }
 
 impl Control {
-    pub(super) fn paired_peer(&self, key: &CallKey) -> Option<CallKey> {
+    pub(super) fn paired_connection(&self, key: &CallKey) -> Option<(u64, &CallKey)> {
         self.call_pairs
-            .values()
-            .find_map(|pair| pair.peer(key).cloned())
+            .iter()
+            .find_map(|(&bridge, pair)| pair.peer(key).map(|peer| (bridge, peer)))
+    }
+
+    pub(super) fn paired_peer(&self, key: &CallKey) -> Option<CallKey> {
+        self.paired_connection(key).map(|(_, peer)| peer.clone())
     }
 
     pub(super) fn end_paired_call(

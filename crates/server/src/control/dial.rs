@@ -70,11 +70,9 @@ impl Control {
         if let Some(PendingDial::Forward { destination, .. }) = &entry.pending_dial {
             return Some((State::Routing, public_number(destination)));
         }
-        if let Some(peer) = self.paired_peer(root) {
-            let target = self.channels.by_key(&peer)?;
-            let state = if entry.call.media_connection() == MediaConnection::Connected
-                && target.call.media_connection() == MediaConnection::Connected
-            {
+        if let Some((bridge, peer)) = self.paired_connection(root) {
+            let target = self.channels.by_key(peer)?;
+            let state = if entry.call.shares_connected_bridge(target.call, bridge) {
                 State::Connected
             } else {
                 State::Answered

@@ -162,6 +162,41 @@ fn a_full_table_waits_for_media_to_release_the_ended_call() -> Result<(), Contro
 }
 
 #[test]
+fn the_old_pair_loses_connected_status_when_either_phone_moves() -> Result<(), ControlError> {
+    use rusterisk_api::calls::CallState;
+    for moved in [0, 1] {
+        let mut control = Control::new(4);
+        let members = pair(&mut control, 100)?;
+        for key in &members {
+            control.signal_at(
+                Signal::Milestone {
+                    key: key.clone(),
+                    milestone: Milestone::MediaConnected,
+                },
+                "media",
+                1,
+            )?;
+        }
+        for key in &members {
+            assert_eq!(
+                control.call_progress(key).map(|progress| progress.0),
+                Some(CallState::Connected)
+            );
+        }
+        let entry = control.channels.require_key_mut(&members[moved])?;
+        entry.call = entry.call.leave(100)?.join(200)?;
+        for key in &members {
+            assert_eq!(
+                control.call_progress(key).map(|progress| progress.0),
+                Some(CallState::Answered)
+            );
+        }
+        control.shutdown("stop")?;
+    }
+    Ok(())
+}
+
+#[test]
 fn moving_a_pair_member_preserves_the_other_current_call_and_bridge() -> Result<(), ControlError> {
     for moved in 0..2 {
         let mut control = Control::new(4);
