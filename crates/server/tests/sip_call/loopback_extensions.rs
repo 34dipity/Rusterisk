@@ -230,6 +230,7 @@ fn packaged_trials_use_both_shipped_directories_and_run_the_cli() {
         NativeTrial::App(AppTrial::Offline),
         NativeTrial::App(AppTrial::Late),
         NativeTrial::App(AppTrial::Choose),
+        NativeTrial::App(AppTrial::Originate),
     ] {
         assert!(trials.contains(&(trial, root.join("office"))));
     }
@@ -277,6 +278,11 @@ enum NativeTrial {
     Refresh(Scope),
     Unanswered,
     App(AppTrial),
+}
+
+#[tokio::test]
+async fn a_retried_request_connects_only_the_authorized_phones_once() -> Result<(), ControlError> {
+    run_native(NativeTrial::App(AppTrial::Originate)).await
 }
 
 #[tokio::test]
@@ -328,7 +334,7 @@ async fn run_native(trial: NativeTrial) -> Result<(), ControlError> {
     .await
 }
 
-fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 16] {
+fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 17] {
     let office = root.join("office");
     [
         (
@@ -355,6 +361,7 @@ fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 16] {
         (NativeTrial::App(AppTrial::Offline), office.clone()),
         (NativeTrial::App(AppTrial::Late), office.clone()),
         (NativeTrial::App(AppTrial::Choose), office.clone()),
+        (NativeTrial::App(AppTrial::Originate), office.clone()),
         (NativeTrial::Cutover, office),
     ]
 }

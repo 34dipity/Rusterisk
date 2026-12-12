@@ -10,6 +10,7 @@ pub(crate) enum AppTrial {
     Offline,
     Late,
     Choose,
+    Originate,
 }
 
 impl AppTrial {
@@ -50,6 +51,7 @@ destination = "101"
             Self::Offline | Self::Late => {
                 fallback(&phones, config, target, &client, self == Self::Late).await?
             }
+            Self::Originate => originate(&phones, &client).await?,
             Self::Choose => choose(&phones, config, target, &client).await?,
         }
         for (phone, username) in desks {
@@ -57,6 +59,77 @@ destination = "101"
         }
         Ok(())
     }
+}
+
+async fn originate(phones: &Phones, client: &Client) -> Result<(), ControlError> {
+    use super::super::{
+        answer_dialog_at, exchange, finish_bye, transfer_signals::acknowledge, AudioPeer,
+    };
+    use rusterisk_client::{CallId, CallRequest};
+    use rusterisk_media::{AudioFormat, RtpSender};
+    let id = CallId::try_from("office-appointment".to_owned())?;
+    for (from, number) in [("102", "102"), ("101", "901")] {
+        let request = CallRequest {
+            from: from.into(),
+            number: number.into(),
+        };
+        assert!(matches!(
+            client.originate(&id, &request).await,
+            Err(Error::Api { status: 403, .. })
+        ));
+    }
+    let request = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    for _ in 0..2 {
+        let accepted = client.originate(&id, &request).await.map_err(failure)?;
+        assert_eq!(accepted.id, id);
+        assert_eq!(accepted.state, CallState::Calling);
+    }
+    let alice = &phones.alice;
+    let bob = &phones.bob;
+    let (left, _, ack) = answer_dialog_at(
+        &alice.signal,
+        alice.contact()?,
+        alice.media()?,
+        Some("alice"),
+    )
+    .await?;
+    acknowledge(&alice.signal, &ack).await?;
+    let (right, _, ack) =
+        answer_dialog_at(&bob.signal, bob.contact()?, bob.media()?, Some("bob")).await?;
+    acknowledge(&bob.signal, &ack).await?;
+    let mut caller = AudioPeer {
+        socket: &alice.audio,
+        target: left,
+        sample: 4000,
+        sender: RtpSender::new(AudioFormat::Pcmu, 0, [1; 10]).map_err(failure)?,
+    };
+    let mut peer = AudioPeer {
+        socket: &bob.audio,
+        target: right,
+        sample: -7000,
+        sender: RtpSender::new(AudioFormat::Pcmu, 0, [2; 10]).map_err(failure)?,
+    };
+    exchange(&mut caller, &mut peer, (-7000, 4000)).await?;
+    assert_eq!(
+        client.call(&id).await.map_err(failure)?.state,
+        CallState::Connected
+    );
+    for _ in 0..2 {
+        client.end_call(&id).await.map_err(failure)?;
+    }
+    tokio::try_join!(finish_bye(&alice.signal), finish_bye(&bob.signal))?;
+    assert_eq!(
+        client
+            .originate(&id, &request)
+            .await
+            .map_err(failure)?
+            .state,
+        CallState::Ended
+    );
+    Ok(())
 }
 
 async fn choose(
