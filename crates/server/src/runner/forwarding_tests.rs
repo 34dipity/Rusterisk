@@ -139,6 +139,68 @@ fn caller_departure_drops_the_pending_forward_before_slot_reuse() -> Result<(), 
 }
 
 #[test]
+fn trunk_admission_ends_at_the_starting_phones_timeout_after_pickup() -> Result<(), ControlError> {
+    use super::app_tests::{answer, desk};
+    use rusterisk_api::calls::{CallId, CallRequest, CallState};
+
+    let one_second = OFFICE.replace("[extensions.101]", "[extensions.101]\ntimeout = 1");
+    let config =
+        rusterisk_config::Config::from_toml(&one_second).map_err(ControlError::Configuration)?;
+    let mut runner = Controller::new(config, 3).1.compose();
+    let id = CallId::try_from("outside".to_owned())?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "901".into(),
+    };
+    runner.app_call(
+        &desk()?,
+        id.clone(),
+        super::CallCommand::Originate(request.clone()),
+        0,
+    )?;
+    let source = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing source"))?
+        .0;
+    let other = runner.incoming_call(call("102", "103")?, 1)??;
+    let phone = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing phone"))?
+        .0;
+    runner.apply_signal(
+        Signal::Terminated {
+            key: other.clone(),
+            cause: 16,
+        },
+        2,
+    )?;
+    assert!(starts(&mut runner).is_empty());
+
+    let changed =
+        rusterisk_config::Config::from_toml(OFFICE).map_err(ControlError::Configuration)?;
+    let settings = crate::control::CallSettings::configured(&changed);
+    let candidate = runner.control.prepare_configuration(changed, settings)?;
+    runner.config = runner.control.commit_configuration(candidate)?;
+    answer(&mut runner, &source, 50)?;
+    assert_eq!(runner.wake()?, Wake::At(1_050));
+    runner.settle(1_049)?;
+    assert!(runner.control.has_channel(&source));
+    assert!(runner.take_effect().is_none());
+    runner.apply_signal(Signal::MediaReleased { key: phone }, 1_050)?;
+    runner.settle(1_050)?;
+    assert!(matches!(runner.take_effect(), Some(crate::Effect::Release { key }) if key == source));
+    assert_eq!(runner.control.call_slots().active, 0);
+    let receipt = runner.app_call(&desk()?, id, super::CallCommand::Originate(request), 1_051)?;
+    assert_eq!(receipt.state, CallState::Ended);
+    for key in [source, other] {
+        runner.apply_signal(Signal::MediaReleased { key }, 1_052)?;
+    }
+    assert_eq!(runner.control.call_slots().awaiting_release, 0);
+    assert!(runner.take_effect().is_none());
+    Ok(())
+}
+
+#[test]
 fn pickup_keeps_the_accepted_call_while_an_older_phone_releases_media() -> Result<(), ControlError>
 {
     use super::app_tests::{answer, desk, originate};
