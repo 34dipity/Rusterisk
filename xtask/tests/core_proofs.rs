@@ -700,6 +700,10 @@ fn only_complete_current_version_results_with_reachable_contracts_pass() -> Resu
         ("/metadata/kani_version", serde_json::json!("0.67.0")),
         ("/tools/cbmc", serde_json::json!("6.10.0")),
         (
+            "/tools/rustc",
+            serde_json::json!("rustc 1.100.0-nightly (000000000 2026-08-20)"),
+        ),
+        (
             "/verification_results/summary/total_harnesses",
             serde_json::json!(0),
         ),

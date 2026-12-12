@@ -58,7 +58,12 @@ pub fn report(scope: &[(&str, usize)]) -> Value {
     }
     json!({
         "metadata": {"version": "1.0", "kani_version": "0.68.0"},
-        "tools": {"kani": "0.68.0", "cbmc": "6.11.0 (cbmc-6.11.0)", "solvers": solvers},
+        "tools": {
+            "kani": "0.68.0",
+            "rustc": "rustc 1.100.0-nightly (8925ea358 2026-08-20)",
+            "cbmc": "6.11.0 (cbmc-6.11.0)",
+            "solvers": solvers
+        },
         "cbmc": cbmc,
         "error_details": error_details,
         "property_details": property_details,
