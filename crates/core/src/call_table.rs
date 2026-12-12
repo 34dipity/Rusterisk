@@ -54,11 +54,11 @@ impl<const N: usize> CallTable<N> {
     }
 
     pub fn teardown(&mut self, handle: CallHandle) -> Option<Teardown> {
-        let slot = self.slots.get_mut(usize::from(handle.slot()))?;
-        if *slot != Slot::Live(handle) {
+        let index = usize::from(handle.slot());
+        if index >= N || self.slots[index] != Slot::Live(handle) {
             return None;
         }
-        *slot = Slot::Ending(handle);
+        self.slots[index] = Slot::Ending(handle);
         Some(Teardown {
             handle,
             next: Some(TeardownStep::Admissions),
@@ -66,24 +66,23 @@ impl<const N: usize> CallTable<N> {
     }
 
     pub fn await_media(&mut self, teardown: Teardown) -> bool {
-        let Some(slot) = self.slots.get_mut(usize::from(teardown.handle.slot())) else {
-            return false;
-        };
-        if teardown.next.is_some() || *slot != Slot::Ending(teardown.handle) {
+        let index = usize::from(teardown.handle.slot());
+        if teardown.next.is_some()
+            || index >= N
+            || self.slots[index] != Slot::Ending(teardown.handle)
+        {
             return false;
         }
-        *slot = Slot::AwaitingMedia(teardown.handle);
+        self.slots[index] = Slot::AwaitingMedia(teardown.handle);
         true
     }
 
     pub fn acknowledge(&mut self, handle: CallHandle) -> bool {
-        let Some(slot) = self.slots.get_mut(usize::from(handle.slot())) else {
-            return false;
-        };
-        if *slot != Slot::AwaitingMedia(handle) {
+        let index = usize::from(handle.slot());
+        if index >= N || self.slots[index] != Slot::AwaitingMedia(handle) {
             return false;
         }
-        *slot = Slot::Vacant(handle.0);
+        self.slots[index] = Slot::Vacant(handle.0);
         true
     }
 }
