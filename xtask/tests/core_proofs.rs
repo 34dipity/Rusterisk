@@ -122,6 +122,11 @@ fn native_proofs_compare_split_and_combined_recording_intervals() -> Result<(), 
 }
 
 #[test]
+fn native_proofs_select_the_earliest_live_deadline() -> Result<(), ProofError> {
+    requires(&["proofs::wake::every_wake_merge_preserves_the_first_due_event"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for harness in WAKE_HARNESSES {

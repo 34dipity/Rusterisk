@@ -67,6 +67,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     ("proofs::a_call_generation_releases_its_slot_once", 1),
     ("proofs::stale_media_notices_preserve_the_reused_slot", 1),
     (
+        "proofs::wake::every_wake_merge_preserves_the_first_due_event",
+        4,
+    ),
+    (
         "proofs::recording::splitting_active_time_preserves_the_recording_clock",
         4,
     ),
