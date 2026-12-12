@@ -12,15 +12,27 @@ use std::net::{Ipv4Addr, SocketAddr};
 
 #[tokio::test]
 async fn a_busy_target_leaves_fresh_audio_in_both_directions() -> Result<(), ControlError> {
-    check_recovery(false).await
+    check_recovery(Recovery::Busy).await
 }
 
 #[tokio::test]
 async fn an_unanswered_target_leaves_fresh_audio_in_both_directions() -> Result<(), ControlError> {
-    check_recovery(true).await
+    check_recovery(Recovery::Unanswered).await
 }
 
-async fn check_recovery(unanswered: bool) -> Result<(), ControlError> {
+#[tokio::test]
+async fn cancelling_a_consultation_restores_fresh_audio_to_the_original_pair(
+) -> Result<(), ControlError> {
+    check_recovery(Recovery::CancelledConsultation).await
+}
+
+enum Recovery {
+    Busy,
+    Unanswered,
+    CancelledConsultation,
+}
+
+async fn check_recovery(recovery: Recovery) -> Result<(), ControlError> {
     super::run(
         |text| text.replace("[extensions.103]", "[extensions.103]\ntimeout = 1"),
         async |phones, config, target| {
@@ -55,17 +67,25 @@ async fn check_recovery(unanswered: bool) -> Result<(), ControlError> {
                         "sendonly",
                     )
                     .await?;
-                    let call_id = request_transfer(desk, target, &dialog).await?;
-                    if unanswered {
-                        tokio::try_join!(
-                            test_line::ring_until_cancelled(&third, "charlie"),
-                            observe_failure(desk, target, &call_id, "408 Request Timeout")
-                        )?;
-                    } else {
-                        tokio::try_join!(
-                            test_line::decline(&third, "charlie"),
-                            observe_failure(desk, target, &call_id, "486 Busy Here")
-                        )?;
+                    match recovery {
+                        Recovery::CancelledConsultation => {
+                            let consultation = Peer::bind(ip, ip).await?;
+                            call(target, &consultation, bob, "103", &third, "charlie").await?;
+                        }
+                        Recovery::Unanswered => {
+                            let call_id = request_transfer(desk, target, &dialog).await?;
+                            tokio::try_join!(
+                                test_line::ring_until_cancelled(&third, "charlie"),
+                                observe_failure(desk, target, &call_id, "408 Request Timeout")
+                            )?;
+                        }
+                        Recovery::Busy => {
+                            let call_id = request_transfer(desk, target, &dialog).await?;
+                            tokio::try_join!(
+                                test_line::decline(&third, "charlie"),
+                                observe_failure(desk, target, &call_id, "486 Busy Here")
+                            )?;
+                        }
                     }
                     update_direction(
                         &desk.signal,
