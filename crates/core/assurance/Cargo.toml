@@ -86,10 +86,6 @@ name = "recording_stop_keys"
 path = "../tests/recording_stop_keys.rs"
 
 [[test]]
-name = "resource_subscriptions"
-path = "../tests/resource_subscriptions.rs"
-
-[[test]]
 name = "settings_lifetimes"
 path = "../tests/settings_lifetimes.rs"
 

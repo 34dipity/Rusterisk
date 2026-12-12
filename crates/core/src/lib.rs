@@ -20,7 +20,6 @@ mod recording_clock;
 mod recording_gate;
 mod recording_silence;
 mod recording_stop_keys;
-mod resource_subscriptions;
 mod settings_lifetimes;
 mod transfer;
 mod wake;
@@ -40,9 +39,6 @@ pub use recording_clock::RecordingClock;
 pub use recording_gate::{RecordingControl, RecordingGate};
 pub use recording_silence::RecordingSilence;
 pub use recording_stop_keys::RecordingStopKey;
-pub use resource_subscriptions::{
-    ResourceKind, ResourceSource, ResourceSubscriptions, SubscriptionError,
-};
 pub use settings_lifetimes::{
     SettingsCandidate, SettingsError, SettingsGeneration, SettingsLifetimes, SettingsPublication,
     SettingsReference, SettingsSlot,
