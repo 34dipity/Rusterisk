@@ -224,7 +224,7 @@ fn native_proofs_preserve_silence_across_frame_boundaries() -> Result<(), ProofE
 fn native_proofs_check_playback_order_in_every_queue_position() -> Result<(), ProofError> {
     let name = "proofs::media::only_the_earliest_playback_is_ready_across_all_eight_slots";
     requires(&[name])?;
-    assert!(HARNESS_COVERS.contains(&(name, 8)));
+    assert!(HARNESS_COVERS.contains(&(name, 9)));
     Ok(())
 }
 

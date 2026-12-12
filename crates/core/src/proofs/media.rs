@@ -126,6 +126,22 @@ fn only_the_earliest_playback_is_ready_across_all_eight_slots() {
 
     kani::cover!(slots == [None; 8] && next.is_none());
     kani::cover!(
+        queue.issued() == 9
+            && slots.map(|slot| slot.map(|(sequence, _, _)| sequence))
+                == [
+                    Some(9),
+                    Some(2),
+                    Some(3),
+                    Some(4),
+                    Some(5),
+                    Some(6),
+                    Some(7),
+                    Some(8)
+                ]
+            && waiting == 8
+            && selected == Some(2)
+    );
+    kani::cover!(
         waiting == 8
             && selected == Some(8)
             && slots[7] == Some((8, Playback, Queued))
