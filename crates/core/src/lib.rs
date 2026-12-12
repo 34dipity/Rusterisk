@@ -282,6 +282,12 @@ impl Call {
         self.connection
     }
 
+    pub fn shares_connected_bridge(self, peer: Self, bridge: u64) -> bool {
+        self.connection == MediaConnection::Connected
+            && peer.connection == MediaConnection::Connected
+            && OwnedCallPair::new(self, peer).is_ok_and(|pair| pair.bridge() == bridge)
+    }
+
     pub const fn connection_claim(self) -> ConnectionClaim {
         self.connection_claim
     }
