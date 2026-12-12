@@ -1,6 +1,6 @@
 use super::{finish, verify_with, CapturedCoreProofs, CommandMode};
 use crate::{
-    core_proofs::{ProofError, HARNESSES},
+    core_proofs::{ProofError, ProofSuite, HARNESSES},
     process::ProcessError,
     release_check::SourceInputs,
 };
@@ -14,11 +14,11 @@ fn proof_plans_do_not_create_native_state_or_contact_the_daemon() -> io::Result<
     using_fixture(|fixture| {
         let capture = CapturedCoreProofs::read(&fixture.root).map_err(io::Error::other)?;
         let plan = super::plan(IMAGE).map_err(io::Error::other)?;
-        assert!(plan
-            .run()
+        assert!(ProofSuite::ALL.into_iter().all(|suite| plan
+            .step(suite)
             .arguments
             .iter()
-            .any(|argument| argument == IMAGE));
+            .any(|argument| argument == IMAGE)));
         assert!(fixture.temporary.is_none());
         assert_eq!(
             capture

@@ -328,16 +328,8 @@ impl CoreProofPlan {
         })
     }
 
-    pub fn run(&self) -> Step {
-        self.command(&self.results, &HARNESSES, 900)
-    }
-
     pub fn step(&self, suite: ProofSuite) -> Step {
         let results = format!("{}/{}", self.results, suite.directory());
-        self.command(&results, suite.harnesses(), 450)
-    }
-
-    fn command(&self, results: &str, names: &[&str], seconds: u64) -> Step {
         let solver = format!("--solver={SOLVER}");
         let mut arguments: Vec<String> = [
             "run",
@@ -370,7 +362,7 @@ impl CoreProofPlan {
             self.image.as_str(),
             "--signal=TERM",
             "--kill-after=10s",
-            &format!("{}s", seconds - 20),
+            "430s",
             "cargo",
             "kani",
             "--manifest-path",
@@ -389,13 +381,13 @@ impl CoreProofPlan {
         .into_iter()
         .map(str::to_owned)
         .collect();
-        for &name in names {
+        for &name in suite.harnesses() {
             arguments.push("--harness".into());
             arguments.push(name.into());
         }
         Step {
             arguments,
-            budget: Duration::from_secs(seconds),
+            budget: Duration::from_secs(450),
         }
     }
 

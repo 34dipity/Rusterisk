@@ -1,6 +1,6 @@
-use super::{complete, IMAGE};
+use super::{complete, requires};
 use xtask::core_proofs::{
-    validate_harnesses, validate_results, CoreProofPlan, ProofError, HARNESSES, HARNESS_COVERS,
+    validate_harnesses, validate_results, ProofError, HARNESSES, HARNESS_COVERS,
 };
 
 pub(super) const SETTINGS: [&str; 4] = [
@@ -75,15 +75,7 @@ fn existing_harnesses_keep_their_original_bound_range() -> Result<(), ProofError
 
 #[test]
 fn native_proofs_select_every_settings_ownership_contract() -> Result<(), ProofError> {
-    let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
-    let command = plan.run();
-    for harness in SETTINGS {
-        assert!(
-            command.arguments.iter().any(|argument| argument == harness),
-            "{harness}"
-        );
-    }
-    Ok(())
+    requires(&SETTINGS)
 }
 
 #[test]

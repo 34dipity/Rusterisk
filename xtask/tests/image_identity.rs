@@ -1,6 +1,6 @@
 use xtask::{
     core_assurance::{CoreAssurancePlan, Phase},
-    core_proofs::CoreProofPlan,
+    core_proofs::{CoreProofPlan, ProofSuite},
     input_fuzz::{FuzzPlan, LinuxTarget},
 };
 
@@ -11,7 +11,7 @@ fn campaigns_accept_local_content_ids_and_repository_manifest_digests() -> Resul
         "registry.example/tools@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
     ] {
         let proofs = CoreProofPlan::new("fixture", "/source", "/state", image).map_err(|error| error.to_string())?;
-        assert!(proofs.run().arguments.iter().any(|value| value == image));
+        assert!(ProofSuite::ALL.into_iter().all(|suite| proofs.step(suite).arguments.iter().any(|value| value == image)));
         let assurance = CoreAssurancePlan::new("fixture", "/source", "/state", image).map_err(|error| error.to_string())?;
         assert!(assurance.step(Phase::MiriTests).arguments.iter().any(|value| value == image));
         let fuzz = FuzzPlan::new("fixture", "/source", "/state", image, LinuxTarget::Arm64).map_err(|error| error.to_string())?;

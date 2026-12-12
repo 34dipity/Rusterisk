@@ -47,39 +47,41 @@ fn the_two_proof_suites_share_the_time_budget_and_isolate_their_outputs() -> Res
 #[test]
 fn disk_scratch_profile_preserves_the_bounded_complete_proof_run() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
-    let run = plan.run();
-    assert!(run
-        .arguments
-        .windows(2)
-        .any(|pair| { pair == ["--mount", "type=volume,target=/tmp,volume-nocopy"] }));
-    assert!(!run.arguments.iter().any(|value| value == "--tmpfs"));
-    for required in [
-        "--rm",
-        "--read-only",
-        "--cpus=2",
-        "--memory=2g",
-        "--memory-swap=2g",
-        "--env=TMPDIR=/tmp",
-        "--target-dir=/tmp/target",
-        "--env=CARGO_HOME=/tmp/cargo",
-        "--solver=kissat",
-        "--jobs=1",
-        "--harness-timeout=120s",
-        "--export-json=/results/kani.json",
-    ] {
-        assert!(
-            run.arguments.iter().any(|value| value == required),
-            "{required}"
-        );
+    for suite in super::ProofSuite::ALL {
+        let run = plan.step(suite);
+        assert!(run
+            .arguments
+            .windows(2)
+            .any(|pair| { pair == ["--mount", "type=volume,target=/tmp,volume-nocopy"] }));
+        assert!(!run.arguments.iter().any(|value| value == "--tmpfs"));
+        for required in [
+            "--rm",
+            "--read-only",
+            "--cpus=2",
+            "--memory=2g",
+            "--memory-swap=2g",
+            "--env=TMPDIR=/tmp",
+            "--target-dir=/tmp/target",
+            "--env=CARGO_HOME=/tmp/cargo",
+            "--solver=kissat",
+            "--jobs=1",
+            "--harness-timeout=120s",
+            "--export-json=/results/kani.json",
+        ] {
+            assert!(
+                run.arguments.iter().any(|value| value == required),
+                "{required}"
+            );
+        }
+        let selected: Vec<_> = run
+            .arguments
+            .windows(2)
+            .filter(|pair| pair[0] == "--harness")
+            .map(|pair| pair[1].as_str())
+            .collect();
+        assert_eq!(selected, suite.harnesses());
+        assert_eq!(run.budget.as_secs(), 450);
     }
-    let selected: Vec<_> = run
-        .arguments
-        .windows(2)
-        .filter(|pair| pair[0] == "--harness")
-        .map(|pair| pair[1].as_str())
-        .collect();
-    assert_eq!(selected, HARNESSES);
-    assert_eq!(run.budget.as_secs(), 900);
     assert_eq!(
         plan.cleanup().arguments,
         [

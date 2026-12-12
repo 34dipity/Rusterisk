@@ -1,5 +1,6 @@
 use xtask::core_proofs::{
-    validate_manifest, validate_results, CoreProofPlan, ProofError, HARNESSES, HARNESS_COVERS,
+    validate_manifest, validate_results, CoreProofPlan, ProofError, ProofSuite, HARNESSES,
+    HARNESS_COVERS,
 };
 
 fn validate_harnesses(source: &str) -> Result<(), ProofError> {
@@ -43,12 +44,14 @@ const WAKE_HARNESSES: [&str; 4] = [
 ];
 
 fn requires(contracts: &[&str]) -> Result<(), ProofError> {
-    let run = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?.run();
+    let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
+    let runs = ProofSuite::ALL.map(|suite| plan.step(suite));
     for contract in contracts {
         assert!(
-            run.arguments
+            runs.iter().any(|run| run
+                .arguments
                 .windows(2)
-                .any(|pair| pair == ["--harness", *contract]),
+                .any(|pair| pair == ["--harness", *contract])),
             "{contract}"
         );
     }
@@ -163,113 +166,75 @@ fn native_proofs_reject_partial_keypad_scheduling() -> Result<(), ProofError> {
 
 #[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
-    let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
-    for harness in WAKE_HARNESSES {
-        assert!(
-            plan.run()
-                .arguments
-                .iter()
-                .any(|argument| argument == harness),
-            "{harness}"
-        );
-    }
-    Ok(())
+    requires(&WAKE_HARNESSES)
 }
 
 #[test]
 fn the_native_plan_selects_every_owned_pair_contract() -> Result<(), ProofError> {
-    let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
-    for harness in PAIR_HARNESSES {
-        assert!(
-            plan.run()
-                .arguments
-                .iter()
-                .any(|argument| argument == harness),
-            "{harness}"
-        );
-    }
-    Ok(())
+    requires(&PAIR_HARNESSES)
 }
 
 #[test]
 fn the_native_plan_selects_every_attended_transfer_contract() -> Result<(), ProofError> {
-    let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
-    for harness in ATTENDED_HARNESSES {
-        assert!(
-            plan.run()
-                .arguments
-                .iter()
-                .any(|argument| argument == harness),
-            "{harness}",
-        );
-    }
-    Ok(())
+    requires(&ATTENDED_HARNESSES)
 }
 
 #[test]
 fn the_native_plan_selects_every_transfer_contract() -> Result<(), ProofError> {
-    let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
-    for harness in TRANSFER_HARNESSES {
-        assert!(
-            plan.run()
-                .arguments
-                .iter()
-                .any(|argument| argument == harness),
-            "{harness}"
-        );
-    }
-    Ok(())
+    requires(&TRANSFER_HARNESSES)
 }
 
 #[test]
 fn core_proofs_pin_the_source_image_scope_and_resource_limits() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
-    let run = plan.run();
-    assert!(!run
-        .arguments
-        .iter()
-        .any(|value| matches!(value.as_str(), "--locked" | "--offline")));
-    for argument in [
-        "--pull=never",
-        "--cpus=2",
-        "--memory=2g",
-        "--memory-swap=2g",
-        "--pids-limit=256",
-        "--network=none",
-        "--read-only",
-        "--cap-drop=ALL",
-        "--security-opt=no-new-privileges",
-        "--env=CARGO_HOME=/tmp/cargo",
-        "--ulimit",
-        "fsize=134217728:134217728",
-        "--jobs=1",
-        "--harness-timeout=120s",
-        "--exact",
-        "/project/proofs/Cargo.toml",
-        "--target-dir=/tmp/target",
-        "--export-json=/results/kani.json",
-    ] {
-        assert!(
-            run.arguments.iter().any(|value| value == argument),
-            "{argument}"
-        );
-    }
-    assert!(run
-        .arguments
-        .iter()
-        .any(|value| value == "type=bind,source=/project/core,target=/project,readonly"));
-    assert!(run.arguments.iter().any(|value| value == IMAGE));
-    assert_eq!(run.budget.as_secs(), 900);
-    assert_eq!(
-        run.arguments
+    for suite in ProofSuite::ALL {
+        let run = plan.step(suite);
+        assert!(!run
+            .arguments
             .iter()
-            .filter(|value| value.as_str() == "--harness")
-            .count(),
-        HARNESSES.len()
-    );
-    for harness in HARNESSES {
-        assert!(run.arguments.iter().any(|value| value == harness));
-        assert!(harness.starts_with("proofs::"));
+            .any(|value| matches!(value.as_str(), "--locked" | "--offline")));
+        for argument in [
+            "--pull=never",
+            "--cpus=2",
+            "--memory=2g",
+            "--memory-swap=2g",
+            "--pids-limit=256",
+            "--network=none",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--env=CARGO_HOME=/tmp/cargo",
+            "--ulimit",
+            "fsize=134217728:134217728",
+            "--jobs=1",
+            "--harness-timeout=120s",
+            "--exact",
+            "/project/proofs/Cargo.toml",
+            "--target-dir=/tmp/target",
+            "--export-json=/results/kani.json",
+        ] {
+            assert!(
+                run.arguments.iter().any(|value| value == argument),
+                "{argument}"
+            );
+        }
+        assert!(run
+            .arguments
+            .iter()
+            .any(|value| value == "type=bind,source=/project/core,target=/project,readonly"));
+        assert!(run.arguments.iter().any(|value| value == IMAGE));
+        assert_eq!(run.budget.as_secs(), 450);
+        assert_eq!(
+            run.arguments
+                .iter()
+                .filter(|value| value.as_str() == "--harness")
+                .count(),
+            suite.harnesses().len()
+        );
+        for &harness in suite.harnesses() {
+            assert!(run.arguments.iter().any(|value| value == harness));
+            assert!(harness.starts_with("proofs::"));
+        }
     }
     assert_eq!(
         plan.cleanup().arguments,
@@ -307,7 +272,6 @@ fn report_for(selected: &[&str]) -> Result<Vec<u8>, ProofError> {
 
 #[test]
 fn native_reports_must_match_their_assigned_suite() -> Result<(), ProofError> {
-    use xtask::core_proofs::ProofSuite;
     let mut assigned = Vec::new();
     for suite in ProofSuite::ALL {
         let names = suite.harnesses();
