@@ -57,6 +57,42 @@ fn offline_and_ordinary_calls_ring_immediately() -> Result<(), ControlError> {
 }
 
 #[test]
+fn transferring_the_origin_keeps_the_call_id_live_after_the_source_leaves(
+) -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let (id, origin) = originate(&mut runner)?;
+    answer(&mut runner, &origin, 1)?;
+    let other = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing destination"))?
+        .0;
+    answer(&mut runner, &other, 2)?;
+    super::number_tests::transfer(&mut runner, &origin, "103")?;
+    let target = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing transfer target"))?
+        .0;
+    runner.apply_signal(
+        crate::Signal::Terminated {
+            key: origin,
+            cause: 16,
+        },
+        4,
+    )?;
+    let ringing = runner.app_call(&desk()?, id.clone(), super::CallCommand::Get, 4)?;
+    assert_eq!(ringing.state, CallState::Ringing);
+    assert_eq!(ringing.destination.as_deref(), Some("103"));
+    answer(&mut runner, &target, 5)?;
+    let current = runner.app_call(&desk()?, id.clone(), super::CallCommand::Get, 6)?;
+    assert_eq!(current.state, CallState::Answered);
+    assert_eq!(current.id, id);
+    runner.end_app_call(&desk()?, id, 7)?;
+    assert!(!runner.control.has_channel(&other));
+    assert!(!runner.control.has_channel(&target));
+    Ok(())
+}
+
+#[test]
 fn answering_a_call_does_not_claim_two_way_media() -> Result<(), ControlError> {
     let mut runner = office()?;
     let mut events = connect(&mut runner)?;

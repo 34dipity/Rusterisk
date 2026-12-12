@@ -708,6 +708,7 @@ pub struct Outcome {
     pub effects: Vec<Effect>,
     pub events: Vec<Event>,
     pub history: Vec<CallHistoryEvent>,
+    pub(crate) handoffs: Vec<(CallKey, CallKey)>,
     notices: Vec<subscriptions::Notice>,
     ended_sources: Vec<subscriptions::EndedSource>,
 }
@@ -723,6 +724,7 @@ impl Outcome {
             history: Vec::new(),
             notices: Vec::new(),
             ended_sources: Vec::new(),
+            handoffs: Vec::new(),
         }
     }
     pub(crate) fn json(value: impl serde::Serialize) -> Result<Self, ControlError> {
@@ -735,6 +737,7 @@ impl Outcome {
             history: Vec::new(),
             notices: Vec::new(),
             ended_sources: Vec::new(),
+            handoffs: Vec::new(),
         })
     }
     fn event(&mut self, application: &str, timestamp: &str, kind: EventKind) {
@@ -757,6 +760,7 @@ impl Outcome {
         self.effects.append(&mut other.effects);
         self.events.append(&mut other.events);
         self.history.append(&mut other.history);
+        self.handoffs.append(&mut other.handoffs);
         self.notices.append(&mut other.notices);
         self.ended_sources.append(&mut other.ended_sources);
     }

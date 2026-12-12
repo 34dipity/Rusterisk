@@ -324,7 +324,11 @@ fn answered_pair(runner: &mut Runner) -> Result<(CallKey, CallKey), ControlError
     Ok((parent, peer))
 }
 
-fn transfer(runner: &mut Runner, source: &CallKey, number: &str) -> Result<(), ControlError> {
+pub(super) fn transfer(
+    runner: &mut Runner,
+    source: &CallKey,
+    number: &str,
+) -> Result<(), ControlError> {
     let mut config = runner.config.clone();
     config.aors[0].contact = Some("sip:101@127.0.0.1:5061".into());
     let refer = super::transfer_tests::refer(&config, source, "101", number)?;

@@ -172,6 +172,11 @@ impl Control {
             token,
             progress: ReferProgress::Trying,
         });
+        if destination.is_some() && pair.parent != survivor {
+            outcome
+                .handoffs
+                .push((pair.parent.clone(), survivor.clone()));
+        }
         outcome.effects.push(Effect::DialBridge {
             parent: pair.parent,
             generation: pair.bridge,

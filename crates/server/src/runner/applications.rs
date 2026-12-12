@@ -42,7 +42,20 @@ impl Applications {
             })
     }
 
-    pub(super) fn refresh(&mut self, control: &crate::Control) -> Result<(), ControlError> {
+    pub(super) fn refresh(
+        &mut self,
+        control: &crate::Control,
+        handoffs: &[(CallKey, CallKey)],
+    ) -> Result<(), ControlError> {
+        for (previous, current) in handoffs {
+            for call in self
+                .active
+                .values_mut()
+                .filter(|call| call.root == *previous)
+            {
+                call.root = current.clone();
+            }
+        }
         let mut changed = Vec::new();
         for ((app, _), call) in &mut self.active {
             let Some((state, destination)) = control.call_progress(&call.root) else {

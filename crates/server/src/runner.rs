@@ -632,7 +632,7 @@ impl Runner {
     }
 
     fn publish(&mut self, outcome: &mut Outcome) -> Result<(), ControlError> {
-        self.apps.refresh(&self.control)?;
+        self.apps.refresh(&self.control, &outcome.handoffs)?;
         self.publish_observations(outcome);
         self.control.route_resource_events(outcome);
         self.publish_history(outcome)?;
