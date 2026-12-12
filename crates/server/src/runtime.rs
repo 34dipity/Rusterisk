@@ -54,6 +54,9 @@ async fn close_startup(storage: StorageWorker, primary: ControlError) -> Control
 
 impl Server {
     pub async fn validate(config: &Config) -> Result<(), ControlError> {
+        config
+            .validate_runtime()
+            .map_err(ControlError::Configuration)?;
         if let Some(files) = &config.http.tls {
             TlsContext::load(files).await?;
         }

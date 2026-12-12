@@ -123,3 +123,19 @@ async fn server_shutdown_flushes_history_before_releasing_its_store() -> Result<
         .all(|record| record.outcome == rusterisk_storage::CallOutcome::Completed));
     Ok(())
 }
+
+#[tokio::test]
+async fn preflight_rejects_invalid_phone_profiles_before_opening_certificate_files(
+) -> Result<(), ControlError> {
+    let mut config = configuration()?;
+    config.http.tls = Some(rusterisk_config::TlsFiles {
+        certificate: "missing-certificate.pem".into(),
+        private_key: "missing-key.pem".into(),
+    });
+    config.endpoints[0].codecs.clear();
+    assert!(matches!(
+        Server::validate(&config).await,
+        Err(ControlError::Configuration(error)) if error.file == "rusterisk.toml"
+    ));
+    Ok(())
+}
