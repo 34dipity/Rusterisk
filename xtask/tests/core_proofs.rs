@@ -62,6 +62,14 @@ fn requires(contracts: &[&str]) -> Result<(), ProofError> {
 }
 
 #[test]
+fn native_proofs_cover_app_handoffs_under_all_media_settings() -> Result<(), ProofError> {
+    let name = "proofs::calls::app_handoffs_preserve_the_first_channel_and_media_setting";
+    requires(&[name])?;
+    assert!(HARNESS_COVERS.contains(&(name, 14)));
+    Ok(())
+}
+
+#[test]
 fn native_proofs_cover_each_recording_admission_and_stop_transition() -> Result<(), ProofError> {
     let name = "proofs::recording::recording_results_follow_admission_and_the_first_stop";
     requires(&[name])?;
