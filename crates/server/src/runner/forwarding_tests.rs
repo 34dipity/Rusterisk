@@ -104,3 +104,32 @@ fn a_busy_group_ignores_stale_releases_and_keeps_its_starting_routes() -> Result
     assert!(runner.control.has_channel(&caller));
     Ok(())
 }
+
+#[test]
+fn caller_departure_drops_the_pending_forward_before_slot_reuse() -> Result<(), ControlError> {
+    let (mut runner, caller, mut phones) = group()?;
+    runner.settle(15_000)?;
+    assert!(starts(&mut runner).is_empty());
+    assert_eq!(runner.wake()?, Wake::At(30_000));
+    runner.apply_signal(
+        Signal::Terminated {
+            key: caller.clone(),
+            cause: 16,
+        },
+        15_001,
+    )?;
+    assert!(matches!(runner.take_effect(), Some(crate::Effect::Release { key }) if key == caller));
+    assert_eq!(runner.control.call_slots().active, 0);
+    assert_eq!(runner.control.call_slots().awaiting_release, 3);
+    phones.push(caller);
+    for key in phones {
+        runner.apply_signal(Signal::MediaReleased { key }, 15_002)?;
+        runner.settle(15_002)?;
+    }
+    runner.settle(30_000)?;
+    assert_eq!(runner.control.call_slots().awaiting_release, 0);
+    assert_eq!(runner.control.call_slots().capacity_refusals, 0);
+    assert_eq!(runner.wake()?, Wake::Idle);
+    assert!(runner.take_effect().is_none());
+    Ok(())
+}
