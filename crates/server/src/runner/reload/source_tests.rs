@@ -38,19 +38,20 @@ async fn bounded<T>(
     Wait::Ready.bounded(future).await.map_err(failure)?
 }
 
-fn users(password: &str, origin: &str) -> String {
-    format!("[general]\nallowed_origins={origin}\n[writer]\ntype=user\npassword={password}\n[reader]\ntype=user\npassword=reader-password\nread_only=yes\n")
+fn settings(password: &str, origin: &str) -> String {
+    format!(
+        r#"origins = ["{origin}"]
+[management]
+username = "writer"
+password = "{password}"
+[extensions.101]
+password = "phone-password"
+"#
+    )
 }
 
 fn configuration(password: &str, origin: &str) -> Result<Config, ControlError> {
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        &users(password, origin),
-        "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n",
-        "",
-        "",
-    )
-    .map_err(failure)
+    Config::from_toml(&settings(password, origin)).map_err(failure)
 }
 
 struct Inputs {
@@ -60,24 +61,11 @@ struct Inputs {
 impl Inputs {
     fn new() -> Result<Self, ControlError> {
         let directory = tempfile::tempdir().map_err(failure)?;
-        let prepared = (|| {
-            for (file, text) in [
-                ("http.conf", "[general]\nbindaddr=127.0.0.1\n".to_owned()),
-                ("ari.conf", users("starting-password", STARTING_ORIGIN)),
-                (
-                    "pjsip.conf",
-                    "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n".to_owned(),
-                ),
-                ("rtp.conf", String::new()),
-                ("extensions.conf", String::new()),
-                ("chan_websocket.conf", String::new()),
-                ("websocket_client.conf", String::new()),
-                ("musiconhold.conf", String::new()),
-            ] {
-                std::fs::write(directory.path().join(file), text).map_err(failure)?;
-            }
-            Ok::<_, ControlError>(())
-        })();
+        let prepared = std::fs::write(
+            directory.path().join("rusterisk.toml"),
+            settings("starting-password", STARTING_ORIGIN),
+        )
+        .map_err(failure);
         match prepared {
             Ok(()) => Ok(Self { directory }),
             Err(primary) => combine(Err(primary), directory.close().map_err(failure)),
@@ -328,7 +316,15 @@ async fn directory_requests_use_current_credentials_origin_and_write_permission(
             origin: Some(origin.into()),
             reply,
         };
-        runner.config = configuration("replacement-password", REPLACEMENT_ORIGIN)?;
+        runner.config = if user == "reader" {
+            let text = settings(password, REPLACEMENT_ORIGIN).replace(
+                "username = \"writer\"",
+                "username = \"reader\"\nread_only = true",
+            );
+            Config::from_toml(&text).map_err(failure)?
+        } else {
+            configuration("replacement-password", REPLACEMENT_ORIGIN)?
+        };
         runner.begin_directory_reload(queued);
         let result = bounded(async { result.await.map_err(failure) }).await?;
         require(
