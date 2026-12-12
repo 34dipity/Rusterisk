@@ -16,8 +16,22 @@ impl Runner {
         &mut self,
         credentials: &Credentials,
     ) -> Result<mpsc::Receiver<CallEvent>, ControlError> {
+        self.open_app_at(credentials, 0)
+    }
+
+    pub(super) fn open_app_at(
+        &mut self,
+        credentials: &Credentials,
+        now: u64,
+    ) -> Result<mpsc::Receiver<CallEvent>, ControlError> {
         let (reply, mut receiver) = tokio::sync::oneshot::channel();
-        self.subscribe_app(credentials.clone(), reply);
+        self.request(
+            super::Request::AppEvents {
+                credentials: credentials.clone(),
+                reply,
+            },
+            now,
+        )?;
         receiver
             .try_recv()
             .map_err(|_| ControlError::ServiceClosed)?
@@ -578,17 +592,7 @@ fn a_reconnect_cannot_undo_a_disconnect_before_the_next_turn() -> Result<(), Con
         return Err(ControlError::Invalid("Missing incoming call"));
     };
     drop(stream);
-    let (reply, mut receiver) = tokio::sync::oneshot::channel();
-    runner.request(
-        super::Request::AppEvents {
-            credentials: desk()?,
-            reply,
-        },
-        1,
-    )?;
-    let mut replacement = receiver
-        .try_recv()
-        .map_err(|_| ControlError::ServiceClosed)??;
+    let mut replacement = runner.open_app_at(&desk()?, 1)?;
     assert!(matches!(
         runner.app_call(
             &desk()?,
