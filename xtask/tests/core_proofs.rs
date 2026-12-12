@@ -16,6 +16,8 @@ const IMAGE: &str = "registry.example/core-proofs@sha256:0123456789abcdef0123456
 mod execution_profile;
 #[path = "core_proofs/settings.rs"]
 mod settings;
+#[path = "core_proofs/transition_bounds.rs"]
+mod transition_bounds;
 const SLOT_HARNESSES: [&str; 3] = [
     "proofs::media_release_follows_every_teardown_step",
     "proofs::a_call_generation_releases_its_slot_once",
