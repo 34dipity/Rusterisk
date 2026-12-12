@@ -74,6 +74,9 @@ Repeat the same choice after a lost response while the call is active.
 The server rings the destination once.
 A different choice or a choice after fallback returns `409 Conflict`.
 An unauthorized destination returns `403 Forbidden`.
+If the server lacks space to ring the selected phones, it returns `503 Service Unavailable`.
+Retry the choice before the original deadline.
+A retry leaves the deadline unchanged.
 Hanging up while waiting cancels the request.
 
 The stream sends `updated` events with a `call` object.
@@ -107,7 +110,13 @@ Closing the event stream leaves connected calls running.
 Reusing an ID with a different request returns `409 Conflict`.
 A matching retry can return `ended` for a recently completed call.
 The server reserves the ID in its data directory before calling a phone.
-After a restart or after the server drops the cached result, a repeated request returns `409 Conflict` and causes no new call.
+If another call takes the last free slot during storage, the server returns [`503 Service Unavailable`](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.6.4).
+Retry with the same ID, source, and number.
+The server checks the app's current permissions before dialing.
+Send `DELETE /calls/{id}` to cancel a pending reservation.
+
+The server keeps up to 1,024 pending reservations and completed results in memory.
+After a restart or after the server drops a cached entry, a retry of a reserved ID returns `409 Conflict` and causes no new call.
 
 ## Use audio and keypad tones
 
