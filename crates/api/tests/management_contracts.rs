@@ -207,7 +207,7 @@ fn call_legs_include_the_current_media_bridge_when_connected() {
     assert!(fields.get("bridge_id").is_some());
     assert_eq!(
         document["components"]["schemas"]["ChannelState"]["enum"],
-        serde_json::json!(["Down", "Ring", "Ringing", "Up"])
+        serde_json::Value::from_iter(["Down", "Ring", "Ringing", "Up"])
     );
 }
 
