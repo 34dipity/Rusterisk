@@ -7,7 +7,7 @@ use rusterisk_api::calls::{CallEvent, CallState};
 use rusterisk_core::Wake;
 use tokio::sync::mpsc;
 
-fn desk() -> Result<Credentials, ControlError> {
+pub(super) fn desk() -> Result<Credentials, ControlError> {
     Credentials::new("reception".into(), "app-pass".into())
 }
 
@@ -158,7 +158,7 @@ fn only_an_admitted_recording_on_the_live_call_reports_one_storage_result(
     Ok(())
 }
 
-fn media_office() -> Result<Runner, ControlError> {
+pub(super) fn media_office() -> Result<Runner, ControlError> {
     let text = super::number_tests::OFFICE.replace(
         "[applications.reception]",
         "[applications.reception]\nmedia = true",
@@ -408,7 +408,7 @@ fn answering_a_call_does_not_claim_two_way_media() -> Result<(), ControlError> {
     Ok(())
 }
 
-fn originate(
+pub(super) fn originate(
     runner: &mut Runner,
 ) -> Result<(rusterisk_api::calls::CallId, crate::CallKey), ControlError> {
     let id = rusterisk_api::calls::CallId::try_from("order-1".to_owned())?;
@@ -429,7 +429,11 @@ fn originate(
     Ok((id, origin))
 }
 
-fn answer(runner: &mut Runner, key: &crate::CallKey, now: u64) -> Result<(), ControlError> {
+pub(super) fn answer(
+    runner: &mut Runner,
+    key: &crate::CallKey,
+    now: u64,
+) -> Result<(), ControlError> {
     runner.apply_signal(
         crate::Signal::Milestone {
             key: key.clone(),
