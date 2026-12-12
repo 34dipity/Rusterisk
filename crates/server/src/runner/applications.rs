@@ -444,7 +444,7 @@ impl Runner {
         {
             return Err(ControlError::Forbidden);
         }
-        if self.admissions_paused() || !self.effects_flowing() {
+        if self.admissions_paused() {
             return Err(ControlError::Capacity);
         }
         self.settle_destinations(now)?;

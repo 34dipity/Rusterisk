@@ -14,6 +14,57 @@ fn fill(runner: &mut Runner, key: &crate::CallKey, count: usize) -> Result<(), C
 }
 
 #[test]
+fn terminal_effects_do_not_reopen_an_expired_app_choice() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let mut events = runner.open_app(&desk()?)?;
+    assert!(matches!(events.try_recv(), Ok(CallEvent::Snapshot { .. })));
+    let first = runner.incoming_call(call("gateway", "5550100")?, 0)??;
+    let mut second = call("101", "102")?;
+    second.id = "second".to_owned().try_into()?;
+    let other = runner.incoming_call(second, 1)??;
+    assert_eq!(starts(&mut runner).len(), 1);
+    let Ok(CallEvent::Incoming { call }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    fill(&mut runner, &first, TURN_EFFECTS)?;
+    runner.apply_signal(
+        Signal::Terminated {
+            key: other,
+            cause: 16,
+        },
+        2,
+    )?;
+    let queued = runner.pending_effects.len();
+    assert!(queued > TURN_EFFECTS);
+    let choose = |runner: &mut Runner, now| {
+        runner.app_call(
+            &desk()?,
+            call.id.clone(),
+            CallCommand::Choose("102".into()),
+            now,
+        )
+    };
+    assert!(matches!(
+        choose(&mut runner, 4_999),
+        Err(ControlError::Capacity)
+    ));
+    assert!(matches!(
+        choose(&mut runner, 5_000),
+        Err(ControlError::Conflict("Destination already decided"))
+    ));
+    assert_eq!(runner.pending_effects.len(), queued);
+    assert!(starts(&mut runner).is_empty());
+    runner.settle(5_000)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    assert!(matches!(
+        choose(&mut runner, 5_001),
+        Err(ControlError::Conflict(_))
+    ));
+    assert!(starts(&mut runner).is_empty());
+    Ok(())
+}
+
+#[test]
 fn a_slow_app_cannot_block_an_ordinary_call_or_defer_the_fallback() -> Result<(), ControlError> {
     let mut runner = office()?;
     let mut stream = runner.open_app(&desk()?)?;
