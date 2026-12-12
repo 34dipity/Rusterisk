@@ -310,22 +310,15 @@ impl TransferSignals {
         }
     }
 
-    pub(super) async fn source_ended(
+    pub(super) async fn awaiting_answer(
         &mut self,
         socket: &UdpSocket,
         target: SocketAddr,
     ) -> Result<(), ControlError> {
-        self.until(socket, target, |state| state.initial && state.ended)
-            .await
-            .map_err(|error| {
-                failure(format!(
-                    "{error}; initial_notify={}, source_bye={}, final_notify={}, event={:?}",
-                    self.initial, self.ended, self.completed, self.event
-                ))
-            })?;
-        if self.completed {
+        self.until(socket, target, |state| state.initial).await?;
+        if self.ended || self.completed {
             return Err(ControlError::Invalid(
-                "Transfer completed before its target answered",
+                "Transfer ended before its target answered",
             ));
         }
         Ok(())

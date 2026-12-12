@@ -40,3 +40,37 @@ impl Peer {
         ])
     }
 }
+
+pub(super) fn phones(bob: &Peer, charlie: &Peer) -> Result<rusterisk_config::Config, ControlError> {
+    let mut config = rusterisk_config::Config::from_toml(
+        r#"
+sip = "127.0.0.1:0"
+[extensions.101]
+username = "phone"
+password = "test-password"
+[extensions.100]
+password = "bob-password"
+timeout = 5
+[extensions.200]
+password = "charlie-password"
+timeout = 5
+[trunks.spoofed]
+username = "spoofed"
+password = "spoofed-password"
+contact = "sip:spoofed@127.0.0.1:5070"
+"#,
+    )
+    .map_err(ControlError::Configuration)?;
+    assert!(!config.http_enabled());
+    for (number, peer) in [("100", bob), ("200", charlie)] {
+        let desk = config
+            .aors
+            .iter_mut()
+            .find(|address| address.name == number)
+            .ok_or(ControlError::Invalid("Missing transfer phone"))?;
+        desk.contact = Some(format!("sip:{number}@{}", peer.contact()?));
+    }
+    config.rtp.start = 0;
+    config.rtp.end = 0;
+    Ok(config)
+}

@@ -4,7 +4,6 @@ use super::{
     transfer_peer::Peer,
     transfer_signals as signals,
 };
-use rusterisk_config::Config;
 use rusterisk_server::{media::MediaHub, signaling::Signaling, ControlError, Controller};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use tokio::{net::UdpSocket, sync::mpsc};
@@ -16,9 +15,12 @@ use exercise::{Departure, ObservedTransfer};
 use signals::RequestRoute;
 
 #[tokio::test]
-async fn blind_transfer_notifies_after_source_bye_and_connects_received_audio(
-) -> Result<(), ControlError> {
-    native_transfer(Departure::Server).await.map(|_| ())
+async fn blind_transfer_waits_for_an_answer_before_releasing_the_source() -> Result<(), ControlError>
+{
+    let observed = native_transfer(Departure::Server).await?;
+    assert!(observed.initial_before_answer);
+    assert!(!observed.server_bye_before_answer);
+    Ok(())
 }
 
 #[tokio::test]
@@ -41,16 +43,7 @@ async fn native_transfer(departure: Departure) -> Result<ObservedTransfer, Contr
     let alice = Peer::bind(ip, ip).await?;
     let bob = Peer::bind(ip, ip).await?;
     let charlie = Peer::bind(ip, ip).await?;
-    let sip = format!("[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n[alice-auth]\ntype=auth\nusername=phone\npassword=test-password\n[bob-auth]\ntype=auth\nusername=bob\npassword=bob-password\n[charlie-auth]\ntype=auth\nusername=charlie\npassword=charlie-password\n[spoofed-auth]\ntype=auth\nusername=spoofed\npassword=spoofed-password\n[alice-aor]\ntype=aor\n[bob-aor]\ntype=aor\ncontact=sip:bob@{}\n[charlie-aor]\ntype=aor\ncontact=sip:charlie@{}\n[spoofed-aor]\ntype=aor\n[spoofed]\ntype=endpoint\ntransport=udp\nauth=spoofed-auth\naors=spoofed-aor\ncontext=outside\nallow=ulaw\n[alice]\ntype=endpoint\ntransport=udp\nauth=alice-auth\naors=alice-aor\ncontext=internal\nallow=ulaw\n[bob]\ntype=endpoint\ntransport=udp\nauth=bob-auth\naors=bob-aor\ncontext=internal\nallow=ulaw\n[charlie]\ntype=endpoint\ntransport=udp\nauth=charlie-auth\naors=charlie-aor\ncontext=internal\nallow=ulaw\n", bob.contact()?, charlie.contact()?);
-    let mut config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test-password\n",
-        &sip,
-        "",
-        "[internal]\nexten => 100,1,Dial(PJSIP/${EXTEN}@bob,5)\nsame => n,Hangup()\nexten => 200,1,Dial(PJSIP/${EXTEN}@charlie,5)\nsame => n,Hangup()\n[outside]\nexten => 100,1,Hangup()\n",
-    ).map_err(failure)?;
-    config.rtp.start = 0;
-    config.rtp.end = 0;
+    let config = super::transfer_peer::phones(&bob, &charlie)?;
     let (controller, runner, _effects) = Controller::new(config.clone(), 4);
     let (media, hub, notices) = MediaHub::new(4);
     let signaling = Signaling::bind(config, controller.clone(), runner, media, notices).await?;
