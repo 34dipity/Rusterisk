@@ -677,6 +677,7 @@ impl Runner {
         }
         let destination = match choice {
             Some(number) => {
+                self.control.require_call_slots(invitations)?;
                 if pending.wait.observe(now, DestinationEvent::Choice) != DestinationAction::Accept
                 {
                     return Err(ControlError::Conflict("Destination already decided"));

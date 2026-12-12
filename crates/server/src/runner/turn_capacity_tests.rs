@@ -14,6 +14,57 @@ fn fill(runner: &mut Runner, key: &crate::CallKey, count: usize) -> Result<(), C
 }
 
 #[test]
+fn a_temporary_slot_shortage_keeps_the_original_choice_deadline() -> Result<(), ControlError> {
+    let config = rusterisk_config::Config::from_toml(super::number_tests::OFFICE)
+        .map_err(ControlError::Configuration)?;
+    let mut runner = crate::Controller::new(config, 3).1.compose();
+    let first = runner.incoming_call(call("101", "102")?, 0)??;
+    let peer = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing ringing peer"))?
+        .0;
+    let mut events = runner.open_app(&desk()?)?;
+    assert!(matches!(events.try_recv(), Ok(CallEvent::Snapshot { .. })));
+    let mut incoming = call("gateway", "5550100")?;
+    incoming.id = "waiting".to_owned().try_into()?;
+    let waiting = runner.incoming_call(incoming, 10)??;
+    let Ok(CallEvent::Incoming { call }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    let choose = |runner: &mut Runner, now| {
+        runner.app_call(
+            &desk()?,
+            call.id.clone(),
+            CallCommand::Choose("102".into()),
+            now,
+        )
+    };
+    let refused = choose(&mut runner, 20);
+    assert!(
+        matches!(refused, Err(ControlError::Capacity)),
+        "{refused:?}"
+    );
+    assert!(runner.control.has_channel(&waiting));
+    assert_eq!(runner.apps.wake(), rusterisk_core::Wake::At(5010));
+    assert!(runner.take_effect().is_none());
+    runner.apply_signal(
+        Signal::Terminated {
+            key: first.clone(),
+            cause: 16,
+        },
+        21,
+    )?;
+    runner.apply_signal(Signal::MediaReleased { key: peer }, 22)?;
+    runner.apply_signal(Signal::MediaReleased { key: first }, 23)?;
+    assert!(starts(&mut runner).is_empty());
+    let accepted = choose(&mut runner, 24)?;
+    assert_eq!(accepted.state, CallState::Ringing);
+    assert_eq!(choose(&mut runner, 25)?, accepted);
+    assert_eq!(starts(&mut runner).len(), 1);
+    Ok(())
+}
+
+#[test]
 fn terminal_effects_do_not_reopen_an_expired_app_choice() -> Result<(), ControlError> {
     let mut runner = office()?;
     let mut events = runner.open_app(&desk()?)?;
