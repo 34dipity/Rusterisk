@@ -11,6 +11,26 @@ pub struct MusicOnHold {
 }
 
 impl MusicOnHold {
+    pub fn from_directories(entries: &[(&str, &str)]) -> Result<Self, ConfigError> {
+        let mut catalog = Self::default();
+        for (index, &(name, directory)) in entries.iter().enumerate() {
+            let line = index + 1;
+            if catalog.class(name).is_some() {
+                return Err(ConfigError::at("music", line, "duplicate music class"));
+            }
+            if index >= MAX_CLASSES {
+                return Err(ConfigError::at("music", line, "music classes exceed 32"));
+            }
+            catalog.classes.push(MusicFilesClass {
+                name: MusicClassName::parse(name.into(), line)?,
+                directory: MusicDirectory::parse(directory, line)?,
+                sort: MusicSort::Alpha,
+                directory_line: line,
+            });
+        }
+        Ok(catalog)
+    }
+
     pub fn classes(&self) -> &[MusicFilesClass] {
         &self.classes
     }
@@ -64,7 +84,7 @@ impl MusicClassName {
     fn parse(value: String, line: usize) -> Result<Self, ConfigError> {
         if value.is_empty() || value.len() > MAX_CLASS_NAME {
             return Err(ConfigError::at(
-                FILE,
+                "music",
                 line,
                 "music class name must contain 1 to 79 bytes",
             ));
@@ -88,7 +108,7 @@ impl MusicDirectory {
             || !value.split('/').all(portable_component)
         {
             return Err(ConfigError::at(
-                FILE,
+                "music",
                 line,
                 "directory requires 1 to 255 bytes of portable relative components",
             ));
