@@ -87,7 +87,7 @@ await test("the browser parser resolves the single shared project service adapte
 		realpathSync(parserRequire.resolve("tinyglobby")),
 		resolve(
 			browserRoot,
-			"../../tests/interop/node-ari-client/project-service-only/index.mjs",
+			"../../tests/interop/node-calls/project-service-only/index.mjs",
 		),
 	);
 });

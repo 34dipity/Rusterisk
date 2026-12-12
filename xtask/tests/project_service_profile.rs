@@ -9,10 +9,10 @@ use xtask::legacy_audit::{assess, assess_fixture, AuditError};
 #[path = "project_service_profile/browser.rs"]
 mod browser;
 
-const MANIFEST: &str = include_str!("../../tests/interop/node-ari-client/package.json");
-const LOCK: &str = include_str!("../../tests/interop/node-ari-client/package-lock.json");
-const ESLINT: &str = include_str!("../../tests/interop/node-ari-client/eslint.config.mjs");
-const TYPESCRIPT: &str = include_str!("../../tests/interop/node-ari-client/tsconfig.json");
+const MANIFEST: &str = include_str!("../../tests/interop/node-calls/package.json");
+const LOCK: &str = include_str!("../../tests/interop/node-calls/package-lock.json");
+const ESLINT: &str = include_str!("../../tests/interop/node-calls/eslint.config.mjs");
+const TYPESCRIPT: &str = include_str!("../../tests/interop/node-calls/tsconfig.json");
 const REPORT: &str = r#"{"auditReportVersion":2,"vulnerabilities":{},"metadata":{"vulnerabilities":{"info":0,"low":0,"moderate":0,"high":0,"critical":0,"total":0}}}"#;
 const ENTRY: &str = "export { globSync, isDynamicPattern } from \"./index.ts\";\n";
 const SOURCE: &str = "export function isDynamicPattern(): never {\n\tthrow new Error(\n\t\t\"Explicit project lists are unsupported; use projectService: true.\",\n\t);\n}\n\nexport function globSync(): never {\n\tthrow new Error(\n\t\t\"Explicit project lists are unsupported; use projectService: true.\",\n\t);\n}\n";

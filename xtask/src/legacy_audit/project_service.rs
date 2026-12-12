@@ -12,9 +12,9 @@ const LICENSE: &str = "(MIT OR Apache-2.0)";
 const RESOLVER: &str = "@typescript-eslint/typescript-estree";
 const FILES: [&str; 3] = ["package.json", "index.mjs", "index.ts"];
 const ENTRY: &str =
-    include_str!("../../../tests/interop/node-ari-client/project-service-only/index.mjs");
+    include_str!("../../../tests/interop/node-calls/project-service-only/index.mjs");
 const SOURCE: &str =
-    include_str!("../../../tests/interop/node-ari-client/project-service-only/index.ts");
+    include_str!("../../../tests/interop/node-calls/project-service-only/index.ts");
 #[derive(Clone, Copy)]
 pub(super) enum FixtureRole {
     Comparison,
@@ -25,16 +25,14 @@ impl FixtureRole {
     fn entry(self) -> &'static str {
         match self {
             Self::Comparison => DIRECTORY,
-            Self::Browser => "../../tests/interop/node-ari-client/project-service-only",
+            Self::Browser => "../../tests/interop/node-calls/project-service-only",
         }
     }
 
     fn override_path(self) -> &'static str {
         match self {
             Self::Comparison => "file:../../../project-service-only",
-            Self::Browser => {
-                "file:../../../../../tests/interop/node-ari-client/project-service-only"
-            }
+            Self::Browser => "file:../../../../../tests/interop/node-calls/project-service-only",
         }
     }
 
@@ -51,7 +49,7 @@ impl FixtureRole {
                 }
                 (
                     examples.parent().ok_or(AuditError::Boundary)?.to_owned(),
-                    &["tests", "interop", "node-ari-client", DIRECTORY],
+                    &["tests", "interop", "node-calls", DIRECTORY],
                 )
             }
         };
@@ -67,7 +65,7 @@ impl FixtureRole {
     fn eslint(self) -> &'static str {
         match self {
             Self::Comparison => {
-                include_str!("../../../tests/interop/node-ari-client/eslint.config.mjs")
+                include_str!("../../../tests/interop/node-calls/eslint.config.mjs")
             }
             Self::Browser => include_str!("../../../examples/browser/eslint.config.mjs"),
         }
@@ -76,7 +74,7 @@ impl FixtureRole {
     fn typescript(self) -> &'static str {
         match self {
             Self::Comparison => {
-                include_str!("../../../tests/interop/node-ari-client/tsconfig.json")
+                include_str!("../../../tests/interop/node-calls/tsconfig.json")
             }
             Self::Browser => include_str!("../../../examples/browser/tsconfig.json"),
         }

@@ -48,22 +48,17 @@ fn bounded_text(path: &Path) -> Result<String, TaskError> {
 }
 
 fn audit_node_calls(root: &Path) -> Result<(), TaskError> {
-    let fixture = Path::new("tests/interop/node-ari-client");
+    let fixture = Path::new("tests/interop/node-calls");
     let path = root.join("node-audit.json");
     let output = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&path)?;
     let npm = if cfg!(windows) { "npm.cmd" } else { "npm" };
-    println!("check: npm --prefix tests/interop/node-ari-client audit --json");
+    println!("check: npm --prefix tests/interop/node-calls audit --json");
     xtask::process::run(
         Command::new(npm)
-            .args([
-                "--prefix",
-                "tests/interop/node-ari-client",
-                "audit",
-                "--json",
-            ])
+            .args(["--prefix", "tests/interop/node-calls", "audit", "--json"])
             .stdout(output),
         Duration::from_secs(120),
     )

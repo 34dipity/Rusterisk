@@ -1,7 +1,7 @@
 use xtask::legacy_audit::{assess, AuditError};
 
-const MANIFEST: &str = include_str!("../../tests/interop/node-ari-client/package.json");
-const LOCK: &str = include_str!("../../tests/interop/node-ari-client/package-lock.json");
+const MANIFEST: &str = include_str!("../../tests/interop/node-calls/package.json");
+const LOCK: &str = include_str!("../../tests/interop/node-calls/package-lock.json");
 const FINDINGS: &str = r#"{"auditReportVersion":2,"vulnerabilities":{
 "ari-client":{"name":"ari-client","severity":"moderate","via":["request"],"nodes":["node_modules/ari-client"]},
 "request":{"name":"request","severity":"critical","via":["form-data"],"nodes":["node_modules/request"]},

@@ -30,8 +30,8 @@ fn project(root: &Path) -> Result<(), std::io::Error> {
         "tests/interop/asterisk-office/pjsip.conf",
         "tests/interop/sipp/rusterisk.toml",
         "xtask/examples/example.rs",
-        "tests/interop/node-ari-client/eslint.config.mjs",
-        "tests/interop/node-ari-client/tsconfig.json",
+        "tests/interop/node-calls/eslint.config.mjs",
+        "tests/interop/node-calls/tsconfig.json",
     ] {
         write(root, path, b"fixture")?;
     }
@@ -53,7 +53,7 @@ fn project(root: &Path) -> Result<(), std::io::Error> {
     for file in ["package.json", "index.mjs", "index.ts"] {
         write(
             root,
-            &format!("tests/interop/node-ari-client/project-service-only/{file}"),
+            &format!("tests/interop/node-calls/project-service-only/{file}"),
             b"fixture",
         )?;
     }

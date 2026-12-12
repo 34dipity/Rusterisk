@@ -13,8 +13,8 @@ async fn a_node_client_reconnects_and_retries_without_another_phone_call() -> io
         .await
         .map_err(io::Error::other)?;
     let address = http.local_addr().map_err(io::Error::other)?;
-    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/interop/node-ari-client/scenario.ts");
+    let script =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/interop/node-calls/scenario.ts");
     let mut child = tokio::process::Command::new("node")
         .arg("--max-old-space-size=128")
         .arg(script)

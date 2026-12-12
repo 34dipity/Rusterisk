@@ -100,9 +100,9 @@ fn one_release_source_contains_each_runner_projection_and_its_governing_inputs()
             "containers/input-verification/Dockerfile",
             "containers/browser-verification/Dockerfile",
             "containers/asterisk-reference/Dockerfile",
-            "tests/interop/node-ari-client/package-lock.json",
-            "tests/interop/node-ari-client/contracts.ts",
-            "tests/interop/node-ari-client/scenario.ts",
+            "tests/interop/node-calls/package-lock.json",
+            "tests/interop/node-calls/contracts.ts",
+            "tests/interop/node-calls/scenario.ts",
         ] {
             assert!(
                 captured
@@ -218,7 +218,7 @@ fn changed_or_added_verification_inputs_cannot_bind_to_an_earlier_capture() -> i
         assert!(captured.check(source).is_err());
         std::fs::write(&recipe, original)?;
         std::fs::write(
-            source.join("tests/interop/node-ari-client/additional_contract.ts"),
+            source.join("tests/interop/node-calls/additional_contract.ts"),
             b"export {};\n",
         )?;
         let added = CapturedReleaseSource::read(source).map_err(io::Error::other)?;

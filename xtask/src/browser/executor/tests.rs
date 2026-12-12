@@ -35,8 +35,8 @@ fn browser_capture_includes_the_lint_configuration_embedded_by_xtask() -> io::Re
     using_fixture(|fixture| {
         let prepared = prepared_in_fixture(fixture)?;
         for relative in [
-            "tests/interop/node-ari-client/eslint.config.mjs",
-            "tests/interop/node-ari-client/tsconfig.json",
+            "tests/interop/node-calls/eslint.config.mjs",
+            "tests/interop/node-calls/tsconfig.json",
         ] {
             let path = std::path::Path::new(relative);
             assert_eq!(

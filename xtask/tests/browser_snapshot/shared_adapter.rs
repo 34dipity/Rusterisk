@@ -2,7 +2,7 @@ use super::{directory, project, write};
 use std::{fs, io, path::Path};
 use xtask::browser::SourceSnapshot;
 
-const ADAPTER: &str = "tests/interop/node-ari-client/project-service-only";
+const ADAPTER: &str = "tests/interop/node-calls/project-service-only";
 const FILES: [&str; 3] = ["package.json", "index.mjs", "index.ts"];
 
 fn require(valid: bool, reason: &'static str) -> io::Result<()> {

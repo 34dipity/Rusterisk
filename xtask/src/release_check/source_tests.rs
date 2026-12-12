@@ -6,7 +6,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const SHARED: &str = "tests/interop/node-ari-client/project-service-only/index.ts";
+const SHARED: &str = "tests/interop/node-calls/project-service-only/index.ts";
 
 fn using(test: impl FnOnce(&SourceSnapshot, &Path) -> io::Result<()>) -> io::Result<()> {
     let project = Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -64,8 +64,8 @@ repository = "https://github.com/P4suta/Rusterisk"
         ".cargo/config.toml",
         "config/rusterisk.toml",
         "examples/office/rusterisk.toml",
-        "tests/interop/node-ari-client/eslint.config.mjs",
-        "tests/interop/node-ari-client/tsconfig.json",
+        "tests/interop/node-calls/eslint.config.mjs",
+        "tests/interop/node-calls/tsconfig.json",
     ] {
         write(root, path, b"fixture")?;
     }
@@ -87,7 +87,7 @@ repository = "https://github.com/P4suta/Rusterisk"
     for file in ["package.json", "index.mjs", "index.ts"] {
         write(
             root,
-            &format!("tests/interop/node-ari-client/project-service-only/{file}"),
+            &format!("tests/interop/node-calls/project-service-only/{file}"),
             b"fixture",
         )?;
     }

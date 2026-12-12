@@ -100,14 +100,14 @@ fn project(root: &Path) -> io::Result<()> {
     for file in ["package.json", "index.mjs", "index.ts"] {
         write(
             root,
-            &format!("tests/interop/node-ari-client/project-service-only/{file}"),
+            &format!("tests/interop/node-calls/project-service-only/{file}"),
             b"fixture",
         )?;
     }
     for file in ["eslint.config.mjs", "tsconfig.json"] {
         write(
             root,
-            &format!("tests/interop/node-ari-client/{file}"),
+            &format!("tests/interop/node-calls/{file}"),
             b"fixture",
         )?;
     }

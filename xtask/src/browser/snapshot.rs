@@ -5,7 +5,7 @@ use std::{
 };
 
 const MAX_SOURCE_FILES: usize = 2048;
-const SHARED_ADAPTER: &str = "tests/interop/node-ari-client/project-service-only";
+const SHARED_ADAPTER: &str = "tests/interop/node-calls/project-service-only";
 const SHARED_ADAPTER_FILES: [&str; 3] = ["package.json", "index.mjs", "index.ts"];
 
 const BROWSER_FILES: [&str; 9] = [
@@ -349,8 +349,8 @@ impl SourceSnapshot {
         browser(&root.join("examples/browser"), &mut files)?;
         shared_adapter(root, &mut files)?;
         for relative in [
-            "tests/interop/node-ari-client/eslint.config.mjs",
-            "tests/interop/node-ari-client/tsconfig.json",
+            "tests/interop/node-calls/eslint.config.mjs",
+            "tests/interop/node-calls/tsconfig.json",
         ] {
             let path = Path::new(relative);
             parents(root, path)?;
