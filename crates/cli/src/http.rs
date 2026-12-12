@@ -171,10 +171,7 @@ impl<'a> Remote<'a> {
         seconds: u16,
     ) -> Result<T, Error> {
         let mut request = self
-            .builder(
-                Method::POST,
-                &["rusterisk", "test-calls", "PJSIP", endpoint],
-            )?
+            .builder(Method::POST, &["rusterisk", "test-calls", endpoint])?
             .timeout(Duration::from_secs(u64::from(seconds) + 10))
             .build()?;
         request

@@ -21,7 +21,7 @@ const HELP: &str = concat!(
     "  watch channel ID        Follow one call leg until it ends.\n",
     "  watch endpoint TECH/RESOURCE  Follow an endpoint and its call legs.\n",
     "\n",
-    "  test-call PJSIP/NAME    Call a nominated echo endpoint and verify returned audio.\n",
+    "  test-call NUMBER        Call an echo extension and verify returned audio.\n",
     "  --deadline SECONDS      Bound a test call to 1 through 120 seconds.\n",
     "\n",
     "  --json          Print inspection results as JSON or watch records as NDJSON.\n",
@@ -150,14 +150,14 @@ fn execute(arguments: impl Iterator<Item = OsString>) -> Result<(), UsageError> 
         }
         "test-call" => {
             let selected = target(&mut arguments)?;
-            let resource = selected
-                .strip_prefix("PJSIP/")
-                .filter(|r| segment(r) && !r.contains('@'))
-                .ok_or_else(|| (2, "Select a configured PJSIP echo endpoint".to_owned()))?;
+            if !(1..=32).contains(&selected.len()) || !selected.bytes().all(|b| b.is_ascii_digit())
+            {
+                return Err((2, "Select an echo extension number".to_owned()));
+            }
             let (deadline, remote) = test_options(arguments)?;
             let (options, json) = RemoteOptions::parse_with_output(remote.into_iter())
                 .map_err(|error| (2, error.to_string()))?;
-            let (message, verified) = rusterisk_cli::test_call(&options, resource, deadline, json)
+            let (message, verified) = rusterisk_cli::test_call(&options, &selected, deadline, json)
                 .map_err(|e| (e.exit_status(), e.to_string()))?;
             println!("{message}");
             if !verified {
