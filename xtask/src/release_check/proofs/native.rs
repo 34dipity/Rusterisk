@@ -19,7 +19,7 @@ use std::{
 };
 
 const METADATA: &str = "native-check.toml";
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 
 #[cfg(test)]
 mod capture_tests;

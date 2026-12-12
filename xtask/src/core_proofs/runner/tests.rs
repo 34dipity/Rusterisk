@@ -57,7 +57,39 @@ fn proof_outcomes_bind_the_actual_source_image_and_all_harnesses_after_native_js
                     .key(),
                 expected
             );
-            assert_eq!(fixture.runs, 1);
+            assert_eq!(fixture.runs, 2);
+            assert!(!fixture.working()?.exists());
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn second_suite_failures_never_complete_the_first_suite() -> io::Result<()> {
+    for fault in [
+        Fault::Missing,
+        Fault::WrongTool,
+        Fault::Uncovered,
+        Fault::Oversized,
+        Fault::ChangedSource,
+        Fault::Interrupted,
+        Fault::TimedOut,
+    ] {
+        using_fixture(|fixture| {
+            let capture = CapturedCoreProofs::read(&fixture.root).map_err(io::Error::other)?;
+            let checked = verify_with(capture, IMAGE, |command, budget, mode| {
+                if fixture.runs == 1 {
+                    fixture.fault = fault;
+                }
+                fixture.perform(command, budget, mode)
+            });
+            assert!(finish(checked, Ok(())).is_err());
+            assert_eq!(fixture.runs, 2);
+            assert_eq!(
+                fixture.cleanups,
+                usize::from(matches!(fault, Fault::Interrupted | Fault::TimedOut))
+            );
             assert!(!fixture.working()?.exists());
             Ok(())
         })?;
@@ -85,6 +117,7 @@ fn successful_commands_require_a_bounded_regular_complete_current_native_result(
             let Err(error) = finish(checked, Ok(())) else {
                 return Err(io::Error::other("accepted an invalid native result"));
             };
+            assert_eq!(fixture.runs, 1);
             if fault == Fault::Oversized {
                 let limit = super::RESULTS_BYTE_LIMIT;
                 assert!(error.to_string().contains(&format!("{} bytes", limit + 1)));

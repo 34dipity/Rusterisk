@@ -4,7 +4,7 @@ use super::{execute_with, prepare, ProofPort};
 use crate::{
     core_proofs::{
         artifact_fixture::{using_fixture, Fixture, IMAGE},
-        validate_results, CapturedCoreProofs, ProofError, HARNESSES,
+        CapturedCoreProofs, ProofError, ProofSuite, HARNESSES,
     },
     process::ProcessError,
     release_check::{CapturedReleaseSource, SourceInputs},
@@ -28,7 +28,7 @@ enum AtFinish {
 #[derive(Default)]
 struct Observed {
     finishes: usize,
-    native: Vec<u8>,
+    native: Vec<(ProofSuite, Vec<u8>)>,
 }
 
 struct Port<'a> {
@@ -69,11 +69,16 @@ impl ProofPort for Port<'_> {
             "Modeled proofs published before supervisor finish",
         )?;
         let working = self.fixture.working()?;
-        let native = fs::read(working.join("results/kani.json"))?;
-        validate_results(&native).map_err(|error| {
-            io::Error::other(format!("Proof model native precondition failed: {error}"))
-        })?;
-        self.observed.native = native;
+        for suite in ProofSuite::ALL {
+            let native = fs::read(
+                working
+                    .join("results")
+                    .join(suite.directory())
+                    .join("kani.json"),
+            )?;
+            suite.validate(&native).map_err(io::Error::other)?;
+            self.observed.native.push((suite, native));
+        }
         match self.at_finish {
             AtFinish::Preserve => Ok(()),
             AtFinish::Reject => Err(ProcessError::InvalidOutput),
@@ -101,10 +106,16 @@ fn release_source() -> io::Result<CapturedReleaseSource> {
 
 fn cleaned(fixture: &Fixture, observed: &Observed) -> io::Result<()> {
     require(
-        fixture.runs == 1 && fixture.cleanups == 0 && observed.finishes == 1,
-        "Proof model did not execute and finish its single maintained command",
+        fixture.runs == 2 && fixture.cleanups == 0 && observed.finishes == 1,
+        "Proof model did not complete both suites before finishing",
     )?;
-    validate_results(&observed.native).map_err(io::Error::other)?;
+    require(
+        observed.native.len() == 2,
+        "A native proof suite is missing",
+    )?;
+    for (suite, bytes) in &observed.native {
+        suite.validate(bytes).map_err(io::Error::other)?;
+    }
     require(
         !fixture.working()?.try_exists()?,
         "Retained proof execution left its owned working directory",
@@ -149,7 +160,8 @@ fn modeled_retained_proofs_publish_after_finish_and_preserve_native_bytes() -> i
             toml::from_str(&fs::read_to_string(destination.join("native-check.toml"))?)
                 .map_err(io::Error::other)?;
         require(
-            metadata.get("solver").and_then(toml::Value::as_str) == Some("kissat")
+            metadata.get("format").and_then(toml::Value::as_integer) == Some(3)
+                && metadata.get("solver").and_then(toml::Value::as_str) == Some("kissat")
                 && metadata.get("scratch_mount").and_then(toml::Value::as_str)
                     == Some("type=volume,target=/tmp,volume-nocopy"),
             "Retained proof metadata omitted its solver or scratch boundary",
@@ -157,10 +169,24 @@ fn modeled_retained_proofs_publish_after_finish_and_preserve_native_bytes() -> i
         let expected = SourceInputs::new(outcome.inputs())
             .map_err(io::Error::other)?
             .key();
-        require(
-            fs::read(destination.join("native/results/kani.json"))? == observed.native,
-            "Retained proof publication changed its native JSON bytes",
-        )?;
+        for (suite, bytes) in &observed.native {
+            let path = destination
+                .join("native/results")
+                .join(suite.directory())
+                .join("kani.json");
+            require(
+                fs::read(&path)? == *bytes,
+                "Retained proof publication changed its native JSON bytes",
+            )?;
+            fs::remove_file(&path)?;
+            require(
+                captured
+                    .read_core_proofs_artifact(&destination, IMAGE)
+                    .is_err(),
+                "Retained proof reader accepted an incomplete set of native reports",
+            )?;
+            fs::write(path, bytes)?;
+        }
         captured
             .check(&destination.join("native/release-source"))
             .map_err(io::Error::other)?;

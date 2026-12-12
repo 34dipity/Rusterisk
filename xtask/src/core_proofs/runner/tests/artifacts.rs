@@ -1,6 +1,6 @@
 use super::{fixture::using_fixture, CommandMode};
 use crate::{
-    core_proofs::{validate_results, CoreProofOutcome, CoreProofPlan, ProofError},
+    core_proofs::{CoreProofOutcome, CoreProofPlan, ProofError, ProofSuite},
     release_check::CapturedReleaseSource,
 };
 use std::{fs, io, path::Path, process::Command};
@@ -82,21 +82,30 @@ fn complete_native_json_without_successful_publication_remains_diagnostic() -> i
             IMAGE,
         )
         .map_err(io::Error::other)?;
-        let step = proof.run();
-        fixture
-            .perform(
-                Command::new("docker").args(&step.arguments),
-                step.budget,
-                CommandMode::Work,
-            )
-            .map_err(io::Error::other)?;
-        let path = results.join("kani.json");
-        let before = fs::read(&path)?;
-        validate_results(&before).map_err(io::Error::other)?;
+        let mut originals = Vec::new();
+        for suite in ProofSuite::ALL {
+            let directory = results.join(suite.directory());
+            fs::create_dir(&directory)?;
+            let step = proof.step(suite);
+            fixture
+                .perform(
+                    Command::new("docker").args(&step.arguments),
+                    step.budget,
+                    CommandMode::Work,
+                )
+                .map_err(io::Error::other)?;
+            let path = directory.join("kani.json");
+            let before = fs::read(&path)?;
+            suite.validate(&before).map_err(io::Error::other)?;
+            originals.push((path, before));
+        }
         let result: Result<CoreProofOutcome, ProofError> =
             captured.read_core_proofs_artifact(&diagnostic, IMAGE);
+        for (path, before) in originals {
+            require(fs::read(path)? == before, "Diagnostic output changed")?;
+        }
         require(
-            result.is_err() && fs::read(path)? == before,
+            result.is_err(),
             "Core proof reader promoted or changed native diagnostic outputs",
         )
     })

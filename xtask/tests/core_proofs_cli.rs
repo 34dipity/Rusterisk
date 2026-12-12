@@ -18,6 +18,19 @@ fn proof_dry_runs_require_an_immutable_image_and_never_contact_the_daemon(
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
+    let runs: Vec<_> = stdout
+        .lines()
+        .filter(|line| line.contains("docker run "))
+        .collect();
+    assert_eq!(runs.len(), 2);
+    for (run, suite) in runs.iter().zip(xtask::core_proofs::ProofSuite::ALL) {
+        assert!(run.starts_with("budget=450s "));
+        assert!(run.contains(&format!("/results/{},target=/results", suite.directory())));
+        assert_eq!(run.matches("--harness ").count(), suite.harnesses().len());
+        for name in suite.harnesses() {
+            assert!(run.contains(&format!("--harness {name}")));
+        }
+    }
     let count = format!("{} harnesses", xtask::core_proofs::HARNESSES.len());
     for expected in [
         "Kani 0.68.0",

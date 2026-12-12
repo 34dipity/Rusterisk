@@ -1,6 +1,6 @@
 use super::{CapturedCoreProofs, CommandMode};
 use crate::{
-    core_proofs::{HARNESS_COVERS, RESULTS_BYTE_LIMIT},
+    core_proofs::{ProofSuite, HARNESS_COVERS, RESULTS_BYTE_LIMIT},
     process::ProcessError,
 };
 use std::{
@@ -39,8 +39,13 @@ pub struct Fixture {
 #[path = "export.rs"]
 mod export;
 
-fn native_result() -> io::Result<Vec<u8>> {
-    serde_json::to_vec(&export::report(HARNESS_COVERS)).map_err(io::Error::other)
+fn native_result(suite: ProofSuite) -> io::Result<Vec<u8>> {
+    let selected: Vec<_> = HARNESS_COVERS
+        .iter()
+        .copied()
+        .filter(|(name, _)| suite.harnesses().contains(name))
+        .collect();
+    serde_json::to_vec(&export::report(&selected)).map_err(io::Error::other)
 }
 
 impl Fixture {
@@ -71,7 +76,17 @@ impl Fixture {
             }
             CommandMode::Work => {}
         }
-        assert_eq!(budget.as_secs(), 900);
+        assert_eq!(budget.as_secs(), 450);
+        let suite = ProofSuite::ALL
+            .get(self.runs)
+            .copied()
+            .ok_or(ProcessError::InvalidOutput)?;
+        let selected: Vec<_> = args
+            .windows(2)
+            .filter(|pair| pair[0] == "--harness")
+            .map(|pair| pair[1].as_str())
+            .collect();
+        assert_eq!(selected, suite.harnesses());
         self.runs += 1;
         let results = args
             .iter()
@@ -81,7 +96,8 @@ impl Fixture {
             })
             .map(PathBuf::from)
             .ok_or(ProcessError::InvalidOutput)?;
-        self.temporary = results.parent().map(Path::to_owned);
+        assert!(results.ends_with(suite.directory()));
+        self.temporary = results.ancestors().nth(2).map(Path::to_owned);
         let source = args
             .iter()
             .find_map(|arg| {
@@ -90,7 +106,7 @@ impl Fixture {
             })
             .map(PathBuf::from)
             .ok_or(ProcessError::InvalidOutput)?;
-        let bytes = native_result()?;
+        let bytes = native_result(suite)?;
         let text = String::from_utf8(bytes).map_err(io::Error::other)?;
         let result = results.join("kani.json");
         match self.fault {
@@ -177,9 +193,14 @@ impl Fixture {
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::PermissionsExt;
-                    let results = path.join("results");
-                    if results.exists() {
-                        std::fs::set_permissions(results, std::fs::Permissions::from_mode(0o755))?;
+                    for suite in ProofSuite::ALL {
+                        let results = path.join("results").join(suite.directory());
+                        if results.exists() {
+                            std::fs::set_permissions(
+                                results,
+                                std::fs::Permissions::from_mode(0o755),
+                            )?;
+                        }
                     }
                 }
                 std::fs::remove_dir_all(path)?;
