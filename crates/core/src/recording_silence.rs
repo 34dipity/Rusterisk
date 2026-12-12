@@ -84,6 +84,7 @@ impl RecordingSilence {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecordingTail {
     input: RecordingSilence,
+    partial_samples: u64,
     saved_samples: u64,
 }
 
@@ -94,6 +95,7 @@ impl RecordingTail {
     pub const fn new(maximum_seconds: u32) -> Self {
         Self {
             input: RecordingSilence::new(maximum_seconds),
+            partial_samples: 0,
             saved_samples: 0,
         }
     }
@@ -103,12 +105,17 @@ impl RecordingTail {
             return true;
         }
         if !silent {
+            self.partial_samples = 0;
             self.saved_samples = 0;
-        } else if matches!(gate, RecordingGate::Open | RecordingGate::Silent) {
+            return self.input.observe(0, false, gate);
+        }
+        if matches!(gate, RecordingGate::Open | RecordingGate::Silent) {
             self.saved_samples = self.saved_samples.saturating_add(samples);
         }
-        self.input
-            .observe(samples / Self::SAMPLES_PER_MS, silent, gate)
+        let partial = samples % Self::SAMPLES_PER_MS + self.partial_samples;
+        self.partial_samples = partial % Self::SAMPLES_PER_MS;
+        let milliseconds = samples / Self::SAMPLES_PER_MS + partial / Self::SAMPLES_PER_MS;
+        self.input.observe(milliseconds, true, gate)
     }
 
     pub fn trim_milliseconds(self) -> u64 {
