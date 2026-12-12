@@ -258,3 +258,66 @@ fn admission_requires_every_key_in_a_full_command() {
     kani::cover!(len == 32 && missing == 1 << 16);
     kani::cover!(events == 0 && len == 32 && missing == u32::MAX);
 }
+
+#[kani::proof]
+#[kani::unwind(33)]
+fn every_key_position_obeys_the_send_deadline_and_final_pause() {
+    use crate::{DtmfError, DtmfSequence, DtmfTiming, DtmfTone, Wake};
+    let (before, between, duration, after) = kani::any::<(u32, u32, u32, u32)>();
+    let timing = DtmfTiming::new(before, between, duration, after);
+    let valid =
+        before <= 5000 && between <= 5000 && (1..=5000).contains(&duration) && after <= 5000;
+    assert!(timing.is_ok() == valid);
+    let Ok(timing) = timing else { return };
+    let keys: [DtmfDigit; 32] = kani::any();
+    let len = usize::from(kani::any::<u8>() & 31) + 1;
+    let index = usize::from(kani::any::<u8>()).min(len);
+    let Ok(source) = DtmfSequence::new(&keys[..len], timing) else {
+        assert!(false, "every nonempty in-range command fits");
+        return;
+    };
+    let deadline: u64 = kani::any();
+    let now: u64 = kani::any();
+    let armed = source.armed_at(index, deadline);
+    let mut cancelled = armed;
+    cancelled.cancel();
+    assert!(cancelled.finished() && cancelled.wake() == Wake::Idle);
+    assert!(cancelled.advance(kani::any()) == Ok(None));
+    assert!(cancelled.finished() && cancelled.wake() == Wake::Idle);
+
+    let mut actual = armed;
+    let result = actual.advance(now);
+    let last = index + 1 == len;
+    let pause = if last { after } else { between };
+    let end = u128::from(now) + u128::from(duration) + u128::from(pause);
+    let expected = if now < deadline {
+        assert!(result == Ok(None));
+        armed
+    } else if index == len {
+        assert!(result == Ok(None));
+        assert!(actual.finished() && actual.wake() == Wake::Idle);
+        cancelled
+    } else if end > u128::from(u64::MAX) {
+        assert!(result == Err(DtmfError::Clock));
+        armed
+    } else {
+        assert!(
+            result
+                == Ok(Some(DtmfTone {
+                    digit: keys[index],
+                    duration_ms: duration
+                }))
+        );
+        assert!(actual.wake() == Wake::At(end as u64));
+        source.armed_at(index + 1, end as u64)
+    };
+    assert!(actual.unchanged_from(&expected));
+    kani::cover!(len == 32 && index == 0 && matches!(result, Ok(Some(_))));
+    kani::cover!(len == 32 && index == 16 && between != after && matches!(result, Ok(Some(_))));
+    kani::cover!(
+        len == 32 && index == 31 && end == u128::from(u64::MAX) && matches!(result, Ok(Some(_)))
+    );
+    kani::cover!(len == 32 && index == len && now == deadline && actual.finished());
+    kani::cover!(len == 1 && now < deadline && !actual.finished());
+    kani::cover!(last && result == Err(DtmfError::Clock));
+}

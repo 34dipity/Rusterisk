@@ -168,6 +168,11 @@ fn native_proofs_check_admission_at_every_phone_command_length() -> Result<(), P
 }
 
 #[test]
+fn native_proofs_check_every_key_deadline_and_the_final_pause() -> Result<(), ProofError> {
+    requires(&["proofs::digits::every_key_position_obeys_the_send_deadline_and_final_pause"])
+}
+
+#[test]
 fn native_proofs_match_the_negotiated_phone_events() -> Result<(), ProofError> {
     requires(&["proofs::digits::every_requested_key_must_be_supported_before_admission"])
 }

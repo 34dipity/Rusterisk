@@ -1,7 +1,10 @@
 use super::settings::{SATURATED, SETTINGS};
 use xtask::core_proofs::{validate_harnesses, ProofError, HARNESSES, HARNESS_COVERS};
 
-const COMMANDS: [&str; 1] = ["proofs::digits::admission_requires_every_key_in_a_full_command"];
+const COMMANDS: [&str; 2] = [
+    "proofs::digits::admission_requires_every_key_in_a_full_command",
+    "proofs::digits::every_key_position_obeys_the_send_deadline_and_final_pause",
+];
 
 fn bound(name: &str) -> u16 {
     if name == SATURATED {

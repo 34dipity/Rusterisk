@@ -134,6 +134,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::digits::admission_requires_every_key_in_a_full_command",
         5,
     ),
+    (
+        "proofs::digits::every_key_position_obeys_the_send_deadline_and_final_pause",
+        6,
+    ),
     ("proofs::digits::clock_overflow_never_consumes_a_tone", 4),
     (
         "proofs::digits::every_requested_key_must_be_supported_before_admission",
@@ -823,7 +827,8 @@ fn validate_item(
             | "proofs::settings_candidates_cannot_cross_domains_or_replace_later_candidates"
             | "proofs::settings_foreign_references_leave_both_domains_unchanged" => Some(3),
             "proofs::settings_reference_count_boundaries_preserve_publication" => Some(2),
-            "proofs::digits::admission_requires_every_key_in_a_full_command" => Some(33),
+            "proofs::digits::admission_requires_every_key_in_a_full_command"
+            | "proofs::digits::every_key_position_obeys_the_send_deadline_and_final_pause" => Some(33),
             "proofs::settings::a_full_table_commits_only_into_the_slot_that_lost_its_last_reference" => Some(66),
             _ => None,
         };
