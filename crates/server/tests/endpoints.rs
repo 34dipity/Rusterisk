@@ -119,7 +119,10 @@ async fn registration_changes_do_not_remove_the_current_leg() -> Result<(), Cont
                 .await?;
             loop {
                 let endpoint = read(app, path, StatusCode::OK).await?;
-                assert_eq!(endpoint["channel_ids"], serde_json::json!(["caller"]));
+                assert_eq!(
+                    endpoint["channel_ids"],
+                    serde_json::Value::Array(Vec::from([serde_json::Value::from("caller")]))
+                );
                 if endpoint["available"] == expected {
                     break;
                 }
