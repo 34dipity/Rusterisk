@@ -8,6 +8,7 @@
 		"node": "26.13.1"
 	},
 	"scripts": {
+		"demo": "esbuild src/demo.ts --bundle --format=esm --target=es2022 --minify --legal-comments=eof --outfile=../../crates/server/src/demo/phone.js",
 		"build": "esbuild src/main.ts --bundle --format=esm --target=es2022 --legal-comments=eof --outfile=dist/app.js",
 		"check": "tsc --noEmit && eslint . --max-warnings=0 && biome check .",
 		"test": "node --test --test-timeout=15000 tests/*.test.ts",

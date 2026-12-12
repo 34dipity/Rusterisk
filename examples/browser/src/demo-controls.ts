@@ -8,11 +8,11 @@ import {
 
 export interface DemoActions {
 	readonly ready: Promise<void>;
-	call(): Promise<void>;
-	answer(): Promise<void>;
-	hangup(): Promise<void>;
-	reconnect(): Promise<void>;
-	close(): Promise<void>;
+	readonly call: () => Promise<void>;
+	readonly answer: () => Promise<void>;
+	readonly hangup: () => Promise<void>;
+	readonly reconnect: () => Promise<void>;
+	readonly close: () => Promise<void>;
 }
 
 export function startDemo<C extends Capture>(
