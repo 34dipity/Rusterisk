@@ -65,7 +65,7 @@ fn refer(
             Outbound {
                 id: source.id.as_str().into(),
                 generation: source.generation,
-                endpoint: "alice".into(),
+                endpoint: "101".into(),
                 caller: "100".into(),
                 local_rtp: "127.0.0.1:10000".parse().map_err(failure)?,
             },
@@ -130,10 +130,12 @@ enum Usage {
 }
 
 async fn cached_reply_flow(usage: Usage) -> Result<(), ControlError> {
-    let config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n", "[app]\ntype=user\npassword=test\n",
-        "[stream]\ntype=transport\nprotocol=tcp\nbind=127.0.0.1:0\n[auth]\ntype=auth\nusername=alice\npassword=password\n[aor]\ntype=aor\ncontact=sip:alice@127.0.0.1:5061;transport=tcp\n[alice]\ntype=endpoint\ntransport=stream\nauth=auth\naors=aor\ncontext=internal\nallow=ulaw\n", "", ""
-    ).map_err(failure)?;
+    let mut config = Config::from_toml(
+        "sip = '127.0.0.1:0'\n[extensions.101]\nusername = 'alice'\npassword = 'password'",
+    )
+    .map_err(failure)?;
+    config.transports[0].protocol = rusterisk_config::Protocol::Tcp;
+    config.aors[0].contact = Some("sip:alice@127.0.0.1:5061;transport=tcp".into());
     let (controller, runner, _effects) = Controller::new(config.clone(), 8);
     let (media, _hub, notices) = MediaHub::new(8);
     let mut signaling = Signaling::bind(config, controller, runner, media, notices).await?;
@@ -208,7 +210,7 @@ async fn cached_reply_flow(usage: Usage) -> Result<(), ControlError> {
         let mut replacement = signaling.network.reserve(0, peer)?;
         let target = "unrelated-target";
         let started = signaling.listeners[0].engine.originate(Outbound {
-            id: target.into(), generation: 8, endpoint: "alice".into(), caller: "200".into(),
+            id: target.into(), generation: 8, endpoint: "101".into(), caller: "200".into(),
             local_rtp: "127.0.0.1:10004".parse().map_err(failure)?,
         }, 11).map_err(failure)?;
         signaling.output(0, started, 11).await?;
