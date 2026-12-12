@@ -97,6 +97,11 @@ fn native_proofs_keep_pause_and_mute_independent() -> Result<(), ProofError> {
 }
 
 #[test]
+fn native_proofs_respect_recording_time_boundaries() -> Result<(), ProofError> {
+    requires(&["proofs::recording::only_active_time_counts_toward_the_recording_limit"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for harness in WAKE_HARNESSES {
