@@ -4,13 +4,7 @@ use rusterisk_sip::{PreparedEngineConfiguration, SipError};
 use std::net::SocketAddr;
 
 fn replacing(limit: u16) -> Result<Config, SipError> {
-    Ok(Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[application]\ntype=user\npassword=sample\n",
-        &format!("[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n[credential]\ntype=auth\nusername=device\npassword=sample\n[phone]\ntype=aor\nmax_contacts={limit}\nremove_existing=yes\nminimum_expiration=1\nmaximum_expiration=60\ndefault_expiration=30\n[phone]\ntype=endpoint\ntransport=udp\nauth=credential\naors=phone\n"),
-        "",
-        "",
-    )?)
+    super::registration(limit, true)
 }
 
 #[test]
@@ -46,7 +40,7 @@ struct Telephone {
 impl Telephone {
     fn with_two_earlier_contacts() -> Result<Self, SipError> {
         let mut telephone = Self {
-            registrar: Registrar::new("remove_existing=yes\n")?,
+            registrar: Registrar::new(true)?,
             old: "127.0.0.1:5100".parse()?,
             current: "127.0.0.1:5101".parse()?,
         };
