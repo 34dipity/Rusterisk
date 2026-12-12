@@ -464,38 +464,11 @@ impl Control {
         for (parent, token, release) in expired {
             let Some(dial) = self
                 .channels
-                .by_key(&parent)
-                .and_then(|entry| entry.dial.as_ref())
-                .filter(|dial| dial.token == token)
+                .by_key_mut(&parent)
+                .and_then(|entry| entry.dial.take_if(|dial| dial.token == token))
             else {
                 continue;
             };
-            if let Some(next) =
-                self.forward_number(&parent, &dial.destination, DialFailure::NoAnswer)?
-            {
-                let invitations = self
-                    .phone_routes(&parent)?
-                    .ring(next)
-                    .ok_or(ControlError::NotFound("Number not found"))?
-                    .members
-                    .len();
-                let starts = if self.free_call_slots() >= invitations {
-                    invitations
-                } else {
-                    0
-                };
-                if starts + release.count_ones() as usize
-                    > room.saturating_sub(outcome.effects.len())
-                {
-                    continue;
-                }
-            }
-            let dial = self
-                .channels
-                .require_key_mut(&parent)?
-                .dial
-                .take()
-                .ok_or(ControlError::Conflict("Dial branch changed"))?;
             outcome.append(self.release_dial(&dial, release, timestamp)?);
             outcome.append(self.number_failed(
                 &dial.parent,

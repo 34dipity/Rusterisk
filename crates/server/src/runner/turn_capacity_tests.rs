@@ -521,18 +521,42 @@ fn a_late_choice_cannot_spend_the_last_place_on_a_larger_fallback() -> Result<()
 }
 
 #[test]
-fn forwarding_waits_for_room_to_release_old_branches_and_start_the_next() -> Result<(), ControlError>
-{
+fn a_full_turn_never_extends_the_no_answer_destination_deadline() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let caller = runner.incoming_call(call("gateway", "5550101")?, 0)??;
+    let phones = starts(&mut runner);
+    assert_eq!(phones.len(), 2);
+    fill(&mut runner, &caller, TURN_EFFECTS)?;
+    runner.settle(15_000)?;
+    assert_eq!(runner.control.call_slots().awaiting_release, 2);
+    for _ in 0..TURN_EFFECTS {
+        assert!(matches!(runner.take_effect(), Some(Effect::Ring { .. })));
+    }
+    for (phone, _) in phones {
+        assert!(matches!(runner.take_effect(), Some(Effect::Release { key }) if key == phone));
+    }
+    assert!(runner.take_effect().is_none());
+    runner.settle(30_000)?;
+    assert!(matches!(runner.take_effect(), Some(Effect::Release { key }) if key == caller));
+    assert!(runner.take_effect().is_none());
+    assert_eq!(runner.control.call_slots().active, 0);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::Idle);
+    Ok(())
+}
+
+#[test]
+fn only_the_new_invitation_waits_for_space_after_no_answer() -> Result<(), ControlError> {
     let mut runner = office()?;
     let parent = runner.incoming_call(call("gateway", "5550101")?, 0)??;
     let ringing = starts(&mut runner);
     assert_eq!(ringing.len(), 2);
     fill(&mut runner, &parent, TURN_EFFECTS - 2)?;
     runner.settle(15_000)?;
-    assert_eq!(runner.effect_room(), 2);
-    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(15_000));
+    assert_eq!(runner.effect_room(), 0);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::Now);
     assert!(matches!(runner.take_effect(), Some(Effect::Ring { .. })));
-    runner.settle(15_000)?;
+    runner.settle(15_003)?;
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(30_000));
     assert_eq!(runner.pending_effects.len(), TURN_EFFECTS);
     for _ in 0..TURN_EFFECTS - 3 {
         assert!(matches!(runner.take_effect(), Some(Effect::Ring { .. })));
@@ -543,7 +567,7 @@ fn forwarding_waits_for_room_to_release_old_branches_and_start_the_next() -> Res
     assert!(
         matches!(runner.take_effect(), Some(Effect::Start { endpoint, .. }) if endpoint == "103")
     );
-    runner.settle(15_000)?;
+    runner.settle(15_004)?;
     assert!(runner.take_effect().is_none());
     Ok(())
 }
