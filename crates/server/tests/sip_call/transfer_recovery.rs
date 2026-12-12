@@ -42,7 +42,7 @@ async fn check_recovery(recovery: Recovery) -> Result<(), ControlError> {
 
 impl Recovery {
     pub(crate) fn settings(text: String) -> String {
-        text.replace("[extensions.103]", "[extensions.103]\ntimeout = 1")
+        text.replace("[extensions.103]", "[extensions.103]\ntimeout = 2")
     }
 
     pub(crate) async fn exercise(
