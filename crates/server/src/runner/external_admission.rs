@@ -36,19 +36,6 @@ impl Runner {
         self.complete_media_admission(key, signal, result.map(|_| ()), now)
     }
 
-    pub(super) fn complete_stream_admission(
-        &mut self,
-        key: CallKey,
-        result: Result<(), ControlError>,
-        now: u64,
-    ) -> Result<(), ControlError> {
-        let signal = Signal::AudioSocketAdmitted {
-            key: key.clone(),
-            result: result.clone(),
-        };
-        self.complete_media_admission(key, signal, result, now)
-    }
-
     fn complete_media_admission(
         &mut self,
         key: CallKey,

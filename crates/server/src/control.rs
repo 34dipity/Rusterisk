@@ -215,10 +215,6 @@ pub enum Effect {
         token: rusterisk_core::TransferToken,
         progress: rusterisk_sip::ReferProgress,
     },
-    ConnectAudioSocket {
-        key: CallKey,
-        target: rusterisk_api::AudioSocketTarget,
-    },
     ConnectExternalRtp {
         key: CallKey,
         target: rusterisk_api::ExternalRtpTarget,
@@ -332,10 +328,6 @@ pub enum Signal {
     BlindTransferRequested {
         key: CallKey,
         refer: rusterisk_sip::DialogRefer,
-    },
-    AudioSocketAdmitted {
-        key: CallKey,
-        result: Result<(), ControlError>,
     },
     ExternalRtpAdmitted {
         key: CallKey,
@@ -488,8 +480,6 @@ enum ChannelKind {
     Sip,
     ExternalRtpPending,
     ExternalRtpAdmitted,
-    AudioSocketPending,
-    AudioSocketAdmitted,
 }
 
 struct ChannelEntry {
@@ -967,9 +957,6 @@ impl Control {
             Signal::ExternalRtpAdmitted { key, result } => {
                 self.external_rtp_admitted(key, result, timestamp)
             }
-            Signal::AudioSocketAdmitted { key, result } => {
-                self.audio_socket_admitted(key, result, timestamp)
-            }
             Signal::EarlyMediaPrepared { key, token, result } => {
                 self.early_media_prepared(key, token, result)
             }
@@ -1120,12 +1107,8 @@ impl Control {
                     return self.end_at(&key.id, timestamp, 16, now);
                 }
                 match entry.kind {
-                    ChannelKind::ExternalRtpPending | ChannelKind::AudioSocketPending => {
-                        return Ok(Outcome::empty())
-                    }
-                    ChannelKind::Sip
-                    | ChannelKind::ExternalRtpAdmitted
-                    | ChannelKind::AudioSocketAdmitted => {}
+                    ChannelKind::ExternalRtpPending => return Ok(Outcome::empty()),
+                    ChannelKind::Sip | ChannelKind::ExternalRtpAdmitted => {}
                 }
                 let entry = self
                     .channels

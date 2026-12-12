@@ -6,7 +6,6 @@ pub(super) struct Resources {
     active: Option<super::Active>,
     media: Option<super::Pending>,
     external: Option<()>,
-    stream: Option<super::external_media::PendingStream>,
 }
 
 impl CallRecord for Resources {
@@ -15,7 +14,6 @@ impl CallRecord for Resources {
             && self.active.is_none()
             && self.media.is_none()
             && self.external.is_none()
-            && self.stream.is_none()
     }
 }
 
@@ -27,5 +25,3 @@ pub(super) const MEDIA: Field<Resources, super::Pending> =
     Field::new(|row| &row.media, |row| &mut row.media);
 pub(super) const EXTERNAL: Field<Resources, ()> =
     Field::new(|row| &row.external, |row| &mut row.external);
-pub(super) const STREAM: Field<Resources, super::external_media::PendingStream> =
-    Field::new(|row| &row.stream, |row| &mut row.stream);

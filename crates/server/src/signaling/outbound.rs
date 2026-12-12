@@ -95,7 +95,6 @@ impl Signaling {
             || self.native_jobs.len() >= 16
             || self.records.iter(calls::ACTIVE).count()
                 + self.records.iter(calls::EXTERNAL).count()
-                + self.records.iter(calls::STREAM).count()
                 + self.records.iter(calls::NATIVE).count()
                 >= 64
             || self.records.get(calls::NATIVE, &key).is_some()

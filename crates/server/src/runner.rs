@@ -551,8 +551,7 @@ impl Runner {
                     | Effect::Bridge { .. }
                     | Effect::ReleaseBridge { .. }
                     | Effect::DialBridge { .. } => None,
-                    Effect::ConnectExternalRtp { key, .. }
-                    | Effect::ConnectAudioSocket { key, .. } => {
+                    Effect::ConnectExternalRtp { key, .. } => {
                         Some(Admission::ExternalMedia(key.clone()))
                     }
                 });

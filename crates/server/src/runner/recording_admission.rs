@@ -37,9 +37,6 @@ impl Runner {
         if let Signal::ExternalRtpAdmitted { key, result } = signal {
             return self.complete_external_admission(key, result, now);
         }
-        if let Signal::AudioSocketAdmitted { key, result } = signal {
-            return self.complete_stream_admission(key, result, now);
-        }
         if let Signal::RecordingAdmitted { token, .. } = &signal {
             if self
                 .recording_admissions
@@ -94,7 +91,6 @@ impl Runner {
             | Signal::MediaReleased { .. }
             | Signal::Terminated { .. } => None,
             Signal::ExternalRtpAdmitted { .. } => None,
-            Signal::AudioSocketAdmitted { .. } => None,
         };
         let recording = self.recording_result(&signal);
         self.probe_signal(&signal);
