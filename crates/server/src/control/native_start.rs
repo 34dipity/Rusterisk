@@ -27,10 +27,10 @@ impl CallSettings {
         }
     }
 
-    pub(crate) fn prepared(native: NativeProfileCatalog, music: PreparedMusic) -> Self {
+    pub(crate) fn prepared(native: NativeProfileCatalog) -> Self {
         Self {
             native_profiles: Some(native),
-            music_catalog: Some(music),
+            music_catalog: None,
         }
     }
 }

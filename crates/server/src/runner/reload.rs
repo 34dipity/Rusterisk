@@ -5,7 +5,6 @@ use crate::reload::{
     Acknowledgement, PublicationKey, PublicationPhase, PublicationPort, PUBLICATION_BUDGET,
 };
 use crate::signaling::{NativePreparation, NativePreparedSignaling};
-use crate::storage::StoragePort;
 use crate::{ControlError, Credentials};
 use rusterisk_config::{Config, ConfigError, Reload};
 use rusterisk_core::Wake;
@@ -131,15 +130,10 @@ async fn acknowledged(
 async fn prepare(
     config: Config,
     native: NativePreparation,
-    storage: StoragePort,
 ) -> Result<PreparedReplacement, ControlError> {
     let http = PreparedHttpSettings::prepare(&config.http).await?;
     let signaling = native.prepare(&config).await?;
-    let music = storage
-        .prepare_music(config.music_on_hold.clone())
-        .await
-        .map_err(failure)?;
-    let settings = CallSettings::prepared(signaling.call_catalog(), music);
+    let settings = CallSettings::prepared(signaling.call_catalog());
     Ok(PreparedReplacement {
         config,
         settings,
@@ -373,7 +367,7 @@ impl Runner {
         }
         let replacement = request.replacement;
         let result = self.check_replacement(&replacement);
-        let (native, storage) = match result {
+        let native = match result {
             Ok(services) => services,
             Err(error) => return respond(request.reply, Err(error)),
         };
@@ -386,9 +380,7 @@ impl Runner {
             reserved: false,
             failure: None,
         });
-        self.reload
-            .preparations
-            .spawn(prepare(replacement, native, storage));
+        self.reload.preparations.spawn(prepare(replacement, native));
     }
 
     pub(super) fn begin_directory_reload(&mut self, request: DirectoryReloadRequest) {
@@ -411,10 +403,7 @@ impl Runner {
             .begin_loading(directory, request.reply, Config::load);
     }
 
-    fn check_replacement(
-        &self,
-        replacement: &Config,
-    ) -> Result<(NativePreparation, StoragePort), ControlError> {
+    fn check_replacement(&self, replacement: &Config) -> Result<NativePreparation, ControlError> {
         if self.reload.busy() {
             return Err(ControlError::Capacity);
         }
@@ -424,7 +413,7 @@ impl Runner {
     fn preparation_services(
         &self,
         replacement: &Config,
-    ) -> Result<(NativePreparation, StoragePort), ControlError> {
+    ) -> Result<NativePreparation, ControlError> {
         replacement
             .validate_runtime()
             .map_err(ControlError::Configuration)?;
@@ -433,14 +422,7 @@ impl Runner {
                 "Listener replacement requires restart",
             ));
         }
-        let native = self.reload.services()?.native.clone();
-        let storage = self
-            .storage
-            .as_ref()
-            .ok_or(ControlError::Unsupported)?
-            .port
-            .clone();
-        Ok((native, storage))
+        Ok(self.reload.services()?.native.clone())
     }
 
     pub(super) fn loading_completed(
@@ -475,14 +457,12 @@ impl Runner {
             Ok(config) => config,
             Err(error) => return self.abort_reload(error),
         };
-        let (native, storage) = match self.preparation_services(&config) {
+        let native = match self.preparation_services(&config) {
             Ok(services) => services,
             Err(error) => return self.abort_reload(error),
         };
         self.reload.pending()?.phase = Phase::Preparing;
-        self.reload
-            .preparations
-            .spawn(prepare(config, native, storage));
+        self.reload.preparations.spawn(prepare(config, native));
         Ok(())
     }
 

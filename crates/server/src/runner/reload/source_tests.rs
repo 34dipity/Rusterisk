@@ -338,3 +338,39 @@ async fn directory_requests_use_current_credentials_origin_and_write_permission(
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn phone_route_preparation_does_not_require_a_storage_worker() -> Result<(), ControlError> {
+    let config = Config::from_toml("sip = \"127.0.0.1:0\"\n[extensions.101]\npassword = \"test\"")
+        .map_err(failure)?;
+    let replacement =
+        Config::from_toml("sip = \"127.0.0.1:0\"\n[extensions.102]\npassword = \"other\"")
+            .map_err(failure)?;
+    let (controller, runner, _effects) = Controller::new(config.clone(), 4);
+    let (media, _hub, notices) = crate::media::MediaHub::new(4);
+    let signaling =
+        crate::signaling::Signaling::bind(config, controller.clone(), runner, media, notices)
+            .await?;
+    let (http, _http_receiver) = crate::reload::PublicationPort::channel();
+    let (native, _native_receiver) = crate::reload::PublicationPort::channel();
+    let preparation = signaling.native_preparation();
+    let mut signaling =
+        signaling.with_control(|control| control.with_reload(preparation, http, native));
+    let result = bounded(async {
+        let services = signaling
+            .control_for_test()
+            .check_replacement(&replacement)?;
+        let prepared = super::prepare(replacement, services).await?;
+        require(
+            prepared
+                .config
+                .phone_routes()
+                .is_some_and(|routes| routes.ring("102").is_some() && routes.ring("101").is_none()),
+            "The prepared routes do not match the replacement",
+        )
+    })
+    .await;
+    let stop = controller.shutdown_signal();
+    controller.shutdown();
+    combine(result, bounded(signaling.run(stop)).await)
+}
