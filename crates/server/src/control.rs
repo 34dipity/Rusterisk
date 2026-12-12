@@ -27,6 +27,7 @@ mod music;
 mod music_tests;
 mod native_start;
 mod observation;
+pub(crate) use observation::Observations;
 mod origination;
 mod phone_media;
 mod playback;

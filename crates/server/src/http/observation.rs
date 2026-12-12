@@ -28,15 +28,10 @@ async fn channel(
 
 async fn endpoint(
     State(controller): State<Controller>,
-    Path((technology, resource)): Path<(String, String)>,
+    Path(resource): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    let target = id(&technology)
-        .and_then(|_| id(&resource))
-        .map(|_| WatchTarget::Endpoint {
-            technology,
-            resource,
-        });
+    let target = id(&resource).map(|_| WatchTarget::Endpoint(resource));
     stream(controller, &headers, target).await
 }
 

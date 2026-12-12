@@ -230,6 +230,7 @@ pub struct Runner {
     clock: Clock,
     closed: mpsc::Receiver<()>,
     closures_open: bool,
+    last_observed: crate::control::Observations,
     observations: tokio::sync::broadcast::Sender<rusterisk_api::observation::WatchRecord>,
     control: Control,
     config: Config,
@@ -321,6 +322,7 @@ impl Controller {
                 reload: reload::ReloadCoordinator::new(reload_receiver, directory_reload_receiver),
                 subscribers: BTreeMap::new(),
                 apps: applications::Applications::default(),
+                last_observed: crate::control::Observations::default(),
                 observations: tokio::sync::broadcast::channel(128).0,
                 sessions: BTreeMap::new(),
                 subscription_generation: 0,
@@ -594,7 +596,7 @@ impl Runner {
 
     fn publish(&mut self, outcome: &mut Outcome) -> Result<(), ControlError> {
         self.apps.refresh(&self.control, &outcome.handoffs)?;
-        self.publish_observations(outcome);
+        self.publish_observations()?;
         self.control.route_resource_events(outcome);
         self.publish_history(outcome)?;
         for effect in outcome.effects.drain(..) {
@@ -618,7 +620,7 @@ impl Runner {
         for application in disconnected {
             self.subscribers.remove(&application);
             let mut cleanup = self.control.unsubscribe(&application, &timestamp())?;
-            self.publish_observations(&cleanup);
+            self.publish_observations()?;
             self.publish_history(&mut cleanup)?;
             for effect in cleanup.effects.drain(..) {
                 self.emit_effect(effect)?;

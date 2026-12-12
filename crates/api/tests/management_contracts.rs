@@ -251,3 +251,17 @@ fn echo_tests_target_an_extension_number() {
         "/rusterisk/test-calls/{number}"
     );
 }
+
+#[test]
+fn endpoint_watches_use_one_name_and_the_current_diagnostic_types() {
+    assert_eq!(
+        rusterisk_api::observation::ENDPOINT_PATH,
+        "/rusterisk/observe/endpoints/{resource}"
+    );
+    let document = openapi();
+    let schemas = &document["components"]["schemas"];
+    let watch = schemas["WatchRecord"].to_string();
+    for name in ["ChannelDiagnosis", "EndpointDiagnosis", "WatchChange"] {
+        assert!(watch.contains(name), "{watch}");
+    }
+}

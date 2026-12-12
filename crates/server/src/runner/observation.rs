@@ -1,17 +1,14 @@
 use super::{timestamp, Controller, Credentials, Request, Runner};
 use crate::{CallKey, ControlError};
 use rusterisk_api::{
-    observation::{WatchEntry, WatchRecord},
+    observation::{WatchChange, WatchEntry, WatchRecord},
     ChannelId,
 };
 use tokio::sync::{broadcast, oneshot};
 
 pub(crate) enum Target {
     Channel(ChannelId),
-    Endpoint {
-        technology: String,
-        resource: String,
-    },
+    Endpoint(String),
 }
 pub(crate) enum Filter {
     Channel(CallKey),
@@ -58,8 +55,13 @@ impl Observation {
         loop {
             match self.incoming.recv().await {
                 Ok(record) if self.filter.includes(&record.entry) => {
-                    self.finished = matches!(self.filter, Filter::Channel(_))
-                        && matches!(&record.entry,WatchEntry::Event{event,..} if event=="ChannelDestroyed");
+                    self.finished = matches!(
+                        record.entry,
+                        WatchEntry::Event {
+                            event: WatchChange::Ended,
+                            ..
+                        }
+                    ) && matches!(self.filter, Filter::Channel(_));
                     return Some(record);
                 }
                 Ok(_) => {}
@@ -106,7 +108,7 @@ impl Controller {
 
 impl Runner {
     pub(super) fn observe_calls(
-        &self,
+        &mut self,
         credentials: &Credentials,
         origin: Option<&str>,
         target: Target,
@@ -116,6 +118,9 @@ impl Runner {
             return Err(ControlError::Capacity);
         }
         let (filter, entry) = self.control.watch_snapshot(target)?;
+        if self.observations.receiver_count() == 0 {
+            self.last_observed = self.control.observations()?;
+        }
         Ok(Observation {
             snapshot: Some(WatchRecord {
                 timestamp: timestamp(),
@@ -127,13 +132,23 @@ impl Runner {
         })
     }
 
-    pub(super) fn publish_observations(&self, outcome: &crate::Outcome) {
+    pub(super) fn publish_observations(&mut self) -> Result<(), ControlError> {
         if self.observations.receiver_count() != 0 {
-            self.control.watch_records(outcome, |record| {
-                if self.observations.send(record).is_err() {
+            let current = self.control.observations()?;
+            current.changes(&self.last_observed, |entry| {
+                if self
+                    .observations
+                    .send(WatchRecord {
+                        timestamp: timestamp(),
+                        entry,
+                    })
+                    .is_err()
+                {
                     tracing::trace!("Call observation reader disconnected");
                 }
             });
+            self.last_observed = current;
         }
+        Ok(())
     }
 }
