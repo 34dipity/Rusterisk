@@ -183,18 +183,12 @@ async fn cancelling_configuration_reaps_unanswered_resolution_without_a_dns_resp
 }
 
 fn capacity_config() -> Result<Config, ControlError> {
-    let mut pjsip = "[native]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n[account]\ntype=auth\nusername=account\npassword=sample\n[static]\ntype=aor\ncontact=sip:phone@127.0.0.2:5071\n[phone]\ntype=endpoint\ntransport=native\nauth=account\naors=static\nallow=ulaw\n".to_owned();
-    for index in 0..16 {
-        pjsip.push_str(&format!("[provider-{index}]\ntype=registration\ntransport=native\noutbound_auth=account\nserver_uri=sip:provider-{index}.test:5070\nclient_uri=sip:account{index}@provider.example\nmax_random_initial_delay=0\n"));
-    }
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        &pjsip,
-        "",
-        "",
-    )
-    .map_err(failure)
+    let names: Vec<_> = (0..16)
+        .map(|index| format!("provider-{index}.test:5070"))
+        .collect();
+    let mut config = config(&names.iter().map(String::as_str).collect::<Vec<_>>(), 0)?;
+    config.aors[0].contact = Some("sip:phone@127.0.0.2:5071".into());
+    Ok(config)
 }
 
 fn call_key(index: u64) -> Result<CallKey, ControlError> {
@@ -215,7 +209,7 @@ async fn calls_and_registration_resolution_share_sixteen_slots_until_work_is_rea
                 for index in 1..=16 {
                     signaling.queue_native(
                         call_key(index)?,
-                        "PJSIP/phone".into(),
+                        "PJSIP/101".into(),
                         "100".into(),
                         0,
                     )?;
@@ -247,7 +241,7 @@ async fn calls_and_registration_resolution_share_sixteen_slots_until_work_is_rea
                 }
                 if signaling.registrations.setup_count() != 16
                     || !matches!(
-                        signaling.queue_native(call_key(1)?, "PJSIP/phone".into(), "100".into(), 0),
+                        signaling.queue_native(call_key(1)?, "PJSIP/101".into(), "100".into(), 0),
                         Err(ControlError::Capacity)
                     )
                 {
@@ -257,7 +251,7 @@ async fn calls_and_registration_resolution_share_sixteen_slots_until_work_is_rea
                 }
                 signaling.registrations.cancel();
                 if !matches!(
-                    signaling.queue_native(call_key(2)?, "PJSIP/phone".into(), "100".into(), 0),
+                    signaling.queue_native(call_key(2)?, "PJSIP/101".into(), "100".into(), 0),
                     Err(ControlError::Capacity)
                 ) {
                     return Err(ControlError::Invalid(
@@ -265,7 +259,7 @@ async fn calls_and_registration_resolution_share_sixteen_slots_until_work_is_rea
                     ));
                 }
                 signaling.finish_registrations().await?;
-                signaling.queue_native(call_key(3)?, "PJSIP/phone".into(), "100".into(), 0)?;
+                signaling.queue_native(call_key(3)?, "PJSIP/101".into(), "100".into(), 0)?;
             }
             Ok(())
         }
