@@ -177,6 +177,11 @@ fn native_proofs_check_all_tone_slots_across_reuse_and_cancellation() -> Result<
 }
 
 #[test]
+fn native_proofs_check_recording_exclusivity_during_playback() -> Result<(), ProofError> {
+    requires(&["proofs::media::recording_is_exclusive_during_playback_until_it_finishes"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     requires(&WAKE_HARNESSES)
 }
