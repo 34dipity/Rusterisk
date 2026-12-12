@@ -46,6 +46,23 @@ fn fallback_holds_the_caller_until_both_retiring_slots_are_free() -> Result<(), 
     );
     assert_eq!(runner.control.call_slots().capacity_refusals, 0);
     assert_eq!(runner.wake()?, rusterisk_core::Wake::At(20_010));
+    let routing = runner.app_call(&desk()?, call.id.clone(), CallCommand::Get, 5_010)?;
+    assert_eq!(routing.state, CallState::Routing);
+    assert_eq!(routing.destination.as_deref(), Some("600"));
+    assert_eq!(
+        events.try_recv(),
+        Ok(CallEvent::Updated {
+            call: routing.clone()
+        })
+    );
+    drop(events);
+    let mut reconnect = runner.open_app_at(&desk()?, 5_011)?;
+    assert_eq!(
+        reconnect.try_recv(),
+        Ok(CallEvent::Snapshot {
+            calls: Vec::from([routing])
+        })
+    );
     assert!(matches!(
         runner.app_call(
             &desk()?,
@@ -70,6 +87,14 @@ fn fallback_holds_the_caller_until_both_retiring_slots_are_free() -> Result<(), 
     let current = runner.app_call(&desk()?, call.id, CallCommand::Get, 5_013)?;
     assert_eq!(current.state, CallState::Ringing);
     assert_eq!(current.destination.as_deref(), Some("600"));
+    assert_eq!(
+        reconnect.try_recv(),
+        Ok(CallEvent::Updated { call: current })
+    );
+    assert!(matches!(
+        reconnect.try_recv(),
+        Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+    ));
     Ok(())
 }
 

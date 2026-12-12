@@ -62,6 +62,9 @@ impl Control {
         use rusterisk_api::calls::CallState as State;
         use rusterisk_core::MediaConnection;
         let entry = self.channels.by_key(root)?;
+        if let Some(PendingDial::Forward { number, .. }) = &entry.pending_dial {
+            return Some((State::Routing, number.clone()));
+        }
         if let Some(peer) = self.paired_peer(root) {
             let target = self.channels.by_key(&peer)?;
             let state = if entry.call.media_connection() == MediaConnection::Connected
