@@ -160,3 +160,31 @@ fn paused_input_never_increases_the_recorded_trim() {
     kani::cover!(seconds == 0 && !expired && saved > 1600);
     kani::cover!(allowed > 0 && !expired && paused > 0);
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn frame_boundaries_preserve_silent_samples_until_expiry() {
+    use crate::RecordingTail;
+    let seconds: u32 = kani::any();
+    let left: u64 = kani::any();
+    let right: u64 = kani::any();
+    let mut split = RecordingTail::new(seconds);
+    let mut whole = split;
+    let prior = split.observe(left, true, gate(false, kani::any()));
+    let checkpoint = split;
+    let expired = split.observe(right, true, gate(false, kani::any()));
+    let total = left.saturating_add(right);
+    assert!(expired == whole.observe(total, true, RecordingGate::Open));
+    if prior {
+        assert!(split == checkpoint);
+    } else {
+        assert!(split.trim_milliseconds() == whole.trim_milliseconds());
+        if left.checked_add(right).is_some() {
+            assert!(split == whole);
+        }
+    }
+    kani::cover!(left == 8007 && right == 1 && !prior && expired);
+    kani::cover!(left.checked_add(right).is_none() && !prior && expired);
+    kani::cover!(split.trim_milliseconds() > 0 && !expired);
+    kani::cover!(prior && right > 0);
+}

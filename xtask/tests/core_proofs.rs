@@ -142,6 +142,11 @@ fn native_proofs_bound_the_saved_silent_tail() -> Result<(), ProofError> {
 }
 
 #[test]
+fn native_proofs_preserve_silence_across_frame_boundaries() -> Result<(), ProofError> {
+    requires(&["proofs::recording::frame_boundaries_preserve_silent_samples_until_expiry"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for harness in WAKE_HARNESSES {
