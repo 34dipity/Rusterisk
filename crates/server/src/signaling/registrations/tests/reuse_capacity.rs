@@ -8,7 +8,7 @@ use crate::{
     },
     ControlError, Controller,
 };
-use rusterisk_config::{Config, Protocol};
+use rusterisk_config::Protocol;
 use rusterisk_sip::{Datagram, StaticTarget};
 use rusterisk_test_support::Wait;
 use tokio::{
@@ -29,14 +29,8 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Result<Self, ControlError> {
-        let config = Config::parse(
-            "[general]\nbindaddr=127.0.0.1\n",
-            "[app]\ntype=user\npassword=test\n",
-            "[native]\ntype=transport\nprotocol=tcp\nbind=127.0.0.1:0\n",
-            "",
-            "",
-        )
-        .map_err(failure)?;
+        let mut config = super::config(&[], 0)?;
+        config.transports[0].protocol = Protocol::Tcp;
         let (controller, runner, _effects) = Controller::new(config.clone(), 16);
         let (media, _hub, notices) = MediaHub::new(16);
         Ok(Self {
