@@ -288,7 +288,9 @@ impl Control {
 
     pub(super) fn transfer_dial_started(&mut self, parent: &CallKey, token: DialplanToken) {
         for transfer in self.transfers.values_mut() {
-            if transfer.survivor == *parent && matches!(transfer.stage, Stage::HandedOff) {
+            if transfer.survivor == *parent
+                && (transfer.original.is_some() || matches!(transfer.stage, Stage::HandedOff))
+            {
                 transfer.stage = Stage::Dialing(token);
             }
         }

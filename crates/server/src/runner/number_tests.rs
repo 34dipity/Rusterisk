@@ -120,6 +120,42 @@ fn a_local_call_bridges_the_answer_and_releases_both_legs() -> Result<(), Contro
 }
 
 #[test]
+fn a_transfer_to_reception_follows_the_forwarded_answer() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let (source, _) = answered_pair(&mut runner)?;
+    transfer(&mut runner, &source, "600")?;
+    let group = starts(&mut runner);
+    assert_eq!(group.len(), 2);
+    for (key, _) in group {
+        runner.apply_signal(Signal::Terminated { key, cause: 17 }, 4)?;
+    }
+    let target = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing fallback"))?
+        .0;
+    runner.apply_signal(
+        Signal::Milestone {
+            key: target,
+            milestone: Milestone::Answered,
+        },
+        5,
+    )?;
+    assert!(!runner.control.has_channel(&source));
+    let mut answered = 0;
+    while let Some(effect) = runner.take_effect() {
+        if let Effect::ReferProgress {
+            progress: rusterisk_sip::ReferProgress::Answered,
+            ..
+        } = effect
+        {
+            answered += 1;
+        }
+    }
+    assert_eq!(answered, 1);
+    Ok(())
+}
+
+#[test]
 fn transfer_timeout_after_source_departure_keeps_the_failure_reason() -> Result<(), ControlError> {
     let mut runner = office()?;
     let (source, _) = answered_pair(&mut runner)?;
