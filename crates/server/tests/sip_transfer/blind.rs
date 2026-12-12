@@ -64,6 +64,14 @@ async fn native_transfer(departure: Departure) -> Result<ObservedTransfer, Contr
         RequestRoute::Direct(target),
     ));
     let mut result = finish(exchange).await;
+    if result.is_ok() {
+        let released = rusterisk_test_support::Wait::Ready
+            .bounded(controller.wait_until_idle())
+            .await
+            .map_err(|_| ControlError::Invalid("Direct transfer left a live call"))
+            .and_then(std::convert::identity);
+        result = combine(result, released);
+    }
     controller.shutdown();
     let (signaling, hub) = tokio::join!(finish(signaling), finish(hub));
     result = combine(

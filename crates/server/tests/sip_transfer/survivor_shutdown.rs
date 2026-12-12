@@ -1,7 +1,14 @@
-use super::{failure, BranchNamespace, ControlError, Peer};
+use super::{failure, transfer_peer::Peer, BranchNamespace, ControlError};
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Method, Request, SipMessage};
 use rusterisk_test_support::Wait;
 use std::net::SocketAddr;
+
+pub(super) fn dialog(message: &str) -> Result<Request, ControlError> {
+    match SipMessage::try_from(message).map_err(failure)? {
+        SipMessage::Request(request) => Ok(request),
+        SipMessage::Response(_) => Err(ControlError::Invalid("Expected callee dialog")),
+    }
+}
 
 fn same_dialog(message: &SipMessage, local: &Request) -> Result<bool, ControlError> {
     let (received_from, received_to, received_id) = match message {

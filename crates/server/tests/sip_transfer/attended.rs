@@ -5,7 +5,7 @@ use super::{
     transfer_signals::{acknowledge, RequestRoute, TransferSignals},
     AudioPeer, BranchNamespace, Invitation,
 };
-use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Request, Response, SipMessage};
+use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Request, Response};
 use rusterisk_config::Codec;
 use rusterisk_media::{AudioFormat, RtpSender};
 use rusterisk_server::{media::MediaHub, signaling::Signaling, ControlError, Controller};
@@ -15,8 +15,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use tokio::{net::UdpSocket, sync::mpsc};
 #[path = "attended_reference.rs"]
 mod reference;
-#[path = "survivor_shutdown.rs"]
-mod survivor_shutdown;
+use super::survivor_shutdown;
 
 struct Dialog {
     answer: Response,
@@ -81,10 +80,7 @@ async fn connect(
         .await
         .map_err(failure)?;
     acknowledge(&callee.signal, &expected_ack).await?;
-    let callee = match SipMessage::try_from(callee_dialog.as_str()).map_err(failure)? {
-        SipMessage::Request(request) => request,
-        SipMessage::Response(_) => return Err(ControlError::Invalid("Expected callee dialog")),
-    };
+    let callee = survivor_shutdown::dialog(&callee_dialog)?;
     Ok(Dialog {
         answer,
         callee,
