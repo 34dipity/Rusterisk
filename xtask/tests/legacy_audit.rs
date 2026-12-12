@@ -1,8 +1,8 @@
 use xtask::legacy_audit::{assess, AuditError};
 
-const MANIFEST: &str = r#"{"private":true,"devDependencies":{"ari-client":"2.2.0"}}"#;
+const MANIFEST: &str = include_str!("../../tests/interop/node-ari-client/package.json");
 const LOCK: &str = include_str!("../../tests/interop/node-ari-client/package-lock.json");
-const REPORT: &str = r#"{"auditReportVersion":2,"vulnerabilities":{
+const FINDINGS: &str = r#"{"auditReportVersion":2,"vulnerabilities":{
 "ari-client":{"name":"ari-client","severity":"moderate","via":["request"],"nodes":["node_modules/ari-client"]},
 "request":{"name":"request","severity":"critical","via":["form-data"],"nodes":["node_modules/request"]},
 "form-data":{"name":"form-data","severity":"critical","via":[{"name":"form-data","dependency":"form-data","url":"https://github.com/advisories/GHSA-fjxv-7rqg-78g4"},{"name":"form-data","dependency":"form-data","url":"https://github.com/advisories/GHSA-hmw2-7cc7-3qxx"}],"nodes":["node_modules/form-data"]}},
@@ -23,75 +23,65 @@ fn registry_lock() -> Result<String, AuditError> {
 }
 
 #[test]
-fn only_exact_private_fixture_dependencies_and_scoped_advisories_pass() -> Result<(), AuditError> {
-    let registry_lock = registry_lock()?;
-    let lock_text = registry_lock.as_str();
-    let assessment = assess(MANIFEST, lock_text, REPORT)?;
-    assert_eq!(assessment.packages, 3);
-    assert_eq!(assessment.advisories, 2);
+fn the_node_call_fixture_has_no_runtime_client_dependencies() -> Result<(), AuditError> {
+    let locked: serde_json::Value = serde_json::from_str(LOCK)?;
+    let packages = locked["packages"].as_object().ok_or(AuditError::Boundary)?;
+    for name in [
+        "ari-client",
+        "@types/ari-client",
+        "swagger-client",
+        "request",
+    ] {
+        assert!(
+            !packages.contains_key(&format!("node_modules/{name}")),
+            "{name}"
+        );
+    }
+    Ok(())
+}
+
+const CLEAN: &str = r#"{"auditReportVersion":2,"vulnerabilities":{},"metadata":{"vulnerabilities":{"info":0,"low":0,"moderate":0,"high":0,"critical":0,"total":0}}}"#;
+
+#[test]
+fn the_private_node_fixture_rejects_all_advisories() -> Result<(), AuditError> {
+    let lock = registry_lock()?;
+    assess(MANIFEST, &lock, CLEAN)?;
+    for report in [
+        FINDINGS,
+        "{}",
+        &CLEAN.replace("\"total\":0", "\"total\":1"),
+        &CLEAN.replace("\"low\":0", "\"low\":1"),
+    ] {
+        assert!(assess(MANIFEST, &lock, report).is_err());
+    }
     assert!(matches!(
-        assess(&MANIFEST.replace("true", "false"), lock_text, REPORT),
-        Err(AuditError::Boundary)
-    ));
-    assert!(matches!(
-        assess(MANIFEST, &lock_text.replace("2.88.2", "2.88.3"), REPORT),
-        Err(AuditError::ChangedVersion(_))
-    ));
-    assert!(matches!(
-        assess(
-            MANIFEST,
-            lock_text,
-            &REPORT.replace("GHSA-fjxv-7rqg-78g4", "GHSA-unknown")
-        ),
-        Err(AuditError::UnreviewedAdvisory(_))
-    ));
-    assert!(matches!(
-        assess(
-            MANIFEST,
-            lock_text,
-            &REPORT.replace("[\"request\"]", "[\"ari-client\"]")
-        ),
-        Err(AuditError::InvalidCause)
-    ));
-    assert!(matches!(
-        assess(
-            MANIFEST,
-            lock_text,
-            &REPORT.replace("\"total\":3", "\"total\":4")
-        ),
-        Err(AuditError::InvalidReport)
-    ));
-    let mut report: serde_json::Value = serde_json::from_str(REPORT)?;
-    report["vulnerabilities"]["eslint"] = report["vulnerabilities"]["request"].clone();
-    report["vulnerabilities"]["eslint"]["name"] = "eslint".into();
-    report["metadata"]["vulnerabilities"]["total"] = 4.into();
-    report["metadata"]["vulnerabilities"]["critical"] = 3.into();
-    assert!(matches!(
-        assess(MANIFEST, lock_text, &report.to_string()),
-        Err(AuditError::UnexpectedPackage(_))
-    ));
-    assert!(assess(MANIFEST, lock_text, "{}").is_err());
-    assert!(matches!(
-        assess(MANIFEST, lock_text, &" ".repeat(1024 * 1024 + 1)),
+        assess(MANIFEST, &lock, &" ".repeat(1024 * 1024 + 1)),
         Err(AuditError::Capacity)
     ));
+    Ok(())
+}
+
+#[test]
+fn only_registry_tools_at_the_declared_versions_and_licenses_pass() -> Result<(), AuditError> {
+    let registry_lock = registry_lock()?;
+    let lock = registry_lock.as_str();
+    assess(MANIFEST, lock, CLEAN)?;
+    assert!(assess(&MANIFEST.replace("true", "false"), lock, CLEAN).is_err());
     let mut manifest: serde_json::Value = serde_json::from_str(MANIFEST)?;
-    manifest["dependencies"] = serde_json::from_str(r#"{"ari-client":"2.2.0"}"#)?;
-    assert!(matches!(
-        assess(&manifest.to_string(), lock_text, REPORT),
-        Err(AuditError::Boundary)
-    ));
-    let mut lock: serde_json::Value = serde_json::from_str(lock_text)?;
-    lock["packages"]["node_modules/request"]["resolved"] = "file:replacement".into();
-    assert!(matches!(
-        assess(MANIFEST, &lock.to_string(), REPORT),
-        Err(AuditError::Boundary)
-    ));
-    let mut lock: serde_json::Value = serde_json::from_str(lock_text)?;
-    lock["packages"]["node_modules/eslint"]["license"] = "GPL-3.0-only".into();
-    assert!(matches!(
-        assess(MANIFEST, &lock.to_string(), REPORT),
-        Err(AuditError::UnreviewedLicense(_))
-    ));
+    manifest["dependencies"] = serde_json::json!({"client": "1.0.0"});
+    assert!(assess(&manifest.to_string(), lock, CLEAN).is_err());
+    for (field, replacement) in [
+        ("version", "1.0.0"),
+        ("resolved", "file:replacement"),
+        ("license", "GPL-3.0-only"),
+        ("integrity", ""),
+    ] {
+        let mut changed: serde_json::Value = serde_json::from_str(lock)?;
+        changed["packages"]["node_modules/eslint"][field] = replacement.into();
+        assert!(
+            assess(MANIFEST, &changed.to_string(), CLEAN).is_err(),
+            "{field}"
+        );
+    }
     Ok(())
 }

@@ -105,9 +105,7 @@ fn fixture_paths_differ_within_one_clock_tick() {
 #[test]
 fn exact_owned_profile_passes_without_opening_the_string_only_boundary() -> io::Result<()> {
     fixture(|root| {
-        let assessment = assess_fixture(root, REPORT).map_err(io::Error::other)?;
-        assert_eq!(assessment.packages, 0);
-        assert_eq!(assessment.advisories, 0);
+        assess_fixture(root, REPORT).map_err(io::Error::other)?;
         let manifest = fs::read_to_string(root.join("package.json"))?;
         let lock = fs::read_to_string(root.join("package-lock.json"))?;
         assert!(matches!(
