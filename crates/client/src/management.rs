@@ -319,8 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn reload_request_overrides_the_inherited_timeout_without_changing_ari_requests(
-    ) -> Result<(), Error> {
+    fn reload_request_has_a_longer_deadline_than_a_runtime_query() -> Result<(), Error> {
         let client = Client::new("http://127.0.0.1:9", "app", "password")?;
         let operation = api::ManagementOperation::ReloadConfiguration;
         let request = client.prepare_management_request(operation, &[])?.build()?;
@@ -332,9 +331,11 @@ mod tests {
         assert_eq!(request.url().path(), operation.metadata().path);
         assert!(request.url().query().is_none());
         assert!(request.body().is_none());
-        let ordinary = client.prepare_request("asterisk.ping", &[], &[])?.build()?;
-        assert!(ordinary.timeout().is_none());
-        assert_eq!(ordinary.url().path(), "/ari/asterisk/ping");
+        let ordinary = client
+            .prepare_management_request(api::ManagementOperation::DiagnoseRuntime, &[])?
+            .build()?;
+        assert_eq!(ordinary.timeout(), Some(&Duration::from_secs(10)));
+        assert_eq!(ordinary.url().path(), "/rusterisk/diagnostics/runtime");
         Ok(())
     }
 }
