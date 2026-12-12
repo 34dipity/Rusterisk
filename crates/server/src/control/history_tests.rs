@@ -1,25 +1,29 @@
+use crate::{CallHistoryEvent, Control, ControlError, IncomingCall, IncomingTarget, Signal};
 use rusterisk_api::ChannelId;
-use rusterisk_config::Dialplan;
-use rusterisk_server::{
-    Action, CallHistoryEvent, Control, ControlError, IncomingCall, IncomingTarget, Signal,
-};
+
+fn configured(capacity: usize) -> Result<Control, ControlError> {
+    let config = rusterisk_config::Config::from_toml(
+        "[extensions.101]\npassword = 'first'\n[extensions.102]\npassword = 'second'",
+    )
+    .map_err(ControlError::Configuration)?;
+    Ok(Control::with_configuration(capacity, &config))
+}
 
 fn id(value: &str) -> Result<ChannelId, ControlError> {
     Ok(ChannelId::try_from(value.to_owned())?)
 }
 
 #[test]
-fn incoming_calls_have_history_before_stasis_and_terminal_events_are_emitted_once(
-) -> Result<(), ControlError> {
-    let mut control = Control::new(4);
+fn an_incoming_call_records_its_start_and_finish_once() -> Result<(), ControlError> {
+    let mut control = configured(4)?;
     let channel = id("incoming")?;
     let admitted = control.incoming(
         IncomingCall {
             id: channel.clone(),
-            endpoint: "phone".into(),
+            endpoint: "101".into(),
             caller: "100".into(),
-            context: "internal".into(),
-            extension: "100".into(),
+            context: "101".into(),
+            extension: "102".into(),
             target: IncomingTarget::Dialplan,
         },
         "started",
@@ -32,11 +36,11 @@ fn incoming_calls_have_history_before_stasis_and_terminal_events_are_emitted_onc
             timestamp: "started".into()
         }]
     );
-    let ended = control.start_dialplan(
-        &key,
-        Dialplan::parse("[internal]\nexten => 100,1,Hangup()\n")
-            .map_err(|error| ControlError::Adapter(error.to_string()))?,
-        0,
+    let ended = control.signal(
+        Signal::Terminated {
+            key: key.clone(),
+            cause: 16,
+        },
         "ended",
     )?;
     assert_eq!(
@@ -54,23 +58,18 @@ fn incoming_calls_have_history_before_stasis_and_terminal_events_are_emitted_onc
 }
 
 #[test]
-fn outgoing_calls_keep_history_independent_of_an_app_entering_stasis() -> Result<(), ControlError> {
-    let mut control = Control::new(4);
-    control.subscribe("calls")?;
-    let channel = id("outgoing")?;
-    let admitted = control.apply(
-        Action::Originate {
-            id: channel.clone(),
-            endpoint: "PJSIP/phone".into(),
-            app: "calls".into(),
-            args: Vec::new(),
-            caller: "100".into(),
-            timeout: 30,
+fn outgoing_calls_have_history_before_the_phone_answers() -> Result<(), ControlError> {
+    let mut control = configured(4)?;
+    let (key, admitted) = control.call_origin(
+        &rusterisk_api::calls::CallRequest {
+            from: "101".into(),
+            number: "102".into(),
         },
-        "started",
+        Some(rusterisk_config::Destination::Local("102".into())),
+        30,
         0,
+        "started",
     )?;
-    let key = control.key(&channel)?;
     assert_eq!(
         admitted.history,
         [CallHistoryEvent::Started {
@@ -78,7 +77,13 @@ fn outgoing_calls_keep_history_independent_of_an_app_entering_stasis() -> Result
             timestamp: "started".into()
         }]
     );
-    let ended = control.apply(Action::Hangup(channel), "ended", 1)?;
+    let ended = control.signal(
+        Signal::Terminated {
+            key: key.clone(),
+            cause: 16,
+        },
+        "ended",
+    )?;
     assert_eq!(
         ended.history,
         [CallHistoryEvent::Finished {
