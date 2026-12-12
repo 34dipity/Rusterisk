@@ -93,6 +93,37 @@ fn only_an_admitted_recording_on_the_live_call_reports_one_storage_result(
 }
 
 #[test]
+fn a_late_refusal_cannot_erase_an_admitted_recording() -> Result<(), ControlError> {
+    for stopping in [false, true] {
+        let mut runner = media_office()?;
+        let (id, _, _) = local_pair(&mut runner)?;
+        let capture = Capture::start(&mut runner, &id, "admitted", 3)?;
+        if stopping {
+            runner.app_media(
+                &desk()?,
+                id.clone(),
+                MediaRequest::StopRecording {
+                    name: capture.name.clone(),
+                },
+                4,
+            )?;
+        }
+        runner.apply_signal(
+            Signal::RecordingAdmitted {
+                owner: capture.owner.clone(),
+                token: capture.token,
+                result: Err(ControlError::Capacity),
+            },
+            5,
+        )?;
+        let mut events = runner.open_app_at(&desk()?, 6)?;
+        assert!(matches!(events.try_recv(), Ok(CallEvent::Snapshot { .. })));
+        capture.reports_once(&mut runner, &mut events, &id, true, 7)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn a_late_result_cannot_finish_the_recording_on_the_replacement_bridge() -> Result<(), ControlError>
 {
     let mut runner = media_office()?;
