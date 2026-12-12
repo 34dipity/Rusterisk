@@ -1,14 +1,5 @@
 use super::{complete, CoreProofPlan, ProofError, HARNESSES, IMAGE};
 
-fn report() -> serde_json::Value {
-    let mut report = complete();
-    report["cbmc"] = HARNESSES
-        .into_iter()
-        .map(|name| serde_json::json!({"harness_id": name, "configuration": {"solver": "kissat"}}))
-        .collect();
-    report
-}
-
 #[test]
 fn settings_lifetimes_run_with_the_ownership_proofs() {
     let settings = HARNESSES
@@ -155,14 +146,14 @@ fn the_memory_intensive_terminal_harness_is_defined_last_for_kani() -> Result<()
 
 #[test]
 fn solver_profile_accepts_native_configuration_for_every_harness() -> Result<(), ProofError> {
-    super::validate_results(&serde_json::to_vec(&report()).map_err(ProofError::Json)?)
+    super::validate_results(&serde_json::to_vec(&complete()).map_err(ProofError::Json)?)
 }
 
 #[test]
 fn solver_profile_rejects_incomplete_foreign_or_different_native_configuration(
 ) -> Result<(), ProofError> {
     let mut cases = Vec::new();
-    let mut missing = report();
+    let mut missing = complete();
     missing
         .as_object_mut()
         .ok_or(ProofError::Results)?
@@ -170,25 +161,25 @@ fn solver_profile_rejects_incomplete_foreign_or_different_native_configuration(
         .ok_or(ProofError::Results)?;
     cases.push(missing);
     for solver in [serde_json::json!("cadical"), serde_json::Value::Null] {
-        let mut changed = report();
+        let mut changed = complete();
         changed["cbmc"][0]["configuration"]["solver"] = solver;
         cases.push(changed);
     }
-    let mut absent = report();
+    let mut absent = complete();
     absent["cbmc"]
         .as_array_mut()
         .ok_or(ProofError::Results)?
         .pop()
         .ok_or(ProofError::Results)?;
     cases.push(absent);
-    let mut repeated = report();
+    let mut repeated = complete();
     repeated["cbmc"][1]["harness_id"] = HARNESSES[0].into();
     cases.push(repeated);
-    let mut foreign = report();
+    let mut foreign = complete();
     foreign["cbmc"][0]["harness_id"] = "proofs::foreign".into();
     cases.push(foreign);
     for version in [serde_json::json!("4.0.0"), serde_json::Value::Null] {
-        let mut changed = report();
+        let mut changed = complete();
         changed["tools"]["solvers"][0]["version"] = version;
         cases.push(changed);
     }
@@ -232,5 +223,27 @@ fn each_cover_must_belong_to_its_harness_and_source_module() -> Result<(), Proof
         let bytes = serde_json::to_vec(&report).map_err(ProofError::Json)?;
         assert!(super::validate_results(&bytes).is_err(), "{field}");
     }
+    Ok(())
+}
+
+#[test]
+fn each_harness_must_report_the_pinned_cbmc_build() -> Result<(), ProofError> {
+    for (field, replacement) in [
+        ("/tools/cbmc", "6.11.0 (cbmc-6.10.0)"),
+        ("/cbmc/0/cbmc_metadata/version", "6.10.0"),
+    ] {
+        let mut report = complete();
+        *report.pointer_mut(field).ok_or(ProofError::Results)? = replacement.into();
+        let bytes = serde_json::to_vec(&report).map_err(ProofError::Json)?;
+        assert!(super::validate_results(&bytes).is_err(), "{field}");
+    }
+    let mut missing = complete();
+    missing["cbmc"][1]
+        .as_object_mut()
+        .ok_or(ProofError::Results)?
+        .remove("cbmc_metadata")
+        .ok_or(ProofError::Results)?;
+    let bytes = serde_json::to_vec(&missing).map_err(ProofError::Json)?;
+    assert!(super::validate_results(&bytes).is_err());
     Ok(())
 }

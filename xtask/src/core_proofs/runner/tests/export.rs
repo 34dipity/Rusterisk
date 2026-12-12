@@ -7,7 +7,11 @@ pub fn report(scope: &[(&str, usize)]) -> Value {
     let mut error_details = Vec::new();
     let mut results = Vec::new();
     for &(name, goals) in scope {
-        cbmc.push(json!({"harness_id": name, "configuration": {"solver": "kissat"}}));
+        cbmc.push(json!({
+            "harness_id": name,
+            "cbmc_metadata": {"version": "6.11.0"},
+            "configuration": {"solver": "kissat"}
+        }));
         error_details.push(json!({"harness_id": name, "has_errors": false}));
         property_details.push(json!({
             "harness_id": name,
@@ -37,7 +41,7 @@ pub fn report(scope: &[(&str, usize)]) -> Value {
     }
     json!({
         "metadata": {"version": "1.0", "kani_version": "0.68.0"},
-        "tools": {"kani": "0.68.0", "cbmc": "6.11.0", "solvers": solvers},
+        "tools": {"kani": "0.68.0", "cbmc": "6.11.0 (cbmc-6.11.0)", "solvers": solvers},
         "cbmc": cbmc,
         "error_details": error_details,
         "property_details": property_details,
