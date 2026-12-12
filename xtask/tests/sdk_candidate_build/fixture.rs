@@ -100,7 +100,7 @@ repository = "https://github.com/P4suta/Rusterisk"
         );
         if package == "client" {
             manifest.push_str(
-                "exclude=['tests/**','examples/**']\n[dependencies]\nrusterisk-api={version='0.1.0',path='../api'}\nrusterisk-core={version='0.1.0',path='../core'}\n[dev-dependencies]\nrusterisk-server={path='../server'}\nrusterisk-config={path='../config'}\nrusterisk-media={path='../media'}\n",
+                "exclude=['tests/**','examples/**']\n[dependencies]\nrusterisk-api={version='0.1.0',path='../api'}\nrusterisk-core={version='0.1.0',path='../core'}\n[dev-dependencies]\nrusterisk-server={path='../server'}\nrusterisk-config={path='../config'}\n",
             );
         }
         write(
