@@ -97,6 +97,28 @@ struct AudioInput {
     receiver: RtpReceiver,
 }
 
+fn datagram_sent(contents: &[u8], result: io::Result<usize>) -> Result<bool, MediaError> {
+    match result {
+        Ok(size) if size == contents.len() => Ok(true),
+        Ok(_) => Err(MediaError::Transport("Incomplete WebRTC datagram".into())),
+        Err(error) if error.kind() == io::ErrorKind::WouldBlock => Ok(false),
+        // RFC 7983 identifies STUN datagrams by their first byte.
+        // Let the connectivity check time out for just this pair under RFC 8445 section 7.2.5.2.3.
+        Err(error)
+            if matches!(contents.first().copied(), Some(0..=3))
+                && matches!(
+                    error.kind(),
+                    io::ErrorKind::AddrNotAvailable
+                        | io::ErrorKind::NetworkUnreachable
+                        | io::ErrorKind::HostUnreachable
+                ) =>
+        {
+            Ok(false)
+        }
+        Err(error) => Err(failure(error)),
+    }
+}
+
 impl WebRtcLeg {
     pub fn new(session: WebRtcSession, direction: PeerMediaDirection) -> Result<Self, MediaError> {
         let format = session.audio_format();
@@ -311,25 +333,20 @@ impl WebRtcLeg {
         Err(MediaError::Capacity)
     }
 
-    // Sends the engine's datagrams without waiting, and drops one that finds no socket room.
+    // Count dropped datagrams while other candidates can still connect.
     fn flush(&mut self) -> Result<(), MediaError> {
         for transmit in self.session.engine.transmits.drain(..) {
             if transmit.proto != Protocol::Udp {
                 return Err(MediaError::Unsupported);
             }
-            match self
+            let result = self
                 .session
                 .engine
                 .sockets
                 .data()
-                .try_send_to(&transmit.contents, transmit.destination)
-            {
-                Ok(size) if size == transmit.contents.len() => {}
-                Ok(_) => return Err(MediaError::Transport("Incomplete WebRTC datagram".into())),
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                    self.stats.audio.dropped += 1;
-                }
-                Err(error) => return Err(failure(error)),
+                .try_send_to(&transmit.contents, transmit.destination);
+            if !datagram_sent(&transmit.contents, result)? {
+                self.stats.audio.dropped += 1;
             }
         }
         Ok(())
@@ -624,5 +641,40 @@ impl WebRtcLeg {
             tracing::debug!(%error, "WebRTC close failed");
         }
         mem::take(&mut self.stats)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{datagram_sent, MediaError};
+    use std::io::ErrorKind;
+
+    #[test]
+    fn one_unreachable_ice_check_leaves_the_other_candidates_in_play() -> Result<(), MediaError> {
+        let mut check = [0; 20];
+        check[1] = 1;
+        check[4..8].copy_from_slice(&0x2112_A442_u32.to_be_bytes());
+        for kind in [
+            ErrorKind::AddrNotAvailable,
+            ErrorKind::NetworkUnreachable,
+            ErrorKind::HostUnreachable,
+        ] {
+            assert!(!datagram_sent(&check, Err(kind.into()))?);
+            assert!(datagram_sent(&check, Ok(check.len()))?);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn failed_media_and_handshake_writes_still_end_the_leg() -> Result<(), MediaError> {
+        for first in [22, 128] {
+            let mut bytes = [0; 20];
+            bytes[0] = first;
+            assert!(!datagram_sent(&bytes, Err(ErrorKind::WouldBlock.into()))?);
+            assert!(datagram_sent(&bytes, Err(ErrorKind::AddrNotAvailable.into())).is_err());
+            assert!(datagram_sent(&bytes, Ok(19)).is_err());
+        }
+        assert!(datagram_sent(&[0; 20], Err(ErrorKind::PermissionDenied.into())).is_err());
+        Ok(())
     }
 }
