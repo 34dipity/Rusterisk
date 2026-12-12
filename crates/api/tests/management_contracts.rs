@@ -33,6 +33,8 @@ fn configuration_reload_has_a_separate_closed_management_contract() {
             ManagementOperation::ReloadConfiguration,
             ManagementOperation::ChannelRtpObservation,
             ManagementOperation::DiagnoseExtension,
+            ManagementOperation::ListEndpoints,
+            ManagementOperation::DiagnoseEndpoint,
             ManagementOperation::DiagnoseChannel,
             ManagementOperation::DiagnoseRuntime,
             ManagementOperation::TestCall,
@@ -196,4 +198,25 @@ fn runtime_diagnosis_requires_authentication_and_defines_all_counters() {
             "integer"
         );
     }
+}
+#[test]
+fn endpoint_reports_distinguish_fixed_destinations_and_current_registrations() {
+    let document = openapi();
+    for path in [
+        "/rusterisk/diagnostics/endpoints",
+        "/rusterisk/diagnostics/endpoints/{resource}",
+    ] {
+        assert!(document["paths"][path]["get"]["security"][0]["basicAuth"].is_array());
+    }
+    let fields = &document["components"]["schemas"]["EndpointDiagnosis"]["properties"];
+    for key in [
+        "resource",
+        "available",
+        "registration",
+        "static_contact",
+        "channel_ids",
+    ] {
+        assert!(fields.get(key).is_some(), "{key}");
+    }
+    assert!(fields.get("technology").is_none());
 }

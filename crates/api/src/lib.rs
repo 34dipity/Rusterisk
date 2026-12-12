@@ -507,6 +507,8 @@ pub enum ManagementOperation {
     ReloadConfiguration,
     ChannelRtpObservation,
     DiagnoseExtension,
+    ListEndpoints,
+    DiagnoseEndpoint,
     DiagnoseChannel,
     DiagnoseRuntime,
     TestCall,
@@ -581,6 +583,24 @@ impl ManagementOperation {
                 success_status: HTTP_OK,
                 parameters: &[],
             },
+            Self::ListEndpoints => &Operation {
+                id: "diagnostics.listEndpoints",
+                nickname: "listEndpoints",
+                method: Method::Get,
+                path: "/rusterisk/diagnostics/endpoints",
+                response: "EndpointDiagnosis[]",
+                success_status: HTTP_OK,
+                parameters: &[],
+            },
+            Self::DiagnoseEndpoint => &Operation {
+                id: "diagnostics.diagnoseEndpoint",
+                nickname: "diagnoseEndpoint",
+                method: Method::Get,
+                path: "/rusterisk/diagnostics/endpoints/{resource}",
+                response: "EndpointDiagnosis",
+                success_status: HTTP_OK,
+                parameters: &[],
+            },
             Self::DiagnoseChannel => &Operation {
                 id: "diagnostics.channel",
                 nickname: "diagnoseChannel",
@@ -616,6 +636,8 @@ pub const MANAGEMENT_OPERATIONS: &[ManagementOperation] = &[
     ManagementOperation::ReloadConfiguration,
     ManagementOperation::ChannelRtpObservation,
     ManagementOperation::DiagnoseExtension,
+    ManagementOperation::ListEndpoints,
+    ManagementOperation::DiagnoseEndpoint,
     ManagementOperation::DiagnoseChannel,
     ManagementOperation::DiagnoseRuntime,
     ManagementOperation::TestCall,
@@ -1366,6 +1388,7 @@ pub fn schemas() -> Value {
     let _history = generator.subschema_for::<history::CallHistoryPage>();
     let _runtime_observation = generator.subschema_for::<diagnosis::RuntimeObservation>();
     let _runtime_activity = generator.subschema_for::<diagnosis::RuntimeActivity>();
+    let _endpoint_diagnosis = generator.subschema_for::<diagnosis::EndpointDiagnosis>();
     let _channel_diagnosis = generator.subschema_for::<diagnosis::ChannelDiagnosis>();
     let _rtp = generator.subschema_for::<RtpObservation>();
     let _test_call = generator.subschema_for::<test_call::TestCallResult>();

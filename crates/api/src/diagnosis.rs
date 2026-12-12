@@ -30,6 +30,15 @@ pub enum Registration {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EndpointDiagnosis {
+    pub resource: String,
+    pub available: bool,
+    pub registration: Registration,
+    pub static_contact: bool,
+    pub channel_ids: Vec<ChannelId>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Destination {
     pub endpoint: Option<String>,
     pub static_contact: Option<bool>,
