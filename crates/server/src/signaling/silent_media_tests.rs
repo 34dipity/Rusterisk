@@ -5,7 +5,7 @@ use crate::rtp::SocketPair;
 use crate::signaling::calls;
 use crate::storage::{MusicSelection, StorageWorker};
 use crate::{
-    Action, CallKey, ControlError, Controller, Credentials, Effect, IncomingCall, IncomingTarget,
+    CallKey, ControlError, Controller, Credentials, Effect, IncomingCall, IncomingTarget,
     MediaOwner,
 };
 use rusterisk_api::{
@@ -189,13 +189,6 @@ async fn silent(
         Err(error) => Err(error),
     };
     combine(result, directory.close().map_err(failure))
-}
-
-fn bridge() -> Result<Action, ControlError> {
-    Ok(Action::CreateBridge {
-        id: id("held")?,
-        name: "held".into(),
-    })
 }
 
 fn reservation(kind: MediaTaskKind) -> Result<(MediaOwner, MediaTaskToken), ControlError> {
@@ -484,7 +477,7 @@ async fn dialed(
         .control_until(controller.execute(
             credentials,
             None,
-            Action::Originate {
+            crate::Action::Originate {
                 id: id("dialed")?,
                 endpoint: "PJSIP/phone".into(),
                 app: "app".into(),
@@ -946,23 +939,27 @@ async fn a_release_for_a_waiting_call_follows_its_answer() -> Result<(), Control
 
 impl Silent {
     // Serves the composed task until a control request finishes within the time an unrelated response allows.
-    async fn answers(&mut self, action: Action) -> Result<crate::Outcome, ControlError> {
+    async fn answers(&mut self) -> Result<(), ControlError> {
         let controller = self.controller.clone();
         let credentials = Credentials::new("app".into(), "test-password".into())?;
         let (stop, mut stopped) = watch::channel(false);
         let clock = self.signaling.controller.clock();
         let mut serving = std::pin::pin!(self.signaling.serve(&mut stopped, clock));
-        let answered = Wait::Responsive.bounded(controller.execute(credentials, None, action));
+        let answered = Wait::Responsive.bounded(controller.diagnose(
+            credentials,
+            None,
+            crate::runner::DiagnosisTarget::Runtime,
+        ));
         let result = tokio::select! {
             result = answered => result.map_err(|_| ControlError::Invalid("The request waited for the media task"))?,
             result = &mut serving => {
-                return combine(Err(ControlError::Invalid("Signaling stopped before the answer")), result).map(|()| crate::Outcome::empty());
+                return combine(Err(ControlError::Invalid("Signaling stopped before the answer")), result);
             }
         };
         stop.send_replace(true);
         let served = serving.await;
         match (result, served) {
-            (Ok(outcome), Ok(())) => Ok(outcome),
+            (Ok(_), Ok(())) => Ok(()),
             (Err(error), _) | (Ok(_), Err(error)) => Err(error),
         }
     }
@@ -975,8 +972,7 @@ async fn a_control_request_finishes_while_an_attachment_waits_for_a_silent_media
         let (key, _subscription, answered) = dialed(fixture).await?;
         fixture.receive(answered, 0).await?;
         assert!(fixture.signaling.waits(&key));
-        let created = fixture.answers(bridge()?).await?;
-        assert!((200..300).contains(&created.status));
+        fixture.answers().await?;
         assert!(fixture.signaling.waits(&key));
         Ok(())
     })
