@@ -117,6 +117,11 @@ fn native_proofs_check_both_dtmf_conversions() -> Result<(), ProofError> {
 }
 
 #[test]
+fn native_proofs_compare_split_and_combined_recording_intervals() -> Result<(), ProofError> {
+    requires(&["proofs::recording::splitting_active_time_preserves_the_recording_clock"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for harness in WAKE_HARNESSES {
