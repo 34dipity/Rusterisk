@@ -569,6 +569,7 @@ struct Export {
 #[derive(Deserialize)]
 struct Tools {
     kani: String,
+    rustc: String,
     cbmc: String,
     solvers: Vec<SolverVersion>,
 }
@@ -718,6 +719,7 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> 
     if export.metadata.version != "1.0"
         || export.metadata.kani_version != "0.68.0"
         || export.tools.kani != "0.68.0"
+        || export.tools.rustc != "rustc 1.100.0-nightly (8925ea358 2026-08-20)"
         || !matches!(
             export.tools.cbmc.as_str(),
             "6.11.0" | "6.11.0 (cbmc-6.11.0)"
