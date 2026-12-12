@@ -199,6 +199,11 @@ fn native_proofs_check_sample_boundaries_when_recording_resumes() -> Result<(), 
 }
 
 #[test]
+fn native_proofs_require_the_matching_teardown_slot() -> Result<(), ProofError> {
+    requires(&["proofs::slots::a_completed_teardown_requires_the_matching_ending_slot"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     requires(&WAKE_HARNESSES)
 }

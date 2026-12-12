@@ -74,3 +74,44 @@ fn media_acknowledgement_allows_only_a_newer_generation_in_the_same_slot() {
     kani::cover!(current.slot() == 63 && admitted);
     kani::cover!(current.slot() == 0 && admitted && next > generation.saturating_add(64));
 }
+
+fn submit_teardown(target: &mut CallTable<1>, key: CallHandle) -> bool {
+    let mut source = CallTable::<2>::new();
+    assert!(source.admit(key));
+    let Some(mut receipt) = source.teardown(key) else {
+        assert!(false, "admission must yield a teardown");
+        return false;
+    };
+    for _step in receipt.by_ref() {}
+    target.await_media(receipt)
+}
+
+#[kani::proof]
+#[kani::unwind(7)]
+fn a_completed_teardown_requires_the_matching_ending_slot() {
+    let current = CallHandle::new((kani::any::<u64>() & !63) | 1);
+    let outside: bool = kani::any();
+    let submitted = CallHandle::new((kani::any::<u64>() & !63) | (1 + u64::from(outside)));
+    let mut table = CallTable::<1>::new();
+    assert!(!submit_teardown(&mut table, submitted));
+    assert!(table.admit(current));
+    assert!(!submit_teardown(&mut table, submitted));
+    assert!(!table.acknowledge(current));
+    let Some(mut cleanup) = table.teardown(current) else {
+        assert!(false, "rejected receipts must preserve the live call");
+        return;
+    };
+    for _step in cleanup.by_ref() {}
+    let accepted = submit_teardown(&mut table, submitted);
+    assert!(accepted == (submitted == current));
+    assert!(table.await_media(cleanup) != accepted);
+    assert!(!submit_teardown(&mut table, submitted));
+    assert!(table.acknowledge(current));
+    assert!(!submit_teardown(&mut table, submitted));
+    assert!(!table.acknowledge(current));
+    assert!(!table.admit(current));
+    kani::cover!(accepted);
+    kani::cover!(outside && !accepted);
+    kani::cover!(!outside && submitted < current);
+    kani::cover!(!outside && submitted > current);
+}
