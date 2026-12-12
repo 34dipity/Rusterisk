@@ -66,7 +66,7 @@ impl std::fmt::Display for Error {
             Self::Io(error) => error.fmt(f),
             Self::Transport(error) => error.fmt(f),
             Self::Json(error) => error.fmt(f),
-            Self::Api { status, message } => write!(f, "ARI {status}: {}", message.message),
+            Self::Api { status, message } => write!(f, "HTTP {status}: {}", message.message),
             Self::Capacity => f.write_str("client capacity exceeded"),
             Self::Closed => f.write_str("client session closed"),
             Self::Timeout => f.write_str("client deadline expired"),

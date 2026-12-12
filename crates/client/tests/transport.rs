@@ -96,3 +96,14 @@ async fn response_limits_apply_to_chunked_bodies_and_redirects_are_not_followed(
     assert!(server.await.is_err());
     result
 }
+
+#[test]
+fn a_rejected_call_reports_the_native_http_status_and_message() {
+    let rejected = Error::Api {
+        status: 409,
+        message: rusterisk_client::api::ApiError {
+            message: "Call already ended".into(),
+        },
+    };
+    assert_eq!(rejected.to_string(), "HTTP 409: Call already ended");
+}
