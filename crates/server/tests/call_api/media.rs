@@ -130,6 +130,56 @@ async fn send_digits_uses_only_the_selected_phone_and_negotiated_events() -> io:
 }
 
 #[tokio::test]
+async fn a_storage_refusal_never_reports_recording_success() -> io::Result<()> {
+    exercise(|mut session| async move {
+        let start = media(&session.app, r#"{"operation":"record","name":"existing"}"#);
+        tokio::pin!(start);
+        let effect = tokio::select! {
+            reply = &mut start => return Err(io::Error::other(format!("Premature recording reply: {reply:?}"))),
+            effect = next(&mut session.effects) => effect?,
+        };
+        let Effect::RecordMedia { owner, token, .. } = effect else {
+            return Err(io::Error::other("Missing recording"));
+        };
+        session.control.signal(Signal::RecordingAdmitted { owner, token, result:Err(rusterisk_server::ControlError::Conflict("Recording already exists")) }).await.map_err(io::Error::other)?;
+        assert_eq!(start.await?, StatusCode::CONFLICT);
+        assert!(session.effects.try_recv().is_err());
+        Ok(())
+    }).await
+}
+
+#[tokio::test]
+async fn recording_waits_for_storage_and_captures_the_answered_pair() -> io::Result<()> {
+    exercise(|mut session| async move {
+        let start = r#"{"operation":"record","name":"visit"}"#;
+        let storage = async {
+            let Effect::RecordMedia { owner, token, name, .. } = next(&mut session.effects).await? else {
+                return Err(io::Error::other("Missing recording"));
+            };
+            assert!(matches!(&owner, rusterisk_server::MediaOwner::Bridge { generation, .. } if *generation == session.bridge));
+            assert_eq!(name.as_str(), "visit");
+            session.control.signal(Signal::RecordingAdmitted { owner:owner.clone(), token, result:Ok(()) }).await.map_err(io::Error::other)?;
+            Ok((owner, token))
+        };
+        let (status, (owner, token)) = tokio::try_join!(async {
+            let status = media(&session.app, start).await?;
+            if status != StatusCode::ACCEPTED {
+                return Err(io::Error::other(format!("Recording refused with {status}")));
+            }
+            Ok(status)
+        }, storage)?;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(media(&session.app, start).await?, StatusCode::CONFLICT);
+        assert_eq!(media(&session.app, r#"{"operation":"stop_recording","name":"other"}"#).await?, StatusCode::NOT_FOUND);
+        let result = media(&session.app, r#"{"operation":"stop_recording","name":"visit"}"#).await?;
+        assert_eq!(result, StatusCode::ACCEPTED);
+        assert!(matches!(next(&mut session.effects).await?, Effect::EndRecording{owner: end, token: ended, ..} if end == owner && token == ended));
+        session.control.signal(Signal::RecordingFinished {owner,token,result:Ok(())}).await.map_err(io::Error::other)?;
+        Ok(())
+    }).await
+}
+
+#[tokio::test]
 async fn a_local_sound_targets_one_live_participant() -> io::Result<()> {
     use rusterisk_server::MediaOwner;
     exercise(|mut session| async move {

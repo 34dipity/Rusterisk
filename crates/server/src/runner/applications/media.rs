@@ -32,6 +32,7 @@ impl Runner {
         credentials: &Credentials,
         id: CallId,
         request: MediaRequest,
+        now: u64,
     ) -> Result<Outcome, ControlError> {
         if !self.authorize_app(credentials)?.media {
             return Err(ControlError::Forbidden);
@@ -50,7 +51,7 @@ impl Runner {
         if self.effect_room() < 1 {
             return Err(ControlError::Capacity);
         }
-        let mut result = match request {
+        let result = match request {
             MediaRequest::SendDigits { side, digits } => {
                 let phone = self.control.participant(&call.root, side)?;
                 self.control.send_digits(
@@ -63,11 +64,16 @@ impl Runner {
                 let phone = self.control.participant(&call.root, side)?;
                 self.control.play_sound(phone, sound)?
             }
-            MediaRequest::Record { .. } | MediaRequest::StopRecording { .. } => {
-                return Err(ControlError::Unsupported)
+            MediaRequest::Record { name } => {
+                if self.recording_admissions.len() >= 64 || now.checked_add(5000).is_none() {
+                    return Err(ControlError::Capacity);
+                }
+                self.control.record_pair(&call.root, name)?
+            }
+            MediaRequest::StopRecording { name } => {
+                self.control.stop_recording_pair(&call.root, &name)?
             }
         };
-        self.publish(&mut result)?;
         Ok(result)
     }
 

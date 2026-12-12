@@ -15,6 +15,7 @@ enum Phase {
 
 pub(super) struct RecordingEntry {
     owner: MediaOwner,
+    task_owner: MediaOwner,
     token: MediaTaskToken,
     name: ChannelId,
     phase: Phase,
@@ -102,6 +103,42 @@ impl Control {
         Ok(())
     }
 
+    pub(crate) fn record_pair(
+        &mut self,
+        root: &CallKey,
+        name: ChannelId,
+    ) -> Result<Outcome, ControlError> {
+        let generation = self
+            .talking_bridge(root)
+            .ok_or(ControlError::Conflict("Call has no answering phone"))?;
+        self.enqueue_recording(
+            MediaOwner::Bridge {
+                id: root.id.clone(),
+                generation,
+            },
+            MediaOwner::Channel(root.clone()),
+            name,
+            Default::default(),
+            None,
+        )
+    }
+
+    pub(crate) fn stop_recording_pair(
+        &mut self,
+        root: &CallKey,
+        name: &ChannelId,
+    ) -> Result<Outcome, ControlError> {
+        let live = self.talking_bridge(root);
+        let matches = self.recordings.get(name).is_some_and(|entry| {
+            matches!(&entry.task_owner, MediaOwner::Channel(key) if key == root)
+                && matches!(&entry.owner, MediaOwner::Bridge { generation, .. } if live == Some(*generation))
+        });
+        if !matches {
+            return Err(ControlError::NotFound("Recording not found"));
+        }
+        self.end_recording(name, RecordingEnd::Finish)
+    }
+
     pub(super) fn record_channel(
         &mut self,
         channel: ChannelId,
@@ -119,7 +156,7 @@ impl Control {
             id: channel,
             generation: entry.call.generation(),
         });
-        self.enqueue_recording(owner, name, options, Some(application))
+        self.enqueue_recording(owner.clone(), owner, name, options, Some(application))
     }
 
     pub(super) fn record_bridge(
@@ -132,20 +169,17 @@ impl Control {
             .bridges
             .get(&bridge)
             .ok_or(ControlError::NotFound("Bridge not found"))?;
-        self.enqueue_recording(
-            MediaOwner::Bridge {
-                id: bridge,
-                generation: entry.token,
-            },
-            name,
-            options,
-            None,
-        )
+        let owner = MediaOwner::Bridge {
+            id: bridge,
+            generation: entry.token,
+        };
+        self.enqueue_recording(owner.clone(), owner, name, options, None)
     }
 
     fn enqueue_recording(
         &mut self,
         owner: MediaOwner,
+        task_owner: MediaOwner,
         name: ChannelId,
         options: RecordingOptions,
         application: Option<StasisApplication>,
@@ -156,10 +190,11 @@ impl Control {
         if self.recordings.len() >= 64 {
             return Err(ControlError::Capacity);
         }
-        let tasks = self.media_tasks(&owner)?;
+        let tasks = self.media_tasks(&task_owner)?;
         let token = tasks.reserve(MediaTaskKind::Recording)?;
         tasks.start(token)?;
         let entry = RecordingEntry {
+            task_owner,
             owner: owner.clone(),
             token,
             name: name.clone(),
@@ -234,7 +269,7 @@ impl Control {
         if !matches!(entry.phase, Phase::Active) {
             return Err(ControlError::Conflict("Recording not in session"));
         }
-        let owner = entry.owner.clone();
+        let owner = entry.task_owner.clone();
         let token = entry.token;
         match operation {
             RecordingControl::Pause => self.media_tasks(&owner)?.pause(token)?,
@@ -294,12 +329,13 @@ impl Control {
         result: Result<(), ControlError>,
         timestamp: &str,
     ) -> Result<Outcome, ControlError> {
-        let Some(name) = self.recordings.values().find_map(|entry| {
-            (entry.owner == *owner && entry.token == token).then_some(entry.name.clone())
+        let Some((name, task_owner)) = self.recordings.values().find_map(|entry| {
+            (entry.owner == *owner && entry.token == token)
+                .then(|| (entry.name.clone(), entry.task_owner.clone()))
         }) else {
             return Ok(Outcome::empty());
         };
-        match self.media_tasks(owner) {
+        match self.media_tasks(&task_owner) {
             Ok(tasks) => {
                 if !tasks.finish(token) {
                     return Err(ControlError::Conflict("Recording completion changed"));

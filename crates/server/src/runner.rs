@@ -809,12 +809,9 @@ impl Runner {
                 request,
                 reply,
             } => {
-                if !reply.is_closed()
-                    && reply
-                        .send(self.app_media(&credentials, id, request))
-                        .is_err()
-                {
-                    tracing::debug!("Media requester disconnected");
+                if !reply.is_closed() {
+                    let result = self.app_media(&credentials, id, request, now_ms);
+                    self.reply_after_admission(result, reply, now_ms)?;
                 }
             }
             Request::AppCall {
