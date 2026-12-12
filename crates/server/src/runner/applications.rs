@@ -362,10 +362,19 @@ impl Runner {
     ) -> Result<Option<super::StoragePort>, ControlError> {
         self.authorize_app(credentials)?;
         let key = (credentials.username.clone(), id);
-        if !self.apps.active.contains_key(&key) && self.apps.saved(&key).is_none() {
-            self.origin_route(&key.0, request)?;
-            self.require_origin_room()?;
-            self.control.require_call_slots(2)?;
+        match self
+            .apps
+            .origin_action(&key, request, OriginReservation::New)
+        {
+            OriginAction::Conflict => {
+                return Err(ControlError::Conflict("Call identifier already in use"))
+            }
+            OriginAction::Replay(_) => {}
+            OriginAction::Dial => {
+                self.origin_route(&key.0, request)?;
+                self.require_origin_room()?;
+                self.control.require_call_slots(2)?;
+            }
         }
         Ok(self.storage.as_ref().map(|services| services.port.clone()))
     }

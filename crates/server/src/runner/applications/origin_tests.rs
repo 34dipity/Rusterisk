@@ -34,3 +34,29 @@ fn deleting_a_deferred_call_prevents_a_late_retry_from_ringing() -> Result<(), C
     assert_eq!(runner.control.call_slots().active, 0);
     Ok(())
 }
+
+#[test]
+fn conflicting_calls_stop_before_any_storage_request() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let account = desk()?;
+    let id = CallId::try_from("one-call".to_owned())?;
+    let initial = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    let other = CallRequest {
+        from: "101".into(),
+        number: "103".into(),
+    };
+    runner.app_call(&account, id.clone(), CallCommand::Originate(initial), 0)?;
+    assert_eq!(starts(&mut runner).len(), 1);
+    for turn in 1..=2 {
+        assert!(matches!(
+            runner.prepare_call(&account, id.clone(), &other),
+            Err(ControlError::Conflict(_))
+        ));
+        runner.end_app_call(&account, id.clone(), turn)?;
+    }
+    assert!(starts(&mut runner).is_empty());
+    Ok(())
+}
