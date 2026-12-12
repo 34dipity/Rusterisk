@@ -6,7 +6,7 @@ pub enum SdkHttpTargetError {
     Address,
     Credentials,
     Version,
-    Bridge,
+    CallId,
 }
 
 impl std::fmt::Display for SdkHttpTargetError {
@@ -15,7 +15,7 @@ impl std::fmt::Display for SdkHttpTargetError {
             Self::Address => "SDK HTTP target requires a bound loopback address",
             Self::Credentials => "SDK HTTP fixture credentials are invalid",
             Self::Version => "SDK HTTP target requires a semantic version",
-            Self::Bridge => "SDK HTTP target requires a reserved portable bridge identifier",
+            Self::CallId => "SDK HTTP target requires a reserved portable call identifier",
         })
     }
 }
@@ -26,7 +26,7 @@ pub struct SdkHttpTarget<'a> {
     username: &'a str,
     password: &'a str,
     version: &'a str,
-    bridge: &'a str,
+    call_id: &'a str,
 }
 
 impl<'a> SdkHttpTarget<'a> {
@@ -35,7 +35,7 @@ impl<'a> SdkHttpTarget<'a> {
         username: &'a str,
         password: &'a str,
         version: &'a str,
-        bridge: &'a str,
+        call_id: &'a str,
     ) -> Result<Self, SdkHttpTargetError> {
         if !address.ip().is_loopback() || address.port() == 0 {
             return Err(SdkHttpTargetError::Address);
@@ -53,21 +53,21 @@ impl<'a> SdkHttpTarget<'a> {
         if version.len() > 128 || semver::Version::parse(version).is_err() {
             return Err(SdkHttpTargetError::Version);
         }
-        if bridge.is_empty()
-            || bridge.len() > 128
-            || matches!(bridge, "." | "..")
-            || !bridge
+        if call_id.is_empty()
+            || call_id.len() > 128
+            || matches!(call_id, "." | "..")
+            || !call_id
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
         {
-            return Err(SdkHttpTargetError::Bridge);
+            return Err(SdkHttpTargetError::CallId);
         }
         Ok(Self {
             address,
             username,
             password,
             version,
-            bridge,
+            call_id,
         })
     }
 
@@ -84,7 +84,7 @@ impl<'a> SdkHttpTarget<'a> {
             .env("RUSTERISK_SDK_HTTP_USERNAME", self.username)?
             .env("RUSTERISK_SDK_HTTP_PASSWORD", self.password)?
             .env("RUSTERISK_SDK_HTTP_VERSION", self.version)?
-            .env("RUSTERISK_SDK_HTTP_BRIDGE", self.bridge)?;
+            .env("RUSTERISK_SDK_HTTP_CALL_ID", self.call_id)?;
         Ok(())
     }
 }

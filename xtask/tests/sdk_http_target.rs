@@ -43,8 +43,8 @@ fn fixture_credentials_are_bounded_and_cannot_inject_headers_or_environment_entr
 }
 
 #[test]
-fn expected_version_and_the_reserved_bridge_id_have_explicit_contracts(
-) -> Result<(), std::io::Error> {
+fn expected_version_and_the_reserved_call_id_have_explicit_contracts() -> Result<(), std::io::Error>
+{
     let address = address("127.0.0.1:8088")?;
     for version in ["", "latest", "0.1", "0.1.0\n"] {
         assert!(SdkHttpTarget::new(address, "api", "fixture", version, "sdk-run").is_err());
@@ -82,7 +82,7 @@ fn child_configuration_uses_environment_values_without_secret_arguments(
         ("RUSTERISK_SDK_HTTP_USERNAME", "fixture-user"),
         ("RUSTERISK_SDK_HTTP_PASSWORD", "fixture-password"),
         ("RUSTERISK_SDK_HTTP_VERSION", "0.1.0"),
-        ("RUSTERISK_SDK_HTTP_BRIDGE", "sdk-run"),
+        ("RUSTERISK_SDK_HTTP_CALL_ID", "sdk-run"),
     ] {
         assert_eq!(
             values.get(std::ffi::OsStr::new(key)).copied().flatten(),
