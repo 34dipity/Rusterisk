@@ -38,6 +38,8 @@ Process `CallEvent::Updated` by ID so a transfer keeps the original call in view
 On reconnect, replace the list of active calls with `CallEvent::Snapshot`.
 An entry with `CallState::AwaitingDestination` can still need a routing decision.
 The server uses the fallback destination once the decision expires.
+For `CallState::Routing`, read `destination` to see the chosen number.
+Wait for `CallState::Ringing` before reporting that the server has started calling the destination.
 
 Use the [library guide](rust-sdk.md) for the type names and a minimal state query.
 The [call API](call-api.md) describes retries, permissions, and media control.

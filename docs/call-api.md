@@ -85,6 +85,12 @@ After the stream closes, reconnect and replace your live list with the first sna
 The server closes a stream when the reader falls behind.
 The snapshot reports current calls and excludes past events.
 
+A [forward or fallback](adr/report-routing-before-the-phones-ring.md) can wait for media from an earlier call to release enough slots.
+During the wait, `state` is `routing` and `destination` identifies the selected number.
+The wait counts toward the ring timeout.
+The server reports `ringing` when it starts all calls in the group.
+Use `DELETE /calls/{id}` to cancel the wait.
+
 ## Place and end a call
 
 Choose a unique ID for each new call and save it before sending `PUT /calls/{id}`.
