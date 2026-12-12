@@ -474,6 +474,28 @@ fn implicit_checks_cannot_replace_a_harness_condition() -> Result<(), ProofError
 }
 
 #[test]
+fn a_successful_assertion_must_belong_to_the_named_harness() -> Result<(), ProofError> {
+    let report = complete();
+    for (path, value) in [
+        ("/function", serde_json::json!(HARNESSES[1])),
+        ("/function", serde_json::Value::Null),
+        ("/location/file", serde_json::json!("../src/lib.rs")),
+        ("/location/line", serde_json::json!("0")),
+        ("/location/column", serde_json::json!("?")),
+        ("/location", serde_json::Value::Null),
+    ] {
+        let mut changed = report.clone();
+        let assertion = &mut changed["verification_results"]["results"][0]["checks"][0];
+        *assertion.pointer_mut(path).ok_or(ProofError::Results)? = value;
+        assert!(
+            validate_results(&serde_json::to_vec(&changed).map_err(ProofError::Json)?).is_err(),
+            "{path}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn cover_success_never_substitutes_for_a_safety_check() -> Result<(), ProofError> {
     let mut report = complete();
     let checks = report
