@@ -1,5 +1,5 @@
 use super::{CallKey, ChannelEntry, Control, ControlError};
-use crate::{call_profiles::NativeProfileCatalog, storage::PreparedMusic, NativeCallProfile};
+use crate::{call_profiles::NativeProfileCatalog, NativeCallProfile};
 use rusterisk_core::{SettingsGeneration, SettingsReference};
 
 #[cfg(test)]
@@ -8,7 +8,6 @@ mod tests;
 #[derive(Clone)]
 pub(crate) struct CallSettings {
     pub(super) native_profiles: Option<NativeProfileCatalog>,
-    pub(super) music_catalog: Option<PreparedMusic>,
 }
 
 impl CallSettings {
@@ -16,21 +15,18 @@ impl CallSettings {
     pub(super) fn empty() -> Self {
         Self {
             native_profiles: None,
-            music_catalog: None,
         }
     }
 
     pub(crate) fn configured(config: &rusterisk_config::Config) -> Self {
         Self {
             native_profiles: Some(NativeProfileCatalog::new(config)),
-            music_catalog: None,
         }
     }
 
     pub(crate) fn prepared(native: NativeProfileCatalog) -> Self {
         Self {
             native_profiles: Some(native),
-            music_catalog: None,
         }
     }
 }

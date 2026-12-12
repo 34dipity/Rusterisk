@@ -1,5 +1,5 @@
 use super::{CallKey, Control, ControlError, Effect, MediaOwner, Outcome};
-use crate::storage::{MusicSelection, PreparedMusic};
+use crate::storage::MusicSelection;
 use rusterisk_core::{CallState, MediaState, MediaTaskToken};
 
 pub(super) enum MusicTask {
@@ -30,13 +30,6 @@ impl MusicTask {
 }
 
 impl Control {
-    pub(crate) fn with_music(mut self, catalog: PreparedMusic) -> Result<Self, ControlError> {
-        let mut settings = self.settings.get(self.settings.current())?.clone();
-        settings.music_catalog = Some(catalog);
-        self.publish_call_settings(settings)?;
-        Ok(self)
-    }
-
     pub(super) fn music_source_count(&self) -> usize {
         self.playbacks.len()
             + self

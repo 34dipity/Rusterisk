@@ -340,14 +340,6 @@ impl Runner {
         Ok(self)
     }
 
-    pub(crate) fn with_music(
-        mut self,
-        music: crate::storage::PreparedMusic,
-    ) -> Result<Self, ControlError> {
-        self.control = self.control.with_music(music)?;
-        Ok(self)
-    }
-
     pub fn with_storage(mut self, storage: StoragePort) -> Result<Self, ControlError> {
         self.storage = Some(StorageServices {
             history: HistoryRecorder::new(storage.clone())?,

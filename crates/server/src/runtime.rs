@@ -6,7 +6,7 @@ use crate::storage::StorageWorker;
 use crate::{ControlError, Controller};
 use rusterisk_config::Config;
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 use tokio::task::JoinSet;
 
@@ -54,13 +54,6 @@ async fn close_startup(storage: StorageWorker, primary: ControlError) -> Control
 
 impl Server {
     pub async fn validate(config: &Config) -> Result<(), ControlError> {
-        Self::validate_with_data_directory(config, Path::new("data")).await
-    }
-
-    pub async fn validate_with_data_directory(
-        config: &Config,
-        data_directory: &Path,
-    ) -> Result<(), ControlError> {
         if let Some(files) = &config.http.tls {
             TlsContext::load(files).await?;
         }
@@ -87,8 +80,6 @@ impl Server {
                 native_roots_loaded |= roots.is_none();
             }
         }
-        crate::storage::check_music(data_directory, config.music_on_hold.clone())
-            .map_err(failure)?;
         Ok(())
     }
 
@@ -155,17 +146,7 @@ impl Server {
         let (controller, control, _effects) = Controller::new(config.clone(), capacity);
         let (media_port, mut media, notices) = MediaHub::new(capacity);
         media.activity = controller.activity.media.clone();
-        let music = match storage_port
-            .prepare_music(config.music_on_hold.clone())
-            .await
-        {
-            Ok(music) => music,
-            Err(primary) => return Err(close_startup(storage, failure(primary)).await),
-        };
-        let control = match control
-            .with_music(music)
-            .and_then(|control| control.with_storage(storage_port.clone()))
-        {
+        let control = match control.with_storage(storage_port.clone()) {
             Ok(control) => control,
             Err(primary) => return Err(close_startup(storage, primary).await),
         };

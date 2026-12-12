@@ -28,13 +28,6 @@ pub use recording::RecordingSink;
 use recording::{RecordingKey, RecordingMessage, RecordingSet, MESSAGE_CAPACITY};
 use stored::StoredCommand;
 
-pub(crate) fn check_music(
-    root: &std::path::Path,
-    classes: rusterisk_config::MusicOnHold,
-) -> Result<(), MusicPreparationError> {
-    music::prepare(root, classes, || Ok(())).map(drop)
-}
-
 #[derive(Debug)]
 pub enum WorkerError {
     Storage(StorageError),

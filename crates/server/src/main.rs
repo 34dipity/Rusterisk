@@ -189,16 +189,11 @@ fn execute(command: Command) -> Result<(), AppError> {
             Ok(())
         }
         Command::Check {
-            explain,
-            directory,
-            data_directory,
+            explain, directory, ..
         } => {
             let config = Config::load(&directory).map_err(AppError::Config)?;
             runtime()?
-                .block_on(Server::validate_with_data_directory(
-                    &config,
-                    &data_directory,
-                ))
+                .block_on(Server::validate(&config))
                 .map_err(AppError::Control)?;
             println!("Configuration valid.");
             if explain {
