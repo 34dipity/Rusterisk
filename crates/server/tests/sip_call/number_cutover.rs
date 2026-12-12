@@ -19,7 +19,7 @@ async fn destinations(
     expected: &[(&str, Registration)],
 ) -> Result<(), ControlError> {
     let diagnosis = client
-        .diagnose_extension("from-line", "5550101")
+        .diagnose_extension("gateway", "5550101")
         .await
         .map_err(failure)?;
     let actual = diagnosis
@@ -44,19 +44,15 @@ impl Phones {
         let local = Ipv4Addr::LOCALHOST.into();
         let third = Peer::bind(local, local).await?;
         let second_line = Peer::bind(local, local).await?;
-        let file = directory.join("extensions.conf");
+        let file = directory.join("rusterisk.toml");
         let backup = fs::read_to_string(&file).map_err(failure)?;
-        let replacement = backup.replacen(
-            "5550101,1,Dial(PJSIP/alice&PJSIP/bob,15)",
-            "5550101,1,Dial(PJSIP/charlie,15)",
-            1,
-        );
+        let replacement = backup.replacen("destination = \"600\"", "destination = \"103\"", 1);
         assert_ne!(backup, replacement);
         contact(&self.alice, account(config, "alice")?, target, 300).await?;
         contact(&third, charlie, target, 300).await?;
         let group = [
-            ("alice", Registration::Present),
-            ("bob", Registration::Absent),
+            ("101", Registration::Present),
+            ("102", Registration::Absent),
         ];
         destinations(client, &group).await?;
         call_during(
@@ -69,7 +65,7 @@ impl Phones {
             async |_| {
                 fs::write(&file, replacement).map_err(failure)?;
                 client.reload_configuration().await.map_err(failure)?;
-                destinations(client, &[("charlie", Registration::Present)]).await?;
+                destinations(client, &[("103", Registration::Present)]).await?;
                 call(target, &second_line, gateway, "5550101", &third, "charlie")
                     .await
                     .map_err(|error| failure(format!("cutover call to Charlie: {error}")))?;
@@ -82,15 +78,15 @@ impl Phones {
                     603,
                 )
                 .await?;
-                destinations(client, &[("charlie", Registration::Absent)]).await?;
+                destinations(client, &[("103", Registration::Absent)]).await?;
                 fs::write(&file, backup).map_err(failure)?;
                 client.reload_configuration().await.map_err(failure)?;
                 contact(&self.bob, account(config, "bob")?, target, 300).await?;
                 destinations(
                     client,
                     &[
-                        ("alice", Registration::Present),
-                        ("bob", Registration::Present),
+                        ("101", Registration::Present),
+                        ("102", Registration::Present),
                     ],
                 )
                 .await?;

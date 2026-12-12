@@ -41,6 +41,7 @@ struct Fields {
 pub struct ChildServer {
     pub(super) child: Child,
     address: SocketAddr,
+    pub phone: Option<SocketAddr>,
 }
 
 fn terminate(child: &mut Child) -> Result<ExitStatus, ControlError> {
@@ -56,7 +57,10 @@ fn terminate(child: &mut Child) -> Result<ExitStatus, ControlError> {
     rusterisk_test_support::child_exit(child, Wait::Ready).map_err(failure)
 }
 
-fn ready_line(path: &Path, phone_only: bool) -> Result<Option<SocketAddr>, ControlError> {
+fn ready_line(
+    path: &Path,
+    phone_only: bool,
+) -> Result<Option<(SocketAddr, Option<SocketAddr>)>, ControlError> {
     let mut bytes = Vec::new();
     File::open(path)
         .map_err(failure)?
@@ -87,7 +91,7 @@ fn ready_line(path: &Path, phone_only: bool) -> Result<Option<SocketAddr>, Contr
             if !address.ip().is_loopback() || address.port() == 0 {
                 return Err(ControlError::Adapter("invalid process listener".into()));
             }
-            return Ok(Some(address));
+            return Ok(Some((address, log.fields.phone)));
         }
     }
     Ok(None)
@@ -208,7 +212,11 @@ impl ChildServer {
             .stderr(Stdio::from(errors))
             .spawn()
             .map_err(failure)?;
-        let mut server = Self { child, address };
+        let mut server = Self {
+            child,
+            address,
+            phone: None,
+        };
         #[cfg(windows)]
         let mut recheck = tokio::time::interval(Wait::Quiet.duration());
         let ready = Wait::Ready
@@ -217,13 +225,14 @@ impl ChildServer {
                     if let Some(status) = server.child.try_wait().map_err(failure)? {
                         return Err(failure(format!("server exited before readiness: {status}")));
                     }
-                    if let Some(reported) = ready_line(&log, phone_only)? {
+                    if let Some((reported, phone)) = ready_line(&log, phone_only)? {
                         if reported.ip() != address.ip()
                             || (address.port() != 0 && reported != address)
                         {
                             return Err(ControlError::Invalid("Unexpected server listener"));
                         }
                         server.address = reported;
+                        server.phone = phone;
                         return Ok(());
                     }
                     #[cfg(windows)]

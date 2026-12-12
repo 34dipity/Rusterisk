@@ -244,36 +244,6 @@ enum NativeTrial {
     CrossedAnswers,
 }
 
-async fn exercise(
-    phones: Phones,
-    config: &Config,
-    target: SocketAddr,
-    management: SocketAddr,
-    trial: NativeTrial,
-    directory: &Path,
-) -> Result<(), ControlError> {
-    let user = config
-        .users
-        .first()
-        .ok_or(ControlError::Invalid("Missing management account"))?;
-    let client = rusterisk_client::Client::new(
-        &format!("http://{management}"),
-        &user.name,
-        user.password.expose(),
-    )
-    .map_err(failure)?;
-    match trial {
-        NativeTrial::Calls(path) => phones.exercise(config, target, path, 603).await?,
-        NativeTrial::Cutover => phones.cutover(config, target, directory, &client).await?,
-        NativeTrial::CrossedAnswers => phones.crossed_answers(config, target).await?,
-    }
-    let channels = client.channels().await.map_err(failure)?;
-    if !channels.is_empty() {
-        return Err(ControlError::Invalid("Call channels survived hangup"));
-    }
-    Ok(())
-}
-
 #[tokio::test]
 async fn two_registered_phones_exchange_audio_on_the_shipped_extensions() -> Result<(), ControlError>
 {
@@ -320,34 +290,70 @@ async fn packaged(root: &Path) -> Result<(), ControlError> {
     .await
 }
 
-async fn run_phones(
+async fn run(
     trial: NativeTrial,
-    phones: Phones,
     source: &Path,
     binary: &Path,
+    cli: Option<std::path::PathBuf>,
 ) -> Result<(), ControlError> {
+    let ip = Ipv4Addr::LOCALHOST.into();
+    let phones = Phones::bind(ip, ip).await?;
     let root = tempfile::tempdir().map_err(failure)?;
+    let office = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/office");
+    let source = if matches!(trial, NativeTrial::Calls(CallPath::RegisteredExtensions)) {
+        source
+    } else {
+        &office
+    };
     let file = phones.office_settings(source)?;
     let settings = root.path().join("config");
     fs::create_dir(&settings).map_err(failure)?;
+    let access = if matches!(trial, NativeTrial::Cutover) {
+        "http = \"127.0.0.1:0\"\n[management]\nusername = \"operator\"\npassword = \"control-pass\"\n"
+    } else {
+        ""
+    };
     fs::write(
         settings.join("rusterisk.toml"),
-        format!("sip = \"127.0.0.1:0\"\n{file}"),
+        format!("sip = \"127.0.0.1:0\"\n{access}{file}"),
     )
     .map_err(failure)?;
     let config = Config::load(&settings).map_err(failure)?;
-    assert!(!config.http_enabled());
+    assert_eq!(config.http_enabled(), matches!(trial, NativeTrial::Cutover));
     let data = root.path().join("data");
-    let mut server =
-        ChildServer::start_from(binary, &settings, &data, root.path().join("phones.log")).await?;
-    let target = server.address();
+    let log = root.path().join("phones.log");
+    let mut server = if cli.is_some() {
+        ChildServer::start_from(binary, &settings, &data, log).await?
+    } else {
+        ChildServer::start(&settings, &data, log).await?
+    };
+    let management = server.address();
+    let target = server
+        .phone
+        .ok_or(ControlError::Invalid("Missing startup phone address"))?;
     let result = server
         .supervise(async {
             match trial {
                 NativeTrial::Calls(path) => phones.exercise(&config, target, path, 603).await,
                 NativeTrial::CrossedAnswers => phones.crossed_answers(&config, target).await,
                 NativeTrial::Cutover => {
-                    Err(ControlError::Invalid("A cutover requires a reload source"))
+                    let user = config
+                        .users
+                        .first()
+                        .ok_or(ControlError::Invalid("Missing management account"))?;
+                    let client = rusterisk_client::Client::new(
+                        &format!("http://{management}"),
+                        &user.name,
+                        user.password.expose(),
+                    )
+                    .map_err(failure)?;
+                    phones.cutover(&config, target, &settings, &client).await?;
+                    let report = client.diagnose_runtime().await.map_err(failure)?;
+                    assert_eq!(report.call_slots.active, 0);
+                    if let Some(cli) = cli.as_deref() {
+                        check_cli(cli, &config, management).await?;
+                    }
+                    Ok(())
                 }
             }
         })
@@ -360,93 +366,6 @@ async fn run_phones(
             .map(drop)
             .map_err(failure),
     );
-    combine(result, root.close().map_err(failure))
-}
-
-async fn run(
-    trial: NativeTrial,
-    source: &Path,
-    binary: &Path,
-    cli: Option<std::path::PathBuf>,
-) -> Result<(), ControlError> {
-    let ip = Ipv4Addr::LOCALHOST.into();
-    let phones = Phones::bind(ip, ip).await?;
-    let config = Config::load(source).map_err(failure)?;
-    if !matches!(trial, NativeTrial::Cutover) {
-        let office = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/office");
-        let file = if matches!(trial, NativeTrial::Calls(CallPath::RegisteredExtensions)) {
-            source
-        } else {
-            &office
-        };
-        return run_phones(trial, phones, file, binary).await;
-    }
-    let root = tempfile::tempdir().map_err(failure)?;
-    let settings = root.path().join("config");
-    fs::create_dir(&settings).map_err(failure)?;
-    for name in ["ari.conf", "rtp.conf"] {
-        fs::copy(source.join(name), settings.join(name)).map_err(failure)?;
-    }
-    let (sip, extensions) = match trial {
-        NativeTrial::Calls(CallPath::RegisteredExtensions) => (
-            fs::read_to_string(source.join("pjsip.conf")).map_err(failure)?,
-            fs::read_to_string(source.join("extensions.conf")).map_err(failure)?,
-        ),
-        NativeTrial::Calls(CallPath::IncomingTrunk | CallPath::OutgoingTrunk)
-        | NativeTrial::Cutover
-        | NativeTrial::CrossedAnswers => phones.settings(source)?,
-    };
-    fs::write(settings.join("extensions.conf"), extensions).map_err(failure)?;
-    let address = config
-        .transports
-        .first()
-        .ok_or(ControlError::Invalid("Missing SIP listener"))?
-        .bind;
-    let data = root.path().join("data");
-    let mut result = Err(ControlError::Capacity);
-    for attempt in 0..4 {
-        let reservation = std::net::UdpSocket::bind((address.ip(), 0)).map_err(failure)?;
-        let target = reservation.local_addr().map_err(failure)?;
-        fs::write(
-            settings.join("pjsip.conf"),
-            sip.replace(&format!("bind={address}"), &format!("bind={target}")),
-        )
-        .map_err(failure)?;
-        drop(reservation);
-        let log = root.path().join(format!("call-{attempt}.log"));
-        let started = if cli.is_some() {
-            ChildServer::start_from(binary, &settings, &data, log).await
-        } else {
-            ChildServer::start(&settings, &data, log).await
-        };
-        let mut server = match started {
-            Ok(server) => server,
-            Err(error)
-                if std::net::UdpSocket::bind(target)
-                    .is_err_and(|e| e.kind() == std::io::ErrorKind::AddrInUse) =>
-            {
-                result = Err(error);
-                continue;
-            }
-            Err(error) => return Err(error),
-        };
-        let management = server.address();
-        let mut loaded = None;
-        result = server
-            .supervise(async {
-                let config = loaded.insert(Config::load(&settings).map_err(failure)?);
-                exercise(phones, config, target, management, trial, &settings).await?;
-                if let Some(cli) = cli.as_deref() {
-                    check_cli(cli, config, management).await?;
-                }
-                Ok(())
-            })
-            .await;
-        if let Some(config) = loaded {
-            result = combine(result, super::normal_logs::files(root.path(), &config));
-        }
-        break;
-    }
     combine(result, root.close().map_err(failure))
 }
 
@@ -481,7 +400,7 @@ async fn check_cli(cli: &Path, config: &Config, address: SocketAddr) -> Result<(
         .first()
         .ok_or(ControlError::Invalid("Missing management account"))?;
     for command in [
-        &["doctor", "extension", "internal", "101"][..],
+        &["doctor", "extension", "102", "101"][..],
         &["doctor", "runtime"],
     ] {
         let mut child = Command::new(cli)
@@ -525,14 +444,14 @@ async fn check_cli(cli: &Path, config: &Config, address: SocketAddr) -> Result<(
         .map_err(failure)?;
         if command.get(1) == Some(&"extension") {
             let route = sdk
-                .diagnose_extension("internal", "101")
+                .diagnose_extension("102", "101")
                 .await
                 .map_err(failure)?;
             assert_eq!(
                 serde_json::from_value::<rusterisk_api::diagnosis::RouteDiagnosis>(report.clone())?,
                 route
             );
-            assert_eq!(report["destinations"][0]["endpoint"], "alice");
+            assert_eq!(report["destinations"][0]["endpoint"], "101");
         } else {
             let runtime = sdk.diagnose_runtime().await.map_err(failure)?;
             assert_eq!(
