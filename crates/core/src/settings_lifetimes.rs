@@ -1,8 +1,3 @@
-#[cfg(kani)]
-const SETTINGS_SLOT_CAPACITY: usize = 2;
-#[cfg(not(kani))]
-const SETTINGS_SLOT_CAPACITY: usize = 65;
-
 use core::num::NonZeroU64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,7 +101,7 @@ struct Generation {
 pub struct SettingsLifetimes {
     sequence: NonZeroU64,
     current: SettingsGeneration,
-    slots: [Option<Generation>; SETTINGS_SLOT_CAPACITY],
+    slots: [Option<Generation>; Self::CAPACITY],
     candidate: Option<SettingsCandidate>,
 }
 
@@ -121,7 +116,7 @@ impl SettingsLifetimes {
             slot: SettingsSlot { index: 0 },
         };
         let slots = const {
-            let mut slots = [None; SETTINGS_SLOT_CAPACITY];
+            let mut slots = [None; Self::CAPACITY];
             slots[0] = Some(Generation {
                 sequence: NonZeroU64::MIN,
                 references: 0,
@@ -183,6 +178,7 @@ impl SettingsLifetimes {
         references: u64,
     ) -> (Self, SettingsGeneration) {
         let mut settings = Self::new(owner);
+        assert_eq!(settings.slots.len(), 65);
         let generation = settings.current;
         settings.slots[0] = Some(Generation {
             sequence: generation.sequence,
@@ -238,7 +234,8 @@ impl SettingsLifetimes {
     pub fn slot(&self, generation: SettingsGeneration) -> Result<SettingsSlot, SettingsError> {
         self.slots
             .get(generation.slot.index)
-            .and_then(Option::as_ref)
+            .copied()
+            .flatten()
             .filter(|entry| {
                 generation.owner == self.current.owner && entry.sequence == generation.sequence
             })
@@ -348,13 +345,12 @@ impl SettingsLifetimes {
         generation: SettingsGeneration,
     ) -> Result<SettingsReference, SettingsError> {
         let slot = self.slot(generation)?;
-        let retained = self.slots[slot.index]
-            .as_mut()
-            .ok_or(SettingsError::UnknownGeneration)?;
+        let mut retained = self.slots[slot.index].ok_or(SettingsError::UnknownGeneration)?;
         retained.references = retained
             .references
             .checked_add(1)
             .ok_or(SettingsError::ReferenceCapacity)?;
+        self.slots[slot.index] = Some(retained);
         Ok(SettingsReference { generation })
     }
 
@@ -365,17 +361,18 @@ impl SettingsLifetimes {
         let Ok(SettingsSlot { index }) = self.slot(reference.generation) else {
             return Err(SettingsError::ForeignReference(reference));
         };
-        let Some(retained) = self.slots[index].as_mut() else {
+        let Some(mut retained) = self.slots[index] else {
             return Err(SettingsError::ForeignReference(reference));
         };
         let Some(remaining) = retained.references.checked_sub(1) else {
             return Err(SettingsError::Unreferenced(reference));
         };
-        retained.references = remaining;
-        if retained.references == 0 && reference.generation != self.current {
+        if remaining == 0 && reference.generation != self.current {
             self.slots[index] = None;
             Ok(Some(SettingsSlot { index }))
         } else {
+            retained.references = remaining;
+            self.slots[index] = Some(retained);
             Ok(None)
         }
     }
