@@ -124,3 +124,11 @@ async fn successful_delete_responses_must_establish_actual_call_absence(
     assert_eq!(report.steps.last(), Some(&Step::Inspect));
     Ok(())
 }
+
+#[tokio::test]
+async fn a_snapshot_cannot_omit_a_call_that_is_still_live() -> Result<(), std::io::Error> {
+    let (outcome, report) = run(Mode::MissingCall).await?;
+    assert!(outcome.is_err());
+    assert!(!report.exists);
+    Ok(())
+}

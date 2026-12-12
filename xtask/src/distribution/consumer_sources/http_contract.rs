@@ -179,6 +179,12 @@ async fn operation(
         if !live || !matches_request(call, identifier) || matches.next().is_some() {
             return Err(Failure::response(Operation::Snapshot));
         }
+    } else if live {
+        match client.call(identifier).await {
+            Err(Error::Api { status: 404, .. }) => {}
+            Err(error) => return Err(Failure::request(Operation::Inspect, error)),
+            Ok(_) => return Err(Failure::response(Operation::Snapshot)),
+        }
     }
     Ok(())
 }

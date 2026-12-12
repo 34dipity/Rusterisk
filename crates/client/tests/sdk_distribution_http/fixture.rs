@@ -17,6 +17,7 @@ pub enum Mode {
     Successful,
     Preexisting,
     LostCreationResponse,
+    MissingCall,
     SnapshotAndCleanupFailure,
     WrongVersion,
     RejectedCreation,
@@ -146,7 +147,7 @@ async fn respond(
                 error(StatusCode::INTERNAL_SERVER_ERROR)
             }
             Step::Snapshot => {
-                let calls = if report.exists { std::iter::once(call.clone()).collect() } else { Vec::new() };
+                let calls = if report.exists && mode != Mode::MissingCall { std::iter::once(call.clone()).collect() } else { Vec::new() };
                 let mut line = serde_json::to_vec(&api::calls::CallEvent::Snapshot{ calls })?;
                 line.push(b'\n');
                 ([("Content-Type","application/x-ndjson")],line).into_response()
