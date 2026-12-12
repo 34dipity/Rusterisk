@@ -148,6 +148,27 @@ fn simultaneous_fallbacks_wait_for_room_without_losing_the_deadline() -> Result<
 }
 
 #[test]
+fn a_late_choice_cannot_spend_the_last_place_on_a_larger_fallback() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let mut events = runner.open_app(&desk()?)?;
+    assert!(matches!(events.try_recv(), Ok(CallEvent::Snapshot { .. })));
+    let first = runner.incoming_call(call("gateway", "5550100")?, 0)??;
+    let Ok(CallEvent::Incoming { call }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    fill(&mut runner, &first, TURN_EFFECTS - 1)?;
+    assert!(matches!(
+        runner.app_call(&desk()?, call.id, CallCommand::Choose("102".into()), 5_000),
+        Err(ControlError::Conflict("Destination already decided"))
+    ));
+    assert_eq!(runner.effect_room(), 1);
+    assert!(starts(&mut runner).is_empty());
+    runner.settle(5_000)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    Ok(())
+}
+
+#[test]
 fn a_full_turn_refuses_origination_without_stopping_existing_calls() -> Result<(), ControlError> {
     let mut runner = office()?;
     let first = runner.incoming_call(call("101", "102")?, 0)??;

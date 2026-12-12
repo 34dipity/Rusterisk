@@ -588,6 +588,14 @@ impl Runner {
             .active
             .get_mut(id)
             .ok_or(ControlError::NotFound("Call not found"))?;
+        if choice.is_some()
+            && call
+                .pending
+                .as_ref()
+                .is_some_and(PendingChoice::fallback_queued)
+        {
+            return Err(ControlError::Conflict("Destination already decided"));
+        }
         let mut pending = call
             .pending
             .take()
