@@ -127,3 +127,36 @@ fn splitting_active_time_preserves_the_recording_clock() {
     kani::cover!(limit > 0 && before != 0 && after != 0 && !expired);
     kani::cover!(limit == 0 && before == u64::MAX && !expired);
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn paused_input_never_increases_the_recorded_trim() {
+    use crate::RecordingTail;
+    let seconds: u32 = kani::any();
+    let saved: u64 = kani::any();
+    let paused: u64 = kani::any();
+    let mut tail = RecordingTail::new(seconds);
+    let prior = tail.observe(saved, true, gate(false, kani::any()));
+    let allowed = if seconds == 0 {
+        0
+    } else {
+        (saved / 8).saturating_sub(200)
+    };
+    assert!(tail.trim_milliseconds() == allowed);
+    let expired = tail.observe(paused, true, gate(true, kani::any()));
+    assert!(tail.trim_milliseconds() == allowed);
+    let end = tail;
+    assert!(tail.observe(1, false, gate(kani::any(), kani::any())) == expired);
+    assert!(
+        tail == if expired {
+            end
+        } else {
+            RecordingTail::new(seconds)
+        }
+    );
+    kani::cover!(saved == 0 && expired);
+    kani::cover!(allowed > 0 && !prior && expired);
+    kani::cover!(prior && paused == u64::MAX);
+    kani::cover!(seconds == 0 && !expired && saved > 1600);
+    kani::cover!(allowed > 0 && !expired && paused > 0);
+}

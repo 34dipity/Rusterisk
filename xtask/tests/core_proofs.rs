@@ -137,6 +137,11 @@ fn native_proofs_match_settings_for_every_slot() -> Result<(), ProofError> {
 }
 
 #[test]
+fn native_proofs_bound_the_saved_silent_tail() -> Result<(), ProofError> {
+    requires(&["proofs::recording::paused_input_never_increases_the_recorded_trim"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for harness in WAKE_HARNESSES {
