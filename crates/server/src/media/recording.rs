@@ -134,8 +134,8 @@ mod tests {
         };
         let mut recordings = Recordings::new();
         let mut tasks = MediaTasks::new(1);
-        for muted in [false, true] {
-            let name = if muted { "muted" } else { "quiet" };
+        for (name, muted, prefix) in [("quiet", false, 0), ("muted", true, 0), ("split", false, 3)]
+        {
             let token = tasks
                 .reserve(MediaTaskKind::Recording)
                 .map_err(|_| MediaError::Capacity)?;
@@ -160,7 +160,12 @@ mod tests {
             }
             for index in 0..if muted { 60 } else { 56 } {
                 let sample = if muted || index < 5 { 128 } else { 127 };
-                recordings.channel(&key, &Frame::new(&[sample; 160], 8000)?);
+                let samples = [sample; 160];
+                if prefix != 0 {
+                    recordings.channel(&key, &Frame::new(&samples[..prefix], 8000)?);
+                    storage.recordings().await.map_err(failure)?;
+                }
+                recordings.channel(&key, &Frame::new(&samples[prefix..], 8000)?);
                 storage.recordings().await.map_err(failure)?;
             }
             if muted {
@@ -508,6 +513,7 @@ struct Capture {
     source: Source,
     requested: Instant,
     silence: RecordingSilence,
+    silent_remainder: usize,
     completed: oneshot::Sender<Result<(), WorkerError>>,
 }
 
@@ -602,7 +608,6 @@ impl Capture {
                     .map(|sample| u64::from(sample.unsigned_abs()))
                     .sum::<u64>()
                     / frame.samples().len() as u64;
-                let milliseconds = frame.samples().len() as u64 * 1000 / u64::from(frame.rate());
                 match gate {
                     RecordingGate::Open => sink.write_in_batch(frame, batch)?,
                     RecordingGate::Silent => {
@@ -615,13 +620,20 @@ impl Capture {
                     }
                     RecordingGate::Paused | RecordingGate::PausedSilent => {}
                 }
-                Ok(
-                    if self.silence.observe(milliseconds, magnitude < 128, *gate) {
-                        RecordingWrite::SilenceLimit
-                    } else {
-                        RecordingWrite::Continue
-                    },
-                )
+                let silent = magnitude < 128;
+                let samples = if silent {
+                    self.silent_remainder + frame.samples().len()
+                } else {
+                    0
+                };
+                let samples_per_ms = frame.rate() as usize / 1000;
+                self.silent_remainder = samples % samples_per_ms;
+                let milliseconds = (samples / samples_per_ms) as u64;
+                Ok(if self.silence.observe(milliseconds, silent, *gate) {
+                    RecordingWrite::SilenceLimit
+                } else {
+                    RecordingWrite::Continue
+                })
             }
         }
     }
@@ -679,6 +691,7 @@ impl Recordings {
                 source: Source::Waiting,
                 requested: Instant::now(),
                 silence: RecordingSilence::new(0),
+                silent_remainder: 0,
                 completed,
             },
         );
