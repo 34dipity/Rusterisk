@@ -194,3 +194,61 @@ impl MediaTasks {
             .map(|slot| slot.take().map(|task| task.token))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{MediaTaskError, MediaTaskKind, MediaTaskState, MediaTaskToken, MediaTasks};
+
+    #[test]
+    fn a_queue_with_reused_slots_matches_the_production_schedule() -> Result<(), MediaTaskError> {
+        use MediaTaskKind::{Playback, Recording};
+        use MediaTaskState::{Active, Paused, Queued};
+
+        let mut live = MediaTasks::new(37);
+        let first = live.reserve(Playback)?;
+        let second = live.reserve(Playback)?;
+        let recording = live.reserve(Recording)?;
+        let third = live.reserve(Playback)?;
+        live.start(first)?;
+        live.start(recording)?;
+        assert!(live.finish(first));
+        live.start(second)?;
+        live.pause(second)?;
+        let last = live.reserve(Playback)?;
+
+        let mut rebuilt = MediaTasks::open_with_slots(
+            37,
+            5,
+            [
+                Some((5, Playback, Queued)),
+                Some((2, Playback, Paused)),
+                Some((3, Recording, Active)),
+                Some((4, Playback, Queued)),
+                None,
+                None,
+                None,
+                None,
+            ],
+        );
+        for (index, token) in [first, second, recording, third, last]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(MediaTaskToken::for_sequence(37, index as u64 + 1), token);
+            assert_eq!(rebuilt.state(token), live.state(token));
+        }
+        for queue in [&mut live, &mut rebuilt] {
+            assert_eq!(queue.next_playback(), None);
+            assert_eq!(queue.start(last), Err(MediaTaskError::Order));
+            queue.resume(second)?;
+            assert!(queue.finish(second));
+            assert_eq!(queue.next_playback(), Some(third));
+            assert_eq!(queue.reserve(Recording), Err(MediaTaskError::Recording));
+            assert_eq!(
+                queue.reserve(Playback)?,
+                MediaTaskToken::for_sequence(37, 6)
+            );
+        }
+        Ok(())
+    }
+}
