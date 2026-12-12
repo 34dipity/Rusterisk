@@ -103,6 +103,11 @@ impl Credentials {
 }
 
 enum Request {
+    EndCall {
+        credentials: Credentials,
+        id: rusterisk_api::calls::CallId,
+        reply: oneshot::Sender<Result<(), ControlError>>,
+    },
     AppCall {
         credentials: Credentials,
         id: rusterisk_api::calls::CallId,
@@ -686,6 +691,18 @@ impl Runner {
 
     fn request(&mut self, request: Request, now_ms: u64) -> Result<(), ControlError> {
         match request {
+            Request::EndCall {
+                credentials,
+                id,
+                reply,
+            } => {
+                if reply
+                    .send(self.end_app_call(&credentials, id, now_ms))
+                    .is_err()
+                {
+                    tracing::debug!("Hangup requester disconnected");
+                }
+            }
             Request::AppCall {
                 command,
                 credentials,

@@ -87,6 +87,40 @@ async fn app_events_require_header_credentials_and_start_with_a_line_of_current_
         .map_err(io::Error::other)
 }
 
+#[tokio::test]
+async fn deleting_a_call_twice_releases_the_only_live_leg_once() -> io::Result<()> {
+    use rusterisk_api::calls::{CallEvent, CallState};
+    let config = Config::from_toml(SETTINGS).map_err(io::Error::other)?;
+    let (controller, runner, mut effects) = Controller::new(config, 8);
+    let app = router(controller.clone());
+    let running = tokio::spawn(runner.run());
+    let (incoming, mut stream) = first_call(&app, &controller).await?;
+    let path = format!("/calls/{}", incoming.id.as_str());
+    for _ in 0..2 {
+        let response = request(&app, "DELETE", &path, "desk:desk-pass", "").await?;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    }
+    assert!(
+        matches!(next_event(&mut stream).await?, CallEvent::Updated { call } if call.id == incoming.id && call.state == CallState::Ended)
+    );
+    assert!(matches!(
+        effects.try_recv(),
+        Ok(rusterisk_server::Effect::Release { .. })
+    ));
+    assert!(effects.try_recv().is_err());
+    assert_eq!(
+        get(&app, &path, Some("desk:desk-pass")).await?.status(),
+        StatusCode::NOT_FOUND
+    );
+    controller.shutdown();
+    Wait::Shutdown
+        .bounded(running)
+        .await
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)
+}
+
 async fn request(
     app: &Router,
     method: &str,

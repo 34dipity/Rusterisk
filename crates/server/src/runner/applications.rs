@@ -103,6 +103,22 @@ impl AppStream {
 }
 
 impl Controller {
+    pub(crate) async fn end_call(
+        &self,
+        credentials: Credentials,
+        id: CallId,
+    ) -> Result<(), ControlError> {
+        let (reply, receiver) = oneshot::channel();
+        self.requests
+            .try_send(Request::EndCall {
+                credentials,
+                id,
+                reply,
+            })
+            .map_err(ControlError::queue)?;
+        self.receive(receiver).await
+    }
+
     pub(crate) async fn request_call(
         &self,
         credentials: Credentials,
@@ -151,6 +167,24 @@ impl Runner {
                 )
             })
             .ok_or(ControlError::Unauthorized)
+    }
+
+    pub(super) fn end_app_call(
+        &mut self,
+        credentials: &Credentials,
+        id: CallId,
+        now: u64,
+    ) -> Result<(), ControlError> {
+        self.authorize_app(credentials)?;
+        let Some(call) = self.apps.active.get(&(credentials.username.clone(), id)) else {
+            return Ok(());
+        };
+        let action = Action::Hangup(call.root.id.clone());
+        if self.effect_room() < self.control.effect_budget(&action) {
+            return Err(ControlError::Capacity);
+        }
+        let mut outcome = self.control.apply(action, &super::timestamp(), now)?;
+        self.publish(&mut outcome)
     }
 
     pub(super) fn app_call(

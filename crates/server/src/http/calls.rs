@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 pub(super) fn router(controller: Controller) -> Router {
     Router::new()
-        .route("/calls/{id}", get(get_call))
+        .route("/calls/{id}", get(get_call).delete(end_call))
         .route("/calls/{id}/destination", put(choose_destination))
         .route(
             "/events",
@@ -30,6 +30,23 @@ fn login(headers: &HeaderMap, uri: &Uri) -> Result<Credentials, ControlError> {
         return Err(ControlError::Forbidden);
     }
     super::credentials(headers, &BTreeMap::new())
+}
+
+async fn end_call(
+    State(controller): State<Controller>,
+    Path(id): Path<String>,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    let result = async {
+        let credentials = login(&headers, &uri)?;
+        controller.end_call(credentials, id.try_into()?).await
+    }
+    .await;
+    match result {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => super::error(error),
+    }
 }
 
 async fn get_call(
