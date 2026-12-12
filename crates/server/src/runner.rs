@@ -28,6 +28,8 @@ mod diagnosis;
 mod endpoint_queries;
 #[cfg(test)]
 mod endpoint_queries_tests;
+#[cfg(test)]
+mod forwarding_tests;
 mod history;
 mod input;
 #[cfg(test)]

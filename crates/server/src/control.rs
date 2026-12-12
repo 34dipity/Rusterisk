@@ -396,7 +396,7 @@ struct ChannelEntry {
     deadline: Option<u64>,
     dtmf: Option<DtmfOutbox>,
     dial: Option<dial::DialBranches>,
-    after_pickup: Option<rusterisk_config::Destination>,
+    pending_dial: Option<dial::PendingDial>,
     media_tasks: MediaTasks,
     settings: rusterisk_core::SettingsReference,
     pending_native: Option<NativeStartCapsule>,
@@ -483,7 +483,7 @@ impl Control {
                 deadline: None,
                 dtmf: None,
                 dial: None,
-                after_pickup: None,
+                pending_dial: None,
                 media_tasks: MediaTasks::new(call.generation()),
                 settings,
                 pending_native: None,
@@ -860,7 +860,9 @@ impl Control {
                     {
                         return self.end_at(&key.id, timestamp, 19, now);
                     }
-                    if let Some(destination) = entry.after_pickup.take() {
+                    if let Some(destination) =
+                        dial::PendingDial::take_pickup(&mut entry.pending_dial)
+                    {
                         match self.ring_number(&key, destination, now, timestamp) {
                             Ok(started) => outcome.append(started),
                             Err(ControlError::Capacity) => {

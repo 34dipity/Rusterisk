@@ -23,6 +23,8 @@ pub(super) struct DialBranch {
     token: DialToken,
 }
 
+mod forwarding;
+pub(super) use forwarding::PendingDial;
 mod transfer_pair;
 pub(super) use transfer_pair::DetachedPair;
 
@@ -424,10 +426,14 @@ impl Control {
     }
 
     pub(crate) fn dial_wake(&self) -> Wake {
-        self.channels
-            .by_slot()
-            .filter_map(|entry| entry.dial.as_ref())
-            .fold(Wake::Idle, |wake, dial| wake.earliest(dial.fork.wake()))
+        self.channels.by_slot().fold(Wake::Idle, |wake, entry| {
+            let next = match (&entry.dial, &entry.pending_dial) {
+                (Some(dial), _) => dial.fork.wake(),
+                (None, Some(pending)) => self.forward_wake(pending),
+                (None, None) => Wake::Idle,
+            };
+            wake.earliest(next)
+        })
     }
 
     pub(crate) fn tick_numbers(
@@ -447,7 +453,7 @@ impl Control {
                     .then(|| (dial.parent.clone(), dial.token, decision.release))
             })
             .collect::<Vec<_>>();
-        let mut outcome = Outcome::empty();
+        let mut outcome = self.resume_forwards(now, timestamp, room)?;
         for (parent, token, release) in expired {
             let Some(dial) = self
                 .channels
@@ -521,14 +527,19 @@ impl Control {
         let next = self
             .forward_number(parent, &destination, failure)?
             .map(str::to_owned);
-        let failure = if let Some(number) = next {
-            match self.ring_number(parent, Destination::Local(number), now, timestamp) {
-                Err(ControlError::Capacity) => DialFailure::Congestion,
-                result => return result,
-            }
-        } else {
-            failure
-        };
+        if let Some(number) = next {
+            return self.forward(parent, number, now, timestamp);
+        }
+        self.finish_failed_number(parent, failure, now, timestamp)
+    }
+
+    fn finish_failed_number(
+        &mut self,
+        parent: &CallKey,
+        failure: DialFailure,
+        now: u64,
+        timestamp: &str,
+    ) -> Result<Outcome, ControlError> {
         if let Some(reconnected) = self.recover_transfer(parent, failure, now, timestamp)? {
             return Ok(reconnected);
         }
@@ -619,7 +630,7 @@ impl Control {
                     deadline: None,
                     dtmf: None,
                     dial: None,
-                    after_pickup: None,
+                    pending_dial: None,
                     media_tasks: rusterisk_core::MediaTasks::new(generation),
                     settings,
                     pending_native: Some(capsule),

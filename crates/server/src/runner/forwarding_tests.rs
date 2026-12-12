@@ -1,0 +1,55 @@
+use super::{
+    number_tests::{call, starts, OFFICE},
+    Runner,
+};
+use crate::{CallKey, ControlError, Controller, Signal};
+use rusterisk_core::Wake;
+
+fn group() -> Result<(Runner, CallKey, Vec<CallKey>), ControlError> {
+    let config =
+        rusterisk_config::Config::from_toml(OFFICE).map_err(ControlError::Configuration)?;
+    let mut runner = Controller::new(config, 3).1.compose();
+    let caller = runner.incoming_call(call("gateway", "5550101")?, 0)??;
+    let phones = starts(&mut runner)
+        .into_iter()
+        .map(|(key, _)| key)
+        .collect::<Vec<_>>();
+    assert_eq!(phones.len(), 2);
+    assert_eq!(runner.control.call_slots().active, 3);
+    Ok((runner, caller, phones))
+}
+
+#[test]
+fn an_unanswered_group_forwards_once_when_a_phone_releases_its_slot() -> Result<(), ControlError> {
+    let (mut runner, caller, phones) = group()?;
+    runner.settle(15_000)?;
+    assert!(
+        runner.control.has_channel(&caller),
+        "The caller left before a phone could release its slot"
+    );
+    assert_eq!(runner.control.call_slots().awaiting_release, 2);
+    assert_eq!(runner.control.call_slots().capacity_refusals, 0);
+    assert!(starts(&mut runner).is_empty());
+    assert_eq!(runner.wake()?, Wake::At(30_000));
+    runner.apply_signal(
+        Signal::MediaReleased {
+            key: phones[1].clone(),
+        },
+        15_001,
+    )?;
+    assert_eq!(runner.wake()?, Wake::Now);
+    runner.settle(15_001)?;
+    let forwarded = starts(&mut runner);
+    assert_eq!(forwarded.len(), 1);
+    assert_eq!(forwarded[0].1, "103");
+    for phone in phones {
+        runner.apply_signal(Signal::MediaReleased { key: phone }, 15_002)?;
+        runner.settle(15_002)?;
+    }
+    assert_eq!(runner.wake()?, Wake::At(30_000));
+    assert!(starts(&mut runner).is_empty());
+    assert!(runner.control.has_channel(&caller));
+    runner.settle(30_000)?;
+    assert_eq!(runner.control.call_slots().active, 0);
+    Ok(())
+}

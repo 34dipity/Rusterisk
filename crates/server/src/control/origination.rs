@@ -38,7 +38,7 @@ impl Control {
                 deadline: Some(deadline),
                 dtmf: None,
                 dial: None,
-                after_pickup: destination,
+                pending_dial: destination.map(super::dial::PendingDial::Pickup),
                 media_tasks: MediaTasks::new(generation),
                 settings: self.settings.retain(profile)?,
                 pending_native: Some(capsule),
