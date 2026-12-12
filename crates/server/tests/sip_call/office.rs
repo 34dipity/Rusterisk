@@ -4,7 +4,16 @@ use rusterisk_server::{runtime::Server, ControlError};
 use rusterisk_test_support::Wait;
 use std::{net::Ipv4Addr, path::Path};
 
+#[path = "transfer_recovery.rs"]
+mod recovery;
+
 async fn exercise(path: CallPath) -> Result<(), ControlError> {
+    run(async |phones, config, target| phones.exercise(config, target, path, 603).await).await
+}
+
+async fn run(
+    trial: impl AsyncFnOnce(&Phones, &Config, std::net::SocketAddr) -> Result<(), ControlError>,
+) -> Result<(), ControlError> {
     let ip = Ipv4Addr::LOCALHOST.into();
     let phones = Phones::bind(ip, ip).await?;
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/office/rusterisk.toml");
@@ -26,7 +35,7 @@ async fn exercise(path: CallPath) -> Result<(), ControlError> {
     let controller = server.controller();
     let serving = tokio::spawn(server.run());
     let result = Wait::Scenario
-        .bounded(phones.exercise(&config, target, path, 603))
+        .bounded(trial(&phones, &config, target))
         .await
         .map_err(failure)
         .and_then(std::convert::identity);
