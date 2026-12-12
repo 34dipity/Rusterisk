@@ -271,8 +271,8 @@ fn bridge_membership_is_exclusive() {
         return;
     };
     assert_eq!(joined.bridge(), Some(bridge));
-    assert_eq!(joined.join(other), Err(CoreError::AlreadyBridged));
-    assert_eq!(joined.leave(other), Err(CoreError::WrongBridge));
+    assert!(joined.join(other) == Err(CoreError::AlreadyBridged));
+    assert!(joined.leave(other) == Err(CoreError::WrongBridge));
     let Ok(left) = joined.leave(bridge) else {
         assert!(false, "bridge exit failed");
         return;
