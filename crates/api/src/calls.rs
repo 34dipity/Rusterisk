@@ -1,11 +1,14 @@
 use crate::{is_valid_resource_id, InvalidId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+mod operations;
+pub use operations::{openapi, CallOperation};
 
 #[derive(
     Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
 )]
 #[serde(try_from = "String")]
+#[schemars(extend("minLength" = 1, "maxLength" = 128, "pattern" = "^[a-zA-Z0-9._-]+$", "not" = {"enum": [".", ".."]}))]
 pub struct CallId(String);
 
 impl TryFrom<String> for CallId {

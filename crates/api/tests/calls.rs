@@ -24,6 +24,61 @@ fn call_ids_are_opaque_path_segments_and_keep_the_clients_spelling() -> Result<(
 }
 
 #[test]
+fn openapi_describes_authenticated_call_operations_and_ndjson_items() {
+    use rusterisk_api::calls::openapi;
+    let doc = openapi();
+    assert_eq!(doc["openapi"], "3.2.0");
+    assert_eq!(doc["security"], serde_json::json!([{"app": []}]));
+    assert_eq!(
+        doc["components"]["securitySchemes"]["app"],
+        serde_json::json!({"type":"http","scheme":"basic"})
+    );
+    let paths = &doc["paths"];
+    let items = &paths["/events"]["get"]["responses"]["200"]["content"]["application/x-ndjson"];
+    assert_eq!(
+        items["itemSchema"]["$ref"],
+        "#/components/schemas/CallEvent"
+    );
+    assert!(items.get("schema").is_none());
+    assert!(paths.get("/ari").is_none());
+    let call = &paths["/calls/{id}"];
+    for method in ["get", "put", "delete"] {
+        let id = &call[method]["parameters"][0];
+        assert_eq!(id["name"], "id");
+        assert_eq!(id["in"], "path");
+        assert_eq!(id["required"], true);
+        assert_eq!(id["schema"]["$ref"], "#/components/schemas/CallId");
+        assert!(call[method]["responses"]["401"].is_object());
+    }
+    assert!(call["delete"]["responses"]["204"].get("content").is_none());
+    assert_eq!(
+        call["get"]["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/CallSnapshot"
+    );
+    for (path, model) in [
+        ("/calls/{id}", "CallRequest"),
+        ("/calls/{id}/destination", "ChooseDestination"),
+    ] {
+        let operation = &paths[path]["put"];
+        let body = &operation["requestBody"];
+        assert_eq!(body["required"], true);
+        assert_eq!(
+            body["content"]["application/json"]["schema"]["$ref"],
+            format!("#/components/schemas/{model}")
+        );
+        assert!(operation["responses"]["409"].is_object());
+        assert_eq!(
+            doc["components"]["schemas"][model]["additionalProperties"],
+            false
+        );
+    }
+    let schemas = &doc["components"]["schemas"];
+    assert_eq!(schemas["CallId"]["maxLength"], 128);
+    assert!(schemas["CallEvent"]["oneOf"].is_array());
+    assert!(!doc.to_string().contains("#/$defs/"));
+}
+
+#[test]
 fn commands_only_accept_a_source_number_or_a_local_destination() -> Result<(), serde_json::Error> {
     use rusterisk_api::calls::{CallRequest, ChooseDestination};
     let request: CallRequest = serde_json::from_str(r#"{"from":"101","number":"901"}"#)?;
