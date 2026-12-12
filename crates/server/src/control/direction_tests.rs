@@ -173,3 +173,22 @@ fn early_media_opens_only_generated_audio_until_the_phone_answers() -> Result<()
     assert!(control.signal(prepared, "late")?.effects.is_empty());
     Ok(())
 }
+
+#[test]
+fn a_reused_generation_does_not_grant_audio_slots_to_a_different_phone() -> Result<(), ControlError>
+{
+    let mut control = configured(1)?;
+    let key = originate(&mut control)?;
+    let wrong = CallKey {
+        id: "other-phone".to_owned().try_into()?,
+        generation: key.generation,
+    };
+    assert!(matches!(
+        control.media_tasks(&crate::MediaOwner::Channel(wrong)),
+        Err(ControlError::NotFound(_))
+    ));
+    assert!(control
+        .media_tasks(&crate::MediaOwner::Channel(key))
+        .is_ok());
+    Ok(())
+}

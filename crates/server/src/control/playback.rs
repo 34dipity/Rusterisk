@@ -15,7 +15,7 @@ impl Control {
         match owner {
             MediaOwner::Channel(key) => self
                 .channels
-                .by_handle_mut(key.handle())
+                .by_key_mut(key)
                 .map(|entry| &mut entry.media_tasks)
                 .ok_or(ControlError::NotFound("Channel not found")),
             MediaOwner::Bridge { .. } => Err(ControlError::Unsupported),
