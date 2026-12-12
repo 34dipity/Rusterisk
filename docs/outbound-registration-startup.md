@@ -1,12 +1,15 @@
 # Outbound registration startup
 
+The [phone settings](outbound-registration-settings.md) select the datagram transport for trunks.
+The signaling library also has stream transports for embedded use.
+
 Signaling startup connects numeric-address and hostname User Datagram Protocol (UDP) registration targets to the existing listener.
 Each request advertises the listener's reachable address and preserves the configured Request-URI octets.
 The starting configuration owns at most sixteen clients.
 Configurations without registrations start no registration work.
 
 Initial requests follow the [Asterisk 22.9.0 delay](https://github.com/asterisk/asterisk/blob/22.9.0/res/res_pjsip_outbound_registration.c#L2005).
-`max_random_initial_delay=0` still waits one second.
+The trunk profile uses `max_random_initial_delay=0` and waits one second.
 Positive values select an integer delay from one through `max_random_initial_delay` seconds.
 Round-robin selection emits at most one packet per 20 ms.
 Requests to the same physical registrar wait for the preceding transaction's final response or settlement deadline.
