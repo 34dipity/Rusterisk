@@ -8,7 +8,7 @@ mod expansion;
 mod ini_comments;
 mod music_on_hold;
 mod numbers;
-pub use numbers::{PhoneRoutes, RingGroup};
+pub use numbers::{CallRoute, Destination, PhoneRoutes, RingGroup};
 mod registration;
 mod registration_uri;
 mod runtime_validation;

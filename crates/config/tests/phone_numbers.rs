@@ -58,6 +58,42 @@ fn invalid_settings_identify_the_source_without_repeating_secrets() -> io::Resul
     Ok(())
 }
 
+const LINES: &str = r#"
+[[routes]]
+from = ["gateway"]
+number = "5550101"
+destination = "102"
+
+[[routes]]
+from = ["101"]
+number = "901"
+trunk = "gateway"
+send = "5551200"
+"#;
+
+#[test]
+fn invalid_external_routes_are_rejected_at_load_time() -> io::Result<()> {
+    let phones = format!("{PHONES}{TRUNK}");
+    read(&format!("{phones}{LINES}"))?.map_err(io::Error::other)?;
+    for invalid in [
+        LINES.replace("101\"]", "gateway\"]"),
+        LINES.replace("101\"]", "999\"]"),
+        LINES.replace("5551200", "5551200@other"),
+        LINES.replace("901", "102"),
+        LINES.replace("trunk = \"gateway\"", "trunk = \"unknown\""),
+        LINES.replace("destination = \"102\"", "destination = \"099\""),
+        LINES.replace("from = [\"101\"]", "from = []"),
+        format!("{LINES}{LINES}"),
+    ] {
+        let Err(error) = read(&format!("{phones}{invalid}"))? else {
+            return Err(io::Error::other("invalid route accepted"));
+        };
+        assert_eq!(error.file, "rusterisk.toml");
+        assert!(error.line > 0);
+    }
+    Ok(())
+}
+
 #[test]
 fn extensions_and_groups_can_forward_to_other_local_numbers() -> io::Result<()> {
     let desk = format!("{PHONES}busy = \"101\"\nno_answer = \"101\"\ntimeout = 20\n");

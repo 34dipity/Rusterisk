@@ -7,12 +7,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
 use toml::Spanned;
 
+mod routes;
+use routes::Route;
+pub use routes::{CallRoute, Destination};
+
 const FILE: &str = "rusterisk.toml";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PhoneRoutes {
     extensions: BTreeSet<String>,
     rings: BTreeMap<String, RingGroup>,
+    routes: BTreeMap<String, BTreeMap<String, CallRoute>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,7 +105,13 @@ impl PhoneRoutes {
             };
             pending.remove(done);
         }
-        Ok(Self { extensions, rings })
+        let mut result = Self {
+            extensions,
+            rings,
+            ..Self::default()
+        };
+        result.add_routes(settings, source)?;
+        Ok(result)
     }
 }
 
@@ -113,6 +124,8 @@ struct Settings {
     groups: BTreeMap<String, Spanned<Group>>,
     #[serde(default)]
     trunks: BTreeMap<String, Spanned<Trunk>>,
+    #[serde(default)]
+    routes: Vec<Spanned<Route>>,
 }
 
 #[derive(Deserialize)]
