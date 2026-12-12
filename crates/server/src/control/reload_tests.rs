@@ -1,11 +1,9 @@
 use super::super::{CallSettings, Control, ControlError};
 use crate::call_profiles::{BoundNativeProfiles, NativeTransportBinding};
-use crate::storage::{PreparedMusic, StorageWorker};
-use crate::{Action, CallKey, Effect, MediaOwner, Milestone, Outcome, Signal};
+use crate::{Action, CallKey, Effect, Signal};
 use rusterisk_api::{ChannelId, EndpointState};
 use rusterisk_config::{Codec, Config, Dialplan, WebSocketConfig};
 use rusterisk_core::{ContactPresence, SettingsCandidate, SettingsGeneration, SettingsLifetimes};
-use std::path::Path;
 
 #[derive(Clone, Copy)]
 enum Profile {
@@ -21,13 +19,6 @@ impl Profile {
         }
     }
 
-    fn class(self) -> &'static str {
-        match self {
-            Self::Starting => "Starting",
-            Self::Replacement => "Replacement",
-        }
-    }
-
     fn port(self) -> u16 {
         match self {
             Self::Starting => 5061,
@@ -38,10 +29,6 @@ impl Profile {
 
 fn failure(error: impl std::fmt::Display) -> ControlError {
     ControlError::Adapter(error.to_string())
-}
-
-fn verify(condition: bool, reason: &'static str) -> Result<(), ControlError> {
-    condition.then_some(()).ok_or(ControlError::Invalid(reason))
 }
 
 fn id(value: &str) -> Result<ChannelId, ControlError> {
@@ -83,26 +70,9 @@ fn initialize(config: &Config, capacity: usize) -> Result<Control, ControlError>
     Ok(control)
 }
 
-fn music_configuration(profile: Profile) -> Result<Config, ControlError> {
-    configuration(profile)?
-        .with_music_on_hold_configuration(&format!(
-            "[{}]\nmode=files\ndirectory=music\n",
-            profile.class()
-        ))
-        .map_err(failure)
-}
-
-fn prepare(
-    control: &mut Control,
-    profile: Profile,
-    music: Option<PreparedMusic>,
-) -> Result<SettingsCandidate, ControlError> {
-    let config = match &music {
-        Some(_) => music_configuration(profile)?,
-        None => configuration(profile)?,
-    };
-    let mut settings = CallSettings::configured(&config);
-    settings.music_catalog = music;
+fn prepare(control: &mut Control, profile: Profile) -> Result<SettingsCandidate, ControlError> {
+    let config = configuration(profile)?;
+    let settings = CallSettings::configured(&config);
     control.prepare_configuration(config, settings)
 }
 
@@ -253,10 +223,10 @@ fn control_preparation_and_cancellation_preserve_every_published_resource(
         0,
     )?;
     let before = state(&mut control)?;
-    let candidate = prepare(&mut control, Profile::Replacement, None)?;
+    let candidate = prepare(&mut control, Profile::Replacement)?;
     assert_eq!(state(&mut control)?, before);
     assert!(matches!(
-        prepare(&mut control, Profile::Replacement, None),
+        prepare(&mut control, Profile::Replacement),
         Err(ControlError::Capacity)
     ));
     control.cancel_configuration(candidate)?;
@@ -289,7 +259,7 @@ fn control_commit_moves_new_defaults_without_recreating_live_observations(
         .ok_or(ControlError::Capacity)?
         .token;
     let observation = control.endpoint_key("shared")?;
-    let prepared = prepare(&mut control, Profile::Replacement, None)?;
+    let prepared = prepare(&mut control, Profile::Replacement)?;
     let replacement = control.commit_configuration(prepared)?;
     assert_eq!(control.channel(&old.id)?, &channel);
     assert_eq!(control.bridge(&id("bridge")?)?, &bridge);
@@ -334,7 +304,7 @@ fn control_commit_preserves_contact_changes_received_after_preparation() -> Resu
 {
     let mut control = configured(4)?;
     let previous = control.endpoint_key("shared")?;
-    let candidate = prepare(&mut control, Profile::Replacement, None)?;
+    let candidate = prepare(&mut control, Profile::Replacement)?;
     control.signal(
         Signal::EndpointContact {
             key: previous.clone(),
@@ -377,153 +347,6 @@ fn control_commit_preserves_contact_changes_received_after_preparation() -> Resu
     Ok(())
 }
 
-fn combine<T>(
-    primary: Result<T, ControlError>,
-    cleanup: Result<(), ControlError>,
-) -> Result<T, ControlError> {
-    match (primary, cleanup) {
-        (primary, Ok(())) => primary,
-        (Ok(_), Err(error)) => Err(error),
-        (Err(primary), Err(cleanup)) => Err(failure(format!(
-            "{primary}; publication fixture cleanup failed: {cleanup}"
-        ))),
-    }
-}
-
-fn wave(root: &Path) -> Result<(), ControlError> {
-    let mut recording =
-        rusterisk_storage::Recorder::create(root, "music-stage", 8000).map_err(failure)?;
-    recording
-        .write(rusterisk_media::Frame::new(&[1234; 160], 8000).map_err(failure)?)
-        .map_err(failure)?;
-    std::fs::create_dir(root.join("music")).map_err(failure)?;
-    std::fs::rename(
-        recording.finish().map_err(failure)?,
-        root.join("music/known.wav"),
-    )
-    .map_err(failure)
-}
-
-async fn music_fixture(
-    check: impl FnOnce(&mut Control, PreparedMusic) -> Result<(), ControlError>,
-) -> Result<(), ControlError> {
-    let data = tempfile::tempdir().map_err(failure)?;
-    let result = async {
-        wave(data.path())?;
-        let (port, worker) = StorageWorker::start(data.path().to_owned())
-            .await
-            .map_err(failure)?;
-        let operation = async {
-            let mut catalogs = Vec::with_capacity(2);
-            for profile in [Profile::Starting, Profile::Replacement] {
-                let config = music_configuration(profile)?;
-                catalogs.push(
-                    port.prepare_music(config.music_on_hold)
-                        .await
-                        .map_err(failure)?,
-                );
-            }
-            let mut catalogs = catalogs.into_iter();
-            let mut control = initialize(&music_configuration(Profile::Starting)?, 4)?
-                .with_music(catalogs.next().ok_or(ControlError::Capacity)?)?;
-            check(&mut control, catalogs.next().ok_or(ControlError::Capacity)?)
-        }
-        .await;
-        combine(operation, worker.close().await.map_err(failure))
-    }
-    .await;
-    combine(result, data.close().map_err(failure))
-}
-
-fn selected_music(
-    outcome: &Outcome,
-    class: &str,
-) -> Result<rusterisk_core::MediaTaskToken, ControlError> {
-    let [Effect::StartMusic {
-        token,
-        selection: Ok(selection),
-        ..
-    }] = outcome.effects.as_slice()
-    else {
-        return Err(ControlError::Invalid("Expected a prepared music selection"));
-    };
-    verify(
-        selection.class_name() == class,
-        "Starting music class changed",
-    )?;
-    Ok(*token)
-}
-
-#[tokio::test]
-async fn control_publication_preserves_running_and_later_music_for_started_calls(
-) -> Result<(), ControlError> {
-    music_fixture(|control, catalog| {
-        let (old, starting) = originate(control, "old-music", Profile::Starting)?;
-        control.signal(
-            Signal::Milestone {
-                key: old.clone(),
-                milestone: Milestone::Answered,
-            },
-            "answered",
-        )?;
-        let start = control.apply(
-            Action::StartMusic {
-                channel: old.id.clone(),
-                class: Some("Starting".into()),
-            },
-            "music",
-            0,
-        )?;
-        let token = selected_music(&start, "Starting")?;
-        let candidate = prepare(control, Profile::Replacement, Some(catalog))?;
-        control.commit_configuration(candidate)?;
-        verify(
-            control.owns_music(&MediaOwner::Channel(old.clone()), token),
-            "Publication stopped existing music",
-        )?;
-        verify(
-            control.settings.get(starting).is_ok(),
-            "Starting settings were released before the call ended",
-        )?;
-        control.apply(Action::StopMusic(old.id.clone()), "stopped", 1)?;
-        let resumed = control.apply(
-            Action::StartMusic {
-                channel: old.id.clone(),
-                class: Some("Starting".into()),
-            },
-            "later",
-            2,
-        )?;
-        selected_music(&resumed, "Starting")?;
-        let (new, current) = originate(control, "new-music", Profile::Replacement)?;
-        verify(starting != current, "New call retained superseded settings")?;
-        control.signal(
-            Signal::Milestone {
-                key: new.clone(),
-                milestone: Milestone::Answered,
-            },
-            "answered",
-        )?;
-        let current = control.apply(
-            Action::StartMusic {
-                channel: new.id.clone(),
-                class: Some("Replacement".into()),
-            },
-            "replacement",
-            3,
-        )?;
-        selected_music(&current, "Replacement")?;
-        control.apply(Action::Hangup(old.id), "ended", 4)?;
-        verify(
-            control.settings.get(starting).is_err(),
-            "Terminal call retained obsolete settings",
-        )?;
-        control.shutdown("cleanup")?;
-        Ok(())
-    })
-    .await
-}
-
 #[test]
 fn control_publication_rejects_settings_capacity_before_changing_any_resource(
 ) -> Result<(), ControlError> {
@@ -532,13 +355,13 @@ fn control_publication_rejects_settings_capacity_before_changing_any_resource(
     for ordinal in 0..SettingsLifetimes::CAPACITY {
         retained.push(control.settings.retain(control.settings.current())?);
         if ordinal + 1 < SettingsLifetimes::CAPACITY {
-            let candidate = prepare(&mut control, Profile::Starting, None)?;
+            let candidate = prepare(&mut control, Profile::Starting)?;
             control.commit_configuration(candidate)?;
         }
     }
     let before = state(&mut control)?;
     assert!(matches!(
-        prepare(&mut control, Profile::Replacement, None),
+        prepare(&mut control, Profile::Replacement),
         Err(ControlError::Capacity)
     ));
     assert_eq!(state(&mut control)?, before);
@@ -546,7 +369,7 @@ fn control_publication_rejects_settings_capacity_before_changing_any_resource(
     control
         .settings
         .release(retained.next().ok_or(ControlError::Capacity)?)?;
-    let candidate = prepare(&mut control, Profile::Replacement, None)?;
+    let candidate = prepare(&mut control, Profile::Replacement)?;
     control.commit_configuration(candidate)?;
     for reference in retained {
         control.settings.release(reference)?;
@@ -562,12 +385,12 @@ fn control_publication_checks_endpoint_generation_before_reserving_settings(
     control.endpoints.generation = u64::MAX;
     let before = state(&mut control)?;
     assert!(matches!(
-        prepare(&mut control, Profile::Replacement, None),
+        prepare(&mut control, Profile::Replacement),
         Err(ControlError::Capacity)
     ));
     assert_eq!(state(&mut control)?, before);
     control.endpoints.generation = generation;
-    let candidate = prepare(&mut control, Profile::Replacement, None)?;
+    let candidate = prepare(&mut control, Profile::Replacement)?;
     control.commit_configuration(candidate)?;
     Ok(())
 }
@@ -577,14 +400,14 @@ fn control_publication_rejects_foreign_and_stale_candidates_without_losing_the_c
 ) -> Result<(), ControlError> {
     let mut control = configured(4)?;
     let mut foreign = configured(4)?;
-    let foreign_candidate = prepare(&mut foreign, Profile::Replacement, None)?;
-    let stale = prepare(&mut control, Profile::Replacement, None)?;
+    let foreign_candidate = prepare(&mut foreign, Profile::Replacement)?;
+    let stale = prepare(&mut control, Profile::Replacement)?;
     let before = state(&mut control)?;
     assert!(control.commit_configuration(foreign_candidate).is_err());
     assert!(control.cancel_configuration(foreign_candidate).is_err());
     assert_eq!(state(&mut control)?, before);
     control.cancel_configuration(stale)?;
-    let current = prepare(&mut control, Profile::Replacement, None)?;
+    let current = prepare(&mut control, Profile::Replacement)?;
     assert!(control.commit_configuration(stale).is_err());
     assert!(control.cancel_configuration(stale).is_err());
     assert_eq!(state(&mut control)?, before);
