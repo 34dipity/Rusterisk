@@ -128,3 +128,13 @@ fn tone_admission_mutations_cannot_replace_scheduling_mutations() -> Result<(), 
         &["DtmfSequence::(new|supported_by|advance|cancel)"],
     )
 }
+
+#[test]
+fn recording_admission_requires_a_caught_change_of_its_own() -> Result<(), AssuranceError> {
+    require_scope(
+        "src/recording_session.rs",
+        "RecordingSession::end",
+        "recording admission",
+        &["RecordingSession::(pending|ending|accepts_refusal|admit|end|release|finish)"],
+    )
+}
