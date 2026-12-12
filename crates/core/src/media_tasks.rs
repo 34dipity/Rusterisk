@@ -284,4 +284,34 @@ mod tests {
         }
         Ok(())
     }
+
+    #[test]
+    fn the_queue_probe_reports_each_live_slot_after_reuse() -> Result<(), MediaTaskError> {
+        use MediaTaskKind::{Playback, Recording};
+        use MediaTaskState::{Active, Paused, Queued};
+
+        let mut tasks = MediaTasks::new(27);
+        let first = tasks.reserve(Playback)?;
+        let recording = tasks.reserve(Recording)?;
+        tasks.start(first)?;
+        tasks.start(recording)?;
+        tasks.pause(recording)?;
+        let second = tasks.reserve(Playback)?;
+        assert!(tasks.finish(first));
+        let third = tasks.reserve(Playback)?;
+        tasks.start(second)?;
+        assert_eq!(tasks.issued(), 4);
+        assert_eq!(tasks.task_at(0), Some((third, Playback, Queued)));
+        assert_eq!(tasks.task_at(1), Some((recording, Recording, Paused)));
+        assert_eq!(tasks.task_at(2), Some((second, Playback, Active)));
+        for index in 3..8 {
+            assert_eq!(tasks.task_at(index), None);
+        }
+        tasks.cancel();
+        assert_eq!(tasks.issued(), 4);
+        for index in 0..8 {
+            assert_eq!(tasks.task_at(index), None);
+        }
+        Ok(())
+    }
 }
