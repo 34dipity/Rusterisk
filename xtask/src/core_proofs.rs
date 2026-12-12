@@ -324,6 +324,7 @@ pub enum ProofError {
     Plan,
     Results,
     ReportTooLarge(u64),
+    MissingAssertion(String),
     UnreachedCover {
         harness: String,
         check: usize,
@@ -353,6 +354,7 @@ impl std::fmt::Display for ProofError {
             Self::Results => formatter.write_str(
                 "core proofs require complete Kani 0.68, CBMC 6.11, and Kissat 4.0.1 results with reachable contracts",
             ),
+            Self::MissingAssertion(harness) => write!(formatter, "{harness} requires a successful assert!(condition) in the proof function"),
             Self::ReportTooLarge(bytes) => write!(formatter, "Kani exported {bytes} bytes and the report limit is {RESULTS_BYTE_LIMIT} bytes"),
             Self::UnreachedCover { harness, check, line } => {
                 write!(formatter, "Kani did not reach cover check {check} in {harness}")?;
@@ -777,8 +779,10 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> 
                 }
             }
         }
-        if !assertion
-            || covered.is_empty()
+        if !assertion {
+            return Err(ProofError::MissingAssertion(result.harness_id));
+        }
+        if covered.is_empty()
             || covered.len() != expected
             || properties.remove(&result.harness_id) != Some(actual)
         {
