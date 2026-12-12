@@ -135,8 +135,15 @@ impl Runner {
     ) -> Result<mpsc::Receiver<CallEvent>, ControlError> {
         self.authorize_app(credentials)?;
         let (stream, receiver) = mpsc::channel(64);
+        let calls = self
+            .apps
+            .active
+            .iter()
+            .filter(|((name, _), _)| name == &credentials.username)
+            .map(|(_, call)| call.snapshot.clone())
+            .collect();
         stream
-            .try_send(CallEvent::Snapshot { calls: Vec::new() })
+            .try_send(CallEvent::Snapshot { calls })
             .map_err(ControlError::queue)?;
         self.apps
             .streams

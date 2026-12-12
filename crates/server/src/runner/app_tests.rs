@@ -57,6 +57,32 @@ fn offline_and_ordinary_calls_ring_immediately() -> Result<(), ControlError> {
 }
 
 #[test]
+fn reconnecting_sees_only_current_calls_with_the_same_id() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let mut first = connect(&mut runner)?;
+    let root = runner.incoming_call(call("gateway", "5550100")?, 0)??;
+    let Ok(CallEvent::Incoming { call: incoming }) = first.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    let mut second = runner.open_app(&desk()?)?;
+    assert!(matches!(second.try_recv(), Ok(CallEvent::Snapshot { calls }) if calls == [incoming]));
+    assert!(first.is_closed());
+    runner.settle(5_000)?;
+    assert!(
+        matches!(second.try_recv(), Ok(CallEvent::Updated { call }) if call.state == CallState::Ringing)
+    );
+    runner.apply_signal(
+        crate::Signal::Terminated {
+            key: root,
+            cause: 16,
+        },
+        5_001,
+    )?;
+    let _third = connect(&mut runner)?;
+    Ok(())
+}
+
+#[test]
 fn disconnecting_an_app_releases_its_wait_without_delaying_another_call() -> Result<(), ControlError>
 {
     let mut runner = office()?;
