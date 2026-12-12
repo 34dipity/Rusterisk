@@ -1,4 +1,4 @@
-use rusterisk_api::{openapi, Sound};
+use rusterisk_api::Sound;
 
 #[test]
 fn sound_descriptions_omit_unavailable_transcripts() -> Result<(), serde_json::Error> {
@@ -10,8 +10,8 @@ fn sound_descriptions_omit_unavailable_transcripts() -> Result<(), serde_json::E
         let sound: Sound = serde_json::from_value(value.clone())?;
         assert_eq!(serde_json::to_value(sound)?, value);
     }
-    let document = openapi();
-    let required = document["components"]["schemas"]["Sound"]["required"].as_array();
+    let schema = schemars::schema_for!(Sound).to_value();
+    let required = schema["required"].as_array();
     assert!(required.is_some());
     if let Some(required) = required {
         assert!(!required.iter().any(|field| field == "text"));

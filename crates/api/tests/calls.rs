@@ -24,6 +24,17 @@ fn call_ids_are_opaque_path_segments_and_keep_the_clients_spelling() -> Result<(
 }
 
 #[test]
+fn the_public_openapi_contract_matches_the_phone_server() {
+    let document = rusterisk_api::openapi();
+    assert!(document["paths"].get("/events").is_some());
+    assert!(document["paths"].get("/channels").is_none());
+    assert!(document["components"]["schemas"]
+        .get("AsteriskInfo")
+        .is_none());
+    assert_eq!(document, rusterisk_api::calls::openapi());
+}
+
+#[test]
 fn recording_completion_reports_storage_separately_from_acceptance() -> Result<(), serde_json::Error>
 {
     use rusterisk_api::calls::CallEvent;

@@ -1,6 +1,5 @@
 use rusterisk_api::{
-    management_openapi, resources_for, swagger_for, DiscoveryFormat, ManagementOperation, Method,
-    MANAGEMENT_OPERATIONS, OPERATIONS,
+    management_openapi, ManagementOperation, Method, MANAGEMENT_OPERATIONS, OPERATIONS,
 };
 
 #[test]
@@ -149,35 +148,6 @@ fn capabilities_publish_verified_paths_separately_from_operation_coverage() {
     let properties = &schemas["Capabilities"]["properties"];
     assert!(properties["operations"]["items"]["$ref"].is_string());
     assert!(properties["verified_call_paths"]["items"]["$ref"].is_string());
-}
-
-#[test]
-fn both_swagger_formats_keep_management_outside_ari_discovery(
-) -> Result<(), rusterisk_api::SwaggerError> {
-    let metadata = ManagementOperation::ReloadConfiguration.metadata();
-    for format in [DiscoveryFormat::Asterisk, DiscoveryFormat::Standard] {
-        let resources = resources_for(format);
-        let declarations = resources["apis"]
-            .as_array()
-            .ok_or(rusterisk_api::SwaggerError::Capacity)?;
-        assert!(declarations.iter().all(|entry| {
-            entry["path"] != "/api-docs/configuration.{format}"
-                && entry["path"] != "/api-docs/rusterisk.{format}"
-        }));
-        let names: std::collections::BTreeSet<_> = OPERATIONS
-            .iter()
-            .map(rusterisk_api::Operation::resource)
-            .collect();
-        for resource in names.into_iter().chain(["configuration", "rusterisk"]) {
-            let document = swagger_for(resource, format)?;
-            assert_eq!(document["basePath"], "/ari");
-            let paths = document["apis"]
-                .as_array()
-                .ok_or(rusterisk_api::SwaggerError::Capacity)?;
-            assert!(paths.iter().all(|entry| entry["path"] != metadata.path));
-        }
-    }
-    Ok(())
 }
 
 #[test]

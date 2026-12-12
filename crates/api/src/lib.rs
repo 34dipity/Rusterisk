@@ -2,6 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 pub mod calls;
+pub use calls::openapi;
 pub mod capabilities;
 pub mod diagnosis;
 mod event_filter;
@@ -26,7 +27,6 @@ pub use media_commands::{MediaCommand, MediaCommandError, MediaControlFormat, Me
 pub use sound_id::{InvalidSoundId, SoundId};
 mod recording_options;
 mod recording_policy;
-mod swagger;
 pub use event_filter::EventFilterRequest;
 pub use event_source::{EventSource, InvalidEventSource, ResourceEventSource};
 pub use external_rtp::{ExternalRtpTarget, InvalidExternalRtpTarget, StaticRtpCodec};
@@ -36,7 +36,6 @@ pub use recording_options::{
     InvalidRecordingOption, RecordingOptions, RecordingSeconds, RecordingTermination,
 };
 pub use recording_policy::{InvalidRecordingIfExists, RecordingIfExists};
-pub use swagger::SwaggerError;
 
 mod ari_route;
 pub mod observation;
@@ -1488,91 +1487,27 @@ fn parameter_schema(operation: &Operation, name: &str, kind: ParameterKind) -> V
     }
 }
 
-fn parameters(operation: &Operation, format: Option<DiscoveryFormat>) -> Vec<Value> {
+fn parameters(operation: &Operation) -> Vec<Value> {
     let paths = path_parameters(operation.path).map(|name| (name, true, "path"));
-    let queries = operation
-        .parameters
-        .iter()
-        .map(|name| (name.trim_end_matches('!'), name.ends_with('!'), "query"));
-    paths.chain(queries).filter(|(name, _, _)| format.is_some() || !matches!(*name, "variables" | "filter")).map(|(name, required, location)| {
-        let location = match name { "variables" | "filter" => "body", "If-Match" => "header", _ => location };
-        let parameter_kind = operation.parameter_kind(name).unwrap_or(ParameterKind::String);
-        let multiple = parameter_kind == ParameterKind::StringList;
-        let schema = parameter_schema(operation, name, parameter_kind);
-        if let Some(format) = format {
-            let required = required && !(format == DiscoveryFormat::Asterisk
-                && location == "path" && operation.resource() == "endpoints");
-            let kind = if multiple && format == DiscoveryFormat::Asterisk { "string" } else { schema["type"].as_str().unwrap_or("string") };
-            let data_type = match (name, kind, format) {
-                ("variables", _, _) => "containers",
-                (_, "integer", DiscoveryFormat::Asterisk) if schema["format"] == "int64" => "long",
-                (_, "integer", DiscoveryFormat::Asterisk) => "int",
-                _ => kind,
-            };
-            let mut parameter = json!({"name": name, "paramType": location, "required": required, "allowMultiple": multiple, "dataType": data_type, "type": kind, "description": name});
-            for field in ["format", "minimum", "maximum", "items", "maxItems"] {
-                if let Some(value) = schema.get(field) { parameter[field] = value.clone(); }
-            }
-            if let Some(value) = schema.get("default") { parameter["defaultValue"] = value.clone(); }
-            if let Some(values) = schema.get("enum").or_else(|| {
-                (multiple && format == DiscoveryFormat::Asterisk)
-                    .then(|| schema.get("items").and_then(|items| items.get("enum")))
-                    .flatten()
-            }) {
-                match format {
-                    DiscoveryFormat::Asterisk => parameter["allowableValues"] = json!({"valueType": "LIST", "values": values}),
-                    DiscoveryFormat::Standard => parameter["enum"] = values.clone(),
-                }
-            }
-            if multiple && format == DiscoveryFormat::Standard { parameter["collectionFormat"] = "csv".into(); }
-            parameter
+    let queries = operation.parameters.iter().map(|name| {
+        let field = name.trim_end_matches('!');
+        let location = if field == "If-Match" {
+            "header"
         } else {
-            let mut parameter = json!({"name": name, "in": location, "required": required, "schema": schema});
-            if multiple { parameter["style"] = "form".into(); parameter["explode"] = false.into(); }
-            parameter
-        }
-    }).collect()
-}
-
-pub fn openapi() -> Value {
-    let mut paths = Map::new();
-    for operation in OPERATIONS {
-        let response = if operation.response == "void" {
-            json!({"description": "Completed"})
-        } else if operation.response == "binary" {
-            json!({"description": "Stored audio bytes", "content": {"audio/wav": {}}})
-        } else {
-            json!({"description": "Accepted operation", "content": {"application/json": {"schema": response_schema(operation.response)}}})
+            "query"
         };
-        let mut responses = Map::new();
-        responses.insert(operation.success_status.to_string(), response);
-        let entry = paths.entry(operation.path).or_insert_with(|| json!({}));
-        let security = json_array([json!({"basicAuth": []})]);
-        entry[operation.method.as_str()] = json!({"operationId": operation.id, "parameters": parameters(operation, None), "responses": responses, "security": security});
-        if !operation.parameters.is_empty()
-            && matches!(
-                operation.method,
-                Method::Post | Method::Put | Method::Delete
-            )
-        {
-            let properties: Map<String, Value> = operation
-                .parameters
-                .iter()
-                .filter_map(|name| {
-                    let name = name.trim_end_matches('!');
-                    operation
-                        .parameter_kind(name)
-                        .map(|kind| (name.to_owned(), parameter_schema(operation, name, kind)))
-                })
-                .collect();
-            entry[operation.method.as_str()]["requestBody"] = json!({"content": {"application/json": {"schema": {"type": "object", "properties": properties}}}});
-        }
-        if operation.parameters.contains(&"filter") {
-            entry[operation.method.as_str()]["requestBody"] = json!({"content": {"application/json": {"schema": {"$ref": "#/components/schemas/EventFilterRequest"}}}});
-        }
-    }
-    let servers = json_array([json!({"url": "/ari"})]);
-    json!({"openapi": "3.1.0", "info": {"title": "Rusterisk", "version": env!("CARGO_PKG_VERSION")}, "servers": servers, "paths": paths, "components": {"schemas": schemas(), "securitySchemes": {"basicAuth": {"type": "http", "scheme": "basic"}}}})
+        (field, name.ends_with('!'), location)
+    });
+    paths
+        .chain(queries)
+        .map(|(name, required, location)| {
+            let kind = operation
+                .parameter_kind(name)
+                .unwrap_or(ParameterKind::String);
+            let schema = parameter_schema(operation, name, kind);
+            json!({"name": name, "in": location, "required": required, "schema": schema})
+        })
+        .collect()
 }
 
 pub fn management_openapi() -> Value {
@@ -1603,7 +1538,7 @@ pub fn management_openapi() -> Value {
         let entry = paths.entry(operation.path).or_insert_with(|| json!({}));
         entry["servers"] = json_array([json!({"url": "/"})]);
         let security = json_array([json!({"basicAuth": []})]);
-        entry[operation.method.as_str()] = json!({"operationId": operation.id, "parameters": parameters(operation, None), "responses": responses, "security": security});
+        entry[operation.method.as_str()] = json!({"operationId": operation.id, "parameters": parameters(operation), "responses": responses, "security": security});
     }
     let servers = json_array([json!({"url": "/"})]);
     observation::describe(&mut paths);
@@ -1612,109 +1547,4 @@ pub fn management_openapi() -> Value {
 
 fn json_array<const N: usize>(values: [Value; N]) -> Value {
     Value::Array(values.into_iter().collect())
-}
-
-pub fn swagger(resource: &str) -> Result<Value, SwaggerError> {
-    swagger_for(resource, DiscoveryFormat::Standard)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DiscoveryFormat {
-    Asterisk,
-    Standard,
-}
-
-impl DiscoveryFormat {
-    const fn version(self) -> &'static str {
-        match self {
-            Self::Asterisk => "1.1",
-            Self::Standard => "1.2",
-        }
-    }
-}
-
-pub fn swagger_for(resource: &str, format: DiscoveryFormat) -> Result<Value, SwaggerError> {
-    let mut paths: std::collections::BTreeMap<&str, Vec<Value>> = std::collections::BTreeMap::new();
-    for operation in OPERATIONS
-        .iter()
-        .filter(|operation| operation.resource() == resource)
-    {
-        let response = if let Some(item) = operation.response.strip_suffix("[]") {
-            format!("List[{item}]")
-        } else {
-            operation.response.into()
-        };
-        let message_field = match format {
-            DiscoveryFormat::Asterisk => "reason",
-            DiscoveryFormat::Standard => "message",
-        };
-        let errors: Vec<_> = [
-            (400, "Invalid parameters"),
-            (401, "Authentication required"),
-            (403, "Operation forbidden"),
-            (404, "Resource not found"),
-            (409, "Invalid resource state"),
-            (412, "Channel in invalid state"),
-            (422, "Event source does not exist"),
-            (500, "Operation failed"),
-            (501, "Operation not supported"),
-            (503, "Resource capacity exceeded"),
-        ]
-        .into_iter()
-        .map(|(code, message)| {
-            let mut error = json!({"code": code});
-            error[message_field] = Value::String(message.into());
-            error
-        })
-        .collect();
-        let mut definition = json!({"nickname": operation.nickname, "summary": operation.nickname, "parameters": parameters(operation, Some(format))});
-        match format {
-            DiscoveryFormat::Asterisk => {
-                definition["httpMethod"] = Value::String(operation.method.upper().into());
-                definition["responseClass"] = Value::String(response);
-                definition["errorResponses"] = Value::Array(errors);
-            }
-            DiscoveryFormat::Standard => {
-                definition["method"] = Value::String(operation.method.upper().into());
-                definition["responseMessages"] = Value::Array(errors);
-                if let Some(item) = operation.response.strip_suffix("[]") {
-                    definition["type"] = Value::String("array".into());
-                    definition["items"] = json!({"$ref": item});
-                } else if operation.response == "binary" {
-                    definition["type"] = Value::String("string".into());
-                    definition["format"] = Value::String("byte".into());
-                    definition["produces"] = json_array([Value::String("audio/wav".into())]);
-                } else {
-                    definition["type"] = Value::String(operation.response.into());
-                }
-            }
-        }
-        paths.entry(operation.path).or_default().push(definition);
-    }
-    let apis: Vec<Value> = paths
-        .into_iter()
-        .map(|(path, operations)| json!({"path": path, "operations": operations}))
-        .collect();
-    let resource_path = match format {
-        DiscoveryFormat::Asterisk => format!("/api-docs/{resource}.{{format}}"),
-        DiscoveryFormat::Standard => format!("/{resource}"),
-    };
-    Ok(
-        json!({"swaggerVersion": format.version(), "apiVersion": "2.0.0", "basePath": "/ari", "resourcePath": resource_path, "apis": apis, "models": swagger::models()?}),
-    )
-}
-
-pub fn resources() -> Value {
-    resources_for(DiscoveryFormat::Standard)
-}
-
-pub fn resources_for(format: DiscoveryFormat) -> Value {
-    let names: std::collections::BTreeSet<&str> =
-        OPERATIONS.iter().map(Operation::resource).collect();
-    let apis: Vec<Value> = names.into_iter().map(|resource| json!({"path": format!("/api-docs/{resource}.{{format}}"), "description": resource})).collect();
-    let base = match format {
-        DiscoveryFormat::Asterisk => "/ari",
-        DiscoveryFormat::Standard => "/rusterisk",
-    };
-    json!({"swaggerVersion": format.version(), "apiVersion": "2.0.0", "basePath": base, "apis": apis})
 }
