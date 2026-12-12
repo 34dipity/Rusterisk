@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
 mod dialplan_pattern;
@@ -423,93 +423,7 @@ pub enum Reload {
 
 impl Config {
     pub fn load(directory: &Path) -> Result<Self, ConfigError> {
-        if directory
-            .join("rusterisk.toml")
-            .try_exists()
-            .map_err(|error| ConfigError::at("rusterisk.toml", 0, error.to_string()))?
-        {
-            return Self::from_toml(&read(directory, "rusterisk.toml", Missing::Reject)?);
-        }
-        Self::load_using(directory, Dialplan::parse)
-    }
-
-    pub fn load_for_migration(directory: &Path) -> (Result<Self, ConfigError>, MigrationReport) {
-        let mut report = MigrationReport::default();
-        if !matches!(directory.join("rusterisk.toml").try_exists(), Ok(false)) {
-            return (Self::load(directory), report);
-        }
-        let config = Self::load_using(directory, |source| {
-            let mut first = None;
-            let parsed =
-                Dialplan::parse_steps(source, |issue, context, extension, priority, name| {
-                    report.points.push(MigrationPoint {
-                        line: issue.line,
-                        context: context.into(),
-                        extension: extension.into(),
-                        priority,
-                        application: if valid_name(name) {
-                            name
-                        } else {
-                            "(invalid name)"
-                        }
-                        .into(),
-                    });
-                    first.get_or_insert(issue);
-                    Ok(())
-                });
-            if let Some(error) = first {
-                report.partial_dialplan = parsed.ok().map(|mut plan| {
-                    let rejected: BTreeSet<_> = report
-                        .points
-                        .iter()
-                        .map(|point| {
-                            (
-                                point.context.as_str(),
-                                dialplan_pattern::ExtensionKey::from(point.extension.as_str()),
-                                point.priority,
-                            )
-                        })
-                        .collect();
-                    plan.steps.retain(|step| {
-                        !rejected.contains(&(
-                            step.context.as_str(),
-                            dialplan_pattern::ExtensionKey::from(step.extension.as_str()),
-                            step.priority,
-                        ))
-                    });
-                    plan
-                });
-                Err(error)
-            } else {
-                parsed
-            }
-        });
-        (config, report)
-    }
-
-    fn load_using(
-        directory: &Path,
-        parse: impl FnOnce(&str) -> Result<Dialplan, ConfigError>,
-    ) -> Result<Self, ConfigError> {
-        let config = Self::parse_using(
-            &read(directory, "http.conf", Missing::Reject)?,
-            &read(directory, "ari.conf", Missing::Reject)?,
-            &read(directory, "pjsip.conf", Missing::Reject)?,
-            &read(directory, "rtp.conf", Missing::Reject)?,
-            &read(directory, "extensions.conf", Missing::Reject)?,
-            parse,
-        )?
-        .with_websocket_configuration(
-            &read(directory, "chan_websocket.conf", Missing::Empty)?,
-            &read(directory, "websocket_client.conf", Missing::Empty)?,
-        )?
-        .with_music_on_hold_configuration(&read(
-            directory,
-            "musiconhold.conf",
-            Missing::Empty,
-        )?)?;
-        config.validate_runtime()?;
-        Ok(config)
+        Self::from_toml(&read(directory, "rusterisk.toml")?)
     }
 
     pub fn parse(
@@ -518,17 +432,6 @@ impl Config {
         sip: &str,
         rtp: &str,
         dialplan: &str,
-    ) -> Result<Self, ConfigError> {
-        Self::parse_using(http, ari, sip, rtp, dialplan, Dialplan::parse)
-    }
-
-    fn parse_using(
-        http: &str,
-        ari: &str,
-        sip: &str,
-        rtp: &str,
-        dialplan: &str,
-        parse: impl FnOnce(&str) -> Result<Dialplan, ConfigError>,
     ) -> Result<Self, ConfigError> {
         let http_ini = Ini::parse("http.conf", http)?;
         if http_ini.sections.len() != 1 {
@@ -614,7 +517,7 @@ impl Config {
                 turn_username: None,
                 turn_password: None,
             },
-            dialplan: parse(dialplan)?,
+            dialplan: Dialplan::parse(dialplan)?,
             numbers: None,
         };
         for section in Ini::parse("ari.conf", ari)?.sections {
@@ -1138,12 +1041,7 @@ impl Config {
     }
 }
 
-enum Missing {
-    Reject,
-    Empty,
-}
-
-fn read(directory: &Path, file: &str, missing: Missing) -> Result<String, ConfigError> {
+fn read(directory: &Path, file: &str) -> Result<String, ConfigError> {
     use std::io::Read;
     let path = directory.join(file);
     let error = |issue: std::io::Error| ConfigError::at(file, 0, issue.to_string());
@@ -1160,16 +1058,7 @@ fn read(directory: &Path, file: &str, missing: Missing) -> Result<String, Config
             Ok(())
         }
     };
-    match std::fs::metadata(&path) {
-        Ok(metadata) => regular(metadata)?,
-        Err(issue)
-            if issue.kind() == std::io::ErrorKind::NotFound
-                && matches!(missing, Missing::Empty) =>
-        {
-            return Ok(String::new())
-        }
-        Err(issue) => return Err(error(issue)),
-    }
+    regular(std::fs::metadata(&path).map_err(error)?)?;
     let mut options = std::fs::File::options();
     options.read(true);
     #[cfg(unix)]
@@ -1246,21 +1135,6 @@ pub enum Application {
         priority: u16,
     },
     Hangup,
-}
-
-#[derive(Debug, Default)]
-pub struct MigrationReport {
-    pub points: Vec<MigrationPoint>,
-    pub partial_dialplan: Option<Dialplan>,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub struct MigrationPoint {
-    pub line: usize,
-    pub context: String,
-    pub extension: String,
-    pub priority: u16,
-    pub application: String,
 }
 
 impl Dialplan {

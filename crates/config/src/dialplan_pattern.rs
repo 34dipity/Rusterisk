@@ -163,21 +163,6 @@ fn digits(extension: &str) -> impl Iterator<Item = u8> + '_ {
     extension.bytes().filter(|byte| *byte != b'-')
 }
 
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum ExtensionKey<'a> {
-    Literal(Vec<u8>),
-    Pattern(&'a str),
-}
-
-impl<'a> From<&'a str> for ExtensionKey<'a> {
-    fn from(extension: &'a str) -> Self {
-        match extension.strip_prefix('_') {
-            Some(pattern) => Self::Pattern(pattern),
-            None => Self::Literal(digits(extension).collect()),
-        }
-    }
-}
-
 #[derive(Clone, Debug, Default)]
 struct ExtensionRoutes {
     exact: Vec<usize>,

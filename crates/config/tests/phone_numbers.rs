@@ -59,6 +59,30 @@ fn invalid_settings_identify_the_source_without_repeating_secrets() -> io::Resul
 }
 
 #[test]
+fn only_the_native_file_can_configure_a_server() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    for (file, text) in [
+        ("http.conf", "[general]\nbindaddr=127.0.0.1\n"),
+        ("ari.conf", "[app]\ntype=user\npassword=old-password\n"),
+        ("pjsip.conf", ""),
+        ("rtp.conf", ""),
+        ("extensions.conf", "[internal]\nexten => 101,1,Hangup()\n"),
+    ] {
+        std::fs::write(root.path().join(file), text)?;
+    }
+    let error = Config::load(root.path())
+        .err()
+        .ok_or_else(|| io::Error::other("Loaded legacy files"))?;
+    assert_eq!(error.file, "rusterisk.toml");
+    assert_eq!(error.line, 0);
+    std::fs::write(root.path().join("rusterisk.toml"), PHONES)?;
+    std::fs::write(root.path().join("extensions.conf"), "not a configuration")?;
+    let config = Config::load(root.path()).map_err(io::Error::other)?;
+    assert!(config.users.is_empty());
+    Ok(())
+}
+
+#[test]
 fn routing_a_call_grants_no_implicit_access_to_media() -> io::Result<()> {
     for (settings, expected) in [("", false), ("media = true", true)] {
         let text = format!("{PHONES}\n[applications.desk]\npassword = \"desk-pass\"\ndestinations = [\"101\"]\n{settings}");

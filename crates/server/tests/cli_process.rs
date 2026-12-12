@@ -216,3 +216,31 @@ send = "5551200"
     assert!(!directory.path().join("data").exists());
     directory.close()
 }
+
+#[test]
+fn explain_and_startup_require_the_same_native_configuration() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let config = directory.path().join("config");
+    std::fs::create_dir(&config)?;
+    for (file, text) in [
+        ("http.conf", "[general]\nbindaddr=127.0.0.1\n"),
+        ("ari.conf", "[app]\ntype=user\npassword=unused-password\n"),
+        ("pjsip.conf", ""),
+        ("rtp.conf", ""),
+        ("extensions.conf", "[internal]\nexten => 101,1,Hangup()\n"),
+    ] {
+        std::fs::write(config.join(file), text)?;
+    }
+    for args in [
+        &[OsStr::new("--check-config"), OsStr::new("--explain")][..],
+        &[OsStr::new("--check-config")],
+        &[],
+    ] {
+        let rejected = run(directory.path(), args)?;
+        assert_eq!(rejected.status.code(), Some(2));
+        assert!(rejected.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&rejected.stderr).contains("rusterisk.toml:0:"));
+    }
+    assert!(!directory.path().join("data").try_exists()?);
+    Ok(())
+}
