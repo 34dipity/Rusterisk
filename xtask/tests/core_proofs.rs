@@ -65,6 +65,7 @@ fn requires(contracts: &[&str]) -> Result<(), ProofError> {
 fn native_proofs_check_forwarding_at_full_occupancy() -> Result<(), ProofError> {
     requires(&[
         "proofs::forwarding::forwarding_requires_slots_and_invitation_room_before_one_deadline",
+        "proofs::forwarding::a_late_app_choice_cannot_replace_a_waiting_group_or_extend_its_deadline",
     ])
 }
 

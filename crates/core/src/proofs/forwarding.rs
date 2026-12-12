@@ -126,3 +126,101 @@ fn forwarding_requires_slots_and_invitation_room_before_one_deadline() {
         kani::cover!(free == 0 && retiring == 0 && later < deadline);
     }
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn a_late_app_choice_cannot_replace_a_waiting_group_or_extend_its_deadline() {
+    use crate::{
+        DestinationAction, DestinationEvent, DestinationWait, DialFork, DialForkOutcome,
+        DialForkState, DialToken,
+    };
+
+    let received: u64 = kani::any();
+    let limit = kani::any::<u16>().max(1);
+    let mut app = DestinationWait::new(received, limit);
+    let connected: bool = kani::any();
+    let started = if connected {
+        received.saturating_add(u64::from(limit) * 1000)
+    } else {
+        received
+    };
+    assert!(app.queue_fallback_if_due(started, connected));
+    assert_eq!(
+        app.observe(started, DestinationEvent::Tick),
+        DestinationAction::Fallback
+    );
+
+    let phones = (kani::any::<u8>() & 15) + 1;
+    let count = usize::from(phones);
+    let seconds = kani::any::<u16>().max(1);
+    let duration = u32::from(seconds) * 1000;
+    let plan = ForwardWait::new(count, started, seconds);
+    let Some(expires) = started.checked_add(u64::from(duration)) else {
+        assert!(matches!(plan, Err(DialForkError::Clock)));
+        kani::cover!(connected && started == u64::MAX);
+        return;
+    };
+    let Ok(plan) = plan else {
+        assert!(false, "valid fallback must have a ring deadline");
+        return;
+    };
+    let ForwardAction::Wait(plan) = plan.decide(started, 0, count, count) else {
+        assert!(false, "all phone slots are retiring");
+        return;
+    };
+    assert_eq!(plan.wake(0, count), Wake::At(expires));
+    let ready = started.saturating_add(kani::any());
+    assert_eq!(
+        app.observe(ready, DestinationEvent::Choice),
+        DestinationAction::Ignore
+    );
+    assert_eq!(app.wake(), Wake::Idle);
+    let action = plan.decide(ready, count, 0, count);
+    if ready >= expires {
+        assert!(matches!(action, ForwardAction::Congestion));
+        kani::cover!(ready == expires && !connected);
+        return;
+    }
+    let ForwardAction::Ring { since } = action else {
+        assert!(false, "all phones fit before the deadline");
+        return;
+    };
+    assert_eq!(since, started);
+    let token = DialToken::new(kani::any(), kani::any());
+    let Ok(mut group) = DialFork::new(token, phones, since, Some(duration)) else {
+        assert!(false, "the admitted group must fit the same deadline");
+        return;
+    };
+    let all = ((1_u32 << phones) - 1) as u16;
+    assert_eq!(group.wake(), Wake::At(expires));
+    assert_eq!(group.state(), DialForkState::Dialing { pending: all });
+
+    let phone = kani::any::<u8>().min(phones - 1);
+    let answer = ready.saturating_add(kani::any());
+    let Ok(reply) = group.answer(token, phone, answer) else {
+        assert!(false, "the phone belongs to the current group");
+        return;
+    };
+    let close = group.cancel();
+    if answer < expires {
+        assert_eq!(reply.outcome, DialForkOutcome::Connect { winner: phone });
+        assert_eq!(close.release, 1 << phone);
+        kani::cover!(connected && phones == 16 && phone == 15 && ready > started);
+        kani::cover!(!connected && phones == 1 && answer == expires - 1);
+        kani::cover!(expires == u64::MAX && ready == answer);
+    } else {
+        assert_eq!(reply.outcome, DialForkOutcome::Continue);
+        assert_eq!(close.release, 0);
+        kani::cover!(connected && answer == expires && ready > started);
+        kani::cover!(!connected && phones == 16 && answer > expires);
+    }
+    assert_eq!(reply.release & close.release, 0);
+    assert_eq!(reply.release | close.release, all);
+    assert_eq!(group.state(), DialForkState::Ended);
+    assert_eq!(group.cancel().release, 0);
+    assert_eq!(group.wake(), Wake::Idle);
+    assert_eq!(
+        app.observe(answer, DestinationEvent::Tick),
+        DestinationAction::Ignore
+    );
+}

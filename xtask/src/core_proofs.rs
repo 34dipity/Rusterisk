@@ -233,6 +233,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::forwarding::forwarding_requires_slots_and_invitation_room_before_one_deadline",
         14,
     ),
+    (
+        "proofs::forwarding::a_late_app_choice_cannot_replace_a_waiting_group_or_extend_its_deadline",
+        7,
+    ),
 ];
 
 pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {
