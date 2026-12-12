@@ -107,3 +107,54 @@ fn clock_overflow_never_consumes_a_tone() {
     kani::cover!(tone.is_ok() && now == u64::MAX - delay && last);
     kani::cover!(!last && matches!(tone, Ok(Some(_))));
 }
+
+fn fill_and_reuse(index: usize, cancel: bool) -> Result<(), crate::DtmfError> {
+    use crate::{DtmfError, DtmfOutbox, DtmfTiming};
+    let mut outbox = DtmfOutbox::new(1)?;
+    let timing = DtmfTiming::new(0, 100, 100, 0)?;
+    let digits = [DtmfDigit::Zero];
+    let first = outbox.admit(&digits, timing)?;
+    let mut tokens = [first.token; 8];
+    for slot in &mut tokens[1..] {
+        *slot = outbox.admit(&digits, timing)?.token;
+    }
+    assert!(matches!(
+        outbox.admit(&digits, timing),
+        Err(DtmfError::Capacity)
+    ));
+    let stale = tokens[index];
+    assert!(outbox.finish(stale));
+    let replacement = outbox.admit(&digits, timing)?.token;
+    assert!(stale != replacement);
+    tokens[index] = replacement;
+    assert!(!outbox.finish(stale));
+    assert!(matches!(
+        outbox.admit(&digits, timing),
+        Err(DtmfError::Capacity)
+    ));
+    if cancel {
+        outbox.cancel();
+    }
+    for token in tokens {
+        assert!(outbox.finish(token) != cancel);
+        assert!(!outbox.finish(token));
+    }
+    outbox.cancel();
+    assert!(matches!(
+        outbox.admit(&digits, timing),
+        Err(DtmfError::Ended)
+    ));
+    Ok(())
+}
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn stale_tone_completions_never_free_a_reused_slot() {
+    let index = kani::any::<usize>() % 8;
+    let cancel: bool = kani::any();
+    let result = fill_and_reuse(index, cancel);
+    assert!(result.is_ok());
+    kani::cover!(result.is_ok() && index == 0 && !cancel);
+    kani::cover!(result.is_ok() && index == 7 && !cancel);
+    kani::cover!(result.is_ok() && index == 4 && cancel);
+}

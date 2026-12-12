@@ -172,6 +172,11 @@ fn native_proofs_keep_call_milestones_distinct() -> Result<(), ProofError> {
 }
 
 #[test]
+fn native_proofs_check_all_tone_slots_across_reuse_and_cancellation() -> Result<(), ProofError> {
+    requires(&["proofs::digits::stale_tone_completions_never_free_a_reused_slot"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     requires(&WAKE_HARNESSES)
 }
