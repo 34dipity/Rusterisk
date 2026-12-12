@@ -3,15 +3,17 @@ use crate::{Action, CallKey, ControlError, Outcome};
 use rusterisk_api::calls::{CallEvent, CallId, CallRequest, CallSnapshot, CallState};
 use rusterisk_config::{AppPermissions, CallRoute, Destination};
 use rusterisk_core::{DestinationAction, DestinationEvent, DestinationWait, Wake};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use subtle::ConstantTimeEq;
 use tokio::sync::{mpsc, oneshot, watch};
+
+const REPLAY_LIMIT: usize = 1024;
 
 #[derive(Default)]
 pub(super) struct Applications {
     streams: BTreeMap<String, mpsc::Sender<CallEvent>>,
     active: BTreeMap<(String, CallId), LiveCall>,
-    finished: BTreeMap<(String, CallId), CallSnapshot>,
+    finished: VecDeque<(String, CallSnapshot)>,
 }
 
 pub(crate) enum CallCommand {
@@ -35,6 +37,22 @@ struct PendingChoice {
 }
 
 impl Applications {
+    fn finished(&self, id: &(String, CallId)) -> Option<&CallSnapshot> {
+        self.finished
+            .iter()
+            .rev()
+            .find_map(|(app, call)| (app == &id.0 && call.id == id.1).then_some(call))
+    }
+
+    fn replay_slots_used(&self) -> usize {
+        self.finished.len()
+            + self
+                .active
+                .values()
+                .filter(|call| call.request.is_some())
+                .count()
+    }
+
     pub(super) fn wake(&self) -> Wake {
         self.active
             .values()
@@ -93,7 +111,11 @@ impl Applications {
                 }
                 call.snapshot.state = CallState::Ended;
                 if call.request.is_some() {
-                    self.finished.insert(id.clone(), call.snapshot.clone());
+                    if self.finished.len() == REPLAY_LIMIT {
+                        self.finished.pop_front();
+                    }
+                    self.finished
+                        .push_back((id.0.clone(), call.snapshot.clone()));
                 }
                 self.send(
                     &id.0,
@@ -252,7 +274,7 @@ impl Runner {
     ) -> Result<Option<super::StoragePort>, ControlError> {
         self.authorize_app(credentials)?;
         let key = (credentials.username.clone(), id);
-        if !self.apps.active.contains_key(&key) && !self.apps.finished.contains_key(&key) {
+        if !self.apps.active.contains_key(&key) && self.apps.finished(&key).is_none() {
             self.origin_route(&key.0, request)?;
         }
         Ok(self.storage.as_ref().map(|services| services.port.clone()))
@@ -272,7 +294,7 @@ impl Runner {
             CallCommand::Get => {}
             CallCommand::Choose(destination) => self.choose_destination(&id, destination, now)?,
             CallCommand::Originate(request) | CallCommand::Replay(request) => {
-                if let Some(call) = self.apps.finished.get(&id) {
+                if let Some(call) = self.apps.finished(&id) {
                     return if call.from == request.from && call.number == request.number {
                         Ok(call.clone())
                     } else {
@@ -327,7 +349,10 @@ impl Runner {
             };
         }
         let (destination, timeout) = self.origin_route(&id.0, &request)?;
-        if self.admissions_paused() || self.effect_room() == 0 {
+        if self.admissions_paused()
+            || self.effect_room() == 0
+            || (self.storage.is_none() && self.apps.replay_slots_used() >= REPLAY_LIMIT)
+        {
             return Err(ControlError::Capacity);
         }
         let (root, mut outcome) =

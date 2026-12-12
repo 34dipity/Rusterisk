@@ -57,6 +57,42 @@ fn offline_and_ordinary_calls_ring_immediately() -> Result<(), ControlError> {
 }
 
 #[test]
+fn an_embedded_runner_never_forgets_an_identifier_to_accept_more_calls() -> Result<(), ControlError>
+{
+    let mut runner = office()?;
+    let login = desk()?;
+    let request = || {
+        super::CallCommand::Originate(rusterisk_api::calls::CallRequest {
+            from: "101".into(),
+            number: "102".into(),
+        })
+    };
+    for index in 0..1024 {
+        let id = rusterisk_api::calls::CallId::try_from(format!("booking-{index}"))?;
+        runner.app_call(&login, id.clone(), request(), index)?;
+        runner.end_app_call(&login, id, index)?;
+        let mut origin = starts(&mut runner);
+        assert_eq!(origin.len(), 1);
+        let (key, _) = origin
+            .pop()
+            .ok_or(ControlError::Invalid("Missing origin"))?;
+        runner.apply_signal(crate::Signal::MediaReleased { key }, index)?;
+    }
+    let extra = rusterisk_api::calls::CallId::try_from("extra".to_owned())?;
+    assert_eq!(
+        runner.app_call(&login, extra, request(), 1024),
+        Err(ControlError::Capacity)
+    );
+    let first = rusterisk_api::calls::CallId::try_from("booking-0".to_owned())?;
+    assert_eq!(
+        runner.app_call(&login, first, request(), 1024)?.state,
+        CallState::Ended
+    );
+    assert!(starts(&mut runner).is_empty());
+    Ok(())
+}
+
+#[test]
 fn reconnecting_also_reports_calls_that_arrived_while_offline() -> Result<(), ControlError> {
     let mut runner = office()?;
     runner.incoming_call(call("gateway", "5550100")?, 7)??;
