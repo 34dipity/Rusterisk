@@ -3,7 +3,7 @@ use super::{
     authentication::{hash, header},
     transaction, transmitted,
 };
-use rusterisk_config::{Auth, Config};
+use rusterisk_config::Auth;
 use rusterisk_sip::{
     Datagram, RegistrationIdentity, RegistrationResponse, RegistrationTransaction, SipError,
 };
@@ -39,14 +39,12 @@ impl Scope {
 }
 
 fn credentials() -> Result<Vec<Auth>, SipError> {
-    Ok(Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=sample\n",
-        "[account]\ntype=auth\nusername=account\npassword=pa\u{030a}ss\nrealm=*\n",
-        "",
-        "",
-    )?
-    .auth)
+    Ok(Vec::from([crate::profiles::auth(
+        "account",
+        "account",
+        "pa\u{030a}ss",
+        "*",
+    )?]))
 }
 
 fn offer(scope: Scope, realm: &str, nonce: &str, utf8: bool) -> String {
