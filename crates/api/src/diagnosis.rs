@@ -11,6 +11,7 @@ pub struct ChannelDiagnosis {
     pub held: bool,
     pub hold_source: Option<HoldSource>,
     pub endpoint: String,
+    pub bridge_id: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

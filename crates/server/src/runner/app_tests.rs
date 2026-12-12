@@ -343,6 +343,10 @@ fn answering_a_call_does_not_claim_two_way_media() -> Result<(), ControlError> {
             .state,
         CallState::Answered
     );
+    let legs = runner.control.diagnose_channels()?;
+    assert_eq!(legs.len(), 2);
+    assert!(legs[0].bridge_id.is_some());
+    assert_eq!(legs[0].bridge_id, legs[1].bridge_id);
     for (key, expected) in [(origin, CallState::Answered), (other, CallState::Connected)] {
         runner.apply_signal(
             crate::Signal::Milestone {

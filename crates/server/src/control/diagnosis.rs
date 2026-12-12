@@ -53,6 +53,10 @@ impl Control {
             held: hold_source.is_some(),
             hold_source,
             endpoint: entry.endpoint.clone(),
+            bridge_id: entry
+                .call
+                .bridge()
+                .map(|token| format!("media-{token:016x}")),
         })
     }
 

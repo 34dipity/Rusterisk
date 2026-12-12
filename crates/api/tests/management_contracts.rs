@@ -222,3 +222,10 @@ fn endpoint_reports_distinguish_fixed_destinations_and_current_registrations() {
     }
     assert!(fields.get("technology").is_none());
 }
+
+#[test]
+fn call_legs_include_the_current_media_bridge_when_connected() {
+    let document = openapi();
+    let fields = &document["components"]["schemas"]["ChannelDiagnosis"]["properties"];
+    assert!(fields.get("bridge_id").is_some());
+}
