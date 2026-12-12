@@ -24,6 +24,23 @@ fn call_ids_are_opaque_path_segments_and_keep_the_clients_spelling() -> Result<(
 }
 
 #[test]
+fn recording_completion_reports_storage_separately_from_acceptance() -> Result<(), serde_json::Error>
+{
+    use rusterisk_api::calls::CallEvent;
+    for stored in [true, false] {
+        let event = CallEvent::RecordingFinished {
+            id: serde_json::from_str(r#""order-1""#)?,
+            name: serde_json::from_str(r#""note""#)?,
+            stored,
+        };
+        let body = serde_json::json!({"event":"recording_finished","id":"order-1","name":"note","stored":stored});
+        assert_eq!(serde_json::to_value(&event)?, body);
+        assert_eq!(serde_json::from_value::<CallEvent>(body)?, event);
+    }
+    Ok(())
+}
+
+#[test]
 fn the_media_operation_describes_acceptance_separately_from_completion() {
     let document = rusterisk_api::calls::openapi();
     let operation = &document["paths"]["/calls/{id}/media"]["post"];

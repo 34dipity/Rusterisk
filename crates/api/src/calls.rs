@@ -76,6 +76,11 @@ pub enum CallEvent {
     Updated {
         call: CallSnapshot,
     },
+    RecordingFinished {
+        id: CallId,
+        name: crate::ChannelId,
+        stored: bool,
+    },
     Digit {
         id: CallId,
         side: CallSide,
