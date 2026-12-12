@@ -6,6 +6,7 @@ use tokio::sync::oneshot;
 
 pub(crate) enum Target {
     Runtime,
+    Capabilities,
     Channel(ChannelId),
     Extension { context: String, extension: String },
 }
@@ -33,11 +34,50 @@ impl Controller {
 impl Runner {
     pub(super) fn diagnose(&self, target: Target) -> Result<Value, ControlError> {
         Ok(match target {
+            Target::Capabilities => to_value(capabilities())?,
             Target::Runtime => to_value(self.activity.snapshot(self.control.call_slots()))?,
             Target::Channel(id) => to_value(self.control.diagnose_channel(&id)?)?,
             Target::Extension { context, extension } => {
                 to_value(self.control.diagnose_extension(context, extension)?)?
             }
         })
+    }
+}
+
+fn capabilities() -> rusterisk_api::capabilities::Capabilities {
+    use rusterisk_api::{
+        calls::CallOperation,
+        capabilities::{Capabilities, OperationCapability, VerifiedCallPath},
+    };
+    let profile = |path: &str, condition: &str| VerifiedCallPath {
+        path: path.into(),
+        signaling: "SIP over UDP".into(),
+        media: "RTP".into(),
+        codec: "PCMU".into(),
+        conditions: Vec::from(["Local test peers".into(), condition.into()]),
+    };
+    Capabilities {
+        reference: rusterisk_api::REFERENCE_VERSION.into(),
+        operations: CallOperation::ALL
+            .into_iter()
+            .map(|operation| OperationCapability {
+                operation: operation.id().into(),
+                call_verified: false,
+            })
+            .collect(),
+        verified_call_paths: Vec::from([
+            profile(
+                "registered_extensions",
+                "Two registered phones on extensions 101 and 102",
+            ),
+            profile(
+                "incoming_sip_trunk",
+                "Authenticated trunk to a registered phone by dialed number",
+            ),
+            profile(
+                "outgoing_sip_trunk",
+                "Registered phone to a static trunk contact with an explicit destination number",
+            ),
+        ]),
     }
 }

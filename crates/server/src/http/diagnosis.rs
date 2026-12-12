@@ -13,6 +13,10 @@ use std::collections::BTreeMap;
 pub(super) fn router(controller: Controller) -> Router {
     Router::new()
         .route(
+            ManagementOperation::Capabilities.metadata().path,
+            get(capabilities),
+        )
+        .route(
             ManagementOperation::DiagnoseExtension.metadata().path,
             get(extension),
         )
@@ -25,6 +29,10 @@ pub(super) fn router(controller: Controller) -> Router {
             get(runtime),
         )
         .with_state(controller)
+}
+
+async fn capabilities(State(controller): State<Controller>, headers: HeaderMap) -> Response {
+    read(controller, &headers, Ok(DiagnosisTarget::Capabilities)).await
 }
 
 async fn runtime(State(controller): State<Controller>, headers: HeaderMap) -> Response {
