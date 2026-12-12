@@ -30,6 +30,16 @@ fn runtime_configuration_binds_the_sample_and_adds_a_local_management_account() 
     assert_eq!(config.transports[0].bind.to_string(), "127.0.0.1:15060");
     assert_eq!(config.users[0].name, "api");
     assert!(config.http_enabled());
+    let routes = config
+        .phone_routes()
+        .ok_or_else(|| io::Error::other("missing phone routes"))?;
+    let app = routes
+        .app("trial")
+        .ok_or_else(|| io::Error::other("missing trial app"))?;
+    assert_eq!(app.originate_from, ["101"]);
+    assert_eq!(app.destinations, ["102"]);
+    assert!(!app.media);
+    assert!(routes.app("api").is_none());
     let sample = String::from_utf8(sample(path)?).map_err(io::Error::other)?;
     assert!(text.contains(&sample));
     Ok(())

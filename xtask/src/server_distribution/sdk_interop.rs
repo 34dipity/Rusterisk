@@ -78,8 +78,8 @@ pub fn verify_server_sdk_with_jobs(
             let identifier = format!("sdk-{identity}");
             let target = SdkHttpTarget::new(
                 address,
-                "api",
-                "change-at-install",
+                "trial",
+                "trial-password",
                 contents.version(),
                 &identifier,
             )

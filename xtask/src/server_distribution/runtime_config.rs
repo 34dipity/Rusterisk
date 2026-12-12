@@ -25,6 +25,15 @@ fn bind(
         ));
     }
     let source = std::str::from_utf8(&bytes).map_err(io::Error::other)?;
+    let trial = if path == "config/rusterisk.toml" {
+        r#"[applications.trial]
+password = "trial-password"
+originate_from = ["101"]
+destinations = ["102"]
+"#
+    } else {
+        ""
+    };
     let text = format!(
         r#"http = "{http}"
 sip = "{sip}"
@@ -33,6 +42,7 @@ sip = "{sip}"
 username = "api"
 password = "change-at-install"
 
+{trial}
 {source}"#
     );
     let config = rusterisk_config::Config::from_toml(&text).map_err(io::Error::other)?;
