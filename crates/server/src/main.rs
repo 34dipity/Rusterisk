@@ -171,8 +171,13 @@ fn execute(command: Command) -> Result<(), AppError> {
                 .map_err(AppError::Control)?;
             println!("Configuration valid.");
             if explain {
-                rusterisk_server::explain_dialplan(config.dialplan, io::stdout().lock())
-                    .map_err(AppError::Runtime)?;
+                match config.phone_routes() {
+                    Some(routes) => routes.explain(io::stdout().lock()),
+                    None => {
+                        rusterisk_server::explain_dialplan(config.dialplan, io::stdout().lock())
+                    }
+                }
+                .map_err(AppError::Runtime)?;
             }
             Ok(())
         }

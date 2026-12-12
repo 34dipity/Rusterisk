@@ -51,6 +51,48 @@ fn dialable(value: &str) -> bool {
 }
 
 impl PhoneRoutes {
+    pub fn explain(&self, mut output: impl std::io::Write) -> std::io::Result<()> {
+        for from in &self.extensions {
+            for number in self.rings.keys() {
+                writeln!(output, "{from} -> {number}")?;
+            }
+        }
+        for (from, routes) in &self.routes {
+            for (number, route) in routes {
+                write!(output, "{from} -> {number}")?;
+                if let Some(app) = &route.delegation {
+                    write!(
+                        output,
+                        " -> app {} (fallback if offline or after {}s)",
+                        app.name, app.timeout
+                    )?;
+                }
+                match &route.destination {
+                    Destination::Local(target) => writeln!(output, " -> {target}")?,
+                    Destination::Trunk { trunk, send } => {
+                        writeln!(output, " -> {trunk} -> {send}")?
+                    }
+                }
+            }
+        }
+        for (number, ring) in &self.rings {
+            write!(
+                output,
+                "{number} rings {} for {}s",
+                ring.members.join(", "),
+                ring.timeout
+            )?;
+            if let Some(busy) = &ring.busy {
+                write!(output, ", busy -> {busy}")?;
+            }
+            if let Some(no_answer) = &ring.no_answer {
+                write!(output, ", no answer -> {no_answer}")?;
+            }
+            writeln!(output)?;
+        }
+        Ok(())
+    }
+
     pub fn app(&self, name: &str) -> Option<&AppPermissions> {
         self.apps.get(name)
     }

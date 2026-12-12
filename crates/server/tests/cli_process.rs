@@ -191,3 +191,91 @@ fn configuration_inputs_have_the_same_file_diagnostics_on_check_and_startup() ->
     assert_eq!(run(directory.path(), &[])?.stderr, oversized.stderr);
     Ok(())
 }
+
+#[test]
+fn explain_shows_authorized_call_paths_without_opening_sockets_or_storage() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let config = directory.path().join("config");
+    std::fs::create_dir(&config)?;
+    let busy = std::net::UdpSocket::bind("127.0.0.1:0")?;
+    let settings = format!(
+        r#"
+sip = "{}"
+[extensions.101]
+password = "sample-a"
+[extensions.102]
+password = "sample-b"
+[extensions.103]
+password = "sample-c"
+[groups.600]
+members = ["101", "102"]
+busy = "103"
+no_answer = "103"
+[trunks.gateway]
+username = "line"
+password = "line-pass"
+contact = "sip:line@127.0.0.1:5070"
+[applications.reception]
+password = "reception-pass"
+destinations = ["101", "102"]
+[[routes]]
+from = ["gateway"]
+number = "5550101"
+destination = "600"
+[[routes]]
+from = ["gateway"]
+number = "5550100"
+application = "reception"
+destination = "600"
+[[routes]]
+from = ["101"]
+number = "901"
+trunk = "gateway"
+send = "5551200"
+"#,
+        busy.local_addr()?
+    );
+    let path = config.join("rusterisk.toml");
+    std::fs::write(&path, &settings)?;
+    let arguments = [OsStr::new("--check-config"), OsStr::new("--explain")];
+    let output = run(directory.path(), &arguments)?;
+    let report = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    for expected in [
+        "101 -> 102",
+        "gateway -> 5550101",
+        "gateway -> 5550100",
+        "reception",
+        "5s",
+        "600",
+        "101, 102",
+        "15s",
+        "busy -> 103",
+        "no answer -> 103",
+        "101 -> 901",
+        "5551200",
+    ] {
+        assert!(report.contains(expected), "missing {expected} in {report}");
+    }
+    for forbidden in [
+        "password",
+        "sample-",
+        "pass",
+        "102 -> 901",
+        "Stasis",
+        "PJSIP",
+    ] {
+        assert!(!report.contains(forbidden));
+    }
+    std::fs::write(path, settings.replace("5551200", "invalid"))?;
+    let invalid = run(directory.path(), &arguments)?;
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(invalid.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("rusterisk.toml:"));
+    assert!(!directory.path().join("data").exists());
+    directory.close()
+}

@@ -434,6 +434,9 @@ impl Config {
 
     pub fn load_for_migration(directory: &Path) -> (Result<Self, ConfigError>, MigrationReport) {
         let mut report = MigrationReport::default();
+        if !matches!(directory.join("rusterisk.toml").try_exists(), Ok(false)) {
+            return (Self::load(directory), report);
+        }
         let config = Self::load_using(directory, |source| {
             let mut first = None;
             let parsed =
