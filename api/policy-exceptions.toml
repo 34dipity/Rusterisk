@@ -34,6 +34,13 @@ adr = "docs/adr/confine-client-tls-sharing-to-immutable-library-config.md"
 rationale = "Construct only immutable external TLS client configuration."
 
 [[exceptions]]
+path = "crates/server/src/signaling/pending.rs"
+item = "Held"
+lint = "clippy::large_enum_variant"
+adr = "docs/adr/complete-media-commands-outside-the-signaling-turn.md"
+rationale = "Keep effects and signaling events inline in the bounded queue for each call."
+
+[[exceptions]]
 path = "crates/server/src/signaling/media.rs"
 item = "MediaAdmission"
 lint = "clippy::large_enum_variant"

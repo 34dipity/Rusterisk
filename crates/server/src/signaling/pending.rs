@@ -12,6 +12,10 @@ const COMPLETION_MS: u64 = 5000;
 // The events and effects that one call holds during one wait.
 const HELD: usize = 16;
 
+#[expect(
+    clippy::large_enum_variant,
+    reason = "docs/adr/complete-media-commands-outside-the-signaling-turn.md: Keep effects and signaling events inline in the bounded queue for each call."
+)]
 pub(super) enum Held {
     Event { listener: usize, event: SipEvent },
     Effect(Effect),
