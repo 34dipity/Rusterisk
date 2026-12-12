@@ -181,52 +181,56 @@ impl Runner {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Request, Subscriber};
+    use super::super::{
+        app_tests::answer, clock_tests::configuration, number_tests::starts, CallCommand, Request,
+        MAX_PENDING_EFFECTS,
+    };
     use super::Runner;
-    use crate::{Action, ControlError, Controller, Credentials, Effect, Outcome, Signal};
-    use rusterisk_api::ChannelId;
-    use rusterisk_config::Config;
-    use tokio::sync::{mpsc, oneshot};
+    use crate::{CallKey, ControlError, Controller, Credentials, Effect, Outcome, Signal};
+    use rusterisk_api::calls::{CallId, CallRequest, MediaRequest};
+    use tokio::sync::oneshot;
 
-    fn id(value: &str) -> Result<ChannelId, ControlError> {
-        Ok(ChannelId::try_from(value.to_owned())?)
+    fn credentials() -> Result<Credentials, ControlError> {
+        Credentials::new("app".into(), "test".into())
     }
-    fn runner() -> Result<(Runner, mpsc::Receiver<Effect>), ControlError> {
-        let config = Config::parse(
-            "[general]\nbindaddr=127.0.0.1\n",
-            "[app]\ntype=user\npassword=password\n",
-            "",
-            "",
-            "",
-        )
-        .map_err(|error| ControlError::Adapter(error.to_string()))?;
-        let (_controller, mut runner, effects) = Controller::new(config, 4);
-        runner.control.subscribe("calls")?;
-        runner.control.apply(
-            Action::CreateBridge {
-                id: id("mix")?,
-                name: String::new(),
-            },
-            "now",
+
+    fn pair(runner: &mut Runner, index: usize) -> Result<(CallId, CallKey), ControlError> {
+        let id = CallId::try_from(format!("pair-{index}"))?;
+        runner.app_call(
+            &credentials()?,
+            id.clone(),
+            CallCommand::Originate(CallRequest {
+                from: "101".into(),
+                number: "102".into(),
+            }),
             0,
         )?;
-        Ok((runner, effects))
+        let root = starts(runner).pop().ok_or(ControlError::Capacity)?.0;
+        answer(runner, &root, 1)?;
+        let peer = starts(runner).pop().ok_or(ControlError::Capacity)?.0;
+        answer(runner, &peer, 2)?;
+        while runner.take_effect().is_some() {}
+        Ok((id, root))
     }
+
+    fn runner() -> Result<Runner, ControlError> {
+        let (_, runner, _) = Controller::new(configuration()?, 64);
+        Ok(runner.compose())
+    }
+
     fn record(
         runner: &mut Runner,
+        id: &CallId,
         now: u64,
     ) -> Result<oneshot::Receiver<Result<Outcome, ControlError>>, ControlError> {
         let (reply, response) = oneshot::channel();
         runner.request(
-            Request::Apply {
-                credentials: Credentials::new("app".into(), "password".into())?,
-                origin: None,
-                action: Action::RecordBridge {
-                    bridge: id("mix")?,
-                    name: id("saved")?,
-                    options: Default::default(),
+            Request::AppMedia {
+                credentials: credentials()?,
+                id: id.clone(),
+                request: MediaRequest::Record {
+                    name: id.as_str().to_owned().try_into()?,
                 },
-                variables: Default::default(),
                 reply,
             },
             now,
@@ -234,166 +238,65 @@ mod tests {
         Ok(response)
     }
 
-    #[tokio::test]
-    async fn disconnected_calls_keep_release_capacity_when_recording_admissions_expire_together(
+    #[test]
+    fn all_phone_pairs_keep_release_capacity_when_recording_admissions_expire_together(
     ) -> Result<(), ControlError> {
-        let config = Config::parse(
-            "[general]\nbindaddr=127.0.0.1\n",
-            "[app]\ntype=user\npassword=password\n",
-            "",
-            "",
-            "",
-        )
-        .map_err(|error| ControlError::Adapter(error.to_string()))?;
-        let (_controller, mut runner, mut effects) = Controller::new(config, 64);
-        runner.control.subscribe("calls")?;
+        let mut runner = runner()?;
         let mut replies = Vec::new();
-        let mut keys = Vec::new();
-        for index in 0..64 {
-            let channel = id(&format!("call-{index}"))?;
-            let bridge = id(&format!("bridge-{index}"))?;
-            runner.control.incoming(
-                crate::IncomingCall {
-                    id: channel.clone(),
-                    endpoint: "phone".into(),
-                    caller: "100".into(),
-                    context: "internal".into(),
-                    extension: "100".into(),
-                    target: crate::IncomingTarget::Stasis {
-                        application: "calls".into(),
-                        arguments: Vec::new(),
-                    },
-                },
-                "now",
-            )?;
-            let key = runner.control.key(&channel)?;
-            runner.control.signal(
-                Signal::Milestone {
-                    key: key.clone(),
-                    milestone: crate::Milestone::Answered,
-                },
-                "now",
-            )?;
-            runner.control.apply(
-                Action::CreateBridge {
-                    id: bridge.clone(),
-                    name: String::new(),
-                },
-                "now",
-                0,
-            )?;
-            runner.control.apply(
-                Action::AddChannels {
-                    bridge: bridge.clone(),
-                    channels: [channel].into_iter().collect(),
-                },
-                "now",
-                0,
-            )?;
-            let (reply, response) = oneshot::channel();
-            runner.request(
-                Request::Apply {
-                    credentials: Credentials::new("app".into(), "password".into())?,
-                    origin: None,
-                    action: Action::RecordBridge {
-                        bridge,
-                        name: id(&format!("recording-{index}"))?,
-                        options: Default::default(),
-                    },
-                    variables: Default::default(),
-                    reply,
-                },
-                1000,
-            )?;
-            replies.push(response);
-            keys.push(key);
+        let mut recordings = Vec::new();
+        for index in 0..32 {
+            let (id, _) = pair(&mut runner, index)?;
+            replies.push(record(&mut runner, &id, 1000)?);
+            let Some(Effect::RecordMedia { owner, token, .. }) = runner.take_effect() else {
+                return Err(ControlError::Capacity);
+            };
+            recordings.push((owner, token));
         }
-        for key in keys {
-            runner
-                .effect_sender()?
-                .try_send(Effect::Ring { key })
-                .map_err(|_| ControlError::Capacity)?;
+        assert_eq!(runner.control.call_slots().active, 64);
+        let key = runner
+            .control
+            .diagnose_channels()?
+            .pop()
+            .ok_or(ControlError::Capacity)?
+            .id;
+        let key = runner.control.key(&key)?;
+        let limit = MAX_PENDING_EFFECTS - runner.control.terminal_effect_reserve();
+        for _ in 0..limit - 1 {
+            runner.emit_effect(Effect::Ring { key: key.clone() })?;
         }
         runner.expire_recording_admissions(6000)?;
-        let (events, receiver) = mpsc::channel(64);
-        drop(receiver);
-        runner
-            .subscribers
-            .insert("calls".into(), Subscriber { events });
-        runner.settle(6000)?;
-        assert!(runner.pending_effects.len() <= super::super::MAX_PENDING_EFFECTS);
-        assert!(runner.recording_admissions.len() < 64);
-        assert_eq!(
-            runner
-                .control
-                .apply(Action::ListChannels, "now", 6000)?
-                .body,
-            Some(serde_json::json!([]))
-        );
-        let drain = tokio::spawn(async move {
-            let mut releases = 0;
-            let mut bridges = 0;
-            let mut cancellations = 0;
-            let mut recordings = Vec::new();
-            for _ in 0..320 {
-                match effects.recv().await.ok_or(ControlError::Capacity)? {
-                    Effect::Release { .. } => releases += 1,
-                    Effect::Bridge { channels, .. } => {
-                        assert!(channels.is_empty());
-                        bridges += 1;
-                    }
+        assert_eq!(runner.pending_effects.len(), limit);
+        assert_eq!(runner.recording_admissions.len(), 31);
+        let mut ended = runner.control.shutdown("stop")?;
+        runner.publish(&mut ended)?;
+        assert!(runner.pending_effects.len() <= MAX_PENDING_EFFECTS);
+        assert_eq!(runner.control.call_slots().active, 0);
+        let mut releases = 0;
+        let mut bridges = 0;
+        let mut cancellations = 0;
+        for _ in 0..2 {
+            while let Some(effect) = runner.take_effect() {
+                if matches!(effect, Effect::Release { .. }) {
+                    releases += 1;
+                } else if matches!(effect, Effect::DialBridge { peer: None, .. }) {
+                    bridges += 1;
+                } else if matches!(
+                    effect,
                     Effect::EndRecording {
                         mode: crate::media::RecordingEnd::Cancel,
                         ..
-                    } => cancellations += 1,
-                    Effect::RecordMedia { owner, token, .. } => recordings.push((owner, token)),
-                    Effect::Ring { .. } => {}
-                    Effect::RejectRefer { .. }
-                    | Effect::ReferProgress { .. }
-                    | Effect::ControlRecording { .. }
-                    | Effect::ReserveWebSocket { .. }
-                    | Effect::EndRecording {
-                        mode: crate::media::RecordingEnd::Finish,
-                        ..
                     }
-                    | Effect::PlayMedia { .. }
-                    | Effect::StartMusic { .. }
-                    | Effect::PrepareEarlyMusic { .. }
-                    | Effect::MusicClassUnavailable { .. }
-                    | Effect::ControlPlayback { .. }
-                    | Effect::Playback { .. }
-                    | Effect::Dtmf { .. }
-                    | Effect::Gate { .. }
-                    | Effect::PeerDirection { .. }
-                    | Effect::Answer { .. }
-                    | Effect::Start { .. }
-                    | Effect::ReleaseBridge { .. }
-                    | Effect::DialBridge { .. }
-                    | Effect::ConnectExternalRtp { .. }
-                    | Effect::ConnectAudioSocket { .. } => return Err(ControlError::Unsupported),
-                    Effect::ConnectWebSocket { .. } => return Err(ControlError::Unsupported),
+                ) {
+                    cancellations += 1;
+                } else {
+                    assert!(matches!(effect, Effect::Ring { .. }));
                 }
             }
-            Ok((releases, bridges, cancellations, recordings))
-        });
-        runner
-            .drain_effects(tokio::time::Instant::now() + std::time::Duration::from_secs(2))
-            .await?;
-        runner.expire_recording_admissions(6000)?;
-        runner
-            .drain_effects(tokio::time::Instant::now() + std::time::Duration::from_secs(2))
-            .await?;
-        let (releases, bridges, cancellations, recordings) = rusterisk_test_support::Wait::Ready
-            .bounded(drain)
-            .await
-            .map_err(|error| ControlError::Adapter(error.to_string()))?
-            .map_err(|error| ControlError::Adapter(error.to_string()))??;
-        assert_eq!((releases, bridges, cancellations), (64, 64, 64));
+            runner.expire_recording_admissions(6000)?;
+        }
+        assert_eq!((releases, bridges, cancellations), (64, 32, 32));
         for mut reply in replies {
-            assert!(matches!(
-                reply.try_recv().map_err(|_| ControlError::Capacity)?,
-                Err(ControlError::Capacity)
-            ));
+            assert!(matches!(reply.try_recv(), Ok(Err(ControlError::Capacity))));
         }
         for (owner, token) in recordings {
             runner.apply_signal(
@@ -402,7 +305,7 @@ mod tests {
                     token,
                     result: Ok(()),
                 },
-                6000,
+                6001,
             )?;
         }
         Ok(())
@@ -411,12 +314,11 @@ mod tests {
     #[test]
     fn admission_expires_at_five_seconds_and_late_success_cannot_restart_cancelled_audio(
     ) -> Result<(), ControlError> {
-        let (mut runner, mut effects) = runner()?;
-        let mut reply = record(&mut runner, 1000)?;
-        let Effect::RecordMedia { owner, token, .. } =
-            effects.try_recv().map_err(|_| ControlError::Capacity)?
-        else {
-            return Err(ControlError::Unsupported);
+        let mut runner = runner()?;
+        let (id, _) = pair(&mut runner, 0)?;
+        let mut reply = record(&mut runner, &id, 1000)?;
+        let Some(Effect::RecordMedia { owner, token, .. }) = runner.take_effect() else {
+            return Err(ControlError::Capacity);
         };
         runner.expire_recording_admissions(5999)?;
         assert!(matches!(
@@ -424,12 +326,9 @@ mod tests {
             Err(oneshot::error::TryRecvError::Empty)
         ));
         runner.expire_recording_admissions(6000)?;
-        assert!(matches!(
-            reply.try_recv().map_err(|_| ControlError::Capacity)?,
-            Err(ControlError::Capacity)
-        ));
+        assert!(matches!(reply.try_recv(), Ok(Err(ControlError::Capacity))));
         assert!(
-            matches!(effects.try_recv().map_err(|_| ControlError::Capacity)?, Effect::EndRecording { token: current, mode: crate::media::RecordingEnd::Cancel, .. } if current == token)
+            matches!(runner.take_effect(), Some(Effect::EndRecording{token:current,mode:crate::media::RecordingEnd::Cancel,..}) if current==token)
         );
         runner.apply_signal(
             Signal::RecordingAdmitted {
@@ -439,43 +338,38 @@ mod tests {
             },
             6000,
         )?;
-        let current = runner
-            .control
-            .apply(Action::GetRecording(id("saved")?), "now", 6000)?
-            .body
-            .ok_or(ControlError::Capacity)?;
-        assert_eq!(current["state"], "canceled");
+        assert!(runner.control.recording_call(&owner, token).is_none());
+        assert!(runner.take_effect().is_none());
+        assert!(matches!(
+            record(&mut runner, &id, 6000)?.try_recv(),
+            Ok(Err(ControlError::Conflict(_)))
+        ));
         runner.apply_signal(
             Signal::RecordingFinished {
                 owner,
                 token,
                 result: Ok(()),
             },
-            6000,
+            6001,
         )?;
-        assert!(matches!(
-            runner
-                .control
-                .apply(Action::GetRecording(id("saved")?), "now", 6000),
-            Err(ControlError::NotFound(_))
-        ));
+        let _next = record(&mut runner, &id, 6002)?;
+        assert!(
+            matches!(runner.take_effect(),Some(Effect::RecordMedia{token:next,..}) if next!=token)
+        );
         Ok(())
     }
 
     #[test]
     fn admission_clock_overflow_fails_before_reserving_a_recording() -> Result<(), ControlError> {
-        let (mut runner, mut effects) = runner()?;
-        let mut reply = record(&mut runner, u64::MAX - 4999)?;
+        let mut runner = runner()?;
+        let (id, _) = pair(&mut runner, 0)?;
+        let mut reply = record(&mut runner, &id, u64::MAX - 4999)?;
+        assert!(matches!(reply.try_recv(), Ok(Err(ControlError::Capacity))));
+        assert!(runner.take_effect().is_none());
+        let _next = record(&mut runner, &id, 10)?;
         assert!(matches!(
-            reply.try_recv().map_err(|_| ControlError::Capacity)?,
-            Err(ControlError::Capacity)
-        ));
-        assert!(effects.try_recv().is_err());
-        assert!(matches!(
-            runner
-                .control
-                .apply(Action::GetRecording(id("saved")?), "now", 0),
-            Err(ControlError::NotFound(_))
+            runner.take_effect(),
+            Some(Effect::RecordMedia { .. })
         ));
         Ok(())
     }
