@@ -139,6 +139,58 @@ fn caller_departure_drops_the_pending_forward_before_slot_reuse() -> Result<(), 
 }
 
 #[test]
+fn pickup_keeps_the_accepted_call_while_an_older_phone_releases_media() -> Result<(), ControlError>
+{
+    use super::app_tests::{answer, desk, originate};
+    use rusterisk_api::calls::{CallRequest, CallState};
+
+    let config =
+        rusterisk_config::Config::from_toml(OFFICE).map_err(ControlError::Configuration)?;
+    let mut runner = Controller::new(config, 3).1.compose();
+    let (id, source) = originate(&mut runner)?;
+    let other = runner.incoming_call(call("101", "103")?, 1)??;
+    let peer = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing peer"))?
+        .0;
+    runner.apply_signal(
+        Signal::Terminated {
+            key: other.clone(),
+            cause: 16,
+        },
+        2,
+    )?;
+    assert!(starts(&mut runner).is_empty());
+    answer(&mut runner, &source, 3)?;
+    assert!(
+        runner.control.has_channel(&source),
+        "Pickup lost the accepted call"
+    );
+    let pending = runner.app_call(&desk()?, id.clone(), super::CallCommand::Get, 3)?;
+    assert_eq!(pending.state, CallState::Routing);
+    assert_eq!(pending.destination.as_deref(), Some("102"));
+    answer(&mut runner, &source, 4)?;
+    let retry = super::CallCommand::Originate(CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    });
+    assert_eq!(runner.app_call(&desk()?, id, retry, 4)?, pending);
+    assert_eq!(runner.wake()?, Wake::At(15_003));
+    assert!(runner.take_effect().is_none());
+    runner.apply_signal(Signal::MediaReleased { key: peer }, 5)?;
+    runner.settle(5)?;
+    let invitations = starts(&mut runner);
+    assert_eq!(invitations.len(), 1);
+    assert_eq!(invitations[0].1, "102");
+    runner.apply_signal(Signal::MediaReleased { key: other }, 6)?;
+    runner.settle(6)?;
+    assert!(runner.take_effect().is_none());
+    assert_eq!(runner.wake()?, Wake::At(15_003));
+    assert_eq!(runner.control.call_slots().capacity_refusals, 0);
+    Ok(())
+}
+
+#[test]
 fn expiration_uses_cleanup_space_even_when_no_invitation_fits() -> Result<(), ControlError> {
     let (mut runner, caller, _) = group()?;
     runner.settle(15_000)?;
