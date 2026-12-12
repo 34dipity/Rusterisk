@@ -75,10 +75,6 @@ impl TlsClientContext {
         std::ptr::eq(first.as_ref(), second.as_ref())
     }
 
-    pub(crate) fn websocket_connector(&self) -> tokio_tungstenite::Connector {
-        self.0.clone()
-    }
-
     fn roots(ca_list_file: Option<&str>) -> Result<RootCertStore, ControlError> {
         let mut roots = RootCertStore::empty();
         match ca_list_file {
