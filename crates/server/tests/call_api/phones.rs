@@ -120,8 +120,12 @@ application = "calls"
     }
 
     pub async fn stop(self) -> Result<(), ControlError> {
+        self.shutdown().await?.close().map_err(failure)
+    }
+
+    pub async fn shutdown(self) -> Result<tempfile::TempDir, ControlError> {
         self.controller.shutdown();
         self.serving.await.map_err(failure)??;
-        self.data.close().map_err(failure)
+        Ok(self.data)
     }
 }

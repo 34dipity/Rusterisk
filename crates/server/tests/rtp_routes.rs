@@ -176,3 +176,60 @@ async fn wildcard_incoming_rtp_answers_advertise_received_audio_destinations(
 ) -> Result<(), ControlError> {
     bridge_calls(CallOrigin::Device).await
 }
+
+#[tokio::test]
+async fn saved_names_conflict_and_an_active_call_recording_finishes_before_shutdown(
+) -> Result<(), ControlError> {
+    use rusterisk_client::{CallState, MediaRequest};
+    let signals = [
+        UdpSocket::bind("127.0.0.1:0").await.map_err(failure)?,
+        UdpSocket::bind("127.0.0.1:0").await.map_err(failure)?,
+    ];
+    let audio = [
+        SocketPair::bind(Ipv4Addr::LOCALHOST.into(), 0, 0).map_err(failure)?,
+        SocketPair::bind(Ipv4Addr::LOCALHOST.into(), 0, 0).map_err(failure)?,
+    ];
+    let phones = phones::Phones::start(
+        &signals,
+        Ipv4Addr::LOCALHOST,
+        false,
+        Dtmf::Info,
+        &[Codec::Pcmu],
+    )
+    .await?;
+    let result=Wait::Scenario.bounded(async {
+        let mut events=phones.client.events().await.map_err(failure)?;
+        let id=phones.dial().await?;
+        let targets=[answer(&signals[0],&audio[0]).await?,answer(&signals[1],&audio[1]).await?];
+        exchange(&audio,&targets).await?;
+        loop {
+            if let CallEvent::Updated{call}=events.next().await.map_err(failure)?.ok_or(ControlError::Capacity)?{
+                if call.state==CallState::Connected{break;}
+            }
+        }
+        let name=rusterisk_api::ChannelId::try_from("saved".to_owned())?;
+        let record=MediaRequest::Record{name:name.clone()};
+        phones.client.call_media(&id,&record).await.map_err(failure)?;
+        exchange(&audio,&targets).await?;
+        phones.client.call_media(&id,&MediaRequest::StopRecording{name:name.clone()}).await.map_err(failure)?;
+        assert!(matches!(events.next().await.map_err(failure)?,Some(CallEvent::RecordingFinished{id:call,name:file,stored:true}) if call==id && file==name));
+        let conflict=phones.client.call_media(&id,&record).await;
+        assert!(matches!(conflict,Err(rusterisk_client::Error::Api{status:409,..})),"{conflict:?}");
+        phones.client.call_media(&id,&MediaRequest::Record{name:"shutdown".to_owned().try_into()?}).await.map_err(failure)?;
+        exchange(&audio,&targets).await
+    }).await;
+    let data = phones.shutdown().await?;
+    result.map_err(failure)??;
+    {
+        let store = rusterisk_storage::Store::open(data.path()).map_err(failure)?;
+        let files = store.recordings().map_err(failure)?;
+        assert_eq!(
+            files
+                .iter()
+                .map(|recording| recording.name.as_str())
+                .collect::<Vec<_>>(),
+            ["saved", "shutdown"]
+        );
+    }
+    data.close().map_err(failure)
+}
