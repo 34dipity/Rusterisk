@@ -66,17 +66,8 @@ async fn g711_playback_and_music_frames_reach_the_phone_without_allocating_after
     let saved = recording.finish().map_err(failure)?;
     std::fs::create_dir(root.join("music")).map_err(failure)?;
     std::fs::copy(saved, root.join("music/track.wav")).map_err(failure)?;
-    let settings = rusterisk_config::Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=local\n",
-        "",
-        "",
-        "",
-    )
-    .and_then(|config| {
-        config.with_music_on_hold_configuration("[default]\nmode=files\ndirectory=music\n")
-    })
-    .map_err(failure)?;
+    let settings = rusterisk_config::MusicOnHold::from_directories(&[("default", "music")])
+        .map_err(failure)?;
     let (storage, worker) = StorageWorker::start(root.to_owned())
         .await
         .map_err(failure)?;
@@ -86,10 +77,7 @@ async fn g711_playback_and_music_frames_reach_the_phone_without_allocating_after
     let mut tasks = MediaTasks::new(phone.generation);
     let result = Wait::Scenario
         .bounded(async {
-            let catalog = storage
-                .prepare_music(settings.music_on_hold)
-                .await
-                .map_err(failure)?;
+            let catalog = storage.prepare_music(settings).await.map_err(failure)?;
             for music in [false, true] {
                 let token = tasks
                     .reserve(MediaTaskKind::Playback)

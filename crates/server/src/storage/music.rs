@@ -229,7 +229,7 @@ impl StoragePort {
 
 fn position(definition: &MusicFilesClass, reason: impl std::fmt::Display) -> MusicPreparationError {
     MusicPreparationError::Configuration(ConfigError {
-        file: "musiconhold.conf".into(),
+        file: "music".into(),
         line: definition.directory_line(),
         reason: format!("music class {}: {reason}", definition.name().as_str()),
     })
