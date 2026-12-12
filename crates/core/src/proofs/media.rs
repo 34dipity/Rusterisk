@@ -275,3 +275,66 @@ fn a_media_start_changes_only_the_eligible_task() {
     kani::cover!(found == Some((0, Playback, Paused)) && result == Err(State));
     kani::cover!(found == Some((0, Recording, Paused)) && result == Err(State));
 }
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn only_a_started_task_can_be_paused_or_resumed() {
+    use MediaTaskError::{State, Unknown};
+    use MediaTaskKind::{Playback, Recording};
+    use MediaTaskState::{Active, Paused, Queued};
+
+    let owner = kani::any();
+    let issued = kani::any();
+    let requested = kani::any();
+    let sequence = kani::any();
+    let token = MediaTaskToken::for_sequence(requested, sequence);
+    let slots: [Option<(u64, MediaTaskKind, MediaTaskState)>; 8] = kani::any();
+    let found = slots
+        .iter()
+        .enumerate()
+        .find_map(|(index, slot)| match slot {
+            Some((number, kind, state)) if requested == owner && sequence == *number => {
+                Some((index, *kind, *state))
+            }
+            Some(_) | None => None,
+        });
+    let probe = usize::from(kani::any::<u8>() % 8);
+    let mut tasks = MediaTasks::open_with_slots(owner, issued, slots);
+    let before = tasks.task_at(probe);
+    let pause: bool = kani::any();
+    let result = if pause {
+        tasks.pause(token)
+    } else {
+        tasks.resume(token)
+    };
+    let next = if pause { Paused } else { Active };
+    let expected = match found {
+        None => Err(Unknown),
+        Some((_, _, Queued)) => Err(State),
+        Some((_, _, Active | Paused)) => Ok(()),
+    };
+    assert!(result == expected);
+    assert!(tasks.issued() == issued);
+    match found {
+        Some((index, kind, _)) if probe == index && expected.is_ok() => {
+            assert!(tasks.task_at(probe) == Some((token, kind, next)));
+        }
+        Some(_) | None => assert!(tasks.task_at(probe) == before),
+    }
+
+    kani::cover!(
+        pause
+            && result == Err(Unknown)
+            && requested != owner
+            && slots[0] == Some((sequence, Recording, Active))
+    );
+    kani::cover!(!pause && result == Err(Unknown) && requested == owner && sequence < issued);
+    kani::cover!(pause && result == Err(State));
+    kani::cover!(!pause && result == Err(State));
+    kani::cover!(pause && found == Some((0, Playback, Active)) && probe == 0);
+    kani::cover!(!pause && found == Some((7, Playback, Paused)) && probe == 7);
+    kani::cover!(pause && found == Some((7, Recording, Active)) && probe == 7);
+    kani::cover!(!pause && found == Some((0, Recording, Paused)) && probe == 0);
+    kani::cover!(pause && found == Some((0, Playback, Paused)) && result.is_ok());
+    kani::cover!(!pause && found == Some((7, Recording, Active)) && result.is_ok());
+}
