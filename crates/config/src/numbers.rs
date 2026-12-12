@@ -11,7 +11,7 @@ mod routes;
 use routes::Route;
 pub use routes::{AppPermissions, CallRoute, Delegation, Destination};
 
-const FILE: &str = "rusterisk.toml";
+use crate::FILE;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PhoneRoutes {

@@ -21,6 +21,7 @@ pub use registration_uri::{RegistrarUri, RegistrationAddress, RegistrationUriErr
 pub use wait_duration::{InvalidWaitDuration, WaitDuration};
 pub use websocket::{WebSocketClient, WebSocketConfig, WebSocketControlFormat};
 
+const FILE: &str = "rusterisk.toml";
 const MAX_FILE: usize = 1024 * 1024;
 const MAX_SECTIONS: usize = 256;
 const MAX_OPTIONS: usize = 128;
@@ -422,7 +423,7 @@ pub enum Reload {
 
 impl Config {
     pub fn load(directory: &Path) -> Result<Self, ConfigError> {
-        Self::from_toml(&read(directory, "rusterisk.toml")?)
+        Self::from_toml(&read(directory, FILE)?)
     }
 
     pub fn parse(
@@ -975,7 +976,7 @@ impl Config {
                     .any(|name| !self.aors.iter().any(|value| &value.name == name))
             {
                 return Err(ConfigError::at(
-                    "pjsip.conf",
+                    FILE,
                     1,
                     format!("unresolved reference in endpoint {}", endpoint.name),
                 ));
@@ -992,7 +993,7 @@ impl Config {
                     .any(|value| value.name == registration.outbound_auth)
             {
                 return Err(ConfigError::at(
-                    "pjsip.conf",
+                    FILE,
                     1,
                     "unresolved registration reference",
                 ));
@@ -1004,11 +1005,7 @@ impl Config {
                 .iter()
                 .any(|value| value.name == identify.endpoint)
             {
-                return Err(ConfigError::at(
-                    "pjsip.conf",
-                    1,
-                    "unresolved identify endpoint",
-                ));
+                return Err(ConfigError::at(FILE, 1, "unresolved identify endpoint"));
             }
         }
         Ok(())
