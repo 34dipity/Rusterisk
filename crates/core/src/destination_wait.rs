@@ -5,6 +5,7 @@ pub enum DestinationEvent {
     Tick,
     Choice,
     Disconnected,
+    Cancelled,
 }
 
 #[must_use]
@@ -36,6 +37,7 @@ impl DestinationWait {
             return DestinationAction::Ignore;
         };
         let action = match event {
+            DestinationEvent::Cancelled => DestinationAction::Ignore,
             DestinationEvent::Tick if now_ms < deadline => return DestinationAction::Ignore,
             DestinationEvent::Choice if now_ms < deadline => DestinationAction::Accept,
             DestinationEvent::Disconnected | DestinationEvent::Tick | DestinationEvent::Choice => {

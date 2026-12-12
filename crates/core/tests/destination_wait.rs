@@ -21,3 +21,23 @@ fn only_one_choice_before_the_deadline_can_start_a_call() {
         }
     }
 }
+
+#[test]
+fn cancellation_stops_the_wait_even_at_the_exact_deadline() {
+    for at in [0, 5_000, 5_001] {
+        let mut wait = DestinationWait::new(0, 5);
+        assert_eq!(
+            wait.observe(at, DestinationEvent::Cancelled),
+            DestinationAction::Ignore
+        );
+        assert_eq!(wait.wake(), Wake::Idle);
+        assert_eq!(
+            wait.observe(at, DestinationEvent::Choice),
+            DestinationAction::Ignore
+        );
+        assert_eq!(
+            wait.observe(at, DestinationEvent::Disconnected),
+            DestinationAction::Ignore
+        );
+    }
+}
