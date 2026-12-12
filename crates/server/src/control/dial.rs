@@ -194,6 +194,7 @@ impl Control {
         cause: u16,
         now: u64,
         timestamp: &str,
+        room: usize,
     ) -> Result<Outcome, ControlError> {
         let dial = self
             .channels
@@ -240,6 +241,7 @@ impl Control {
                     dial.failure,
                     now,
                     timestamp,
+                    room.saturating_sub(outcome.effects.len()),
                 )?);
                 Ok(outcome)
             }
@@ -268,6 +270,7 @@ impl Control {
         branch: DialBranch,
         now: u64,
         timestamp: &str,
+        room: usize,
     ) -> Result<Outcome, ControlError> {
         let dial = self
             .channels
@@ -316,6 +319,7 @@ impl Control {
                     DialFailure::NoAnswer,
                     now,
                     timestamp,
+                    room.saturating_sub(outcome.effects.len()),
                 )?);
                 Ok(outcome)
             }
@@ -499,6 +503,7 @@ impl Control {
                 DialFailure::NoAnswer,
                 now,
                 timestamp,
+                room.saturating_sub(outcome.effects.len()),
             )?);
         }
         Ok(outcome)
@@ -531,12 +536,13 @@ impl Control {
         failure: DialFailure,
         now: u64,
         timestamp: &str,
+        room: usize,
     ) -> Result<Outcome, ControlError> {
         let next = self
             .forward_number(parent, &destination, failure)?
             .map(str::to_owned);
         if let Some(number) = next {
-            return self.forward(parent, number, now, timestamp);
+            return self.forward(parent, number, now, timestamp, room);
         }
         self.finish_failed_number(parent, failure, now, timestamp)
     }

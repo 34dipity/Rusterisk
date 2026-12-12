@@ -87,7 +87,10 @@ impl Runner {
         };
         let recording = self.recording_result(&signal);
         self.probe_signal(&signal);
-        let mut outcome = self.control.signal_at(signal, &timestamp(), now)?;
+        let room = self.effect_room();
+        let mut outcome = self
+            .control
+            .signal_in_turn(signal, &timestamp(), now, room)?;
         self.publish(&mut outcome)?;
         if let Some((app, event)) = recording {
             self.apps.send(&app, event);

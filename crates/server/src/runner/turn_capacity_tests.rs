@@ -14,6 +14,31 @@ fn fill(runner: &mut Runner, key: &crate::CallKey, count: usize) -> Result<(), C
 }
 
 #[test]
+fn the_last_busy_response_cannot_start_a_forward_in_the_cleanup_reserve() -> Result<(), ControlError>
+{
+    let mut runner = office()?;
+    let caller = runner.incoming_call(call("gateway", "5550101")?, 0)??;
+    let phones = starts(&mut runner);
+    assert_eq!(phones.len(), 2);
+    fill(&mut runner, &caller, TURN_EFFECTS - 2)?;
+    for (key, _) in phones {
+        runner.apply_signal(Signal::Terminated { key, cause: 17 }, 4)?;
+    }
+    assert_eq!(runner.pending_effects.len(), TURN_EFFECTS);
+    assert_eq!(runner.control.call_slots().active, 1);
+    assert!(starts(&mut runner).is_empty());
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::Now);
+    runner.settle(10)?;
+    let attempts = starts(&mut runner);
+    assert_eq!(attempts.len(), 1);
+    assert_eq!(attempts[0].1, "103");
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(15_004));
+    runner.settle(11)?;
+    assert!(starts(&mut runner).is_empty());
+    Ok(())
+}
+
+#[test]
 fn releasing_both_phones_needs_no_invitation_room_when_all_slots_are_busy(
 ) -> Result<(), ControlError> {
     let config = rusterisk_config::Config::from_toml(super::number_tests::OFFICE)

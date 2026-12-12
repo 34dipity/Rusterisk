@@ -42,13 +42,14 @@ impl Control {
         number: String,
         now: u64,
         timestamp: &str,
+        room: usize,
     ) -> Result<Outcome, ControlError> {
         let group = self
             .phone_routes(parent)?
             .ring(&number)
             .ok_or(ControlError::NotFound("Number not found"))?;
         let wait = ForwardWait::new(group.members.len(), now, group.timeout).map_err(fork_error)?;
-        self.dispatch_forward(parent, number, wait, now, timestamp, usize::MAX)
+        self.dispatch_forward(parent, number, wait, now, timestamp, room)
     }
 
     fn dispatch_forward(

@@ -713,7 +713,9 @@ impl Runner {
         call.route = choice.map_or(AppRoute::Fallback, AppRoute::Chosen);
         let key = call.root.clone();
         let timestamp = super::timestamp();
-        let mut outcome = self.control.forward(&key, destination, now, &timestamp)?;
+        let mut outcome = self
+            .control
+            .forward(&key, destination, now, &timestamp, room)?;
         self.publish(&mut outcome)
     }
 }

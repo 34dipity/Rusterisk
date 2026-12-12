@@ -633,6 +633,17 @@ impl Control {
         cause: u16,
         now: u64,
     ) -> Result<Outcome, ControlError> {
+        self.end_in_turn(id, timestamp, cause, now, usize::MAX)
+    }
+
+    fn end_in_turn(
+        &mut self,
+        id: &ChannelId,
+        timestamp: &str,
+        cause: u16,
+        now: u64,
+        room: usize,
+    ) -> Result<Outcome, ControlError> {
         let key = self.key(id)?;
         let branch = self.dial_branch(&key);
         let (mut entry, mut teardown) = self
@@ -688,7 +699,8 @@ impl Control {
             return Err(ControlError::Conflict("Call teardown is incomplete"));
         }
         if let Some(branch) = branch {
-            outcome.append(self.failed_dial_branch(branch, cause, now, timestamp)?);
+            let left = room.saturating_sub(outcome.effects.len());
+            outcome.append(self.failed_dial_branch(branch, cause, now, timestamp, left)?);
         }
         Ok(outcome)
     }
@@ -702,6 +714,16 @@ impl Control {
         signal: Signal,
         timestamp: &str,
         now: u64,
+    ) -> Result<Outcome, ControlError> {
+        self.signal_in_turn(signal, timestamp, now, usize::MAX)
+    }
+
+    pub(crate) fn signal_in_turn(
+        &mut self,
+        signal: Signal,
+        timestamp: &str,
+        now: u64,
+        room: usize,
     ) -> Result<Outcome, ControlError> {
         match signal {
             Signal::MediaReleased { key } => {
@@ -792,7 +814,7 @@ impl Control {
                     .by_key(&key)
                     .is_some_and(|entry| entry.call.generation() == key.generation)
                 {
-                    self.end_at(&key.id, timestamp, cause, now)
+                    self.end_in_turn(&key.id, timestamp, cause, now, room)
                 } else {
                     let mut outcome = Outcome::empty();
                     outcome.effects.push(Effect::Release { key });
@@ -811,7 +833,7 @@ impl Control {
                     return Ok(outcome);
                 }
                 if milestone == Milestone::Ended {
-                    return self.end_at(&key.id, timestamp, 16, now);
+                    return self.end_in_turn(&key.id, timestamp, 16, now, room);
                 }
                 let entry = self
                     .channels
@@ -862,7 +884,7 @@ impl Control {
                         .take()
                         .is_some_and(|deadline| now >= deadline)
                     {
-                        return self.end_at(&key.id, timestamp, 19, now);
+                        return self.end_in_turn(&key.id, timestamp, 19, now, room);
                     }
                     if let Some(destination) =
                         dial::PendingDial::take_pickup(&mut entry.pending_dial)
@@ -870,13 +892,14 @@ impl Control {
                         match self.ring_number(&key, destination, now, timestamp) {
                             Ok(started) => outcome.append(started),
                             Err(ControlError::Capacity) => {
-                                return self.end_at(&key.id, timestamp, 34, now)
+                                return self.end_in_turn(&key.id, timestamp, 34, now, room)
                             }
                             Err(error) => return Err(error),
                         }
                     }
                     if let Some(branch) = self.dial_branch(&key) {
-                        outcome.append(self.answered_dial_branch(branch, now, timestamp)?);
+                        let left = room.saturating_sub(outcome.effects.len());
+                        outcome.append(self.answered_dial_branch(branch, now, timestamp, left)?);
                     }
                     outcome.append(self.connect_dial(&key, now, timestamp)?);
                 }
