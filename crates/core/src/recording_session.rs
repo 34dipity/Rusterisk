@@ -1,31 +1,60 @@
 use crate::CallHandle;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordingEnd {
+    Finish,
+    Cancel,
+}
+
+#[derive(Clone, Copy)]
+enum Phase {
+    Pending,
+    Active,
+    Ending(RecordingEnd),
+}
+
 pub struct RecordingSession {
     recipient: CallHandle,
-    admitted: bool,
+    phase: Phase,
 }
 
 impl RecordingSession {
     pub const fn new(recipient: CallHandle) -> Self {
         Self {
             recipient,
-            admitted: false,
+            phase: Phase::Pending,
         }
     }
 
     pub const fn pending(&self) -> bool {
-        !self.admitted
+        matches!(self.phase, Phase::Pending)
     }
 
     pub const fn ending(&self) -> bool {
-        false
+        matches!(self.phase, Phase::Ending(_))
     }
 
     pub fn admit(&mut self) {
-        self.admitted = true;
+        if self.pending() {
+            self.phase = Phase::Active;
+        }
+    }
+
+    #[must_use]
+    pub fn end(&mut self, mode: RecordingEnd) -> bool {
+        match (self.phase, mode) {
+            (Phase::Ending(_), _) | (Phase::Pending, RecordingEnd::Finish) => false,
+            (Phase::Pending, RecordingEnd::Cancel) | (Phase::Active, _) => {
+                self.phase = Phase::Ending(mode);
+                true
+            }
+        }
     }
 
     pub fn finish(self) -> Option<CallHandle> {
-        self.admitted.then_some(self.recipient)
+        match self.phase {
+            Phase::Active | Phase::Ending(RecordingEnd::Finish) => Some(self.recipient),
+            Phase::Pending | Phase::Ending(RecordingEnd::Cancel) => None,
+        }
     }
 }

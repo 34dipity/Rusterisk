@@ -42,7 +42,7 @@ pub use owned_progress::{CallCompletion, CallMilestone, OwnedCallProgress};
 pub use peer_media::PeerMediaDirection;
 pub use recording_clock::RecordingClock;
 pub use recording_gate::{RecordingControl, RecordingGate};
-pub use recording_session::RecordingSession;
+pub use recording_session::{RecordingEnd, RecordingSession};
 pub use recording_silence::{RecordingSilence, RecordingTail};
 pub use recording_stop_keys::RecordingStopKey;
 pub use settings_lifetimes::{
