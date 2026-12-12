@@ -61,13 +61,8 @@ fn project(root: &Path) -> Result<(), std::io::Error> {
         ".cargo/config.toml",
         "crates/core/assurance/Cargo.toml",
         "crates/core/proofs/Cargo.toml",
-        "config/http.conf",
-        "config/ari.conf",
-        "config/pjsip.conf",
-        "config/rtp.conf",
-        "config/extensions.conf",
-        "config/test-line-pjsip.conf",
-        "config/test-line-extensions.conf",
+        "config/rusterisk.toml",
+        "examples/office/rusterisk.toml",
     ] {
         write(root, path, b"fixture")?;
     }
