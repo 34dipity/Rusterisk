@@ -23,10 +23,7 @@ impl PendingDial {
 
 impl Control {
     fn forward_capacity(&self) -> (usize, usize) {
-        (
-            self.free_call_slots(),
-            self.channels.occupied() - self.channels.len(),
-        )
+        (self.free_call_slots(), self.channels.awaiting_release())
     }
 
     pub(super) fn forward_wake(&self, pending: &PendingDial) -> Wake {

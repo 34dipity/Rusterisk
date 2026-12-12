@@ -532,7 +532,7 @@ impl Control {
     pub(crate) fn call_slots(&self) -> rusterisk_api::diagnosis::CallSlots {
         rusterisk_api::diagnosis::CallSlots {
             active: self.channels.len() as u64,
-            awaiting_release: (self.channels.occupied() - self.channels.len()) as u64,
+            awaiting_release: self.channels.awaiting_release() as u64,
             limit: self.capacity as u64,
             capacity_refusals: self.call_capacity_refusals,
         }

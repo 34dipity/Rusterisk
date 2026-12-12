@@ -24,7 +24,11 @@ impl ChannelSlots {
     }
 
     pub fn occupied(&self) -> usize {
-        self.rows.len() + self.retiring.len()
+        self.len() + self.awaiting_release()
+    }
+
+    pub fn awaiting_release(&self) -> usize {
+        self.retiring.len()
     }
 
     #[cfg(test)]
