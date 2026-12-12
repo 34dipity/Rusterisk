@@ -14,11 +14,10 @@ Immediate refusal can disconnect the caller.
 
 ## Decision
 
-Keep one pending forward with the caller when the free and retiring slots together can fit the entire destination.
-Use the caller's starting settings.
-Give the core a single deadline from the destination's ring timeout.
-Include the wait in the timeout.
+Keep one forward and the caller's starting settings while free and retiring slots can fit the group.
+Count the wait in the destination's ring timeout.
 Recheck on release or expiry.
+Wait for [ordinary queue space](reserve-terminal-cleanup-behind-each-turns-effects.md) for all invitations.
 Consume the pending forward before ringing.
 Ending the caller drops the pending request.
 
@@ -30,11 +29,11 @@ Waiting for active calls to end would delay callers with no known release in pro
 ## Consequences
 
 A slow release shortens the ringing time.
-Congestion still ends an ordinary attempt or lets a transfer recover when both phones remain.
+Congestion ends the attempt or restores a transfer pair.
 Reconsider if administrators need a separate waiting interval.
 
 ## Confirmation
 
-Check the slot counts and deadline with Kani.
+Check slot counts, queue space, and expiry with Kani.
 Exercise busy phones, no answer, cancellation, delayed release, and transfer recovery.
 Reject stale releases and repeated invitations.
