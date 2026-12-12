@@ -67,7 +67,26 @@ pub struct CallSnapshot {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum CallEvent {
-    Snapshot { calls: Vec<CallSnapshot> },
-    Incoming { call: CallSnapshot },
-    Updated { call: CallSnapshot },
+    Snapshot {
+        calls: Vec<CallSnapshot>,
+    },
+    Incoming {
+        call: CallSnapshot,
+    },
+    Updated {
+        call: CallSnapshot,
+    },
+    Digit {
+        id: CallId,
+        side: CallSide,
+        digit: char,
+        duration_ms: u32,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CallSide {
+    Source,
+    Destination,
 }

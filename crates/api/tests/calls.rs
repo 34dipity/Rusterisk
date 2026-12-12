@@ -24,6 +24,26 @@ fn call_ids_are_opaque_path_segments_and_keep_the_clients_spelling() -> Result<(
 }
 
 #[test]
+fn keypad_events_name_the_call_and_the_sender() -> Result<(), serde_json::Error> {
+    use rusterisk_api::calls::{CallEvent, CallSide};
+    let text =
+        r##"{"event":"digit","id":"order-1","side":"source","digit":"#","duration_ms":100}"##;
+    let event = CallEvent::Digit {
+        id: serde_json::from_str(r#""order-1""#)?,
+        side: CallSide::Source,
+        digit: '#',
+        duration_ms: 100,
+    };
+    assert_eq!(event, serde_json::from_str(text)?);
+    assert_eq!(serde_json::to_string(&event)?, text);
+    assert_eq!(
+        serde_json::to_string(&CallSide::Destination)?,
+        r#""destination""#
+    );
+    Ok(())
+}
+
+#[test]
 fn openapi_describes_authenticated_call_operations_and_ndjson_items() {
     use rusterisk_api::calls::openapi;
     let doc = openapi();
