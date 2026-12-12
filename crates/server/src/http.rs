@@ -62,30 +62,23 @@ pub(crate) fn error(error: ControlError) -> Response {
     response
 }
 
-pub(crate) fn credentials(
-    headers: &HeaderMap,
-    parameters: &BTreeMap<String, String>,
-) -> Result<Credentials, ControlError> {
-    let text = if let Some(header) = headers.get("Authorization") {
-        let value = header.to_str().map_err(|_| ControlError::Unauthorized)?;
-        if value.len() > 1024 {
-            return Err(ControlError::Unauthorized);
-        }
-        let encoded = value
-            .strip_prefix("Basic ")
-            .ok_or(ControlError::Unauthorized)?;
-        String::from_utf8(
-            base64::engine::general_purpose::STANDARD
-                .decode(encoded)
-                .map_err(|_| ControlError::Unauthorized)?,
-        )
-        .map_err(|_| ControlError::Unauthorized)?
-    } else {
-        parameters
-            .get("api_key")
-            .cloned()
-            .ok_or(ControlError::Unauthorized)?
-    };
+pub(crate) fn credentials(headers: &HeaderMap) -> Result<Credentials, ControlError> {
+    let header = headers
+        .get("Authorization")
+        .ok_or(ControlError::Unauthorized)?;
+    let value = header.to_str().map_err(|_| ControlError::Unauthorized)?;
+    if value.len() > 1024 {
+        return Err(ControlError::Unauthorized);
+    }
+    let encoded = value
+        .strip_prefix("Basic ")
+        .ok_or(ControlError::Unauthorized)?;
+    let text = String::from_utf8(
+        base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .map_err(|_| ControlError::Unauthorized)?,
+    )
+    .map_err(|_| ControlError::Unauthorized)?;
     let (username, password) = text.split_once(':').ok_or(ControlError::Unauthorized)?;
     Credentials::new(username.into(), password.into())
 }

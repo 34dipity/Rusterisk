@@ -8,7 +8,6 @@ use axum::{
     Json, Router,
 };
 use rusterisk_api::calls::{CallOperation, CallRequest, ChooseDestination};
-use std::collections::BTreeMap;
 
 pub(super) fn router(controller: Controller) -> Router {
     Router::new()
@@ -37,7 +36,7 @@ fn login(headers: &HeaderMap, uri: &Uri) -> Result<Credentials, ControlError> {
     if headers.contains_key(header::ORIGIN) {
         return Err(ControlError::Forbidden);
     }
-    super::credentials(headers, &BTreeMap::new())
+    super::credentials(headers)
 }
 
 async fn originate(

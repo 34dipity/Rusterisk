@@ -9,7 +9,6 @@ use axum::{
     Router,
 };
 use rusterisk_api::observation::{CHANNEL_PATH, CONTENT_TYPE, ENDPOINT_PATH};
-use std::collections::BTreeMap;
 
 pub(super) fn router(controller: Controller) -> Router {
     Router::new()
@@ -41,7 +40,7 @@ async fn stream(
     target: Result<WatchTarget, ControlError>,
 ) -> Response {
     let observe = async {
-        let auth = credentials(headers, &BTreeMap::new())?;
+        let auth = credentials(headers)?;
         let origin = headers
             .get(header::ORIGIN)
             .map(|origin| origin.to_str().map(str::to_owned))

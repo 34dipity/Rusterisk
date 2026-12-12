@@ -16,7 +16,7 @@ use futures_util::StreamExt;
 use rusterisk_api::test_call::{
     TestCallOutcome as Outcome, TestCallResult, DEFAULT_SECONDS, MAX_SECONDS, PATH,
 };
-use std::{collections::BTreeMap, time::Duration};
+use std::time::Duration;
 use tokio::time::{timeout_at, Instant};
 
 pub(super) fn router(controller: Controller, media: Option<MediaPort>) -> Router {
@@ -93,7 +93,7 @@ async fn start(
     headers: HeaderMap,
 ) -> Response {
     let prepare = async {
-        let auth = credentials(&headers, &BTreeMap::new())?;
+        let auth = credentials(&headers)?;
         let origin = headers
             .get(header::ORIGIN)
             .map(|h| h.to_str().map(str::to_owned))

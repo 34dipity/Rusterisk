@@ -12,7 +12,6 @@ use axum::{
 };
 use rusterisk_api::{history::DEFAULT_LIMIT, ManagementOperation};
 use serde::Deserialize;
-use std::collections::BTreeMap;
 
 pub(super) fn router(controller: Controller) -> Router {
     Router::new()
@@ -93,7 +92,7 @@ async fn run(
     operation: Result<Operation, ControlError>,
 ) -> Response {
     let result = async {
-        let auth = credentials(&headers, &BTreeMap::new())?;
+        let auth = credentials(&headers)?;
         let origin = headers
             .get(header::ORIGIN)
             .map(|value| value.to_str().map(str::to_owned))
