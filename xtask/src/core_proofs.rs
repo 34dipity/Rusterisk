@@ -152,6 +152,7 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         5,
     ),
     ("proofs::media::only_the_earliest_playback_is_ready_across_all_eight_slots", 8),
+    ("proofs::media::a_media_reservation_requires_space_and_a_fresh_sequence", 8),
     (
         "proofs::media::slot_reuse_cannot_move_new_playback_ahead_of_the_queue",
         3,

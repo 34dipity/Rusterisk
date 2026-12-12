@@ -143,3 +143,67 @@ fn only_the_earliest_playback_is_ready_across_all_eight_slots() {
             && selected == Some(3)
     );
 }
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn a_media_reservation_requires_space_and_a_fresh_sequence() {
+    use MediaTaskError::{Capacity, Recording as Duplicate};
+    use MediaTaskKind::{Playback, Recording};
+    use MediaTaskState::Queued;
+
+    let owner = kani::any();
+    let issued = kani::any();
+    let kind = kani::any();
+    let slots: [Option<(u64, MediaTaskKind, MediaTaskState)>; 8] = kani::any();
+    let mut recording = false;
+    let mut first_free = slots.len();
+    for (index, slot) in slots.iter().enumerate() {
+        match *slot {
+            None => first_free = first_free.min(index),
+            Some((sequence, occupied, _)) => {
+                if sequence == 0 || sequence > issued {
+                    return;
+                }
+                recording |= occupied == Recording;
+            }
+        }
+    }
+    let mut tasks = MediaTasks::open_with_slots(owner, issued, slots);
+    let probe = usize::from(kani::any::<u8>() % 8);
+    let before = tasks.task_at(probe);
+    let result = tasks.reserve(kind);
+    let fresh = u64::try_from(u128::from(issued) + 1);
+    let expected = match fresh {
+        _ if recording && kind == Recording => Err(Duplicate),
+        Ok(sequence) if first_free < slots.len() => {
+            Ok(MediaTaskToken::for_sequence(owner, sequence))
+        }
+        Ok(_) | Err(_) => Err(Capacity),
+    };
+    assert!(result == expected);
+    let after = tasks.task_at(probe);
+    match expected {
+        Ok(token) => {
+            assert!(u128::from(tasks.issued()) == u128::from(issued) + 1);
+            assert!(tasks.state(token) == Some(Queued));
+            if probe == first_free {
+                assert!(after == Some((token, kind, Queued)));
+            } else {
+                assert!(after == before);
+            }
+        }
+        Err(_) => {
+            assert!(tasks.issued() == issued);
+            assert!(after == before);
+        }
+    }
+
+    kani::cover!(issued == 0 && kind == Recording && result.is_ok());
+    kani::cover!(issued == u64::MAX - 1 && tasks.issued() == u64::MAX && result.is_ok());
+    kani::cover!(issued == u64::MAX && first_free == 0 && result == Err(Capacity));
+    kani::cover!(first_free == 8 && issued == 8 && result == Err(Capacity));
+    kani::cover!(first_free == 7 && probe == 7 && kind == Playback && result.is_ok());
+    kani::cover!(first_free == 0 && recording && kind == Playback && result.is_ok());
+    kani::cover!(first_free == 8 && result == Err(Duplicate));
+    kani::cover!(first_free < 8 && issued < u64::MAX && result == Err(Duplicate));
+}
