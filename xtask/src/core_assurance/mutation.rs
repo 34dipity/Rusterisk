@@ -11,6 +11,7 @@ enum Invariant {
     Bridge,
     ConnectedMedia,
     MediaTasks,
+    RecordingAdmission,
     RecordingSilence,
     Tone,
     ToneSchedule,
@@ -25,7 +26,7 @@ enum Invariant {
 }
 
 impl Invariant {
-    const ALL: [Self; 18] = [
+    const ALL: [Self; 19] = [
         Self::Terminal,
         Self::Connection,
         Self::Destination,
@@ -33,6 +34,7 @@ impl Invariant {
         Self::Bridge,
         Self::ConnectedMedia,
         Self::MediaTasks,
+        Self::RecordingAdmission,
         Self::RecordingSilence,
         Self::Tone,
         Self::ToneSchedule,
@@ -66,6 +68,16 @@ impl Invariant {
                 | "MediaTasks::cancel"
                 | "MediaTasks::finish",
             ) => Some(Self::MediaTasks),
+            (
+                "src/recording_session.rs",
+                "RecordingSession::pending"
+                | "RecordingSession::ending"
+                | "RecordingSession::accepts_refusal"
+                | "RecordingSession::admit"
+                | "RecordingSession::end"
+                | "RecordingSession::release"
+                | "RecordingSession::finish",
+            ) => Some(Self::RecordingAdmission),
             (
                 "src/recording_silence.rs",
                 "RecordingSilence::observe"
@@ -161,6 +173,7 @@ impl Invariant {
             Self::Bridge => "bridge exclusivity",
             Self::ConnectedMedia => "connected media",
             Self::MediaTasks => "media ownership",
+            Self::RecordingAdmission => "recording admission",
             Self::RecordingSilence => "recording silence",
             Self::Tone => "tone ownership",
             Self::ToneSchedule => "tone scheduling",
