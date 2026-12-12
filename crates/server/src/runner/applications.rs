@@ -38,6 +38,21 @@ struct PendingChoice {
     fallback: String,
 }
 
+impl PendingChoice {
+    // A completed wait stays pending only until its fallback invitations fit.
+    fn fallback_queued(&self) -> bool {
+        self.wait.wake() == Wake::Idle
+    }
+
+    fn wake(&self) -> Wake {
+        if self.fallback_queued() {
+            Wake::Now
+        } else {
+            self.wait.wake()
+        }
+    }
+}
+
 impl Applications {
     fn finished(&self, id: &(String, CallId)) -> Option<&CallSnapshot> {
         self.finished
@@ -71,9 +86,7 @@ impl Applications {
         self.active
             .values()
             .filter_map(|call| call.pending.as_ref())
-            .fold(Wake::Idle, |wake, request| {
-                wake.earliest(request.wait.wake())
-            })
+            .fold(Wake::Idle, |wake, request| wake.earliest(request.wake()))
     }
 
     pub(super) fn refresh(
@@ -544,12 +557,22 @@ impl Runner {
                 } else {
                     DestinationEvent::Disconnected
                 };
-                (pending.wait.observe(now, event) == DestinationAction::Fallback)
-                    .then(|| id.clone())
+                (pending.fallback_queued()
+                    || pending.wait.observe(now, event) == DestinationAction::Fallback)
+                    .then(|| (id.clone(), call.root.clone(), pending.fallback.clone()))
             })
             .collect::<Vec<_>>();
-        for id in expired {
-            self.resolve_destination(&id, None, now)?;
+        for (id, root, fallback) in expired {
+            let invitations = self
+                .control
+                .phone_routes(&root)?
+                .ring(&fallback)
+                .ok_or(ControlError::NotFound("Number not found"))?
+                .members
+                .len();
+            if invitations <= self.effect_room() {
+                self.resolve_destination(&id, None, now)?;
+            }
         }
         Ok(())
     }

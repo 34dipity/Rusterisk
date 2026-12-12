@@ -125,6 +125,29 @@ fn an_app_offer_needs_only_the_incoming_slot_until_the_app_chooses() -> Result<(
 }
 
 #[test]
+fn simultaneous_fallbacks_wait_for_room_without_losing_the_deadline() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let _stream = runner.open_app(&desk()?)?;
+    let first = runner.incoming_call(call("gateway", "5550100")?, 0)??;
+    let mut next = call("gateway", "5550100")?;
+    next.id = "second".to_owned().try_into()?;
+    runner.incoming_call(next, 0)??;
+    fill(&mut runner, &first, TURN_EFFECTS - 2)?;
+    runner.settle(5_000)?;
+    assert_eq!(runner.pending_effects.len(), TURN_EFFECTS);
+    assert_eq!(runner.control.call_slots().active, 4);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::Now);
+    assert_eq!(starts(&mut runner).len(), 2);
+    runner.settle(5_000)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    assert_eq!(runner.control.call_slots().active, 6);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(20_000));
+    runner.settle(5_000)?;
+    assert!(starts(&mut runner).is_empty());
+    Ok(())
+}
+
+#[test]
 fn a_full_turn_refuses_origination_without_stopping_existing_calls() -> Result<(), ControlError> {
     let mut runner = office()?;
     let first = runner.incoming_call(call("101", "102")?, 0)??;
