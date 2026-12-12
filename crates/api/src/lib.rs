@@ -96,18 +96,9 @@ impl std::fmt::Display for ChannelId {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum ChannelState {
     Down,
-    Rsrved,
-    OffHook,
-    Dialing,
     Ring,
     Ringing,
     Up,
-    Busy,
-    #[serde(rename = "Dialing Offhook")]
-    DialingOffhook,
-    #[serde(rename = "Pre-ring")]
-    PreRing,
-    Unknown,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

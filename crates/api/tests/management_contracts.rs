@@ -205,6 +205,10 @@ fn call_legs_include_the_current_media_bridge_when_connected() {
     let document = management_openapi();
     let fields = &document["components"]["schemas"]["ChannelDiagnosis"]["properties"];
     assert!(fields.get("bridge_id").is_some());
+    assert_eq!(
+        document["components"]["schemas"]["ChannelState"]["enum"],
+        serde_json::json!(["Down", "Ring", "Ringing", "Up"])
+    );
 }
 
 #[test]
