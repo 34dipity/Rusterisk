@@ -77,6 +77,14 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     ("proofs::digit_sequences_change_only_at_their_wake", 3),
     ("proofs::media_release_follows_every_teardown_step", 2),
     ("proofs::a_call_generation_releases_its_slot_once", 1),
+    (
+        "proofs::slots::released_slots_ignore_duplicate_media_and_teardown_notices",
+        3,
+    ),
+    (
+        "proofs::slots::acknowledgement_records_the_released_generation_and_preserves_other_slots",
+        4,
+    ),
     ("proofs::stale_media_notices_preserve_the_reused_slot", 1),
     (
         "proofs::digits::tone_completions_require_both_the_call_generation_and_sequence",
@@ -85,14 +93,6 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     (
         "proofs::slots::completed_cleanup_places_only_the_live_generation_in_media_wait",
         3,
-    ),
-    (
-        "proofs::slots::released_slots_ignore_duplicate_media_and_teardown_notices",
-        3,
-    ),
-    (
-        "proofs::slots::acknowledgement_records_the_released_generation_and_preserves_other_slots",
-        4,
     ),
     (
         "proofs::slots::a_completed_teardown_requires_the_matching_ending_slot",
@@ -227,7 +227,7 @@ impl ProofSuite {
     pub const ALL: [Self; 2] = [Self::Ownership, Self::Phone];
 
     pub const fn harnesses(self) -> &'static [&'static str] {
-        let (ownership, phone) = HARNESSES.split_at(28);
+        let (ownership, phone) = HARNESSES.split_at(30);
         match self {
             Self::Ownership => ownership,
             Self::Phone => phone,

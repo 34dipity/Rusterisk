@@ -23,6 +23,17 @@ fn settings_lifetimes_run_with_the_ownership_proofs() {
 }
 
 #[test]
+fn media_acknowledgement_and_duplicate_notices_run_with_ownership() {
+    let ownership = super::ProofSuite::Ownership.harnesses();
+    for name in [
+        "proofs::slots::acknowledgement_records_the_released_generation_and_preserves_other_slots",
+        "proofs::slots::released_slots_ignore_duplicate_media_and_teardown_notices",
+    ] {
+        assert!(ownership.contains(&name), "{name}");
+    }
+}
+
+#[test]
 fn the_two_proof_suites_share_the_time_budget_and_isolate_their_outputs() -> Result<(), ProofError>
 {
     use xtask::core_proofs::ProofSuite;
