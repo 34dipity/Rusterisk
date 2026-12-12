@@ -186,8 +186,52 @@ fn miri_requires_every_discovered_test_to_run_without_skips() -> Result<(), Assu
 }
 
 fn mutants() -> Vec<serde_json::Value> {
-    [("src/lib.rs", "Call::apply"), ("src/lib.rs", "Call::claim_connection"), ("src/destination_wait.rs", "DestinationWait::observe"), ("src/lib.rs", "Call::join"), ("src/media_tasks.rs", "MediaTasks::cancel"), ("src/dial_fork.rs", "DialFork::answer"), ("src/transfer.rs", "Transfer::begin"), ("src/transfer.rs", "Transfer::finish"), ("src/transfer.rs", "Transfer::recover"), ("src/transfer.rs", "Transfer::participant_ended"), ("src/attended_transfer.rs", "AttendedTransfer::begin"), ("src/attended_transfer.rs", "AttendedTransfer::finish"), ("src/attended_transfer.rs", "AttendedTransfer::participant_ended"), ("src/call_table.rs", "CallTable<N>::admit"), ("src/owned_call_pair.rs", "OwnedCallPair::new"), ("src/owned_call_pair.rs", "OwnedCallPair::participant_ended"), ("src/owned_call_pair.rs", "OwnedCallPair::retire"), ("src/settings_lifetimes.rs", "SettingsLifetimes::slot"), ("src/settings_lifetimes.rs", "SettingsLifetimes::available"), ("src/settings_lifetimes.rs", "SettingsLifetimes::prepare"), ("src/settings_lifetimes.rs", "SettingsLifetimes::cancel"), ("src/settings_lifetimes.rs", "SettingsLifetimes::commit"), ("src/settings_lifetimes.rs", "SettingsLifetimes::retain"), ("src/settings_lifetimes.rs", "SettingsLifetimes::retain_unpublished"), ("src/settings_lifetimes.rs", "SettingsLifetimes::release"), ("src/settings_lifetimes.rs", "SettingsError::into_reference")]
-        .into_iter().enumerate().map(|(index, (file, function))| serde_json::json!({"name":format!("{file}:{}:1: representative {function}", index + 1), "file":file, "function":{"function_name":function}, "replacement":"false"})).collect()
+    let methods = [
+        ("src/lib.rs", "Call::apply"),
+        ("src/lib.rs", "Call::claim_connection"),
+        ("src/destination_wait.rs", "DestinationWait::observe"),
+        ("src/lib.rs", "Call::join"),
+        ("src/media_tasks.rs", "MediaTasks::cancel"),
+        ("src/dial_fork.rs", "DialFork::answer"),
+        ("src/transfer.rs", "Transfer::begin"),
+        ("src/transfer.rs", "Transfer::finish"),
+        ("src/transfer.rs", "Transfer::recover"),
+        ("src/transfer.rs", "Transfer::participant_ended"),
+        ("src/attended_transfer.rs", "AttendedTransfer::begin"),
+        ("src/attended_transfer.rs", "AttendedTransfer::finish"),
+        (
+            "src/attended_transfer.rs",
+            "AttendedTransfer::participant_ended",
+        ),
+        ("src/call_table.rs", "CallTable<N>::admit"),
+        ("src/owned_call_pair.rs", "OwnedCallPair::new"),
+        ("src/owned_call_pair.rs", "OwnedCallPair::participant_ended"),
+        ("src/owned_call_pair.rs", "OwnedCallPair::retire"),
+        ("src/settings_lifetimes.rs", "SettingsLifetimes::slot"),
+        ("src/settings_lifetimes.rs", "SettingsLifetimes::available"),
+        ("src/settings_lifetimes.rs", "SettingsLifetimes::prepare"),
+        ("src/settings_lifetimes.rs", "SettingsLifetimes::cancel"),
+        ("src/settings_lifetimes.rs", "SettingsLifetimes::commit"),
+        ("src/settings_lifetimes.rs", "SettingsLifetimes::retain"),
+        (
+            "src/settings_lifetimes.rs",
+            "SettingsLifetimes::retain_unpublished",
+        ),
+        ("src/settings_lifetimes.rs", "SettingsLifetimes::release"),
+        ("src/settings_lifetimes.rs", "SettingsError::into_reference"),
+    ];
+    methods
+        .into_iter()
+        .enumerate()
+        .map(|(index, (file, function))| {
+            serde_json::json!({
+                "name": format!("{file}:{}:1: representative {function}", index + 1),
+                "file": file,
+                "function": {"function_name": function},
+                "replacement": "false"
+            })
+        })
+        .collect()
 }
 
 #[test]
