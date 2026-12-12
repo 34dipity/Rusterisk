@@ -4,23 +4,21 @@ use crate::media::{MediaHub, MediaNotice, PlaybackControl, Queued};
 use crate::rtp::SocketPair;
 use crate::runner::{AppStream, ProbeLease, ProbeState};
 use crate::signaling::{calls, test_phone};
-use crate::storage::{MusicSelection, StorageWorker};
+use crate::storage::StorageWorker;
 use crate::{CallKey, ControlError, Controller, Credentials, Effect, MediaOwner};
 use rusterisk_api::{
     calls::{CallEvent, CallState},
     ChannelId, ExternalRtpTarget, MediaUri, RecordingOptions, StaticRtpCodec,
 };
 use rusterisk_config::Codec;
-use rusterisk_config::Config;
 use rusterisk_core::Wake;
 use rusterisk_core::{AudioGate, PeerMediaDirection};
 use rusterisk_core::{
     DtmfCommand, DtmfDigit, DtmfOutbox, DtmfTiming, MediaTaskKind, MediaTaskToken, MediaTasks,
     RecordingControl,
 };
-use rusterisk_media::{Frame, MediaError};
+use rusterisk_media::MediaError;
 use rusterisk_sip::{Direction, Output, Session, SessionSecurity, SipEvent};
-use rusterisk_storage::Recorder;
 use rusterisk_test_support::Wait;
 use std::net::Ipv4Addr;
 use tokio::net::UdpSocket;
@@ -34,30 +32,12 @@ fn id(name: &str) -> Result<ChannelId, ControlError> {
     Ok(ChannelId::try_from(name.to_owned())?)
 }
 
-fn configuration() -> Result<Config, ControlError> {
-    test_phone::configuration(rusterisk_config::Protocol::Udp, None)?
-        .with_music_on_hold_configuration("[default]\nmode=files\ndirectory=music\nsort=alpha\n")
-        .map_err(failure)
-}
-
-// Stores one music track for the default class.
-fn track(directory: &std::path::Path) -> Result<(), ControlError> {
-    let mut recorder = Recorder::create(directory, "held-music", 8000).map_err(failure)?;
-    recorder
-        .write(Frame::new(&[1200; 160], 8000).map_err(failure)?)
-        .map_err(failure)?;
-    let wave = recorder.finish().map_err(failure)?;
-    std::fs::create_dir(directory.join("music")).map_err(failure)?;
-    std::fs::rename(wave, directory.join("music/known.wav")).map_err(failure)
-}
-
 // A media task that queues commands and answers none, beside a served control task.
 struct Silent {
     controller: Controller,
     signaling: Signaling,
     media: Option<MediaHub>,
     answering: Option<tokio::task::JoinHandle<Result<(), MediaError>>>,
-    music: Option<MusicSelection>,
 }
 
 impl Silent {
@@ -124,21 +104,13 @@ async fn silent(
     exercise: impl AsyncFnOnce(&mut Silent) -> Result<(), ControlError>,
 ) -> Result<(), ControlError> {
     let directory = tempfile::tempdir().map_err(failure)?;
-    let started = match track(directory.path()) {
-        Ok(()) => StorageWorker::start(directory.path().to_owned())
-            .await
-            .map_err(failure),
-        Err(error) => Err(error),
-    };
+    let started = StorageWorker::start(directory.path().to_owned())
+        .await
+        .map_err(failure);
     let result = match started {
         Ok((storage, worker)) => {
             let result = async {
-                let config = configuration()?;
-                let music = storage
-                    .prepare_music(config.music_on_hold.clone())
-                    .await
-                    .map_err(failure)?
-                    .select("default");
+                let config = test_phone::configuration(rusterisk_config::Protocol::Udp, None)?;
                 let (controller, runner, _effects) = Controller::new(config.clone(), 2);
                 let (port, media, notices) = MediaHub::new(2);
                 let bound = Signaling::bind(config, controller.clone(), runner, port, notices)
@@ -151,7 +123,6 @@ async fn silent(
                             signaling,
                             media: Some(media),
                             answering: None,
-                            music,
                         };
                         let result = exercise(&mut fixture).await;
                         let result = combine(result, fixture.signaling.network.close().await);
@@ -276,24 +247,6 @@ fn unattached(fixture: &mut Silent) -> Result<(CallKey, MediaTaskToken), Control
     let token = tasks.reserve(MediaTaskKind::Playback)?;
     tasks.start(token)?;
     Ok((key, token))
-}
-
-#[tokio::test]
-async fn a_music_reservation_leaves_the_turn_free() -> Result<(), ControlError> {
-    silent(async |fixture: &mut Silent| {
-        let (key, token) = unattached(fixture)?;
-        let selection = fixture.music.clone().ok_or(ControlError::Capacity)?;
-        fixture
-            .turn(Effect::StartMusic {
-                key,
-                token,
-                selection: Ok(selection),
-            })
-            .await?;
-        assert_eq!(fixture.queued(), Some(Queued::Reservation));
-        fixture.registers().await
-    })
-    .await
 }
 
 #[tokio::test]

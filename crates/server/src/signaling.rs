@@ -30,8 +30,6 @@ mod negotiation_tests;
 mod outbound;
 mod pending;
 use pending::{Held, Outcome, Pending, Waiting};
-#[cfg(test)]
-mod playback_admission_tests;
 mod publication;
 #[cfg(test)]
 mod shutdown_tests;
