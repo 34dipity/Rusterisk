@@ -137,10 +137,26 @@ async fn shutdown(child: &mut Child) -> io::Result<()> {
     }
 }
 
-fn credentials(settings: &Path, password: &str) -> io::Result<()> {
+fn credentials(
+    settings: &Path,
+    address: SocketAddr,
+    sip: SocketAddr,
+    password: &str,
+) -> io::Result<()> {
     fs::write(
-        settings.join("ari.conf"),
-        format!("[operator]\ntype=user\npassword={password}\n"),
+        settings.join("rusterisk.toml"),
+        format!(
+            r#"http = "{address}"
+sip = "{sip}"
+
+[management]
+username = "operator"
+password = "{password}"
+
+[extensions.101]
+password = "test-phone"
+"#
+        ),
     )
 }
 
@@ -164,30 +180,13 @@ impl Fixture {
         fs::create_dir(&settings)?;
         fs::create_dir(&client_root)?;
         fs::create_dir(client_root.join("config"))?;
-        fs::write(client_root.join("config/http.conf"), INVALID_CONFIG)?;
+        fs::write(client_root.join("config/rusterisk.toml"), INVALID_CONFIG)?;
         fs::write(client_root.join("password-stdin"), format!("{CURRENT}\n"))?;
         let http = TcpListener::bind("127.0.0.1:0")?;
         let udp = UdpSocket::bind("127.0.0.1:0")?;
         let address = http.local_addr()?;
         let sip = udp.local_addr()?;
-        for (name, text) in [
-            (
-                "http.conf",
-                format!(
-                    "[general]\nbindaddr=127.0.0.1\nbindport={}\n",
-                    address.port()
-                ),
-            ),
-            (
-                "pjsip.conf",
-                format!("[udp]\ntype=transport\nprotocol=udp\nbind={sip}\n"),
-            ),
-            ("rtp.conf", String::new()),
-            ("extensions.conf", String::new()),
-        ] {
-            fs::write(settings.join(name), text)?;
-        }
-        credentials(&settings, CURRENT)?;
+        credentials(&settings, address, sip, CURRENT)?;
         let client = Client::builder()
             .no_proxy()
             .timeout(Wait::Io.duration())
@@ -228,7 +227,10 @@ impl Fixture {
     async fn ping(&self, password: &str) -> io::Result<StatusCode> {
         let mut response = self
             .client
-            .get(format!("http://{}/ari/asterisk/ping", self.address))
+            .get(format!(
+                "http://{}/rusterisk/diagnostics/runtime",
+                self.address
+            ))
             .basic_auth("operator", Some(password))
             .send()
             .await
@@ -321,7 +323,7 @@ impl Fixture {
 
     async fn publish(&mut self) -> io::Result<()> {
         self.ready().await?;
-        credentials(&self.settings, REPLACEMENT)?;
+        credentials(&self.settings, self.address, self.sip, REPLACEMENT)?;
         let result = self.reload().await?;
         redacted(&result.stdout)?;
         redacted(&result.stderr)?;
@@ -382,7 +384,7 @@ impl Fixture {
 
 fn unchanged(directory: &Path) -> io::Result<()> {
     verify(
-        fs::read(directory.join("config/http.conf"))? == INVALID_CONFIG,
+        fs::read(directory.join("config/rusterisk.toml"))? == INVALID_CONFIG,
         "Reload client changed its unrelated local configuration",
     )?;
     match fs::symlink_metadata(directory.join("data")) {
