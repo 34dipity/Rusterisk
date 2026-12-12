@@ -1,8 +1,10 @@
 #![no_std]
 
 mod attended_transfer;
+mod call_binding;
 mod call_table;
 mod destination_wait;
+pub use call_binding::CallBinding;
 pub use call_table::{CallHandle, CallTable, Teardown, TeardownStep};
 pub use destination_wait::{DestinationAction, DestinationEvent, DestinationWait};
 mod dial_failure;
