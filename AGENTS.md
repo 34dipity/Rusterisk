@@ -1,6 +1,6 @@
 # Rusterisk development
 
-Use the approved Asterisk 22.9.0 compatibility contract.
+Use the [phone contract](docs/compatibility.md) and compare observable calls with Asterisk 22.9.0.
 Keep each commit small enough to review as one behavior or development rule.
 Write public artifacts in English and replies in Japanese.
 Use Conventional Commits.
@@ -38,7 +38,7 @@ Register necessary lint expectations in `api/policy-exceptions.toml` with the ex
 Keep each expectation local and deny unused expectations.
 
 Treat the public API types and operation contract as the source for generated definitions and the Rust client.
-Distinguish accepted control requests, Stasis entry, peer answers, and connected media.
+Distinguish accepted call requests, destination choices, phone answers, and connected media.
 Declare call compatibility only after reference and received-audio tests pass.
 Return an identifiable unsupported response for known operations without working adapters.
 Keep authentication identity separate from displayed caller identification.
