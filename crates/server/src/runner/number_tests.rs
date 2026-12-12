@@ -5,7 +5,7 @@ use crate::{
 use rusterisk_config::Config;
 use rusterisk_sip::{ReferFailure, ReferProgress};
 
-const OFFICE: &str = r#"
+pub(super) const OFFICE: &str = r#"
 [extensions.101]
 password = "sample-a"
 [extensions.102]

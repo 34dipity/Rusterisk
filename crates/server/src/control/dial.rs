@@ -59,6 +59,13 @@ fn fork_error(error: DialForkError) -> ControlError {
 }
 
 impl Control {
+    pub(crate) fn talking_bridge(&self, key: &CallKey) -> Option<u64> {
+        let call = self.channels.by_key(key)?.call;
+        (call.state() == CallState::Up)
+            .then(|| call.bridge())
+            .flatten()
+    }
+
     pub(crate) fn call_progress(
         &self,
         root: &CallKey,

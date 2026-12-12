@@ -52,6 +52,14 @@ impl Runner {
                 self.expire_recording_admission(*token)?;
             }
         }
+        if let Signal::DtmfReceived {
+            key,
+            digit,
+            duration_ms,
+        } = &signal
+        {
+            self.received_digit(key, *digit, *duration_ms);
+        }
         let completion = match &signal {
             Signal::RecordingAdmitted {
                 owner,

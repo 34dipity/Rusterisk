@@ -56,6 +56,62 @@ fn offline_and_ordinary_calls_ring_immediately() -> Result<(), ControlError> {
     Ok(())
 }
 
+fn media_office() -> Result<Runner, ControlError> {
+    let text = super::number_tests::OFFICE.replace(
+        "[applications.reception]",
+        "[applications.reception]\nmedia = true",
+    );
+    let config = rusterisk_config::Config::from_toml(&text).map_err(ControlError::Configuration)?;
+    let (_, runner, _) = super::Controller::new(config, 16);
+    Ok(runner.compose())
+}
+
+#[test]
+fn only_authorized_apps_receive_digits_from_current_participants() -> Result<(), ControlError> {
+    use rusterisk_api::calls::CallSide;
+    for (mut runner, permitted) in [(office()?, false), (media_office()?, true)] {
+        let mut events = connect(&mut runner)?;
+        let (id, root) = originate(&mut runner)?;
+        let digit = |key| crate::Signal::DtmfReceived {
+            key,
+            digit: rusterisk_core::DtmfDigit::Hash,
+            duration_ms: 160,
+        };
+        answer(&mut runner, &root, 1)?;
+        let peer = starts(&mut runner)
+            .pop()
+            .ok_or(ControlError::Invalid("Missing peer"))?
+            .0;
+        runner.apply_signal(digit(root.clone()), 2)?;
+        answer(&mut runner, &peer, 3)?;
+        while let Ok(event) = events.try_recv() {
+            assert!(matches!(event, CallEvent::Updated { .. }));
+        }
+        let mut stale = root.clone();
+        stale.generation += 1;
+        runner.apply_signal(digit(stale), 4)?;
+        for (key, side) in [(root, CallSide::Source), (peer, CallSide::Destination)] {
+            runner.apply_signal(digit(key), 5)?;
+            if permitted {
+                assert_eq!(
+                    events.try_recv(),
+                    Ok(CallEvent::Digit {
+                        id: id.clone(),
+                        side,
+                        digit: '#',
+                        duration_ms: 160
+                    })
+                );
+            }
+        }
+        assert!(matches!(
+            events.try_recv(),
+            Err(mpsc::error::TryRecvError::Empty)
+        ));
+    }
+    Ok(())
+}
+
 #[test]
 fn an_outbound_permission_cannot_redirect_a_caller_to_a_trunk() -> Result<(), ControlError> {
     let mut runner = office()?;

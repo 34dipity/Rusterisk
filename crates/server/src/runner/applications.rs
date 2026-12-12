@@ -7,6 +7,8 @@ use std::collections::{BTreeMap, VecDeque};
 use subtle::ConstantTimeEq;
 use tokio::sync::{mpsc, oneshot, watch};
 
+mod media;
+
 const REPLAY_LIMIT: usize = 1024;
 
 #[derive(Default)]
