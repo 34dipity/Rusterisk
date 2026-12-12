@@ -10,6 +10,19 @@ fn report() -> serde_json::Value {
 }
 
 #[test]
+fn settings_lifetimes_run_with_the_ownership_proofs() {
+    let settings = HARNESSES
+        .into_iter()
+        .filter(|name| name.starts_with("proofs::settings"));
+    for name in settings {
+        assert!(
+            super::ProofSuite::Ownership.harnesses().contains(&name),
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn the_two_proof_suites_share_the_time_budget_and_isolate_their_outputs() -> Result<(), ProofError>
 {
     use xtask::core_proofs::ProofSuite;

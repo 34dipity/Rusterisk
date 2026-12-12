@@ -54,6 +54,18 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         2,
     ),
     (
+        "proofs::settings::unpublished_settings_never_replace_the_current_generation",
+        4,
+    ),
+    (
+        "proofs::settings::a_retained_generation_survives_publication_from_any_settings_slot",
+        4,
+    ),
+    (
+        "proofs::settings::lookup_matches_domain_slot_and_generation_at_full_capacity",
+        6,
+    ),
+    (
         "proofs::destination_waits_expire_at_their_reported_deadline",
         3,
     ),
@@ -66,14 +78,6 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     ("proofs::media_release_follows_every_teardown_step", 2),
     ("proofs::a_call_generation_releases_its_slot_once", 1),
     ("proofs::stale_media_notices_preserve_the_reused_slot", 1),
-    (
-        "proofs::settings::unpublished_settings_never_replace_the_current_generation",
-        4,
-    ),
-    (
-        "proofs::settings::a_retained_generation_survives_publication_from_any_settings_slot",
-        4,
-    ),
     (
         "proofs::slots::a_completed_teardown_requires_the_matching_ending_slot",
         4,
@@ -118,10 +122,6 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     (
         "proofs::recording::paused_input_never_increases_the_recorded_trim",
         5,
-    ),
-    (
-        "proofs::settings::lookup_matches_domain_slot_and_generation_at_full_capacity",
-        6,
     ),
     (
         "proofs::slots::competing_teardowns_do_not_remove_a_different_generation",
@@ -211,7 +211,7 @@ impl ProofSuite {
     pub const ALL: [Self; 2] = [Self::Ownership, Self::Phone];
 
     pub const fn harnesses(self) -> &'static [&'static str] {
-        let (ownership, phone) = HARNESSES.split_at(25);
+        let (ownership, phone) = HARNESSES.split_at(28);
         match self {
             Self::Ownership => ownership,
             Self::Phone => phone,
