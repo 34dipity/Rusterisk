@@ -7,6 +7,7 @@ mod clock;
 #[cfg(test)]
 mod combined_turn_tests;
 mod control;
+mod demo;
 mod encryption;
 pub mod http;
 pub mod listener;

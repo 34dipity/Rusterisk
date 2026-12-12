@@ -34,6 +34,7 @@ pub struct Server {
 }
 
 struct StartupConfiguration {
+    demo: Option<crate::demo::Demo>,
     config: Config,
     directory: Option<PathBuf>,
 }
@@ -91,6 +92,20 @@ impl Server {
         Ok(())
     }
 
+    pub async fn demo(data_directory: PathBuf) -> Result<Self, ControlError> {
+        let (config, demo) = crate::demo::Demo::new()?;
+        Self::bind_with_source(
+            Ok(StartupConfiguration {
+                config,
+                directory: None,
+                demo: Some(demo),
+            }),
+            8,
+            data_directory,
+        )
+        .await
+    }
+
     pub fn bind(
         config: Config,
         capacity: usize,
@@ -99,6 +114,7 @@ impl Server {
         Self::bind_with_source(
             Ok(StartupConfiguration {
                 config,
+                demo: None,
                 directory: None,
             }),
             capacity,
@@ -116,6 +132,7 @@ impl Server {
             let directory = std::fs::canonicalize(directory).map_err(failure)?;
             Ok(StartupConfiguration {
                 config,
+                demo: None,
                 directory: Some(directory),
             })
         })();
@@ -130,6 +147,7 @@ impl Server {
         let StartupConfiguration {
             mut config,
             directory,
+            demo,
         } = startup?;
         let (storage_port, storage) = StorageWorker::start(data_directory)
             .await
@@ -163,6 +181,9 @@ impl Server {
                     return Err(close_startup(storage, primary).await);
                 }
             };
+            if demo.is_some() {
+                config.origins.push(format!("http://{}", config.http.bind));
+            }
             http
         } else {
             HttpServer::offline(&config.http, controller.clone())
@@ -197,7 +218,10 @@ impl Server {
         });
         let signaling = signaling.with_publication(native_receiver, generation);
         let http = http.with_signaling(signaling.websocket_port());
-        let http = http.with_publication(http_receiver, generation);
+        let mut http = http.with_publication(http_receiver, generation);
+        if let Some(phones) = demo {
+            http.add_demo(phones, config.http.bind);
+        }
         Ok(Self {
             controller,
             signaling,

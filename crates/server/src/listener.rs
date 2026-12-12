@@ -152,6 +152,10 @@ impl HttpServer {
             .map_err(failure)
     }
 
+    pub(crate) fn add_demo(&mut self, demo: crate::demo::Demo, address: SocketAddr) {
+        self.application = std::mem::take(&mut self.application).merge(demo.router(address));
+    }
+
     pub fn with_media(mut self, media: crate::media::MediaPort) -> Self {
         self.media = Some(media);
         self.application();
