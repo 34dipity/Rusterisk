@@ -531,16 +531,17 @@ mod tests {
         )?;
         let cancelled = runner.control.cancel_recording_admission(&owner, token)?;
         assert!(cancelled.effects.is_empty());
-        assert!(runner.control.recording_call(&owner, token).is_some());
-        runner.apply_signal(
-            Signal::RecordingFinished {
-                owner: owner.clone(),
-                token,
-                result: Ok(()),
-            },
-            1003,
-        )?;
-        assert!(runner.control.recording_call(&owner, token).is_none());
+        let finished = || Signal::RecordingFinished {
+            owner: owner.clone(),
+            token,
+            result: Ok(()),
+        };
+        let mut first = runner.control.signal_at(finished(), "stored", 1003)?;
+        assert_eq!(first.updates.len(), 1);
+        runner.publish(&mut first)?;
+        assert!(first.updates.is_empty());
+        let duplicate = runner.control.signal_at(finished(), "duplicate", 1004)?;
+        assert!(duplicate.updates.is_empty());
         Ok(())
     }
 
