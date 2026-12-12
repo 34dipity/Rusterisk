@@ -675,26 +675,21 @@ impl Runner {
         let AppRoute::Waiting(pending) = &mut call.route else {
             return Err(ControlError::Conflict("Destination already decided"));
         };
-        if choice.is_some() && pending.wait.fallback_queued() {
-            return Err(ControlError::Conflict("Destination already decided"));
-        }
-        let number = choice.as_ref().unwrap_or(&pending.fallback);
-        let invitations = self
-            .control
-            .phone_routes(&call.root)?
-            .ring(number)
-            .ok_or(ControlError::NotFound("Number not found"))?
-            .members
-            .len();
-        if paused || (choice.is_some() && room < invitations) {
-            return if choice.is_some() {
-                Err(ControlError::Capacity)
-            } else {
-                Ok(())
-            };
-        }
         let destination = match &choice {
             Some(number) => {
+                if pending.wait.fallback_queued() {
+                    return Err(ControlError::Conflict("Destination already decided"));
+                }
+                let invitations = self
+                    .control
+                    .phone_routes(&call.root)?
+                    .ring(number)
+                    .ok_or(ControlError::NotFound("Number not found"))?
+                    .members
+                    .len();
+                if paused || room < invitations {
+                    return Err(ControlError::Capacity);
+                }
                 self.control.require_call_slots(invitations)?;
                 if pending.wait.observe(now, DestinationEvent::Choice) != DestinationAction::Accept
                 {
@@ -702,6 +697,7 @@ impl Runner {
                 }
                 number.clone()
             }
+            None if paused => return Ok(()),
             None => {
                 if pending.wait.observe(now, DestinationEvent::Tick) != DestinationAction::Fallback
                 {
@@ -711,11 +707,13 @@ impl Runner {
             }
         };
         call.route = choice.map_or(AppRoute::Fallback, AppRoute::Chosen);
-        let key = call.root.clone();
-        let timestamp = super::timestamp();
-        let mut outcome =
-            self.control
-                .forward(&key, Destination::Local(destination), now, &timestamp, room)?;
+        let mut outcome = self.control.forward(
+            &call.root,
+            Destination::Local(destination),
+            now,
+            &super::timestamp(),
+            room,
+        )?;
         self.publish(&mut outcome)
     }
 }
