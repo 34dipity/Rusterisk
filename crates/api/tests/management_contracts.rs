@@ -71,11 +71,10 @@ fn test_call_contract_carries_the_nominated_endpoint_and_deadline() {
     let method = &entry["post"];
     assert_eq!(method["operationId"], "testCalls.probe");
     let parameters = &method["parameters"];
-    assert_eq!(parameters[0]["name"], "technology");
-    assert_eq!(parameters[1]["name"], "resource");
-    assert_eq!(parameters[2]["in"], "query");
-    assert_eq!(parameters[2]["name"], "deadline_seconds");
-    let schema = &parameters[2]["schema"];
+    assert_eq!(parameters[0]["name"], "number");
+    assert_eq!(parameters[1]["in"], "query");
+    assert_eq!(parameters[1]["name"], "deadline_seconds");
+    let schema = &parameters[1]["schema"];
     assert_eq!(schema["type"], "integer");
     assert_eq!(schema["minimum"], 1);
     assert_eq!(schema["maximum"], rusterisk_api::test_call::MAX_SECONDS);
@@ -243,4 +242,12 @@ fn route_diagnosis_identifies_the_source_and_dialed_number() {
     assert!(fields.get("number").is_some());
     assert!(fields.get("steps").is_none());
     assert!(document["components"]["schemas"].get("RouteStep").is_none());
+}
+
+#[test]
+fn echo_tests_target_an_extension_number() {
+    assert_eq!(
+        ManagementOperation::TestCall.metadata().path,
+        "/rusterisk/test-calls/{number}"
+    );
 }

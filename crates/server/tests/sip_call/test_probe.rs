@@ -179,8 +179,7 @@ destinations = ["103"]
             } else {
                 2
             };
-            let url =
-                format!("http://{address}/rusterisk/test-calls/PJSIP/101?deadline_seconds={limit}");
+            let url = format!("http://{address}/rusterisk/test-calls/101?deadline_seconds={limit}");
             let test = |url: &str| client.post(url).basic_auth("app", Some("test-password"));
             if scenario == Scenario::ReadOnly {
                 assert_eq!(test(&url).send().await.map_err(failure)?.status(), 403);

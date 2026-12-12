@@ -172,13 +172,13 @@ impl Client {
         deadline_seconds: u16,
     ) -> Result<api::test_call::TestCallResult, Error> {
         if !api::is_valid_resource_id(endpoint) {
-            return Err(Error::Invalid("invalid PJSIP test endpoint"));
+            return Err(Error::Invalid("invalid echo extension"));
         }
         if !(1..=api::test_call::MAX_SECONDS).contains(&deadline_seconds) {
             return Err(Error::Invalid("invalid test call deadline"));
         }
         let mut request = self
-            .prepare_management_request(api::ManagementOperation::TestCall, &["PJSIP", endpoint])?
+            .prepare_management_request(api::ManagementOperation::TestCall, &[endpoint])?
             .timeout(Duration::from_secs(u64::from(deadline_seconds) + 10))
             .build()?;
         request
@@ -281,7 +281,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
         let server = Router::new().route(
-            "/rusterisk/test-calls/PJSIP/echo",
+            "/rusterisk/test-calls/101",
             post(
                 |uri: OriginalUri, headers: axum::http::HeaderMap| async move {
                     assert_eq!(uri.0.query(), Some("deadline_seconds=17"));
@@ -295,7 +295,7 @@ mod tests {
         );
         let task = tokio::spawn(axum::serve(listener, server).into_future());
         let client = Client::new(&format!("http://{address}"), "app", "password")?;
-        let result = client.test_call("echo", 17).await;
+        let result = client.test_call("101", 17).await;
         task.abort();
         match task.await {
             Err(error) if error.is_cancelled() => {}
@@ -307,7 +307,7 @@ mod tests {
         assert_eq!(result.outcome, api::test_call::TestCallOutcome::Verified);
         for invalid in [0, api::test_call::MAX_SECONDS + 1] {
             assert!(matches!(
-                client.test_call("echo", invalid).await,
+                client.test_call("101", invalid).await,
                 Err(Error::Invalid(_))
             ));
         }

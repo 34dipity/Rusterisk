@@ -2,7 +2,7 @@ use crate::ChannelId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-pub const PATH: &str = "/rusterisk/test-calls/{technology}/{resource}";
+pub const PATH: &str = "/rusterisk/test-calls/{number}";
 pub const MAX_SECONDS: u16 = 120;
 pub const DEFAULT_SECONDS: u16 = 10;
 

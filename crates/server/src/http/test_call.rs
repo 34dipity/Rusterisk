@@ -88,7 +88,7 @@ impl Probe {
 
 async fn start(
     State((controller, media)): State<(Controller, Option<MediaPort>)>,
-    Path((technology, resource)): Path<(String, String)>,
+    Path(resource): Path<String>,
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
@@ -102,10 +102,8 @@ async fn start(
         controller
             .authorize(auth.clone(), origin.clone(), false)
             .await?;
-        if technology != "PJSIP" || !rusterisk_api::is_valid_resource_id(&resource) {
-            return Err(ControlError::Invalid(
-                "Select a configured PJSIP echo endpoint",
-            ));
+        if !rusterisk_api::is_valid_resource_id(&resource) {
+            return Err(ControlError::Invalid("Select an echo extension"));
         }
         let mut query = parameters(&uri)?;
         let seconds = query
