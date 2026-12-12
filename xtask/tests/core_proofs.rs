@@ -66,6 +66,11 @@ fn native_proofs_check_competing_phones_and_late_replies() -> Result<(), ProofEr
 }
 
 #[test]
+fn native_proofs_intersect_peer_permissions_and_local_audio_controls() -> Result<(), ProofError> {
+    requires(&["proofs::audio::media_never_bypasses_local_or_peer_restrictions"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for harness in WAKE_HARNESSES {

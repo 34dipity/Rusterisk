@@ -9,6 +9,8 @@ use crate::{
     Wake,
 };
 
+mod audio;
+
 #[derive(Clone, Copy, kani::Arbitrary)]
 enum Input {
     Ring,
