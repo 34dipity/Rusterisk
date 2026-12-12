@@ -19,6 +19,8 @@ mod blind_tests;
 mod call_pairs;
 mod channel_slots;
 #[cfg(test)]
+mod direction_tests;
+#[cfg(test)]
 mod history_tests;
 use channel_slots::ChannelSlots;
 use rusterisk_core::{CallHandle, TeardownStep};
