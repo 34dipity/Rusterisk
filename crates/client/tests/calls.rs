@@ -79,6 +79,14 @@ async fn a_typed_client_starts_reads_and_ends_one_call_by_id() -> io::Result<()>
         assert_eq!(call.id, id);
         assert_eq!(call.state, CallState::Calling);
         assert_eq!(client.call(&id).await.map_err(io::Error::other)?, call);
+        let digits = rusterisk_api::calls::MediaRequest::SendDigits {
+            side: rusterisk_api::calls::CallSide::Destination,
+            digits: "7#".into(),
+        };
+        assert!(matches!(
+            client.call_media(&id, &digits).await,
+            Err(Error::Api { status: 403, .. })
+        ));
         client.end_call(&id).await.map_err(io::Error::other)?;
         assert!(matches!(
             client.call(&id).await,

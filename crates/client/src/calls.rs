@@ -96,6 +96,19 @@ impl Client {
         Self::decode_response(self.call_request(CallOperation::Get, id)?.send().await?).await
     }
 
+    pub async fn call_media(
+        &self,
+        id: &CallId,
+        request: &rusterisk_api::calls::MediaRequest,
+    ) -> Result<(), Error> {
+        let response = self
+            .call_request(CallOperation::Media, id)?
+            .json(request)
+            .send()
+            .await?;
+        Self::decode_response(response).await
+    }
+
     pub async fn end_call(&self, id: &CallId) -> Result<(), Error> {
         Self::decode_response(self.call_request(CallOperation::End, id)?.send().await?).await
     }
