@@ -38,6 +38,24 @@ async fn reference_blind_transfer_matches_native_received_audio() -> Result<(), 
     Ok(())
 }
 
+pub(super) async fn registered(
+    peers: [Peer; 3],
+    target: SocketAddr,
+    ports: mpsc::Sender<SocketAddr>,
+) -> Result<(), ControlError> {
+    let observed = exercise::run(
+        peers,
+        target,
+        ports,
+        Departure::Server,
+        RequestRoute::Direct(target),
+    )
+    .await?;
+    assert!(observed.initial_before_answer);
+    assert!(!observed.server_bye_before_answer);
+    Ok(())
+}
+
 async fn native_transfer(departure: Departure) -> Result<ObservedTransfer, ControlError> {
     let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let alice = Peer::bind(ip, ip).await?;

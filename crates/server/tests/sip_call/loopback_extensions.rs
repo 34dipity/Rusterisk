@@ -1,6 +1,6 @@
 use super::{
     answer_dialog_at,
-    call_paths::{CallPath, Phones, Recovery},
+    call_paths::{CallPath, Phones, Recovery, TransferTrial},
     exchange, failure, final_response, finish_bye,
     process::{combine, ChildServer},
     start_invitation_as,
@@ -221,6 +221,8 @@ fn packaged_trials_use_both_shipped_directories_and_run_the_cli() {
         NativeTrial::Recovery(Recovery::Busy),
         NativeTrial::Recovery(Recovery::Unanswered),
         NativeTrial::Recovery(Recovery::CancelledConsultation),
+        NativeTrial::Transfer(TransferTrial::Direct),
+        NativeTrial::Transfer(TransferTrial::Attended),
     ] {
         assert!(trials.contains(&(trial, root.join("office"))));
     }
@@ -264,6 +266,7 @@ enum NativeTrial {
     Cutover,
     CrossedAnswers,
     Recovery(Recovery),
+    Transfer(TransferTrial),
 }
 
 #[tokio::test]
@@ -303,7 +306,7 @@ async fn run_native(trial: NativeTrial) -> Result<(), ControlError> {
     .await
 }
 
-fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 8] {
+fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 10] {
     let office = root.join("office");
     [
         (
@@ -317,6 +320,11 @@ fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 8] {
         (NativeTrial::Recovery(Recovery::Unanswered), office.clone()),
         (
             NativeTrial::Recovery(Recovery::CancelledConsultation),
+            office.clone(),
+        ),
+        (NativeTrial::Transfer(TransferTrial::Direct), office.clone()),
+        (
+            NativeTrial::Transfer(TransferTrial::Attended),
             office.clone(),
         ),
         (NativeTrial::Cutover, office),
@@ -343,10 +351,10 @@ async fn run(
     let phones = Phones::bind(ip, ip).await?;
     let root = tempfile::tempdir().map_err(failure)?;
     let file = phones.office_settings(source)?;
-    let file = if matches!(trial, NativeTrial::Recovery(_)) {
-        Recovery::settings(file)
-    } else {
-        file
+    let file = match trial {
+        NativeTrial::Recovery(_) => Recovery::settings(file),
+        NativeTrial::Transfer(_) => TransferTrial::settings(file),
+        NativeTrial::Calls(_) | NativeTrial::Cutover | NativeTrial::CrossedAnswers => file,
     };
     let settings = root.path().join("config");
     fs::create_dir(&settings).map_err(failure)?;
@@ -373,6 +381,7 @@ async fn run(
     let target = server
         .phone
         .ok_or(ControlError::Invalid("Missing startup phone address"))?;
+    let mut transfers = tokio::task::JoinSet::new();
     let result = server
         .supervise(async {
             match trial {
@@ -380,6 +389,15 @@ async fn run(
                 NativeTrial::CrossedAnswers => phones.crossed_answers(&config, target).await,
                 NativeTrial::Recovery(recovery) => {
                     recovery.exercise(&phones, &config, target).await
+                }
+                NativeTrial::Transfer(trial) => {
+                    let settings = config.clone();
+                    transfers.spawn(async move { trial.exercise(phones, &settings, target).await });
+                    transfers
+                        .join_next()
+                        .await
+                        .ok_or(ControlError::ServiceClosed)?
+                        .map_err(failure)?
                 }
                 NativeTrial::Cutover => {
                     let user = config
@@ -403,6 +421,7 @@ async fn run(
             }
         })
         .await;
+    transfers.shutdown().await;
     let result = combine(result, super::normal_logs::files(root.path(), &config));
     let result = combine(
         result,

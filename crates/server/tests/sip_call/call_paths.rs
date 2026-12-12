@@ -21,7 +21,10 @@ mod crossed_answers;
 mod number_cutover;
 #[path = "office.rs"]
 mod office;
+#[path = "packaged_transfer.rs"]
+mod packaged_transfer;
 pub(super) use office::recovery::Recovery;
+pub(super) use packaged_transfer::TransferTrial;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum CallPath {

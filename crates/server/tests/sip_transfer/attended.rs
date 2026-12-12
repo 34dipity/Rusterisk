@@ -374,6 +374,22 @@ async fn exercise(
     }
 }
 
+pub(super) async fn registered(
+    peers: [Peer; 4],
+    target: SocketAddr,
+    ports: mpsc::Sender<SocketAddr>,
+) -> Result<(), ControlError> {
+    exercise(
+        peers,
+        [target, target],
+        ports,
+        Exercise::RetireSource,
+        [RequestRoute::Direct(target), RequestRoute::Direct(target)],
+        None,
+    )
+    .await
+}
+
 async fn native(operation: Exercise) -> Result<(), ControlError> {
     native_on(operation, CallListeners::Shared).await
 }
