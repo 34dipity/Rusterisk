@@ -78,6 +78,12 @@ pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {
     names
 };
 
+fn cover_count(name: &str) -> Option<usize> {
+    HARNESS_COVERS
+        .iter()
+        .find_map(|&(harness, count)| (harness == name).then_some(count))
+}
+
 pub(crate) const SOLVER: &str = "kissat";
 pub(crate) const SCRATCH_MOUNT: &str = "type=volume,target=/tmp,volume-nocopy";
 pub(crate) const RESULTS_BYTE_LIMIT: usize = 8 * 1024 * 1024;
@@ -380,12 +386,7 @@ pub fn validate_results(bytes: &[u8]) -> Result<(), ProofError> {
     }
     seen.clear();
     for result in verification.results {
-        let Some(&(_, expected)) = HARNESS_COVERS
-            .iter()
-            .find(|(name, _)| *name == result.harness_id)
-        else {
-            return Err(ProofError::Results);
-        };
+        let expected = cover_count(&result.harness_id).ok_or(ProofError::Results)?;
         if result.status != HarnessStatus::Success
             || !seen.insert(result.harness_id)
             || result.checks.is_empty()
@@ -508,7 +509,7 @@ pub fn validate_harnesses(source: &str) -> Result<(), ProofError> {
             if !bounded
                 || body.assertions == 0
                 || body.covers == 0
-                || !HARNESSES.contains(&name.as_str())
+                || Some(body.covers) != cover_count(&name)
                 || !names.insert(name)
             {
                 return Err(ProofError::Harnesses);

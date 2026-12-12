@@ -1,6 +1,6 @@
 use super::{complete, IMAGE};
 use xtask::core_proofs::{
-    validate_harnesses, validate_results, CoreProofPlan, ProofError, HARNESSES,
+    validate_harnesses, validate_results, CoreProofPlan, ProofError, HARNESSES, HARNESS_COVERS,
 };
 
 const SETTINGS: [&str; 4] = [
@@ -33,9 +33,12 @@ fn harnesses(selected: &str, selected_bound: u16) -> Result<String, ProofError> 
             } else {
                 12
             };
+            let count = HARNESS_COVERS.iter().find(|(harness, _)| *harness == name)
+                .ok_or(ProofError::Harnesses)?.1;
+            let covers = "kani::cover!(true);".repeat(count);
             let name = name.strip_prefix("proofs::").ok_or(ProofError::Harnesses)?;
             Ok(format!(
-                "#[kani::proof]\n#[kani::unwind({unwind})]\nfn {name}() {{ assert!(true); kani::cover!(true); }}\n"
+                "#[kani::proof]\n#[kani::unwind({unwind})]\nfn {name}() {{ assert!(true); {covers} }}\n"
             ))
         })
         .collect()

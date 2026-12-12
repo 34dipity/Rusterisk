@@ -355,6 +355,17 @@ fn only_complete_current_version_results_with_reachable_contracts_pass() -> Resu
 }
 
 #[test]
+fn dropping_one_terminal_cover_fails_before_the_verifier_starts() {
+    let source = include_str!("../../crates/core/src/proofs.rs");
+    let reduced = source.replacen("kani::cover!(transition_mode);", "", 1);
+    assert_ne!(reduced, source);
+    assert!(matches!(
+        validate_harnesses(&reduced),
+        Err(ProofError::Harnesses)
+    ));
+}
+
+#[test]
 fn the_actual_core_harnesses_declare_bounds_assertions_and_cover_goals() -> Result<(), ProofError> {
     let source = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/core/src/proofs.rs"),
