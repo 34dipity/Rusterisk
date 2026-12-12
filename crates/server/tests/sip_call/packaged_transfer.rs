@@ -9,6 +9,7 @@ use tokio::{net::UdpSocket, sync::mpsc};
 pub(crate) enum TransferTrial {
     Direct,
     Attended,
+    RetryAfterBusy,
 }
 
 impl TransferTrial {
@@ -42,22 +43,24 @@ password = "charlie-password"
         ] {
             contact(phone, account(config, user)?, target, 300).await?;
         }
-        let (ports, mut observed) = mpsc::channel(4);
+        let (ports, mut observed) = mpsc::channel(5);
         let count = match self {
             Self::Direct => {
                 blind_transfer::registered([phones.alice, phones.bob, third], target, ports)
                     .await?;
                 3
             }
-            Self::Attended => {
+            Self::Attended | Self::RetryAfterBusy => {
+                let retry = (self == Self::RetryAfterBusy).then_some("105");
                 let consultation = Peer::bind(ip, ip).await?;
                 attended_transfer::registered(
                     [phones.alice, phones.bob, consultation, third],
                     target,
                     ports,
+                    retry,
                 )
                 .await?;
-                4
+                4 + usize::from(retry.is_some())
             }
         };
         let mut sockets = Vec::with_capacity(2 * count);

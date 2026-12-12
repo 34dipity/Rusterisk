@@ -447,12 +447,13 @@ pub(super) async fn registered(
     peers: [Peer; 4],
     target: SocketAddr,
     ports: mpsc::Sender<SocketAddr>,
+    retry: Option<&'static str>,
 ) -> Result<(), ControlError> {
     exercise(
         peers,
         [target, target],
         ports,
-        Exercise::RetireSource,
+        retry.map_or(Exercise::RetireSource, Exercise::RetryAfterBusy),
         [RequestRoute::Direct(target), RequestRoute::Direct(target)],
         None,
     )

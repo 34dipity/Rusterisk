@@ -257,6 +257,7 @@ async fn connected_call(
 fn packaged_trials_use_both_shipped_directories_and_run_the_cli() {
     let root = Path::new("extracted");
     let trials = packaged_trials(root);
+    assert_eq!(trials.len(), 22);
     assert!(trials.iter().any(|(kind, source)| matches!(
         kind,
         NativeTrial::Calls(CallPath::RegisteredExtensions)
@@ -271,6 +272,7 @@ fn packaged_trials_use_both_shipped_directories_and_run_the_cli() {
         NativeTrial::Recovery(Recovery::CancelledConsultation),
         NativeTrial::Transfer(TransferTrial::Direct),
         NativeTrial::Transfer(TransferTrial::Attended),
+        NativeTrial::Transfer(TransferTrial::RetryAfterBusy),
         NativeTrial::Refresh(Scope::Origin),
         NativeTrial::Refresh(Scope::Proxy),
         NativeTrial::Unanswered,
@@ -407,7 +409,7 @@ async fn run_native(trial: NativeTrial) -> Result<(), ControlError> {
     .await
 }
 
-fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 21] {
+fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 22] {
     let office = root.join("office");
     [
         (
@@ -426,6 +428,10 @@ fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 21] {
         (NativeTrial::Transfer(TransferTrial::Direct), office.clone()),
         (
             NativeTrial::Transfer(TransferTrial::Attended),
+            office.clone(),
+        ),
+        (
+            NativeTrial::Transfer(TransferTrial::RetryAfterBusy),
             office.clone(),
         ),
         (NativeTrial::Refresh(Scope::Origin), office.clone()),
