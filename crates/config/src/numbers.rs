@@ -123,6 +123,8 @@ struct Settings {
     sip: Option<SocketAddr>,
     http: Option<Spanned<SocketAddr>>,
     management: Option<Management>,
+    #[serde(default)]
+    origins: Vec<Spanned<String>>,
     extensions: BTreeMap<String, Spanned<Phone>>,
     #[serde(default)]
     groups: BTreeMap<String, Spanned<Group>>,
@@ -157,6 +159,8 @@ struct Trunk {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Phone {
+    #[serde(default)]
+    webrtc: bool,
     username: Option<Spanned<String>>,
     password: Spanned<String>,
     timeout: Option<Spanned<u16>>,
@@ -261,6 +265,7 @@ impl Config {
         username: String,
         password: Spanned<String>,
         contact: Option<String>,
+        webrtc: bool,
     ) -> Result<(), ConfigError> {
         if !(1..=256).contains(&password.get_ref().len())
             || password.get_ref().chars().any(char::is_control)
@@ -302,16 +307,20 @@ impl Config {
         });
         self.endpoints.push(Endpoint {
             name: name.clone(),
-            transport: "udp".into(),
+            transport: if webrtc { "browser" } else { "udp" }.into(),
             auth: auth_name,
             outbound_auth,
             aors: Vec::from([aor]),
             context: name,
             allow_transfer: !trunk,
             refer_blind_progress: true,
-            codecs: Vec::from([Codec::Pcmu, Codec::Pcma]),
-            webrtc: false,
-            dtmf: Dtmf::Rfc4733,
+            codecs: if webrtc {
+                Vec::from([Codec::Pcmu])
+            } else {
+                Vec::from([Codec::Pcmu, Codec::Pcma])
+            },
+            webrtc,
+            dtmf: if webrtc { Dtmf::Info } else { Dtmf::Rfc4733 },
         });
         Ok(())
     }
@@ -369,6 +378,36 @@ impl Config {
             }
             config.http.bind = bind.into_inner();
         }
+        for origin in settings.origins {
+            if !crate::valid_origin(origin.get_ref()) {
+                return Err(source.error(
+                    origin.span().start,
+                    "expected an exact secure or loopback origin",
+                ));
+            }
+            config.origins.push(origin.into_inner());
+        }
+        let browsers = settings
+            .extensions
+            .values()
+            .filter(|entry| entry.get_ref().webrtc)
+            .count();
+        if browsers != 0 {
+            if settings.sip.is_none()
+                && settings.trunks.is_empty()
+                && browsers == settings.extensions.len()
+            {
+                config.transports.clear();
+            }
+            config.transports.push(Transport {
+                name: "browser".into(),
+                protocol: Protocol::Ws,
+                bind: config.http.bind,
+                external_media_address: None,
+                tls: None,
+                ca_list_file: None,
+            });
+        }
         if let Some(account) = settings.management {
             let name = account.username.get_ref();
             if !object_name(name) || settings.applications.contains_key(name) {
@@ -402,7 +441,7 @@ impl Config {
             if !object_name(&username) || config.auth.iter().any(|auth| auth.username == username) {
                 return Err(source.error(position, "invalid or duplicate authentication name"));
             }
-            config.add_endpoint(&source, name, username, phone.password, None)?;
+            config.add_endpoint(&source, name, username, phone.password, None, phone.webrtc)?;
         }
         if settings.trunks.len() > crate::MAX_REGISTRATIONS {
             return Err(source.error(0, "too many trunks"));
@@ -430,6 +469,7 @@ impl Config {
                 user.clone(),
                 trunk.password,
                 Some(trunk.contact.into_inner()),
+                false,
             )?;
             let contact_user = if let Some(contact) = trunk.contact_user {
                 if trunk.registrar.is_none()

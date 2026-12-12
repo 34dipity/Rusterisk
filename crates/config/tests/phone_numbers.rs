@@ -59,6 +59,35 @@ fn invalid_settings_identify_the_source_without_repeating_secrets() -> io::Resul
 }
 
 #[test]
+fn browser_extensions_share_one_http_listener_and_can_call_desk_phones() -> io::Result<()> {
+    use rusterisk_config::{Codec, Dtmf, Protocol};
+    let text = format!(
+        "http = \"127.0.0.1:0\"\norigins = [\"http://127.0.0.1:3000\"]\n{PHONES}webrtc = true\n"
+    );
+    let config = read(&text)?.map_err(io::Error::other)?;
+    assert!(config.http_enabled());
+    assert_eq!(config.origins, ["http://127.0.0.1:3000"]);
+    assert_eq!(config.transports.len(), 2);
+    assert_eq!(config.transports[1].bind, config.http.bind);
+    assert_eq!(config.transports[1].protocol, Protocol::Ws);
+    assert!(!config.endpoints[0].webrtc);
+    assert!(config.endpoints[1].webrtc);
+    assert_eq!(config.endpoints[1].codecs, [Codec::Pcmu]);
+    assert_eq!(config.endpoints[1].dtmf, Dtmf::Info);
+    assert!(config
+        .phone_routes()
+        .and_then(|routes| routes.lookup("102", "101"))
+        .is_some());
+    let browser_only = read(&text.replace("sample-a\"", "sample-a\"\nwebrtc = true"))?
+        .map_err(io::Error::other)?;
+    assert_eq!(browser_only.transports.len(), 1);
+    assert_eq!(browser_only.transports[0].protocol, Protocol::Ws);
+    let invalid = text.replace("http://127.0.0.1:3000", "*");
+    assert!(matches!(read(&invalid)?, Err(error) if error.line == 2));
+    Ok(())
+}
+
+#[test]
 fn the_registration_contact_user_is_independent_of_the_login() -> io::Result<()> {
     let line = format!(
         r#"{PHONES}
