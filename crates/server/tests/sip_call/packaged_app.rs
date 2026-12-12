@@ -9,6 +9,7 @@ use std::net::SocketAddr;
 pub(crate) enum AppTrial {
     Offline,
     Late,
+    Choose,
 }
 
 impl AppTrial {
@@ -45,75 +46,135 @@ destination = "101"
         for (phone, username) in desks {
             contact(phone, account(config, username)?, target, 300).await?;
         }
-        self.incoming(&phones, config, target, &client).await?;
+        match self {
+            Self::Offline | Self::Late => {
+                fallback(&phones, config, target, &client, self == Self::Late).await?
+            }
+            Self::Choose => choose(&phones, config, target, &client).await?,
+        }
         for (phone, username) in desks {
             contact(phone, account(config, username)?, target, 0).await?;
         }
         Ok(())
     }
+}
 
-    async fn incoming(
-        self,
-        phones: &Phones,
-        config: &Config,
-        target: SocketAddr,
-        client: &Client,
-    ) -> Result<(), ControlError> {
-        let gateway = account(config, "gateway")?;
-        let mut stream = match self {
-            Self::Offline => None,
-            Self::Late => {
-                let mut stream = client.events().await.map_err(failure)?;
-                assert_eq!(
-                    stream.next().await.map_err(failure)?,
-                    Some(CallEvent::Snapshot { calls: Vec::new() })
-                );
-                Some(stream)
-            }
+async fn choose(
+    phones: &Phones,
+    config: &Config,
+    target: SocketAddr,
+    client: &Client,
+) -> Result<(), ControlError> {
+    let gateway = account(config, "gateway")?;
+    let mut events = client.events().await.map_err(failure)?;
+    assert_eq!(
+        events.next().await.map_err(failure)?,
+        Some(CallEvent::Snapshot { calls: Vec::new() })
+    );
+    let choose = async {
+        let Some(CallEvent::Incoming { call }) = events.next().await.map_err(failure)? else {
+            return Err(ControlError::Invalid("Missing incoming call"));
         };
-        let started = tokio::time::Instant::now();
-        call_during(
-            target,
-            &phones.gateway,
-            (&gateway.username, gateway.password.expose()),
-            "5550102",
-            &phones.alice,
-            "alice",
-            async |_| {
-                if let Some(events) = stream.as_mut() {
-                    assert!(started.elapsed() >= std::time::Duration::from_secs(1));
-                    let Some(CallEvent::Incoming { call }) =
-                        events.next().await.map_err(failure)?
-                    else {
-                        return Err(ControlError::Invalid("Missing incoming call"));
-                    };
-                    assert_eq!(call.state, CallState::AwaitingDestination);
-                    assert!(matches!(
-                        client
-                            .choose_destination(
-                                &call.id,
-                                &ChooseDestination {
-                                    destination: "102".into()
-                                }
-                            )
-                            .await,
-                        Err(Error::Api { status: 409, .. })
-                    ));
-                } else {
-                    assert!(started.elapsed() < rusterisk_test_support::Wait::Ready.duration());
-                }
-                let mut connected = client.events().await.map_err(failure)?;
-                let Some(CallEvent::Snapshot { calls }) =
-                    connected.next().await.map_err(failure)?
+        let choice = ChooseDestination {
+            destination: "102".into(),
+        };
+        for _ in 0..2 {
+            let selected = client
+                .choose_destination(&call.id, &choice)
+                .await
+                .map_err(failure)?;
+            assert_eq!(selected.id, call.id);
+            assert_eq!(selected.destination.as_deref(), Some("102"));
+        }
+        Ok(call.id)
+    };
+    let mut observed = None;
+    let conversation = call_during(
+        target,
+        &phones.gateway,
+        (&gateway.username, gateway.password.expose()),
+        "5550102",
+        &phones.bob,
+        "bob",
+        async |_| {
+            let mut reconnected = client.events().await.map_err(failure)?;
+            let Some(CallEvent::Snapshot { mut calls }) =
+                reconnected.next().await.map_err(failure)?
+            else {
+                return Err(ControlError::Invalid("Missing current calls"));
+            };
+            assert_eq!(calls.len(), 1);
+            let call = calls
+                .pop()
+                .ok_or(ControlError::Invalid("Missing connected call"))?;
+            assert_eq!(call.state, CallState::Connected);
+            observed = Some(call.id);
+            Ok(())
+        },
+    );
+    let (id, ()) = tokio::try_join!(choose, conversation)?;
+    assert_eq!(observed, Some(id));
+    Ok(())
+}
+
+async fn fallback(
+    phones: &Phones,
+    config: &Config,
+    target: SocketAddr,
+    client: &Client,
+    late: bool,
+) -> Result<(), ControlError> {
+    let gateway = account(config, "gateway")?;
+    let mut stream = if late {
+        let mut stream = client.events().await.map_err(failure)?;
+        assert_eq!(
+            stream.next().await.map_err(failure)?,
+            Some(CallEvent::Snapshot { calls: Vec::new() })
+        );
+        Some(stream)
+    } else {
+        None
+    };
+    let started = tokio::time::Instant::now();
+    call_during(
+        target,
+        &phones.gateway,
+        (&gateway.username, gateway.password.expose()),
+        "5550102",
+        &phones.alice,
+        "alice",
+        async |_| {
+            if let Some(events) = stream.as_mut() {
+                assert!(started.elapsed() >= std::time::Duration::from_secs(1));
+                let Some(CallEvent::Incoming { call }) = events.next().await.map_err(failure)?
                 else {
-                    return Err(ControlError::Invalid("Missing current calls"));
+                    return Err(ControlError::Invalid("Missing incoming call"));
                 };
-                assert_eq!(calls.len(), 1);
-                assert_eq!(calls[0].destination.as_deref(), Some("101"));
-                assert_eq!(calls[0].state, CallState::Connected);
-                Ok(())
-            },
-        )
-        .await
-    }
+                assert_eq!(call.state, CallState::AwaitingDestination);
+                assert!(matches!(
+                    client
+                        .choose_destination(
+                            &call.id,
+                            &ChooseDestination {
+                                destination: "102".into()
+                            }
+                        )
+                        .await,
+                    Err(Error::Api { status: 409, .. })
+                ));
+            } else {
+                assert!(started.elapsed() < rusterisk_test_support::Wait::Ready.duration());
+            }
+            let mut connected = client.events().await.map_err(failure)?;
+            let Some(CallEvent::Snapshot { calls }) = connected.next().await.map_err(failure)?
+            else {
+                return Err(ControlError::Invalid("Missing current calls"));
+            };
+            assert_eq!(calls.len(), 1);
+            assert_eq!(calls[0].destination.as_deref(), Some("101"));
+            assert_eq!(calls[0].state, CallState::Connected);
+            Ok(())
+        },
+    )
+    .await
 }
