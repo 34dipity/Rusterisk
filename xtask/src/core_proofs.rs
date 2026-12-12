@@ -66,6 +66,7 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     ("proofs::media_release_follows_every_teardown_step", 2),
     ("proofs::a_call_generation_releases_its_slot_once", 1),
     ("proofs::stale_media_notices_preserve_the_reused_slot", 1),
+    ("proofs::digits::clock_overflow_never_consumes_a_tone", 4),
     (
         "proofs::digits::every_requested_key_must_be_supported_before_admission",
         5,

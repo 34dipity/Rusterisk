@@ -58,3 +58,52 @@ fn every_requested_key_must_be_supported_before_admission() {
     kani::cover!(events == (1_u16 << left) && command.is_err());
     kani::cover!(events == (1_u16 << right) && command.is_err());
 }
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn clock_overflow_never_consumes_a_tone() {
+    use crate::{DtmfError, DtmfSequence, DtmfTiming, DtmfTone, Wake};
+    let now: u64 = kani::any();
+    let before = kani::any::<u32>().min(5000);
+    let duration = kani::any::<u32>().clamp(1, 5000);
+    let between = kani::any::<u32>().min(5000);
+    let after = kani::any::<u32>().min(5000);
+    let last: bool = kani::any();
+    let keys = [DtmfDigit::Hash, DtmfDigit::Star];
+    let count = if last { 1 } else { 2 };
+    let Ok(mut sequence) = DtmfTiming::new(before, between, duration, after)
+        .and_then(|timing| DtmfSequence::new(&keys[..count], timing))
+    else {
+        assert!(false, "valid keypad request");
+        return;
+    };
+    if before != 0 {
+        assert!(sequence.advance(0) == Ok(None));
+        assert!(sequence.wake() == Wake::At(u64::from(before)));
+    }
+    let initial = sequence;
+    let tone = sequence.advance(now);
+    let delay = u64::from(duration) + u64::from(if last { after } else { between });
+    if now < u64::from(before) {
+        assert!(tone == Ok(None));
+        assert!(sequence.unchanged_from(&initial));
+    } else if now > u64::MAX - delay {
+        assert!(tone == Err(DtmfError::Clock));
+        assert!(sequence.unchanged_from(&initial));
+    } else {
+        assert!(
+            tone == Ok(Some(DtmfTone {
+                digit: keys[0],
+                duration_ms: duration
+            }))
+        );
+        assert!(sequence.wake() == Wake::At(now + delay));
+    }
+    sequence.cancel();
+    assert!(sequence.finished() && sequence.wake() == Wake::Idle);
+    assert!(sequence.advance(kani::any()) == Ok(None));
+    kani::cover!(before == 0 && tone.is_err());
+    kani::cover!(before > 0 && tone.is_err());
+    kani::cover!(tone.is_ok() && now == u64::MAX - delay && last);
+    kani::cover!(!last && matches!(tone, Ok(Some(_))));
+}

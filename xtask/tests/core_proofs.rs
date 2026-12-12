@@ -157,6 +157,11 @@ fn native_proofs_match_the_negotiated_phone_events() -> Result<(), ProofError> {
 }
 
 #[test]
+fn native_proofs_reject_partial_keypad_scheduling() -> Result<(), ProofError> {
+    requires(&["proofs::digits::clock_overflow_never_consumes_a_tone"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for harness in WAKE_HARNESSES {
