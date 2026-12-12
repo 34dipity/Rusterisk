@@ -12,7 +12,7 @@ enum Phase {
 
 pub(super) struct RecordingEntry {
     owner: MediaOwner,
-    task_owner: MediaOwner,
+    root: CallKey,
     token: MediaTaskToken,
     name: ChannelId,
     phase: Phase,
@@ -53,10 +53,7 @@ impl Control {
             {
                 return None;
             }
-            match (&entry.owner, &entry.task_owner) {
-                (MediaOwner::Bridge { .. }, MediaOwner::Channel(key)) => Some((key, &entry.name)),
-                _ => None,
-            }
+            Some((&entry.root, &entry.name))
         })
     }
 
@@ -74,8 +71,7 @@ impl Control {
         if self.recordings.len() >= 64 {
             return Err(ControlError::Capacity);
         }
-        let task_owner = MediaOwner::Channel(root.clone());
-        let tasks = self.media_tasks(&task_owner)?;
+        let tasks = self.media_tasks(root)?;
         let token = tasks.reserve(MediaTaskKind::Recording)?;
         tasks.start(token)?;
         let owner = MediaOwner::Bridge {
@@ -83,7 +79,7 @@ impl Control {
             generation,
         };
         let entry = RecordingEntry {
-            task_owner,
+            root: root.clone(),
             owner: owner.clone(),
             token,
             name: name.clone(),
@@ -107,7 +103,7 @@ impl Control {
     ) -> Result<Outcome, ControlError> {
         let live = self.talking_bridge(root);
         let matches = self.recordings.get(name).is_some_and(|entry| {
-            matches!(&entry.task_owner, MediaOwner::Channel(key) if key == root)
+            &entry.root == root
                 && matches!(&entry.owner, MediaOwner::Bridge { generation, .. } if live == Some(*generation))
         });
         if !matches {
@@ -176,13 +172,13 @@ impl Control {
         owner: &MediaOwner,
         token: MediaTaskToken,
     ) -> Result<Outcome, ControlError> {
-        let Some((name, task_owner)) = self.recordings.values().find_map(|entry| {
+        let Some((name, root)) = self.recordings.values().find_map(|entry| {
             (entry.owner == *owner && entry.token == token)
-                .then(|| (entry.name.clone(), entry.task_owner.clone()))
+                .then(|| (entry.name.clone(), entry.root.clone()))
         }) else {
             return Ok(Outcome::empty());
         };
-        match self.media_tasks(&task_owner) {
+        match self.media_tasks(&root) {
             Ok(tasks) => {
                 if !tasks.finish(token) {
                     return Err(ControlError::Conflict("Recording completion changed"));

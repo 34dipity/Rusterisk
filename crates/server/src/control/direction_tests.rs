@@ -184,11 +184,9 @@ fn a_reused_generation_does_not_grant_audio_slots_to_a_different_phone() -> Resu
         generation: key.generation,
     };
     assert!(matches!(
-        control.media_tasks(&crate::MediaOwner::Channel(wrong)),
+        control.media_tasks(&wrong),
         Err(ControlError::NotFound(_))
     ));
-    assert!(control
-        .media_tasks(&crate::MediaOwner::Channel(key))
-        .is_ok());
+    assert!(control.media_tasks(&key).is_ok());
     Ok(())
 }

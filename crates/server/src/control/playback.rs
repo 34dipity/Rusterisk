@@ -3,23 +3,16 @@ use rusterisk_api::{ChannelId, MediaUri, SoundId};
 use rusterisk_core::{MediaTaskKind, MediaTaskToken, MediaTasks};
 
 pub(super) struct PlaybackEntry {
-    owner: MediaOwner,
+    owner: CallKey,
     sound: SoundId,
 }
 
 impl Control {
-    pub(super) fn media_tasks(
-        &mut self,
-        owner: &MediaOwner,
-    ) -> Result<&mut MediaTasks, ControlError> {
-        match owner {
-            MediaOwner::Channel(key) => self
-                .channels
-                .by_key_mut(key)
-                .map(|entry| &mut entry.media_tasks)
-                .ok_or(ControlError::NotFound("Channel not found")),
-            MediaOwner::Bridge { .. } => Err(ControlError::Unsupported),
-        }
+    pub(super) fn media_tasks(&mut self, key: &CallKey) -> Result<&mut MediaTasks, ControlError> {
+        self.channels
+            .by_key_mut(key)
+            .map(|entry| &mut entry.media_tasks)
+            .ok_or(ControlError::NotFound("Channel not found"))
     }
 
     pub(crate) fn play_sound(
@@ -27,7 +20,7 @@ impl Control {
         channel: ChannelId,
         sound: SoundId,
     ) -> Result<Outcome, ControlError> {
-        let owner = MediaOwner::Channel(self.key(&channel)?);
+        let owner = self.key(&channel)?;
         if self.playbacks.len() >= 64 {
             return Err(ControlError::Capacity);
         }
@@ -46,7 +39,7 @@ impl Control {
 
     fn next_playback(
         &mut self,
-        owner: &MediaOwner,
+        owner: &CallKey,
         outcome: &mut Outcome,
     ) -> Result<(), ControlError> {
         let Some(token) = self.media_tasks(owner)?.next_playback() else {
@@ -60,7 +53,7 @@ impl Control {
         let sound = playback.sound.clone();
         self.media_tasks(owner)?.start(token)?;
         outcome.effects.push(Effect::PlayMedia {
-            owner: owner.clone(),
+            owner: MediaOwner::Channel(owner.clone()),
             token,
             media: MediaUri::Sound(sound),
             language: "en".into(),
@@ -75,6 +68,9 @@ impl Control {
         token: MediaTaskToken,
     ) -> Result<Outcome, ControlError> {
         let mut outcome = Outcome::empty();
+        let MediaOwner::Channel(owner) = owner else {
+            return Ok(outcome);
+        };
         if self
             .playbacks
             .get(&token)
@@ -90,8 +86,6 @@ impl Control {
     }
 
     pub(super) fn end_channel_playbacks(&mut self, key: &CallKey) {
-        self.playbacks.retain(
-            |_, entry| !matches!(&entry.owner, MediaOwner::Channel(current) if current == key),
-        );
+        self.playbacks.retain(|_, entry| entry.owner != *key);
     }
 }
