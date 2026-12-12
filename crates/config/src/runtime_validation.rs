@@ -97,7 +97,7 @@ fn access(config: &Config) -> Result<(), ConfigError> {
         required("http.conf", "tlscertfile", &files.certificate)?;
         required("http.conf", "tlsprivatekey", &files.private_key)?;
     }
-    if config.users.is_empty() {
+    if config.users.is_empty() && config.phone_routes().is_none() {
         return Err(invalid("ari.conf", "at least one user is required"));
     }
     names(

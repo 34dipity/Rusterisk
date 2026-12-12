@@ -7,6 +7,8 @@ mod digest_algorithms;
 mod expansion;
 mod ini_comments;
 mod music_on_hold;
+mod numbers;
+pub use numbers::PhoneRoutes;
 mod registration;
 mod registration_uri;
 mod runtime_validation;
@@ -409,6 +411,7 @@ pub struct Config {
     pub identify: Vec<Identify>,
     pub rtp: Rtp,
     pub dialplan: Dialplan,
+    numbers: Option<PhoneRoutes>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -419,6 +422,13 @@ pub enum Reload {
 
 impl Config {
     pub fn load(directory: &Path) -> Result<Self, ConfigError> {
+        if directory
+            .join("rusterisk.toml")
+            .try_exists()
+            .map_err(|error| ConfigError::at("rusterisk.toml", 0, error.to_string()))?
+        {
+            return Self::from_toml(&read(directory, "rusterisk.toml", Missing::Reject)?);
+        }
         Self::load_using(directory, Dialplan::parse)
     }
 
@@ -477,53 +487,6 @@ impl Config {
         directory: &Path,
         parse: impl FnOnce(&str) -> Result<Dialplan, ConfigError>,
     ) -> Result<Self, ConfigError> {
-        enum Missing {
-            Reject,
-            Empty,
-        }
-        fn read(directory: &Path, file: &str, missing: Missing) -> Result<String, ConfigError> {
-            use std::io::Read;
-            let path = directory.join(file);
-            let error = |issue: std::io::Error| ConfigError::at(file, 0, issue.to_string());
-            let regular = |metadata: std::fs::Metadata| {
-                if !metadata.is_file() {
-                    Err(ConfigError::at(
-                        file,
-                        0,
-                        "configuration input must be a regular file",
-                    ))
-                } else if metadata.len() > MAX_FILE as u64 {
-                    Err(ConfigError::at(file, 0, "file exceeds 1 MiB"))
-                } else {
-                    Ok(())
-                }
-            };
-            match std::fs::metadata(&path) {
-                Ok(metadata) => regular(metadata)?,
-                Err(error)
-                    if error.kind() == std::io::ErrorKind::NotFound
-                        && matches!(missing, Missing::Empty) =>
-                {
-                    return Ok(String::new());
-                }
-                Err(error) => return Err(ConfigError::at(file, 0, error.to_string())),
-            }
-            let mut options = std::fs::File::options();
-            options.read(true);
-            #[cfg(unix)]
-            std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
-            let input = options.open(path).map_err(error)?;
-            regular(input.metadata().map_err(error)?)?;
-            let mut source = String::new();
-            input
-                .take(MAX_FILE as u64 + 1)
-                .read_to_string(&mut source)
-                .map_err(error)?;
-            if source.len() > MAX_FILE {
-                return Err(ConfigError::at(file, 0, "file exceeds 1 MiB"));
-            }
-            Ok(source)
-        }
         let config = Self::parse_using(
             &read(directory, "http.conf", Missing::Reject)?,
             &read(directory, "ari.conf", Missing::Reject)?,
@@ -648,6 +611,7 @@ impl Config {
                 turn_password: None,
             },
             dialplan: parse(dialplan)?,
+            numbers: None,
         };
         for section in Ini::parse("ari.conf", ari)?.sections {
             if section.name == "general" {
@@ -1146,7 +1110,9 @@ impl Config {
     }
 
     pub fn reload(&self, replacement: &Self) -> Reload {
-        if self.http.bind != replacement.http.bind
+        if self.http_enabled() != replacement.http_enabled()
+            || self.numbers.is_some() != replacement.numbers.is_some()
+            || self.http.bind != replacement.http.bind
             || self.http.tls.is_some() != replacement.http.tls.is_some()
             || self.transports.len() != replacement.transports.len()
             || self
@@ -1166,6 +1132,55 @@ impl Config {
             Reload::Apply
         }
     }
+}
+
+enum Missing {
+    Reject,
+    Empty,
+}
+
+fn read(directory: &Path, file: &str, missing: Missing) -> Result<String, ConfigError> {
+    use std::io::Read;
+    let path = directory.join(file);
+    let error = |issue: std::io::Error| ConfigError::at(file, 0, issue.to_string());
+    let regular = |metadata: std::fs::Metadata| {
+        if !metadata.is_file() {
+            Err(ConfigError::at(
+                file,
+                0,
+                "configuration input must be a regular file",
+            ))
+        } else if metadata.len() > MAX_FILE as u64 {
+            Err(ConfigError::at(file, 0, "file exceeds 1 MiB"))
+        } else {
+            Ok(())
+        }
+    };
+    match std::fs::metadata(&path) {
+        Ok(metadata) => regular(metadata)?,
+        Err(issue)
+            if issue.kind() == std::io::ErrorKind::NotFound
+                && matches!(missing, Missing::Empty) =>
+        {
+            return Ok(String::new())
+        }
+        Err(issue) => return Err(error(issue)),
+    }
+    let mut options = std::fs::File::options();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    let input = options.open(path).map_err(error)?;
+    regular(input.metadata().map_err(error)?)?;
+    let mut source = String::new();
+    input
+        .take(MAX_FILE as u64 + 1)
+        .read_to_string(&mut source)
+        .map_err(error)?;
+    if source.len() > MAX_FILE {
+        return Err(ConfigError::at(file, 0, "file exceeds 1 MiB"));
+    }
+    Ok(source)
 }
 
 fn valid_origin(origin: &str) -> bool {

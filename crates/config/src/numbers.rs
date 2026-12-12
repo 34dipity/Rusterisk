@@ -1,0 +1,156 @@
+use crate::{
+    Aor, Auth, Codec, Config, ConfigError, Dialplan, Dtmf, Endpoint, Http, Protocol, Rtp, Secret,
+    Transport, MAX_FILE,
+};
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::SocketAddr;
+use toml::Spanned;
+
+const FILE: &str = "rusterisk.toml";
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PhoneRoutes {
+    extensions: BTreeSet<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Settings {
+    sip: Option<SocketAddr>,
+    extensions: BTreeMap<String, Spanned<Phone>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Phone {
+    password: Spanned<String>,
+}
+
+struct Source<'a>(&'a str);
+
+impl Source<'_> {
+    fn error(&self, offset: usize, reason: &str) -> ConfigError {
+        let line = self
+            .0
+            .bytes()
+            .take(offset)
+            .filter(|byte| *byte == b'\n')
+            .count()
+            + 1;
+        ConfigError::at(FILE, line, reason)
+    }
+}
+
+fn number(text: &str) -> bool {
+    (1..=32).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+impl Config {
+    pub fn phone_routes(&self) -> Option<&PhoneRoutes> {
+        self.numbers.as_ref()
+    }
+
+    pub fn http_enabled(&self) -> bool {
+        !self.users.is_empty()
+            || self
+                .transports
+                .iter()
+                .any(|t| matches!(t.protocol, Protocol::Ws | Protocol::Wss))
+    }
+
+    pub fn from_toml(text: &str) -> Result<Self, ConfigError> {
+        let source = Source(text);
+        if text.len() > MAX_FILE {
+            return Err(source.error(0, "file exceeds 1 MiB"));
+        }
+        let settings: Settings = toml::from_str(text).map_err(|error| {
+            let position = error.span().map_or(0, |span| span.start);
+            source.error(position, "invalid TOML or unsupported setting")
+        })?;
+        if settings.extensions.is_empty() || settings.extensions.len() > 64 {
+            return Err(source.error(0, "provide 1 to 64 extensions"));
+        }
+        let mut config = Config {
+            websocket: Default::default(),
+            music_on_hold: Default::default(),
+            http: Http {
+                bind: SocketAddr::from(([127, 0, 0, 1], 8088)),
+                tls: None,
+            },
+            users: Vec::new(),
+            origins: Vec::new(),
+            transports: Vec::from([Transport {
+                name: "udp".into(),
+                protocol: Protocol::Udp,
+                bind: settings
+                    .sip
+                    .unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], 5060))),
+                external_media_address: None,
+                tls: None,
+                ca_list_file: None,
+            }]),
+            auth: Vec::new(),
+            aors: Vec::new(),
+            endpoints: Vec::new(),
+            registrations: Vec::new(),
+            identify: Vec::new(),
+            rtp: Rtp {
+                start: 10000,
+                end: 20000,
+                stun: None,
+                turn: None,
+                turn_username: None,
+                turn_password: None,
+            },
+            dialplan: Dialplan { steps: Vec::new() },
+            numbers: Some(PhoneRoutes {
+                extensions: settings.extensions.keys().cloned().collect(),
+            }),
+        };
+        for (name, phone) in settings.extensions {
+            if !number(&name) {
+                return Err(source.error(phone.span().start, "expected a numeric extension"));
+            }
+            let password = phone.into_inner().password;
+            if !(1..=256).contains(&password.get_ref().len())
+                || password.get_ref().chars().any(char::is_control)
+            {
+                return Err(source.error(password.span().start, "invalid extension password"));
+            }
+            config.auth.push(Auth {
+                name: name.clone(),
+                username: name.clone(),
+                password: Secret(password.into_inner()),
+                realm: "rusterisk".into(),
+                supported_algorithms_uas: Default::default(),
+            });
+            config.aors.push(Aor {
+                name: name.clone(),
+                max_contacts: 1,
+                remove_existing: true,
+                contact: None,
+                minimum_expiration: 60,
+                default_expiration: 3600,
+                maximum_expiration: 7200,
+            });
+            config.endpoints.push(Endpoint {
+                name: name.clone(),
+                transport: "udp".into(),
+                auth: name.clone(),
+                outbound_auth: Vec::new(),
+                aors: Vec::from([name.clone()]),
+                context: name,
+                allow_transfer: true,
+                refer_blind_progress: true,
+                codecs: Vec::from([Codec::Pcmu, Codec::Pcma]),
+                webrtc: false,
+                dtmf: Dtmf::Rfc4733,
+            });
+        }
+        config
+            .validate_runtime()
+            .map_err(|issue| source.error(0, &issue.reason))?;
+        Ok(config)
+    }
+}
