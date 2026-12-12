@@ -93,6 +93,46 @@ async fn app_events_require_header_credentials_and_start_with_a_line_of_current_
 }
 
 #[tokio::test]
+async fn a_replacement_stream_takes_over_without_replaying_queued_updates_to_the_old_reader(
+) -> io::Result<()> {
+    use rusterisk_api::calls::{CallEvent, CallState};
+    let config = Config::from_toml(SETTINGS).map_err(io::Error::other)?;
+    let (controller, runner, _effects) = Controller::new(config, 8);
+    let app = router(controller.clone());
+    let running = tokio::spawn(runner.run());
+    let (incoming, mut previous) = first_call(&app, &controller).await?;
+    let response = request(
+        &app,
+        "PUT",
+        &format!("/calls/{}/destination", incoming.id.as_str()),
+        "desk:desk-pass",
+        r#"{"destination":"102"}"#,
+    )
+    .await?;
+    let current = snapshot(response).await?;
+    assert_eq!(current.state, CallState::Ringing);
+    let mut replacement = get(&app, "/events", Some("desk:desk-pass"))
+        .await?
+        .into_body()
+        .into_data_stream();
+    let first = next_event(&mut replacement).await?;
+    let retired = Wait::Ready
+        .bounded(previous.next())
+        .await
+        .map_err(io::Error::other)?;
+    controller.shutdown();
+    Wait::Shutdown
+        .bounded(running)
+        .await
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)?;
+    assert!(matches!(first, CallEvent::Snapshot { calls } if calls == [current]));
+    assert!(retired.is_none());
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_delayed_destination_cannot_redirect_a_reused_incoming_dialog() -> io::Result<()> {
     let config = Config::from_toml(SETTINGS).map_err(io::Error::other)?;
     let (controller, runner, mut effects) = Controller::new(config, 8);

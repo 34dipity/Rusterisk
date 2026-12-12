@@ -168,7 +168,7 @@ impl AppStream {
             return None;
         }
         tokio::select! {
-            event = self.events.recv() => event,
+            event = self.events.recv() => event.filter(|_| !self.events.is_closed() && !*self.shutdown.borrow()),
             _ = self.shutdown.changed() => None,
         }
     }
