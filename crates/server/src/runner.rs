@@ -473,6 +473,15 @@ impl Runner {
         self.publish_observations()?;
         self.publish_history(outcome)?;
         for effect in outcome.effects.drain(..) {
+            if let Effect::ReleaseBridge { generation }
+            | Effect::DialBridge {
+                generation,
+                peer: None,
+                ..
+            } = &effect
+            {
+                self.reject_detached_recordings(*generation)?;
+            }
             self.emit_effect(effect)?;
         }
         let slots = self.control.call_slots();

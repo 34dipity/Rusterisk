@@ -40,7 +40,7 @@ impl Runner {
                 .get(token)
                 .is_some_and(|pending| pending.reply.is_closed() || now >= pending.deadline)
             {
-                self.expire_recording_admission(*token)?;
+                self.reject_recording_admission(*token, ControlError::Capacity)?;
             }
         }
         if let Signal::DtmfReceived {
@@ -113,19 +113,38 @@ impl Runner {
         Ok(())
     }
 
-    fn expire_recording_admission(
+    pub(super) fn reject_detached_recordings(
+        &mut self,
+        generation: u64,
+    ) -> Result<(), ControlError> {
+        let detached = self.recording_admissions.iter().filter_map(|(token, pending)| {
+            matches!(pending.owner, MediaOwner::Bridge { generation: bridge, .. } if bridge == generation).then_some(*token)
+        }).collect::<Vec<_>>();
+        for token in detached {
+            self.reject_recording_admission(
+                token,
+                ControlError::Conflict("Call ended before recording started"),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn reject_recording_admission(
         &mut self,
         token: rusterisk_core::MediaTaskToken,
+        reason: ControlError,
     ) -> Result<(), ControlError> {
         let pending = self
             .recording_admissions
             .remove(&token)
             .ok_or(ControlError::Capacity)?;
-        let mut outcome = self
+        let outcome = self
             .control
             .cancel_recording_admission(&pending.owner, token)?;
-        self.publish(&mut outcome)?;
-        if pending.reply.send(Err(ControlError::Capacity)).is_err() {
+        for effect in outcome.effects {
+            self.emit_effect(effect)?;
+        }
+        if pending.reply.send(Err(reason)).is_err() {
             tracing::debug!(?token, "recording requester disconnected before admission");
         }
         Ok(())
@@ -146,7 +165,7 @@ impl Runner {
             if !direct && self.pending_effects.len() >= pending_budget {
                 break;
             }
-            self.expire_recording_admission(token)?;
+            self.reject_recording_admission(token, ControlError::Capacity)?;
         }
         Ok(())
     }
@@ -280,9 +299,20 @@ mod tests {
             runner.expire_recording_admissions(6000)?;
         }
         assert_eq!((releases, bridges, cancellations), (64, 32, 32));
+        let mut expired = 0;
+        let mut detached = 0;
         for mut reply in replies {
-            assert!(matches!(reply.try_recv(), Ok(Err(ControlError::Capacity))));
+            match reply.try_recv() {
+                Ok(Err(ControlError::Capacity)) => expired += 1,
+                Ok(Err(ControlError::Conflict(_))) => detached += 1,
+                _ => {
+                    return Err(ControlError::Invalid(
+                        "Missing rejection of a pending recording",
+                    ))
+                }
+            }
         }
+        assert_eq!((expired, detached), (1, 31));
         for (owner, token) in recordings {
             runner.apply_signal(
                 Signal::RecordingFinished {
@@ -341,6 +371,65 @@ mod tests {
         assert!(
             matches!(runner.take_effect(),Some(Effect::RecordMedia{token:next,..}) if next!=token)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn hanging_up_before_storage_replies_cancels_audio_before_releasing_the_pair(
+    ) -> Result<(), ControlError> {
+        let mut runner = runner()?;
+        let (id, root) = pair(&mut runner, 0)?;
+        let mut reply = record(&mut runner, &id, 1000)?;
+        let Some(Effect::RecordMedia { owner, token, .. }) = runner.take_effect() else {
+            return Err(ControlError::Capacity);
+        };
+        runner.apply_signal(
+            Signal::Terminated {
+                key: root,
+                cause: 16,
+            },
+            1001,
+        )?;
+        assert!(matches!(
+            reply.try_recv(),
+            Ok(Err(ControlError::Conflict(_)))
+        ));
+        assert!(runner.recording_admissions.is_empty());
+        let mut cancelled = false;
+        while let Some(effect) = runner.take_effect() {
+            if let Effect::EndRecording {
+                token: actual,
+                mode,
+                ..
+            } = effect
+            {
+                assert!(!cancelled);
+                assert_eq!(token, actual);
+                assert!(matches!(mode, crate::media::RecordingEnd::Cancel));
+                cancelled = true;
+            } else if matches!(effect, Effect::DialBridge { peer: None, .. }) {
+                assert!(cancelled);
+            }
+        }
+        assert!(cancelled);
+        runner.apply_signal(
+            Signal::RecordingAdmitted {
+                owner: owner.clone(),
+                token,
+                result: Ok(()),
+            },
+            1002,
+        )?;
+        assert!(runner.control.recording_call(&owner, token).is_none());
+        runner.apply_signal(
+            Signal::RecordingFinished {
+                owner,
+                token,
+                result: Ok(()),
+            },
+            1003,
+        )?;
+        assert!(runner.take_effect().is_none());
         Ok(())
     }
 
