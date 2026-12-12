@@ -14,6 +14,54 @@ fn fill(runner: &mut Runner, key: &crate::CallKey, count: usize) -> Result<(), C
 }
 
 #[test]
+fn calling_a_group_requires_room_for_the_source_and_every_member() -> Result<(), ControlError> {
+    let settings = super::number_tests::OFFICE
+        .replace(
+            "members = [\"101\", \"102\"]",
+            "members = [\"102\", \"103\"]",
+        )
+        .replace("destinations = [", "destinations = [\"600\", ");
+    let account = desk()?;
+    let id = CallId::try_from("group".to_owned())?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "600".into(),
+    };
+    for capacity in [2, 3] {
+        let config =
+            rusterisk_config::Config::from_toml(&settings).map_err(ControlError::Configuration)?;
+        let mut runner = crate::Controller::new(config, capacity).1.compose();
+        let prepared = runner.prepare_call(&account, id.clone(), &request);
+        let placed = runner.app_call(
+            &account,
+            id.clone(),
+            CallCommand::Originate(request.clone()),
+            0,
+        );
+        if capacity == 2 {
+            assert!(matches!(prepared, Err(ControlError::Capacity)));
+            assert!(matches!(placed, Err(ControlError::Capacity)), "{placed:?}");
+            assert!(starts(&mut runner).is_empty());
+            assert_eq!(runner.control.call_slots().active, 0);
+        } else {
+            prepared?;
+            assert_eq!(placed?.state, CallState::Calling);
+            let mut origins = starts(&mut runner);
+            assert_eq!(origins.len(), 1);
+            let (origin, endpoint) = origins
+                .pop()
+                .ok_or(ControlError::Invalid("Missing origin"))?;
+            assert_eq!(endpoint, "101");
+            answer(&mut runner, &origin, 1)?;
+            let group = starts(&mut runner);
+            assert_eq!(group.len(), 2);
+            assert_eq!(runner.control.call_slots().active, 3);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_temporary_slot_shortage_keeps_the_original_choice_deadline() -> Result<(), ControlError> {
     let config = rusterisk_config::Config::from_toml(super::number_tests::OFFICE)
         .map_err(ControlError::Configuration)?;

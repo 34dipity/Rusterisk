@@ -364,14 +364,24 @@ impl Runner {
         self.publish(&mut outcome)
     }
 
-    fn require_origin_room(&self) -> Result<(), ControlError> {
+    fn require_origin_room(&mut self, destination: &Destination) -> Result<(), ControlError> {
         if self.admissions_paused()
             || self.effect_room() == 0
             || (self.storage.is_none() && self.apps.replay_slots_used() >= REPLAY_LIMIT)
         {
             return Err(ControlError::Capacity);
         }
-        Ok(())
+        let invitations = match destination {
+            Destination::Local(number) => self
+                .config
+                .phone_routes()
+                .ring(number)
+                .ok_or(ControlError::Forbidden)?
+                .members
+                .len(),
+            Destination::Trunk { .. } => 1,
+        };
+        self.control.require_call_slots(1 + invitations)
     }
 
     pub(super) fn prepare_call(
@@ -391,9 +401,8 @@ impl Runner {
             }
             OriginAction::Replay(call) => return Ok(CallPreparation::Replay(call.clone())),
             OriginAction::Dial => {
-                self.origin_route(&key.0, request)?;
-                self.require_origin_room()?;
-                self.control.require_call_slots(2)?;
+                let (destination, _) = self.origin_route(&key.0, request)?;
+                self.require_origin_room(&destination)?;
             }
         }
         Ok(CallPreparation::Reserve(
@@ -463,7 +472,7 @@ impl Runner {
         now: u64,
     ) -> Result<(), ControlError> {
         let (destination, timeout) = self.origin_route(&id.0, &request)?;
-        let admission = self.require_origin_room().and_then(|()| {
+        let admission = self.require_origin_room(&destination).and_then(|()| {
             self.control.call_origin(
                 &request,
                 Some(destination),
