@@ -1357,7 +1357,7 @@ fn destination_waits_expire_at_their_reported_deadline() {
     let expected = now
         .checked_add(u64::from(seconds) * 1000)
         .unwrap_or(u64::MAX);
-    assert_eq!(waiting.wake(), Wake::At(expected));
+    assert!(waiting.wake() == Wake::At(expected));
     if probe < expected {
         assert_eq!(
             waiting.observe(probe, DestinationEvent::Tick),
