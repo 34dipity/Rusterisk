@@ -535,7 +535,8 @@ impl Control {
         now: u64,
         timestamp: &str,
     ) -> Result<Outcome, ControlError> {
-        let (targets, timeout) = match &destination {
+        let token = DialToken::new(parent.generation, self.generation()?);
+        let (mut dial, outcome) = match &destination {
             Destination::Local(number) => {
                 let ring = self
                     .phone_routes(parent)?
@@ -546,19 +547,17 @@ impl Control {
                     .iter()
                     .map(|number| format!("PJSIP/{number}"))
                     .collect::<Vec<_>>();
-                (targets, Some(ring.timeout))
+                self.begin_dial(parent, token, &targets, Some(ring.timeout), now, timestamp)?
             }
-            Destination::Trunk { trunk, send } => (vec![format!("PJSIP/{send}@{trunk}")], None),
+            Destination::Trunk { trunk, send } => self.begin_dial(
+                parent,
+                token,
+                &[format!("PJSIP/{send}@{trunk}")],
+                None,
+                now,
+                timestamp,
+            )?,
         };
-        let token = DialToken::new(parent.generation, self.generation()?);
-        let (mut dial, outcome) = self.begin_dial(
-            parent,
-            token,
-            &targets.iter().map(String::as_str).collect::<Vec<_>>(),
-            timeout,
-            now,
-            timestamp,
-        )?;
         let frame = self
             .channels
             .by_handle_mut(parent.handle())
@@ -647,7 +646,7 @@ impl Control {
         &mut self,
         parent: &CallKey,
         token: DialToken,
-        destinations: &[&str],
+        destinations: &[String],
         timeout: Option<u16>,
         now: u64,
         timestamp: &str,
@@ -680,7 +679,7 @@ impl Control {
         let mut children = Vec::with_capacity(destinations.len());
         let mut planned = Vec::with_capacity(destinations.len());
         let mut reserved = 0;
-        for &endpoint in destinations {
+        for endpoint in destinations {
             let mut selected = None;
             for _ in 0..=self.capacity {
                 let generation = self.call_generation(reserved)?;
@@ -753,7 +752,7 @@ impl Control {
             outcome.effects.push(Effect::Start {
                 key: key.clone(),
                 settings: settings_generation,
-                endpoint: endpoint.into(),
+                endpoint: endpoint.clone(),
                 caller: snapshot.caller.number.clone(),
             });
             outcome.history.push(super::CallHistoryEvent::Started {

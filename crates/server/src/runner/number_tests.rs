@@ -3,6 +3,7 @@ use crate::{
     CallKey, ControlError, Controller, Effect, IncomingCall, IncomingTarget, Milestone, Signal,
 };
 use rusterisk_config::Config;
+use rusterisk_sip::{ReferFailure, ReferProgress};
 
 const OFFICE: &str = r#"
 [extensions.101]
@@ -144,7 +145,7 @@ fn a_transfer_to_reception_follows_the_forwarded_answer() -> Result<(), ControlE
     let mut answered = 0;
     while let Some(effect) = runner.take_effect() {
         if let Effect::ReferProgress {
-            progress: rusterisk_sip::ReferProgress::Answered,
+            progress: ReferProgress::Answered,
             ..
         } = effect
         {
@@ -179,12 +180,7 @@ fn transfer_timeout_after_source_departure_keeps_the_failure_reason() -> Result<
             progress.push(event);
         }
     }
-    assert_eq!(
-        progress,
-        [rusterisk_sip::ReferProgress::Failed(
-            rusterisk_sip::ReferFailure::Timeout
-        )]
-    );
+    assert_eq!(progress, [ReferProgress::Failed(ReferFailure::Timeout)]);
     assert_eq!(runner.control.call_slots().active, 0);
     Ok(())
 }
@@ -209,14 +205,14 @@ fn the_transferee_hanging_up_cancels_the_target_and_ends_the_source() -> Result<
     let mut released = Vec::new();
     let mut cancelled = 0;
     while let Some(effect) = runner.take_effect() {
-        match effect {
-            Effect::Release { key } => released.push(key),
-            Effect::ReferProgress {
-                progress:
-                    rusterisk_sip::ReferProgress::Failed(rusterisk_sip::ReferFailure::Cancelled),
-                ..
-            } => cancelled += 1,
-            _ => {}
+        if let Effect::Release { key } = effect {
+            released.push(key);
+        } else if let Effect::ReferProgress {
+            progress: ReferProgress::Failed(ReferFailure::Cancelled),
+            ..
+        } = effect
+        {
+            cancelled += 1;
         }
     }
     assert_eq!(released.len(), 3);
@@ -246,27 +242,7 @@ fn only_the_transfer_target_answer_releases_the_source() -> Result<(), ControlEr
     )?;
     assert_eq!(runner.control.call_slots().active, 2);
     assert!(!runner.control.has_channel(&source));
-    let mut connected = false;
-    let mut notified = false;
-    while let Some(effect) = runner.take_effect() {
-        match effect {
-            Effect::DialBridge {
-                parent,
-                peer: Some(other),
-                ..
-            } => {
-                assert_eq!(parent, peer);
-                assert_eq!(other, target);
-                connected = true;
-            }
-            Effect::ReferProgress {
-                progress: rusterisk_sip::ReferProgress::Answered,
-                ..
-            } => notified = true,
-            _ => {}
-        }
-    }
-    assert!(connected && notified);
+    assert_transfer(&mut runner, &peer, &target, ReferProgress::Answered);
     runner.apply_signal(
         Signal::Terminated {
             key: target,
@@ -276,6 +252,30 @@ fn only_the_transfer_target_answer_releases_the_source() -> Result<(), ControlEr
     )?;
     assert_eq!(runner.control.call_slots().active, 0);
     Ok(())
+}
+
+fn assert_transfer(runner: &mut Runner, parent: &CallKey, peer: &CallKey, expected: ReferProgress) {
+    let mut connected = 0;
+    let mut progress = Vec::new();
+    while let Some(effect) = runner.take_effect() {
+        if let Effect::DialBridge {
+            parent: key,
+            peer: Some(other),
+            ..
+        } = effect
+        {
+            assert_eq!(&key, parent);
+            assert_eq!(&other, peer);
+            connected += 1;
+        } else if let Effect::ReferProgress {
+            progress: event, ..
+        } = effect
+        {
+            progress.push(event);
+        }
+    }
+    assert_eq!(connected, 1);
+    assert_eq!(progress, [expected]);
 }
 
 fn answered_pair(runner: &mut Runner) -> Result<(CallKey, CallKey), ControlError> {
@@ -326,27 +326,12 @@ fn a_busy_transfer_target_returns_both_phones_to_the_original_call() -> Result<(
         },
         4,
     )?;
-    let mut bridged = false;
-    let mut busy = false;
-    while let Some(effect) = runner.take_effect() {
-        match effect {
-            Effect::DialBridge {
-                parent,
-                peer: Some(other),
-                ..
-            } => {
-                assert_eq!(parent, source);
-                assert_eq!(other, peer);
-                bridged = true;
-            }
-            Effect::ReferProgress {
-                progress: rusterisk_sip::ReferProgress::Failed(rusterisk_sip::ReferFailure::Busy),
-                ..
-            } => busy = true,
-            _ => {}
-        }
-    }
-    assert!(bridged && busy);
+    assert_transfer(
+        &mut runner,
+        &source,
+        &peer,
+        ReferProgress::Failed(ReferFailure::Busy),
+    );
     assert_eq!(runner.control.call_slots().active, 2);
     runner.apply_signal(
         Signal::Terminated {
