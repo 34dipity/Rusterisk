@@ -113,6 +113,7 @@ enum Command {
 
 #[derive(Clone)]
 pub struct StoragePort {
+    phone_realm_id: [u8; 16],
     recording: mpsc::Sender<RecordingMessage>,
     commands: mpsc::Sender<Command>,
     stored: mpsc::Sender<StoredCommand>,
@@ -128,6 +129,10 @@ fn notify(wake: &mpsc::Sender<()>) {
 }
 
 impl StoragePort {
+    pub fn phone_realm_id(&self) -> [u8; 16] {
+        self.phone_realm_id
+    }
+
     fn wake(&self) {
         notify(&self.wake);
     }
@@ -490,21 +495,16 @@ impl StorageWorker {
         let (ready, startup) = oneshot::channel();
         let (completed, completion) = oneshot::channel();
         let (recording, messages) = mpsc::channel(MESSAGE_CAPACITY);
-        let port = StoragePort {
-            recording,
-            commands: commands.clone(),
-            stored,
-            stop: stopped.clone(),
-            wake: wake.clone(),
-        };
         let runtime = tokio::runtime::Handle::current();
         let thread = std::thread::Builder::new()
             .name("rusterisk-storage".into())
             .spawn(move || {
                 let _runtime = runtime.enter();
-                match Store::open(&root) {
-                    Ok(store) => {
-                        if ready.send(Ok(())).is_ok() {
+                let opened =
+                    Store::open(&root).and_then(|store| Ok((store.phone_realm_id()?, store)));
+                match opened {
+                    Ok((identifier, store)) => {
+                        if ready.send(Ok(identifier)).is_ok() {
                             serve(
                                 store,
                                 root,
@@ -537,7 +537,17 @@ impl StorageWorker {
             .map_err(|_| WorkerError::Closed)
             .and_then(|result| result.map_err(WorkerError::Storage));
         match initialized {
-            Ok(()) => Ok((port, worker)),
+            Ok(phone_realm_id) => {
+                let port = StoragePort {
+                    phone_realm_id,
+                    recording,
+                    commands,
+                    stored,
+                    stop: worker.stop.subscribe(),
+                    wake: worker.wake.clone(),
+                };
+                Ok((port, worker))
+            }
             Err(primary) => {
                 if let Err(cleanup) = worker.close().await {
                     tracing::warn!(%cleanup, "storage startup cleanup failed");
@@ -662,6 +672,7 @@ mod tests {
         let (_stop, stopped) = watch::channel(false);
         let (wake, _notifications) = mpsc::channel(1);
         let port = StoragePort {
+            phone_realm_id: [0; 16],
             recording: mpsc::channel(1).0,
             commands: commands.clone(),
             stored,
@@ -700,6 +711,7 @@ mod tests {
         let (_stop, stopped) = watch::channel(false);
         let (wake, notifications) = mpsc::channel(1);
         let port = StoragePort {
+            phone_realm_id: [0; 16],
             recording: mpsc::channel(1).0,
             commands,
             stored,
@@ -729,6 +741,7 @@ mod tests {
         let (stop, stopped) = watch::channel(false);
         let (wake, _notifications) = mpsc::channel(1);
         let port = StoragePort {
+            phone_realm_id: [0; 16],
             recording: mpsc::channel(1).0,
             commands: commands.clone(),
             stored,
@@ -757,6 +770,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_missing_phone_realm_rejects_startup_and_releases_the_store(
+    ) -> Result<(), WorkerError> {
+        let directory = tempfile::tempdir()?;
+        drop(Store::open(directory.path())?);
+        let db = rusqlite::Connection::open(directory.path().join("calls.sqlite3"))
+            .map_err(rusterisk_storage::StorageError::from)?;
+        db.execute("DELETE FROM phone_realm", [])
+            .map_err(rusterisk_storage::StorageError::from)?;
+        drop(db);
+        match StorageWorker::start(directory.path().to_owned()).await {
+            Err(WorkerError::Storage(_)) => {}
+            Err(error) => return Err(error),
+            Ok((_, worker)) => {
+                worker.close().await?;
+                return Err(WorkerError::Invalid);
+            }
+        }
+        drop(Store::open(directory.path())?);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn dropping_the_worker_releases_the_store_while_clients_remain_alive(
     ) -> Result<(), WorkerError> {
         let directory = tempfile::tempdir()?;
@@ -770,6 +805,7 @@ mod tests {
             .map_err(|_| WorkerError::Timeout)?
             .map_err(|_| WorkerError::Thread)?;
         let reopened = Store::open(directory.path())?;
+        assert_eq!(port.phone_realm_id(), reopened.phone_realm_id()?);
         assert!(reopened.recordings()?.is_empty());
         Ok(())
     }

@@ -483,6 +483,7 @@ mod seek_tests {
         let (_stop, stop) = watch::channel(false);
         let (wake, mut wakes) = mpsc::channel(1);
         let port = StoragePort {
+            phone_realm_id: [0; 16],
             recording: mpsc::channel(1).0,
             commands,
             stored,
@@ -522,6 +523,7 @@ mod seek_tests {
         let (_stop, stop) = watch::channel(false);
         let (wake, _wakes) = mpsc::channel(1);
         let port = StoragePort {
+            phone_realm_id: [0; 16],
             recording: mpsc::channel(1).0,
             commands,
             stored,
