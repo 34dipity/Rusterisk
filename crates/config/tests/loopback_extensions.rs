@@ -15,6 +15,20 @@ fn loopback_extensions_route_to_registered_phones_without_an_app() -> Result<(),
 }
 
 #[test]
+fn each_phone_example_has_one_configuration_file() -> std::io::Result<()> {
+    for directory in ["config", "examples/office"] {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(directory);
+        let names = std::fs::read_dir(base)?
+            .map(|entry| entry.map(|file| file.file_name()))
+            .collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(names, ["rusterisk.toml"], "{directory}");
+    }
+    Ok(())
+}
+
+#[test]
 fn test_line_rings_two_desks_and_offers_a_third_phone_and_an_outbound_number() -> std::io::Result<()>
 {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/office");
