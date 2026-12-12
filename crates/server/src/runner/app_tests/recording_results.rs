@@ -93,6 +93,46 @@ fn only_an_admitted_recording_on_the_live_call_reports_one_storage_result(
 }
 
 #[test]
+fn a_busy_target_keeps_the_result_on_the_call_before_and_after_recovery() -> Result<(), ControlError>
+{
+    for during_transfer in [true, false] {
+        let mut runner = media_office()?;
+        let (id, origin, _) = local_pair(&mut runner)?;
+        let capture = Capture::start(&mut runner, &id, "busy", 2)?;
+        transfer(&mut runner, &origin, "103")?;
+        let target = starts(&mut runner)
+            .pop()
+            .ok_or(ControlError::Invalid("Missing transfer target"))?
+            .0;
+        let busy = Signal::Terminated {
+            key: target,
+            cause: 17,
+        };
+        let pending = if during_transfer {
+            Some(busy)
+        } else {
+            runner.apply_signal(busy, 4)?;
+            None
+        };
+        let mut events = runner.open_app_at(&desk()?, 5)?;
+        let destination = if during_transfer { "103" } else { "102" };
+        assert!(
+            matches!(events.try_recv(), Ok(CallEvent::Snapshot { calls })
+            if matches!(calls.as_slice(), [current] if current.id == id && current.destination.as_deref() == Some(destination)))
+        );
+        capture.reports_once(&mut runner, &mut events, &id, true, 6)?;
+        if let Some(signal) = pending {
+            runner.apply_signal(signal, 8)?;
+            assert!(matches!(events.try_recv(), Ok(CallEvent::Updated { call })
+                if call.id == id && call.destination.as_deref() == Some("102")));
+        }
+        runner.end_app_call(&desk()?, id, 9)?;
+        assert_eq!(runner.control.call_slots().active, 0);
+    }
+    Ok(())
+}
+
+#[test]
 fn a_recording_on_the_original_bridge_reports_once_after_the_source_transfers(
 ) -> Result<(), ControlError> {
     for stored in [true, false] {
