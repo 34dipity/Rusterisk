@@ -268,10 +268,11 @@ impl Config {
     pub fn bind_phone_realm(&mut self, identifier: [u8; 16]) {
         let realm = format!("rusterisk.{:032x}.invalid", u128::from_be_bytes(identifier));
         for auth in &mut self.auth {
-            if self
-                .endpoints
-                .iter()
-                .any(|endpoint| endpoint.auth == auth.name)
+            if auth.inbound_realm() == Auth::DEFAULT_INBOUND_REALM
+                && self
+                    .endpoints
+                    .iter()
+                    .any(|endpoint| endpoint.auth == auth.name)
             {
                 auth.realm.clone_from(&realm);
             }

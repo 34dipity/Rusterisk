@@ -53,3 +53,11 @@ fn the_server_realm_applies_to_inbound_phone_and_trunk_challenges_only() -> Resu
     assert!(config.auth[1].matches_outbound_realm("provider.example"));
     Ok(())
 }
+
+#[test]
+fn binding_the_database_preserves_explicit_inbound_realms() -> Result<(), ConfigError> {
+    let mut config = config(Some("desk.example"))?;
+    config.bind_phone_realm([7; 16]);
+    assert_eq!(config.auth[0].inbound_realm(), "desk.example");
+    Ok(())
+}
