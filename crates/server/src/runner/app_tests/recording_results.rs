@@ -93,6 +93,54 @@ fn only_an_admitted_recording_on_the_live_call_reports_one_storage_result(
 }
 
 #[test]
+fn a_late_result_cannot_finish_the_recording_on_the_replacement_bridge() -> Result<(), ControlError>
+{
+    let mut runner = media_office()?;
+    let (id, origin, _) = local_pair(&mut runner)?;
+    let first = Capture::start(&mut runner, &id, "original", 2)?;
+    transfer(&mut runner, &origin, "103")?;
+    let target = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing transfer target"))?
+        .0;
+    answer(&mut runner, &target, 4)?;
+    let second = Capture::start(&mut runner, &id, "replacement", 5)?;
+    assert_ne!(first.owner, second.owner);
+    assert_ne!(first.token, second.token);
+    let mut events = runner.open_app_at(&desk()?, 6)?;
+    assert!(matches!(events.try_recv(), Ok(CallEvent::Snapshot { .. })));
+    for (owner, token) in [
+        (first.owner.clone(), second.token),
+        (second.owner.clone(), first.token),
+    ] {
+        runner.apply_signal(
+            Signal::RecordingFinished {
+                owner,
+                token,
+                result: Ok(()),
+            },
+            7,
+        )?;
+    }
+    assert_eq!(events.try_recv(), Err(mpsc::error::TryRecvError::Empty));
+    first.reports_once(&mut runner, &mut events, &id, true, 8)?;
+    let stop = runner.app_media(
+        &desk()?,
+        id.clone(),
+        MediaRequest::StopRecording {
+            name: second.name.clone(),
+        },
+        10,
+    )?;
+    assert!(
+        matches!(stop.effects.as_slice(), [Effect::EndRecording { owner,token,.. }]
+        if *owner == second.owner && *token == second.token)
+    );
+    second.reports_once(&mut runner, &mut events, &id, false, 11)?;
+    Ok(())
+}
+
+#[test]
 fn late_storage_results_never_reopen_a_closed_call() -> Result<(), ControlError> {
     let mut runner = media_office()?;
     let (id, origin, _) = local_pair(&mut runner)?;
