@@ -188,3 +188,27 @@ fn frame_boundaries_preserve_silent_samples_until_expiry() {
     kani::cover!(split.trim_milliseconds() > 0 && !expired);
     kani::cover!(prior && right > 0);
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn resume_starts_a_fresh_sample_interval_after_any_nonempty_pause() {
+    use crate::RecordingTail;
+    let seconds = kani::any::<u32>().max(1);
+    let cutoff = (u64::from(seconds) * 1_000 + 1) * 8;
+    let mut tail = RecordingTail::new(seconds);
+    let before = kani::any::<u64>().min(cutoff - 2);
+    let paused = kani::any::<u64>().clamp(1, cutoff - 1 - before);
+    let resumed: u64 = kani::any();
+    assert!(!tail.observe(before, true, gate(false, kani::any())));
+    assert!(!tail.observe(paused, true, gate(true, kani::any())));
+    let expired = tail.observe(resumed, true, gate(false, kani::any()));
+    assert!(expired == (resumed >= cutoff));
+    let span = if resumed == 0 { before } else { resumed };
+    assert!(tail.trim_milliseconds() == (span / 8).saturating_sub(200));
+    kani::cover!(seconds == 1 && paused == 1 && before == 7_992 && resumed == 8_007 && !expired);
+    kani::cover!(paused == 7 && before == 8_000 && resumed == 8_008 && expired);
+    kani::cover!(paused == 1 && resumed == 0 && tail.trim_milliseconds() > 0);
+    kani::cover!(
+        seconds == u32::MAX && before + paused == cutoff - 1 && resumed == u64::MAX && expired
+    );
+}

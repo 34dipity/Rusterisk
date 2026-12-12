@@ -194,6 +194,11 @@ fn native_proofs_check_reuse_only_after_matching_media_release() -> Result<(), P
 }
 
 #[test]
+fn native_proofs_check_sample_boundaries_when_recording_resumes() -> Result<(), ProofError> {
+    requires(&["proofs::recording::resume_starts_a_fresh_sample_interval_after_any_nonempty_pause"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     requires(&WAKE_HARNESSES)
 }
