@@ -351,6 +351,32 @@ fn invalid_external_routes_are_rejected_at_load_time() -> io::Result<()> {
 }
 
 #[test]
+fn a_forwarding_loop_points_to_the_rule_that_closes_it() -> io::Result<()> {
+    let numbers = r#"[extensions.100]
+password = "sample-a"
+busy = "200"
+[extensions.200]
+password = "sample-b"
+no_answer = "600"
+[groups.600]
+members = ["100"]
+busy = "200"
+"#;
+    for (text, line) in [
+        (numbers.to_owned(), 9),
+        (numbers.replacen("busy = \"200\"", "busy = \"600\"", 1), 6),
+    ] {
+        let Err(error) = read(&text)? else {
+            return Err(io::Error::other("forwarding loop accepted"));
+        };
+        assert_eq!(error.file, "rusterisk.toml");
+        assert_eq!(error.reason, "forwarding loop");
+        assert_eq!(error.line, line, "{error}");
+    }
+    Ok(())
+}
+
+#[test]
 fn extensions_and_groups_can_forward_to_other_local_numbers() -> io::Result<()> {
     let desk = format!("{PHONES}busy = \"101\"\nno_answer = \"101\"\ntimeout = 20\n");
     let group = "[groups.600]\nmembers = [\"101\", \"102\"]\nbusy = \"101\"\nno_answer = \"102\"";

@@ -38,6 +38,7 @@ impl PhoneRoutes {
         let extensions: BTreeSet<_> = settings.extensions.keys().cloned().collect();
         source.limit(&settings.groups, 64, "ring groups")?;
         let mut rings = BTreeMap::new();
+        let mut forwards = BTreeMap::new();
         for (name, phone) in &settings.extensions {
             let phone = phone.get_ref();
             let ring = settings.ring(
@@ -48,6 +49,10 @@ impl PhoneRoutes {
                 &phone.busy,
                 &phone.no_answer,
             )?;
+            forwards.insert(
+                name.as_str(),
+                [phone.busy.as_ref(), phone.no_answer.as_ref()],
+            );
             rings.insert(name.clone(), ring);
         }
         for (name, group) in &settings.groups {
@@ -75,35 +80,14 @@ impl PhoneRoutes {
                 &group.busy,
                 &group.no_answer,
             )?;
+            forwards.insert(
+                name.as_str(),
+                [group.busy.as_ref(), group.no_answer.as_ref()],
+            );
             rings.insert(name.clone(), ring);
         }
 
-        let mut pending = rings.keys().collect::<BTreeSet<_>>();
-        while !pending.is_empty() {
-            let Some(done) = pending.iter().copied().find(|key| {
-                let ring = &rings[*key];
-                ring.busy
-                    .iter()
-                    .chain(&ring.no_answer)
-                    .all(|dest| !pending.contains(dest))
-            }) else {
-                let offset = settings
-                    .extensions
-                    .iter()
-                    .find(|(key, _)| pending.contains(key))
-                    .map(|(_, v)| v.span().start)
-                    .or_else(|| {
-                        settings
-                            .groups
-                            .iter()
-                            .find(|(key, _)| pending.contains(key))
-                            .map(|(_, v)| v.span().start)
-                    })
-                    .unwrap_or(0);
-                return Err(source.error(offset, "forwarding loop"));
-            };
-            pending.remove(done);
-        }
+        source.check_forwarding(forwards)?;
         let mut result = Self {
             extensions,
             rings,
@@ -208,6 +192,34 @@ impl Settings {
 struct Source<'a>(&'a str);
 
 impl Source<'_> {
+    fn check_forwarding(
+        &self,
+        mut pending: BTreeMap<&str, [Option<&Spanned<String>>; 2]>,
+    ) -> Result<(), ConfigError> {
+        let mut active = BTreeSet::new();
+        let mut path = Vec::with_capacity(pending.len());
+        while let Some((number, targets)) = pending.pop_first() {
+            active.insert(number);
+            path.push((number, targets.into_iter().flatten()));
+            while let Some((from, targets)) = path.last_mut() {
+                let Some(target) = targets.next() else {
+                    active.remove(*from);
+                    path.pop();
+                    continue;
+                };
+                let name = target.get_ref().as_str();
+                if active.contains(name) {
+                    return Err(self.error(target.span().start, "forwarding loop"));
+                }
+                if let Some((next, targets)) = pending.remove_entry(name) {
+                    active.insert(next);
+                    path.push((next, targets.into_iter().flatten()));
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn limit<T>(
         &self,
         entries: &BTreeMap<String, Spanned<T>>,
