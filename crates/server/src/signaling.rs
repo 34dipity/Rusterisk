@@ -674,15 +674,11 @@ impl Signaling {
                         Err(error) => {
                             let reason = match error {
                                 ControlError::Capacity => RejectReason::Busy,
-                                ControlError::NotFound(_) | ControlError::EndpointTechnology(_) => {
-                                    RejectReason::NoRoute
-                                }
+                                ControlError::NotFound(_) => RejectReason::NoRoute,
                                 ControlError::Unsupported => RejectReason::Unsupported,
                                 ControlError::Invalid(_)
-                                | ControlError::Unprocessable(_)
                                 | ControlError::InvalidState(_)
                                 | ControlError::Conflict(_)
-                                | ControlError::BridgeExists(_)
                                 | ControlError::Unauthorized
                                 | ControlError::Forbidden
                                 | ControlError::ServiceClosed

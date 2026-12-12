@@ -48,12 +48,9 @@ use settings::SettingsGenerations;
 pub enum ControlError {
     Invalid(&'static str),
     NotFound(&'static str),
-    EndpointTechnology(String),
-    BridgeExists(ChannelId),
     Conflict(&'static str),
     InvalidState(&'static str),
     PreconditionRequired,
-    Unprocessable(&'static str),
     Capacity,
     ServiceClosed,
     Unauthorized,
@@ -75,11 +72,11 @@ impl ControlError {
     pub const fn status(&self) -> u16 {
         match self {
             Self::Invalid(_) => 400,
-            Self::NotFound(_) | Self::EndpointTechnology(_) => 404,
-            Self::Conflict(_) | Self::BridgeExists(_) => 409,
+            Self::NotFound(_) => 404,
+            Self::Conflict(_) => 409,
             Self::InvalidState(_) => 412,
             Self::PreconditionRequired => axum::http::StatusCode::PRECONDITION_REQUIRED.as_u16(),
-            Self::Unprocessable(_) | Self::Configuration(_) => 422,
+            Self::Configuration(_) => 422,
             Self::Capacity | Self::ServiceClosed => 503,
             Self::Unauthorized => 401,
             Self::Forbidden => 403,
@@ -95,12 +92,7 @@ impl std::fmt::Display for ControlError {
             Self::Invalid(message)
             | Self::NotFound(message)
             | Self::Conflict(message)
-            | Self::Unprocessable(message)
             | Self::InvalidState(message) => f.write_str(message),
-            Self::EndpointTechnology(technology) => {
-                write!(f, "No Endpoints found - invalid tech {technology}")
-            }
-            Self::BridgeExists(id) => write!(f, "Bridge with id '{id}' already exists"),
             Self::Capacity => f.write_str("Resource capacity exceeded"),
             Self::ServiceClosed => f.write_str("Service stopped"),
             Self::Unauthorized => f.write_str("Authentication required"),
