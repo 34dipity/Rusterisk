@@ -630,7 +630,10 @@ impl Runner {
                 }
             }
             Request::AppEvents { credentials, reply } => {
-                self.subscribe_app(credentials, reply);
+                if !reply.is_closed() {
+                    self.settle_destinations(now_ms)?;
+                    self.subscribe_app(credentials, reply);
+                }
             }
             Request::ObserveCalls {
                 credentials,

@@ -570,6 +570,48 @@ fn an_abandoned_reconnect_preserves_the_live_app_and_its_pending_call() -> Resul
 }
 
 #[test]
+fn a_reconnect_cannot_undo_a_disconnect_before_the_next_turn() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let mut stream = connect(&mut runner)?;
+    runner.incoming_call(call("gateway", "5550100")?, 0)??;
+    let Ok(CallEvent::Incoming { call }) = stream.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    drop(stream);
+    let (reply, mut receiver) = tokio::sync::oneshot::channel();
+    runner.request(
+        super::Request::AppEvents {
+            credentials: desk()?,
+            reply,
+        },
+        1,
+    )?;
+    let mut replacement = receiver
+        .try_recv()
+        .map_err(|_| ControlError::ServiceClosed)??;
+    assert!(matches!(
+        runner.app_call(
+            &desk()?,
+            call.id.clone(),
+            super::CallCommand::Choose("103".into()),
+            1,
+        ),
+        Err(ControlError::Conflict(_))
+    ));
+    assert_eq!(starts(&mut runner).len(), 2);
+    assert!(matches!(
+        replacement.try_recv(),
+        Ok(CallEvent::Snapshot { calls })
+            if matches!(calls.as_slice(), [current] if current.id == call.id
+                && current.state == CallState::Ringing
+                && current.destination.as_deref() == Some("600"))
+    ));
+    runner.settle(5_000)?;
+    assert!(runner.take_effect().is_none());
+    Ok(())
+}
+
+#[test]
 fn reconnecting_sees_only_current_calls_with_the_same_id() -> Result<(), ControlError> {
     let mut runner = office()?;
     let mut first = connect(&mut runner)?;
