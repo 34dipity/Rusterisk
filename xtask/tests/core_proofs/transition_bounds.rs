@@ -1,6 +1,8 @@
 use super::settings::{SATURATED, SETTINGS};
 use xtask::core_proofs::{validate_harnesses, ProofError, HARNESSES, HARNESS_COVERS};
 
+const COMMANDS: [&str; 1] = ["proofs::digits::admission_requires_every_key_in_a_full_command"];
+
 fn bound(name: &str) -> u16 {
     if name == SATURATED {
         66
@@ -17,6 +19,8 @@ fn checked_bound(selected: &str, selected_bound: u16) -> Result<(), ProofError> 
     for &(name, count) in HARNESS_COVERS {
         let unwind = if name == selected {
             selected_bound
+        } else if COMMANDS.contains(&name) {
+            33
         } else if SETTINGS.contains(&name) {
             bound(name)
         } else {
@@ -53,14 +57,26 @@ fn settings_harnesses_require_their_exact_transition_bounds() -> Result<(), Proo
 }
 
 #[test]
+fn full_phone_commands_require_all_positions_and_the_loop_exit() -> Result<(), ProofError> {
+    for name in COMMANDS {
+        checked_bound(name, 33)?;
+        for rejected in [1, 32, 34, 66] {
+            assert!(checked_bound(name, rejected).is_err(), "{name}: {rejected}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn existing_harnesses_keep_their_original_bound_range() -> Result<(), ProofError> {
     for name in HARNESSES
         .into_iter()
-        .filter(|name| !SETTINGS.contains(name))
+        .filter(|name| !SETTINGS.contains(name) && !COMMANDS.contains(name))
     {
         for bound in [1, 32] {
             checked_bound(name, bound)?;
         }
+        assert!(checked_bound(name, 33).is_err(), "{name}");
         assert!(checked_bound(name, 66).is_err(), "{name}");
     }
     Ok(())

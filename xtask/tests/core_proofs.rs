@@ -163,6 +163,11 @@ fn native_proofs_preserve_playback_order_after_slot_reuse() -> Result<(), ProofE
 }
 
 #[test]
+fn native_proofs_check_admission_at_every_phone_command_length() -> Result<(), ProofError> {
+    requires(&["proofs::digits::admission_requires_every_key_in_a_full_command"])
+}
+
+#[test]
 fn native_proofs_match_the_negotiated_phone_events() -> Result<(), ProofError> {
     requires(&["proofs::digits::every_requested_key_must_be_supported_before_admission"])
 }

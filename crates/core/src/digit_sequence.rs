@@ -113,6 +113,14 @@ impl DtmfSequence {
     }
 
     #[cfg(kani)]
+    pub(crate) fn starts_with(&self, digits: &[DtmfDigit], timing: DtmfTiming) -> bool {
+        self.phase == Phase::Pending
+            && self.index == 0
+            && self.timing == timing
+            && &self.digits[..self.len] == digits
+    }
+
+    #[cfg(kani)]
     pub(crate) fn unchanged_from(&self, earlier: &Self) -> bool {
         self.len == earlier.len
             && self.index == earlier.index

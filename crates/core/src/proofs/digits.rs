@@ -220,3 +220,41 @@ fn tone_completions_require_both_the_call_generation_and_sequence() {
     kani::cover!(sender.is_none() && owner == 0 && !later);
     kani::cover!(sender == Some(u64::MAX) && owner == 0 && !later);
 }
+#[kani::proof]
+#[kani::unwind(33)]
+fn admission_requires_every_key_in_a_full_command() {
+    use crate::{DtmfError, DtmfOutbox, DtmfTiming, Wake};
+    let keys: [DtmfDigit; 32] = kani::any();
+    let len = usize::from(kani::any::<u8>() & 31) + 1;
+    let digits = &keys[..len];
+    let events: u16 = kani::any();
+    let mut missing = 0_u32;
+    let mut index = 0;
+    while index < keys.len() {
+        let unsupported = (u32::from(!events) >> keys[index].event()) & 1;
+        missing |= unsupported << index;
+        index += 1;
+    }
+    missing &= u32::MAX >> (32 - len);
+    let Ok(timing) = DtmfTiming::new(0, 30, 25, 40) else {
+        assert!(false, "valid tone timing");
+        return;
+    };
+    let accepted = DtmfOutbox::new(events).and_then(|mut outbox| outbox.admit(digits, timing));
+    match accepted {
+        Ok(command) => {
+            assert!(missing == 0);
+            assert!(command.sequence.wake() == Wake::Now);
+            assert!(command.sequence.starts_with(digits, timing));
+        }
+        Err(error) => {
+            assert!(missing != 0);
+            assert!(error == DtmfError::Unsupported);
+        }
+    }
+    kani::cover!(len == 1 && missing == 0 && events.count_ones() == 1);
+    kani::cover!(len == 32 && missing == 0 && keys[0] != keys[31]);
+    kani::cover!(len == 32 && missing == 1 << 31);
+    kani::cover!(len == 32 && missing == 1 << 16);
+    kani::cover!(events == 0 && len == 32 && missing == u32::MAX);
+}

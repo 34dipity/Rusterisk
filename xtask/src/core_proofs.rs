@@ -130,6 +130,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::progress::accepted_answered_and_connected_are_independent_until_completion",
         5,
     ),
+    (
+        "proofs::digits::admission_requires_every_key_in_a_full_command",
+        5,
+    ),
     ("proofs::digits::clock_overflow_never_consumes_a_tone", 4),
     (
         "proofs::digits::every_requested_key_must_be_supported_before_admission",
@@ -814,11 +818,12 @@ fn validate_item(
             return Ok(());
         }
         let name = format!("{prefix}::{}", function.sig.ident);
-        let settings_bound = match name.as_str() {
+        let required_bound = match name.as_str() {
             "proofs::settings_references_preserve_their_generation_until_release"
             | "proofs::settings_candidates_cannot_cross_domains_or_replace_later_candidates"
             | "proofs::settings_foreign_references_leave_both_domains_unchanged" => Some(3),
             "proofs::settings_reference_count_boundaries_preserve_publication" => Some(2),
+            "proofs::digits::admission_requires_every_key_in_a_full_command" => Some(33),
             "proofs::settings::a_full_table_commits_only_into_the_slot_that_lost_its_last_reference" => Some(66),
             _ => None,
         };
@@ -829,7 +834,7 @@ fn validate_item(
                     .ok()
                     .is_some_and(|value| {
                         value.base10_parse::<u16>().is_ok_and(|bound| {
-                            settings_bound.map_or_else(
+                            required_bound.map_or_else(
                                 || (1..=32).contains(&bound),
                                 |expected| bound == expected,
                             )
