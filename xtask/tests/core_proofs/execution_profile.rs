@@ -218,3 +218,21 @@ fn renumbering_a_cover_at_the_same_position_does_not_prove_another_goal() -> Res
     assert!(super::validate_results(&bytes).is_err());
     Ok(())
 }
+
+#[test]
+fn each_cover_must_belong_to_its_harness_and_source_module() -> Result<(), ProofError> {
+    for (field, replacement) in [
+        ("/function", HARNESSES[1]),
+        ("/location/file", "../src/proofs/settings.rs"),
+        ("/location/line", "0"),
+        ("/location/column", "0"),
+        ("/location/line", "absent"),
+    ] {
+        let mut report = complete();
+        let check = &mut report["verification_results"]["results"][0]["checks"][1];
+        *check.pointer_mut(field).ok_or(ProofError::Results)? = replacement.into();
+        let bytes = serde_json::to_vec(&report).map_err(ProofError::Json)?;
+        assert!(super::validate_results(&bytes).is_err(), "{field}");
+    }
+    Ok(())
+}

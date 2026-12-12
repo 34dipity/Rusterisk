@@ -576,6 +576,7 @@ struct Check {
     id: usize,
     status: CheckStatus,
     category: String,
+    function: Option<String>,
     location: Option<CheckLocation>,
 }
 
@@ -587,9 +588,9 @@ struct CheckLocation {
 }
 
 impl CheckLocation {
-    fn position(self) -> Result<(String, std::num::NonZeroU32, std::num::NonZeroU32), ProofError> {
+    fn position(self) -> Result<(std::num::NonZeroU32, std::num::NonZeroU32), ProofError> {
         let number = |value: &str| value.parse().map_err(|_| ProofError::Results);
-        Ok((self.file, number(&self.line)?, number(&self.column)?))
+        Ok((number(&self.line)?, number(&self.column)?))
     }
 }
 #[derive(Deserialize, PartialEq, Eq)]
@@ -677,6 +678,11 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> 
             ..PropertyCounts::default()
         };
         let mut assertion = false;
+        let (module, _) = result
+            .harness_id
+            .rsplit_once("::")
+            .ok_or(ProofError::Results)?;
+        let file = format!("../src/{}.rs", module.replace("::", "/"));
         let mut covered = std::collections::BTreeSet::new();
         for (index, check) in result.checks.into_iter().enumerate() {
             if check.id != index + 1 {
@@ -716,7 +722,10 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> 
             assertion |= check.category == "assertion" && check.status == CheckStatus::Success;
             if check.category == "cover" {
                 let source = check.location.ok_or(ProofError::Results)?;
-                if !covered.insert(source.position()?) {
+                if check.function.as_deref() != Some(result.harness_id.as_str())
+                    || source.file != file
+                    || !covered.insert(source.position()?)
+                {
                     return Err(ProofError::Results);
                 }
             }
