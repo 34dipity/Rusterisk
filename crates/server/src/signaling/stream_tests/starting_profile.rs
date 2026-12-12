@@ -1,10 +1,12 @@
-use super::{configuration, credentials, failure};
+use super::failure;
 use crate::signaling::calls;
+use crate::signaling::test_phone::{self, credentials};
 use crate::{
     media::MediaHub,
     rtp::SocketPair,
+    runner::AppStream,
     signaling::{cleanup::combine, transport::Input, Signaling},
-    CallKey, ControlError, Controller, Effect, Subscription,
+    CallKey, ControlError, Controller, Effect,
 };
 use rsipstack::sip::{
     headers::{
@@ -38,7 +40,7 @@ fn require(condition: bool, message: &'static str) -> Result<(), ControlError> {
 struct Fixture {
     signaling: Signaling,
     hub: JoinHandle<Result<(), rusterisk_media::MediaError>>,
-    subscription: Option<Subscription>,
+    subscription: Option<AppStream>,
     peer: UdpSocket,
     audio: SocketPair,
     original: Option<SocketPair>,
@@ -56,7 +58,7 @@ impl Fixture {
         let original = SocketPair::bind(ip, 0, 0).map_err(failure)?;
         let replacement = SocketPair::bind(ip, 0, 0).map_err(failure)?;
         let media = original.local_addr().map_err(failure)?;
-        let mut config = configuration("udp", "")?;
+        let mut config = test_phone::configuration(rusterisk_config::Protocol::Udp, None)?;
         config.rtp.start = media.port();
         config.rtp.end = original.control_addr().map_err(failure)?.port();
         config
@@ -101,11 +103,10 @@ impl Fixture {
         let controller = self.signaling.controller.clone();
         self.subscription = Some(
             rusterisk_test_support::Wait::Ready
-                .bounded(self.signaling.control_until(controller.subscribe(
-                    credentials()?,
-                    None,
-                    "calls".into(),
-                )))
+                .bounded(
+                    self.signaling
+                        .control_until(controller.app_events(credentials()?)),
+                )
                 .await
                 .map_err(failure)???,
         );
@@ -199,7 +200,7 @@ impl Fixture {
         )?;
         let digest = DigestGenerator {
             username: "phone",
-            password: "test-password",
+            password: "password",
             nonce: &challenge.nonce,
             uri: &uri,
             realm: &challenge.realm,

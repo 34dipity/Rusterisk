@@ -13,6 +13,8 @@ use tokio::task::JoinSet;
 #[cfg(test)]
 mod app_tests;
 mod applications;
+#[cfg(test)]
+pub(crate) use applications::AppStream;
 pub(crate) use applications::CallCommand;
 mod call_lifetime;
 #[cfg(test)]

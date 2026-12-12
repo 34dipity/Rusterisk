@@ -16,7 +16,12 @@ pub(super) fn configuration(
         [applications.app]
         password = 'test'
         originate_from = ['101']
-        destinations = ['102']",
+        destinations = ['102']
+        [[routes]]
+        from = ['101']
+        number = '100'
+        application = 'app'
+        destination = '102'",
     )
     .map_err(failure)?;
     config.transports[0].protocol = protocol;
