@@ -1,6 +1,6 @@
 #![cfg(feature = "signaling")]
 
-use rusterisk_config::Config;
+use rusterisk_config::{Config, Protocol, RegistrarUri, RegistrationAddress};
 use rusterisk_input_fuzz::{registration_responses, OracleError, Seed, Target, MAX_INPUT};
 use rusterisk_sip::{
     Datagram, RegistrationIdentity, RegistrationRetirement, RegistrationRetirementReceipt,
@@ -133,35 +133,35 @@ fn transmitted(event: Option<RegistrationTransactionEvent>) -> Result<Datagram, 
 
 impl Pair {
     fn new(protocol: &str) -> Result<Self, SipError> {
-        let (server, client, tls) = match protocol {
+        let (profile, server, client) = match protocol {
             "udp" => (
-                "sip:provider.example\\;transport=udp",
+                Protocol::Udp,
+                "sip:provider.example;transport=udp",
                 "sip:account@provider.example",
-                "",
             ),
             "tcp" => (
-                "sip:provider.example\\;transport=tcp",
+                Protocol::Tcp,
+                "sip:provider.example;transport=tcp",
                 "sip:account@provider.example",
-                "",
             ),
             "tls" => (
-                "sips:provider.example\\;transport=tcp",
+                Protocol::Tls,
+                "sips:provider.example;transport=tcp",
                 "sips:account@provider.example",
-                "cert_file=fuzz-certificate.pem\npriv_key_file=fuzz-key.pem\n",
             ),
             _ => return Err(SipError::Unsupported),
         };
-        let config = Config::parse(
-            "[general]\nbindaddr=127.0.0.1\n",
-            "[fuzzer]\ntype=user\npassword=fuzz-password\n",
-            &format!("[stream]\ntype=transport\nprotocol={protocol}\nbind=127.0.0.1:5068\n{tls}[credential]\ntype=auth\nusername=account\npassword=sample\n[provider]\ntype=registration\ntransport=stream\noutbound_auth=credential\nserver_uri={server}\nclient_uri={client}\ncontact_user=line+1\n"),
-            "",
-            "",
+        let mut config = Config::from_toml(
+            "sip='127.0.0.1:5068'\n[extensions.101]\npassword='sample'\n[trunks.provider]\nusername='account'\npassword='sample'\ncontact='sip:line@127.0.0.2:5070'\ncontact_user='line+1'\nregistrar='sip:provider.example'\naddress='sip:account@provider.example'\n",
         )?;
         let settings = config
             .registrations
-            .first()
+            .first_mut()
             .ok_or(SipError::InvalidPacket)?;
+        settings.server_uri =
+            RegistrarUri::parse(profile, server).map_err(|_| SipError::InvalidPacket)?;
+        settings.client_uri =
+            RegistrationAddress::parse(client).map_err(|_| SipError::InvalidPacket)?;
         let local = SocketAddr::from(([127, 0, 0, 1], 5068));
         let peer = SocketAddr::from(([127, 0, 0, 2], 5070));
         let identity = RegistrationIdentity::new(0x1234, 7, 0x5678)?;
