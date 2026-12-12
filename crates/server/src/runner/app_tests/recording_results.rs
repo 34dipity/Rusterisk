@@ -189,8 +189,9 @@ fn late_storage_results_never_reopen_a_closed_call() -> Result<(), ControlError>
     runner.apply_signal(capture.finished(false), 7)?;
     assert!(runner
         .control
-        .recording_call(&capture.owner, capture.token)
-        .is_none());
+        .signal_at(capture.finished(true), "duplicate", 8)?
+        .updates
+        .is_empty());
     assert_eq!(events.try_recv(), Err(mpsc::error::TryRecvError::Empty));
     Ok(())
 }

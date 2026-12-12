@@ -360,20 +360,22 @@ mod tests {
             },
             6000,
         )?;
-        assert!(runner.control.recording_call(&owner, token).is_none());
         assert!(runner.take_effect().is_none());
         assert!(matches!(
             record(&mut runner, &id, 6000)?.try_recv(),
             Ok(Err(ControlError::Conflict(_)))
         ));
-        runner.apply_signal(
+        let mut result = runner.control.signal_at(
             Signal::RecordingFinished {
                 owner,
                 token,
                 result: Ok(()),
             },
+            "cancelled",
             6001,
         )?;
+        assert!(result.updates.is_empty());
+        runner.publish(&mut result)?;
         let _next = record(&mut runner, &id, 6002)?;
         assert!(
             matches!(runner.take_effect(),Some(Effect::RecordMedia{token:next,..}) if next!=token)
@@ -427,15 +429,17 @@ mod tests {
             },
             1002,
         )?;
-        assert!(runner.control.recording_call(&owner, token).is_none());
-        runner.apply_signal(
+        let mut result = runner.control.signal_at(
             Signal::RecordingFinished {
                 owner,
                 token,
                 result: Ok(()),
             },
+            "cancelled",
             1003,
         )?;
+        assert!(result.updates.is_empty());
+        runner.publish(&mut result)?;
         assert!(runner.take_effect().is_none());
         Ok(())
     }
