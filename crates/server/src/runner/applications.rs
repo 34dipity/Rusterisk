@@ -11,6 +11,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 pub(super) struct Applications {
     streams: BTreeMap<String, mpsc::Sender<CallEvent>>,
     active: BTreeMap<(String, CallId), LiveCall>,
+    finished: BTreeMap<(String, CallId), CallSnapshot>,
 }
 
 pub(crate) enum CallCommand {
@@ -90,6 +91,9 @@ impl Applications {
                     }
                 }
                 call.snapshot.state = CallState::Ended;
+                if call.request.is_some() {
+                    self.finished.insert(id.clone(), call.snapshot.clone());
+                }
                 self.send(
                     &id.0,
                     CallEvent::Updated {
@@ -230,7 +234,16 @@ impl Runner {
         match command {
             CallCommand::Get => {}
             CallCommand::Choose(destination) => self.choose_destination(&id, destination, now)?,
-            CallCommand::Originate(request) => self.originate(&id, request, now)?,
+            CallCommand::Originate(request) => {
+                if let Some(call) = self.apps.finished.get(&id) {
+                    return if call.from == request.from && call.number == request.number {
+                        Ok(call.clone())
+                    } else {
+                        Err(ControlError::Conflict("Call identifier already in use"))
+                    };
+                }
+                self.originate(&id, request, now)?;
+            }
         }
         self.apps
             .active

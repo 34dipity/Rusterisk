@@ -87,6 +87,45 @@ async fn app_events_require_header_credentials_and_start_with_a_line_of_current_
         .map_err(io::Error::other)
 }
 
+#[tokio::test]
+async fn a_delayed_retry_after_hangup_never_rings_the_origin_again() -> io::Result<()> {
+    let config = Config::from_toml(SETTINGS).map_err(io::Error::other)?;
+    let (controller, runner, mut effects) = Controller::new(config, 8);
+    let app = router(controller.clone());
+    let running = tokio::spawn(runner.run());
+    let path = "/calls/booking";
+    let originate = || request(&app, "PUT", path, "desk:desk-pass", DIAL);
+    assert_eq!(originate().await?.status(), StatusCode::OK);
+    assert!(matches!(
+        effects.try_recv(),
+        Ok(rusterisk_server::Effect::Start { .. })
+    ));
+    assert_eq!(
+        request(&app, "DELETE", path, "desk:desk-pass", "")
+            .await?
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert!(matches!(
+        effects.try_recv(),
+        Ok(rusterisk_server::Effect::Release { .. })
+    ));
+    let replay = originate().await?;
+    assert_eq!(replay.status(), StatusCode::OK);
+    assert_eq!(
+        snapshot(replay).await?.state,
+        rusterisk_api::calls::CallState::Ended
+    );
+    assert!(effects.try_recv().is_err());
+    controller.shutdown();
+    Wait::Shutdown
+        .bounded(running)
+        .await
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)
+}
+
 const DIAL: &str = r#"{"from":"101","number":"102"}"#;
 
 #[tokio::test]
