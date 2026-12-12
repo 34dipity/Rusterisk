@@ -190,7 +190,7 @@ fn failed_transfers_restore_only_the_original_live_pair() {
     let token = TransferToken::new(kani::any());
     let candidate = TransferToken::new(kani::any());
     let first: u64 = kani::any();
-    let second = first.wrapping_add(1);
+    let second: u64 = kani::any();
     let prior: u64 = kani::any();
     let bridge: u64 = kani::any();
     let connected = |generation| {
@@ -203,6 +203,14 @@ fn failed_transfers_restore_only_the_original_live_pair() {
         assert!(false, "the original calls failed to join");
         return;
     };
+    kani::cover!(first == second);
+    if first == second {
+        assert!(matches!(
+            Transfer::begin(token, left, right),
+            Err(TransferError::Participants)
+        ));
+        return;
+    }
     let Ok(start) = Transfer::begin(token, left, right) else {
         assert!(false, "the original pair could not transfer");
         return;
@@ -244,6 +252,7 @@ fn failed_transfers_restore_only_the_original_live_pair() {
     }
     kani::cover!(valid);
     kani::cover!(valid && source.media() == MediaState::Held);
+    kani::cover!(valid && first == 64 && second == 1);
     kani::cover!(!valid && !finished && token == candidate && peer.state() == CallState::Ended);
 }
 

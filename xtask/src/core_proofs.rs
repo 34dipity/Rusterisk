@@ -15,7 +15,7 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     ("proofs::connection_claims_are_exclusive", 2),
     (
         "proofs::failed_transfers_restore_only_the_original_live_pair",
-        3,
+        5,
     ),
     ("proofs::bridge_membership_is_exclusive", 1),
     ("proofs::cancellation_releases_every_media_slot", 1),
