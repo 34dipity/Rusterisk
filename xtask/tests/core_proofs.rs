@@ -29,7 +29,7 @@ const PAIR_HARNESSES: [&str; 2] = [
 const WAKE_HARNESSES: [&str; 4] = [
     "proofs::destination_waits_expire_at_their_reported_deadline",
     "proofs::dial_forks_change_only_at_their_wake",
-    "proofs::answers_change_only_at_their_wake",
+    "proofs::a_destination_decision_absorbs_every_later_event",
     "proofs::digit_sequences_change_only_at_their_wake",
 ];
 

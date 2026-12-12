@@ -1,12 +1,11 @@
 use crate::{
-    AnswerProgress, AnswerStatus, AttendedStart, AttendedTransfer, AudioGate, Call, CallEvent,
-    CallPairDecision, CallPairError, CallPairState, CallState, ConnectionClaim, CoreError,
-    DestinationAction, DestinationEvent, DestinationWait, DialFork, DialForkError, DialForkOutcome,
-    DialToken, DialplanError, DtmfDigit, DtmfError, DtmfSequence, DtmfTiming, MediaConnection,
-    MediaState, MediaTaskError, MediaTaskKind, MediaTaskState, MediaTasks, MuteDirection,
-    OwnedCallPair, PeerMediaDirection, SettingsError, SettingsLifetimes, StasisApplication,
-    StasisMembership, Transfer, TransferDecision, TransferError, TransferOutcome, TransferState,
-    TransferToken, Transition, Wake,
+    AttendedStart, AttendedTransfer, AudioGate, Call, CallEvent, CallPairDecision, CallPairError,
+    CallPairState, CallState, ConnectionClaim, CoreError, DestinationAction, DestinationEvent,
+    DestinationWait, DialFork, DialForkError, DialForkOutcome, DialToken, DtmfDigit, DtmfError,
+    DtmfSequence, DtmfTiming, MediaConnection, MediaState, MediaTaskError, MediaTaskKind,
+    MediaTaskState, MediaTasks, MuteDirection, OwnedCallPair, PeerMediaDirection, SettingsError,
+    SettingsLifetimes, StasisApplication, StasisMembership, Transfer, TransferDecision,
+    TransferError, TransferOutcome, TransferState, TransferToken, Transition, Wake,
 };
 
 #[derive(Clone, Copy, kani::Arbitrary)]
@@ -1290,32 +1289,42 @@ fn dial_forks_change_only_at_their_wake() {
 }
 
 #[kani::proof]
-#[kani::unwind(2)]
-fn answers_change_only_at_their_wake() {
+#[kani::unwind(5)]
+fn a_destination_decision_absorbs_every_later_event() {
     let now: u64 = kani::any();
-    let probe: u64 = kani::any();
-    let mut answer = AnswerProgress::new();
-    assert!(answer.wake() == Wake::Idle);
-    match answer.observe(now, CallState::Up, MediaConnection::Pending) {
-        Ok(status) => {
-            assert!(status == AnswerStatus::Pending);
-            let Wake::At(deadline) = answer.wake() else {
-                assert!(false, "an answer waiting for media reported no instant");
-                return;
-            };
-            let waiting = answer;
-            if probe < deadline {
-                let observed = answer.observe(probe, CallState::Up, MediaConnection::Pending);
-                assert!(observed == Ok(AnswerStatus::Pending));
-                assert!(answer == waiting);
-            }
-            let observed = answer.observe(deadline, CallState::Up, MediaConnection::Pending);
-            assert!(observed == Ok(AnswerStatus::Ready));
-            assert!(answer.wake() == Wake::Idle);
-            kani::cover!(probe < deadline);
-        }
-        Err(error) => assert!(error == DialplanError::Clock),
+    let elapsed: u64 = kani::any();
+    let seconds: u16 = kani::any();
+    let mut waiting = DestinationWait::new(now, seconds);
+    let at = now.saturating_add(elapsed);
+    let event = match kani::any::<u8>() {
+        0 => DestinationEvent::Choice,
+        1 => DestinationEvent::Disconnected,
+        _ => DestinationEvent::Cancelled,
+    };
+    let action = waiting.observe(at, event);
+    let before = elapsed < u64::from(seconds) * 1000 && at < u64::MAX;
+    let expected = match event {
+        DestinationEvent::Choice if before => DestinationAction::Accept,
+        DestinationEvent::Choice | DestinationEvent::Disconnected => DestinationAction::Fallback,
+        DestinationEvent::Cancelled | DestinationEvent::Tick => DestinationAction::Ignore,
+    };
+    assert_eq!(action, expected);
+    assert_eq!(waiting.wake(), Wake::Idle);
+    for next in [
+        DestinationEvent::Tick,
+        DestinationEvent::Choice,
+        DestinationEvent::Disconnected,
+        DestinationEvent::Cancelled,
+    ] {
+        assert_eq!(
+            waiting.observe(kani::any(), next),
+            DestinationAction::Ignore
+        );
+        assert_eq!(waiting.wake(), Wake::Idle);
     }
+    kani::cover!(action == DestinationAction::Accept);
+    kani::cover!(action == DestinationAction::Fallback && before);
+    kani::cover!(action == DestinationAction::Ignore && !before);
 }
 
 #[kani::proof]
