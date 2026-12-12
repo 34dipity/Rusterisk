@@ -285,7 +285,7 @@ impl Runner {
     }
 
     pub(super) fn prepare_call(
-        &self,
+        &mut self,
         credentials: &Credentials,
         id: CallId,
         request: &CallRequest,
@@ -294,6 +294,7 @@ impl Runner {
         let key = (credentials.username.clone(), id);
         if !self.apps.active.contains_key(&key) && self.apps.finished(&key).is_none() {
             self.origin_route(&key.0, request)?;
+            self.control.require_call_slots(2)?;
         }
         Ok(self.storage.as_ref().map(|services| services.port.clone()))
     }

@@ -359,6 +359,58 @@ async fn openapi_exposes_the_call_contract_without_access_to_call_data() -> io::
 }
 
 #[tokio::test]
+async fn a_refused_call_can_use_the_same_id_when_capacity_returns() -> io::Result<()> {
+    use rusterisk_server::{Effect, Signal};
+    let directory = tempfile::tempdir()?;
+    let (port, worker) =
+        rusterisk_server::storage::StorageWorker::start(directory.path().to_owned())
+            .await
+            .map_err(io::Error::other)?;
+    let config = Config::from_toml(SETTINGS).map_err(io::Error::other)?;
+    let (controller, runner, mut effects) = Controller::new(config, 2);
+    let app = router(controller.clone());
+    let running = tokio::spawn(runner.with_storage(port).map_err(io::Error::other)?.run());
+    let place = |path| request(&app, "PUT", path, "desk:desk-pass", DIAL);
+    assert_eq!(place("/calls/active").await?.status(), StatusCode::OK);
+    let Ok(Effect::Start { key, .. }) = effects.try_recv() else {
+        return Err(io::Error::other("Missing first call"));
+    };
+    assert_eq!(
+        place("/calls/waiting").await?.status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(place("/calls/active").await?.status(), StatusCode::OK);
+    assert!(effects.try_recv().is_err());
+    let end = request(&app, "DELETE", "/calls/active", "desk:desk-pass", "").await?;
+    assert_eq!(end.status(), StatusCode::NO_CONTENT);
+    assert!(matches!(effects.try_recv(), Ok(Effect::Release { key: released }) if released == key));
+    controller
+        .signal(Signal::MediaReleased { key })
+        .await
+        .map_err(io::Error::other)?;
+    Wait::Ready
+        .bounded(controller.wait_until_idle())
+        .await
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)?;
+    let first = place("/calls/waiting").await?.status();
+    let second = place("/calls/waiting").await?.status();
+    let started = matches!(effects.try_recv(), Ok(Effect::Start { .. }));
+    assert!(effects.try_recv().is_err());
+    controller.shutdown();
+    Wait::Shutdown
+        .bounded(running)
+        .await
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)?;
+    worker.close().await.map_err(io::Error::other)?;
+    assert_eq!([first, second], [StatusCode::OK; 2]);
+    assert!(started);
+    Ok(())
+}
+
+#[tokio::test]
 async fn restarting_with_the_same_store_never_redials_an_existing_request() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     for expected in [StatusCode::OK, StatusCode::CONFLICT] {
