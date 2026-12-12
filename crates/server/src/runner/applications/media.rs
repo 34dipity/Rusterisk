@@ -1,4 +1,4 @@
-use super::{Controller, Credentials, Request, Runner};
+use super::{Controller, Credentials, LiveCall, Request, Runner};
 use crate::CallKey;
 use crate::{ControlError, Outcome};
 use rusterisk_api::calls::{CallEvent, CallSide};
@@ -42,7 +42,7 @@ impl Runner {
             .active
             .get(&(credentials.username.clone(), id))
             .ok_or(ControlError::NotFound("Call not found"))?;
-        if !self.media_permitted(&credentials.username, &call.root) {
+        if !self.media_permitted(&credentials.username, call) {
             return Err(ControlError::Forbidden);
         }
         if self.control.talking_bridge(&call.root).is_none() {
@@ -77,14 +77,19 @@ impl Runner {
         Ok(result)
     }
 
-    fn media_permitted(&self, app: &str, root: &CallKey) -> bool {
+    pub(super) fn app_media_setting(&self, app: &str) -> bool {
         self.config
             .phone_routes()
             .app(app)
             .is_some_and(|account| account.media)
+    }
+
+    fn media_permitted(&self, app: &str, call: &LiveCall) -> bool {
+        call.media_at_start
+            && self.app_media_setting(app)
             && self
                 .control
-                .phone_routes(root)
+                .phone_routes(&call.root)
                 .is_ok_and(|routes| routes.app(app).is_some_and(|account| account.media))
     }
 
@@ -102,7 +107,7 @@ impl Runner {
         else {
             return;
         };
-        if self.media_permitted(app, &live.root) {
+        if self.media_permitted(app, live) {
             let app = app.clone();
             let event = CallEvent::RecordingFinished {
                 id: id.clone(),
@@ -128,7 +133,7 @@ impl Runner {
             .iter()
             .filter_map(|((app, id), call)| {
                 if self.control.talking_bridge(&call.root) != Some(bridge)
-                    || !self.media_permitted(app, &call.root)
+                    || !self.media_permitted(app, call)
                 {
                     return None;
                 }

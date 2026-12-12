@@ -37,6 +37,7 @@ pub(super) enum CallPreparation {
 
 struct LiveCall {
     initial: CallHandle,
+    media_at_start: bool,
     root: CallKey,
     snapshot: CallSnapshot,
     route: AppRoute,
@@ -506,6 +507,7 @@ impl Runner {
             id.clone(),
             LiveCall {
                 initial: root.handle(),
+                media_at_start: self.app_media_setting(&id.0),
                 root,
                 snapshot,
                 route: AppRoute::Originated,
@@ -607,6 +609,7 @@ impl Runner {
             destination: None,
         };
         let application = delegation.name;
+        let media_at_start = self.app_media_setting(&application);
         let connected = offer.is_some();
         let outcome = if let Some(permit) = offer {
             permit.send(CallEvent::Incoming {
@@ -622,6 +625,7 @@ impl Runner {
             (application, id),
             LiveCall {
                 initial: key.handle(),
+                media_at_start,
                 root: key.clone(),
                 snapshot,
                 route: if connected {
