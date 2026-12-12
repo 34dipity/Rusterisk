@@ -42,10 +42,17 @@ impl CallTable<64> {
         table
     }
 
-    #[cfg(kani)]
-    pub(crate) fn matches_slot(&self, other: &Self, key: CallHandle) -> bool {
-        let index = usize::from(key.slot());
-        self.slots[index] == other.slots[index]
+    #[cfg(any(test, kani))]
+    pub(crate) const fn awaits_media(&self, handle: CallHandle) -> bool {
+        matches!(self.slots[handle.slot() as usize], Slot::AwaitingMedia(live) if live.0 == handle.0)
+    }
+
+    #[cfg(any(test, kani))]
+    pub(crate) const fn last_release(&self, probe: CallHandle) -> Option<u64> {
+        match self.slots[probe.slot() as usize] {
+            Slot::Vacant(last) => Some(last),
+            Slot::Live(_) | Slot::Ending(_) | Slot::AwaitingMedia(_) => None,
+        }
     }
 }
 
@@ -153,8 +160,27 @@ mod tests {
             for _step in teardown.by_ref() {}
             assert!(table.await_media(teardown));
             assert_eq!(table.slots, CallTable::waiting_state(current).slots);
+            assert!(table.awaits_media(current));
+            assert!(!table.awaits_media(CallHandle::new(generation ^ 64)));
+            for slot in 1..=64 {
+                let probe = CallHandle::new(slot);
+                assert_eq!(
+                    table.last_release(probe),
+                    (probe.slot() != current.slot()).then_some(0)
+                );
+            }
             assert!(table.acknowledge(current));
             assert_eq!(table.slots, CallTable::released_state(current).slots);
+            assert!(!table.awaits_media(current));
+            for slot in 1..=64 {
+                let probe = CallHandle::new(slot);
+                let last = if probe.slot() == current.slot() {
+                    generation
+                } else {
+                    0
+                };
+                assert_eq!(table.last_release(probe), Some(last));
+            }
         }
         Ok(())
     }

@@ -103,6 +103,15 @@ fn a_completed_teardown_requires_the_matching_ending_slot() {
     kani::cover!(!outside && submitted > current);
 }
 
+fn matches_release(table: &CallTable<64>, current: CallHandle, probe: CallHandle) -> bool {
+    let last = if probe.slot() == current.slot() {
+        current.generation()
+    } else {
+        0
+    };
+    table.last_release(probe) == Some(last)
+}
+
 #[kani::proof]
 #[kani::unwind(2)]
 fn acknowledgement_records_the_released_generation_and_preserves_other_slots() {
@@ -117,8 +126,7 @@ fn acknowledgement_records_the_released_generation_and_preserves_other_slots() {
     }
     assert!(table.acknowledge(current));
     let probe = CallHandle::new(kani::any());
-    let released = CallTable::released_state(current);
-    assert!(table.matches_slot(&released, probe));
+    assert!(matches_release(&table, current, probe));
     kani::cover!(current == candidate && probe.slot() == current.slot());
     kani::cover!(candidate < current && probe.slot() != current.slot());
     kani::cover!(candidate > current && current.slot() == 63);
@@ -139,7 +147,10 @@ fn completed_cleanup_places_only_the_live_generation_in_media_wait() {
     for _step in teardown.by_ref() {}
     assert!(table.await_media(teardown));
     let probe = CallHandle::new(kani::any());
-    assert!(table.matches_slot(&CallTable::waiting_state(current), probe));
+    assert!(table.awaits_media(current));
+    if probe.slot() != current.slot() {
+        assert!(table.last_release(probe) == Some(0));
+    }
     kani::cover!(probe.slot() != current.slot());
     kani::cover!(probe == current && current.slot() == 63);
     kani::cover!(generation == u64::MAX && probe == current);
@@ -155,7 +166,7 @@ fn released_slots_ignore_duplicate_media_and_teardown_notices() {
     assert!(!table.acknowledge(candidate));
     assert!(table.teardown(candidate).is_none());
     let probe = CallHandle::new(kani::any());
-    assert!(table.matches_slot(&CallTable::released_state(current), probe));
+    assert!(matches_release(&table, current, probe));
     kani::cover!(current == candidate && current.slot() == probe.slot());
     kani::cover!(current != candidate && current.slot() == candidate.slot());
     kani::cover!(candidate.slot() != current.slot() && probe == candidate);
