@@ -67,6 +67,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     ("proofs::a_call_generation_releases_its_slot_once", 1),
     ("proofs::stale_media_notices_preserve_the_reused_slot", 1),
     (
+        "proofs::digits::dtmf_events_and_symbols_match_the_telephone_event_table",
+        5,
+    ),
+    (
         "proofs::slots::admission_is_exclusive_in_each_of_the_sixty_four_slots",
         4,
     ),

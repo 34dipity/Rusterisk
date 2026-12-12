@@ -112,6 +112,11 @@ fn native_proofs_check_admission_across_all_call_slots() -> Result<(), ProofErro
 }
 
 #[test]
+fn native_proofs_check_both_dtmf_conversions() -> Result<(), ProofError> {
+    requires(&["proofs::digits::dtmf_events_and_symbols_match_the_telephone_event_table"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for harness in WAKE_HARNESSES {
