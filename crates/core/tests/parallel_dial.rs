@@ -63,6 +63,30 @@ fn failures_and_timeouts_advance_once_and_failed_branches_cannot_win() -> Result
 }
 
 #[test]
+fn a_late_failure_releases_only_the_losing_phone() -> Result<(), DialForkError> {
+    let token = DialToken::new(5, 12);
+    for winner in 0..16 {
+        let mut connected = DialFork::new(token, 16, 0, Some(10))?;
+        connected.answer(token, winner, 9)?;
+        for other in 0..16 {
+            if other == winner {
+                continue;
+            }
+            let before = connected;
+            let late = connected.failed(token, other, 10)?;
+            assert_eq!(late.release, 1 << other);
+            assert_eq!(late.outcome, DialForkOutcome::Pending);
+            assert_eq!(connected, before);
+        }
+        assert_eq!(
+            connected.failed(token, winner, 11)?.outcome,
+            DialForkOutcome::End
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn an_expiring_reply_releases_the_sender_and_every_pending_branch() -> Result<(), DialForkError> {
     let token = DialToken::new(7, 9);
     for count in 1..=16 {
