@@ -327,7 +327,7 @@ async fn run_phones(
     binary: &Path,
 ) -> Result<(), ControlError> {
     let root = tempfile::tempdir().map_err(failure)?;
-    let file = fs::read_to_string(source.join("rusterisk.toml")).map_err(failure)?;
+    let file = phones.office_settings(source)?;
     let settings = root.path().join("config");
     fs::create_dir(&settings).map_err(failure)?;
     fs::write(
@@ -372,8 +372,14 @@ async fn run(
     let ip = Ipv4Addr::LOCALHOST.into();
     let phones = Phones::bind(ip, ip).await?;
     let config = Config::load(source).map_err(failure)?;
-    if matches!(trial, NativeTrial::Calls(CallPath::RegisteredExtensions)) {
-        return run_phones(trial, phones, source, binary).await;
+    if !matches!(trial, NativeTrial::Cutover) {
+        let office = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/office");
+        let file = if matches!(trial, NativeTrial::Calls(CallPath::RegisteredExtensions)) {
+            source
+        } else {
+            &office
+        };
+        return run_phones(trial, phones, file, binary).await;
     }
     let root = tempfile::tempdir().map_err(failure)?;
     let settings = root.path().join("config");

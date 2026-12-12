@@ -100,6 +100,11 @@ impl Phones {
         })
     }
 
+    pub(super) fn office_settings(&self, source: &std::path::Path) -> Result<String, ControlError> {
+        let office = std::fs::read_to_string(source.join("rusterisk.toml")).map_err(failure)?;
+        Ok(office.replace("127.0.0.1:5070", &self.gateway.contact()?.to_string()))
+    }
+
     pub(super) fn settings(
         &self,
         directory: &std::path::Path,
