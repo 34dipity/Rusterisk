@@ -149,7 +149,7 @@ fn either_survivor_can_transfer_the_linked_pair_and_restore_the_same_phones(
         let phones = [fixture.source.peer, fixture.consultation.peer];
         let source = &phones[side];
         let other = &phones[1 - side];
-        let pair = control.transfer_dial_pair(source)?;
+        let pair = control.transfer_pair(source)?;
         assert_eq!(pair.bridge, bridge);
         assert_eq!(pair.parent, phones[0]);
         assert_eq!(pair.peer, phones[1]);
@@ -160,11 +160,11 @@ fn either_survivor_can_transfer_the_linked_pair_and_restore_the_same_phones(
             control.channels.require_key_mut(other)?.call,
         )
         .map_err(|_| ControlError::Invalid("Cannot transfer the linked calls"))?;
-        let detached = control.detach_transfer_dial(&pair)?;
+        let detached = control.detach_transfer_pair(&pair)?;
         assert!(control.call_pairs.is_empty());
         control.channels.require_key_mut(source)?.call = start.transferor;
         control.channels.require_key_mut(other)?.call = start.transferee;
-        assert!(control.transfer_dial_pair(source).is_err());
+        assert!(control.transfer_pair(source).is_err());
         let restored = control.generation()?;
         let (left, right) = start
             .transfer
@@ -172,14 +172,14 @@ fn either_survivor_can_transfer_the_linked_pair_and_restore_the_same_phones(
             .ok_or(ControlError::Invalid("Cannot restore the linked calls"))?;
         control.channels.require_key_mut(source)?.call = left;
         control.channels.require_key_mut(other)?.call = right;
-        let effect = control.restore_dial(detached, restored)?;
+        let effect = control.restore_transfer_pair(detached, restored)?;
         assert!(
             matches!(effect, Effect::DialBridge { parent, generation, peer: Some(peer) }
             if parent == phones[0] && peer == phones[1] && generation == restored)
         );
         assert_ne!(bridge, restored);
         assert_eq!(control.paired_peer(source).as_ref(), Some(other));
-        assert_eq!(control.transfer_dial_pair(other)?.bridge, restored);
+        assert_eq!(control.transfer_pair(other)?.bridge, restored);
         let ended = control.hangup(other, "release after transfer", 55)?;
         assert_eq!(released(&ended, source), 1);
         assert_eq!(released(&ended, other), 1);

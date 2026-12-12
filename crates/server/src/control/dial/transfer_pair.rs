@@ -44,7 +44,7 @@ impl Control {
             .map_err(|_| ControlError::Unsupported)
     }
 
-    pub(in crate::control) fn transfer_dial_pair(
+    pub(in crate::control) fn transfer_pair(
         &self,
         source: &CallKey,
     ) -> Result<TransferPair, ControlError> {
@@ -110,7 +110,7 @@ impl Control {
         })
     }
 
-    pub(in crate::control) fn detach_transfer_dial(
+    pub(in crate::control) fn detach_transfer_pair(
         &mut self,
         pair: &TransferPair,
     ) -> Result<DetachedPair, ControlError> {
@@ -151,7 +151,7 @@ impl Control {
             .ok_or(ControlError::Conflict("Transfer dial disappeared"))
     }
 
-    pub(in crate::control) fn restore_dial(
+    pub(in crate::control) fn restore_transfer_pair(
         &mut self,
         pair: DetachedPair,
         generation: u64,

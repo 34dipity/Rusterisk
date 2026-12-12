@@ -63,8 +63,8 @@ password="third"
         return Err(ControlError::Invalid("Expected Dial bridge"));
     };
     let bridge = *bridge;
-    assert!(control.transfer_dial_pair(&parent).is_ok());
-    assert!(control.transfer_dial_pair(&child).is_ok());
+    assert!(control.transfer_pair(&parent).is_ok());
+    assert!(control.transfer_pair(&child).is_ok());
     let third = incoming(&mut control, "third", "200")?;
     control.signal_at(
         Signal::Milestone {
@@ -85,11 +85,11 @@ password="third"
         .map(|(id, entry)| (id.clone(), entry.call))
         .collect();
     assert!(matches!(
-        control.transfer_dial_pair(&parent),
+        control.transfer_pair(&parent),
         Err(ControlError::Unsupported)
     ));
     assert!(matches!(
-        control.transfer_dial_pair(&child),
+        control.transfer_pair(&child),
         Err(ControlError::Unsupported)
     ));
     let current: Vec<_> = control

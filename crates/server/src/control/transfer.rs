@@ -62,7 +62,7 @@ impl Control {
         if entry.endpoint != refer.authority().endpoint() {
             return Ok(rejected(source, reference, ReferFailure::Forbidden));
         }
-        let pair = match self.transfer_dial_pair(&source) {
+        let pair = match self.transfer_pair(&source) {
             Ok(pair) => pair,
             Err(ControlError::Unsupported) => {
                 return Ok(rejected(source, reference, ReferFailure::Unsupported))
@@ -104,7 +104,7 @@ impl Control {
         if decision.release_bridge != pair.bridge {
             return Err(ControlError::Conflict("Transfer bridge changed"));
         }
-        let original = self.detach_transfer_dial(&pair)?;
+        let original = self.detach_transfer_pair(&pair)?;
         self.channels
             .by_handle_mut(source.handle())
             .ok_or(ControlError::NotFound("Transfer source disappeared"))?
@@ -207,7 +207,9 @@ impl Control {
                 .handoffs
                 .push((survivor.clone(), original.parent().clone()));
         }
-        outcome.effects.push(self.restore_dial(original, bridge)?);
+        outcome
+            .effects
+            .push(self.restore_transfer_pair(original, bridge)?);
         Ok(Some(outcome))
     }
 
