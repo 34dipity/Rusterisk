@@ -72,3 +72,24 @@ fn storage_can_refuse_only_before_its_first_acknowledgement() {
         assert_eq!(session.finish(), (!cancelled).then_some(CallHandle::new(7)));
     }
 }
+
+#[test]
+fn releasing_the_phone_stops_active_audio_and_preserves_the_storage_decision() {
+    let key = CallHandle::new(18);
+    let mut active = RecordingSession::new(key);
+    active.admit();
+    active.release();
+    active.release();
+    assert!(active.ending());
+    assert!(!active.end(RecordingEnd::Cancel));
+    assert_eq!(active.finish(), Some(key));
+
+    let mut waiting = RecordingSession::new(key);
+    waiting.release();
+    assert!(waiting.pending());
+    assert!(waiting.end(RecordingEnd::Cancel));
+    waiting.release();
+    waiting.admit();
+    waiting.release();
+    assert_eq!(waiting.finish(), None);
+}
