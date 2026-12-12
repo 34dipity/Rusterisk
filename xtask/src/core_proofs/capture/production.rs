@@ -11,6 +11,7 @@ pub(super) fn validate(files: &[InputFile]) -> Result<(), ProofError> {
     let mut visitor = Production {
         arbitrary: syn::parse_str("cfg_attr(kani, derive(kani::Arbitrary))")
             .map_err(ProofError::Syntax)?,
+        shared_fixture: syn::parse_str("cfg(any(test, kani))").map_err(ProofError::Syntax)?,
         changed: false,
     };
     for file in files {
@@ -35,6 +36,7 @@ pub(super) fn validate(files: &[InputFile]) -> Result<(), ProofError> {
 
 struct Production {
     arbitrary: syn::Meta,
+    shared_fixture: syn::Meta,
     changed: bool,
 }
 
@@ -57,7 +59,9 @@ impl<'ast> Visit<'ast> for Production {
     }
 
     fn visit_impl_item_fn(&mut self, method: &'ast syn::ImplItemFn) {
-        if matches!(method.attrs.as_slice(), [attribute] if kani_only(attribute))
+        let fixture = matches!(method.attrs.as_slice(), [attribute]
+            if kani_only(attribute) || method.sig.constness.is_some() && attribute.meta == self.shared_fixture);
+        if fixture
             && matches!(&method.vis, syn::Visibility::Restricted(scope) if scope.path.is_ident("crate"))
         {
             self.visit_signature(&method.sig);

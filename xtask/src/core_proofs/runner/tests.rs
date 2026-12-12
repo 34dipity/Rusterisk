@@ -61,6 +61,28 @@ fn the_production_core_keeps_its_layout_and_decisions_under_kani() -> io::Result
 }
 
 #[test]
+fn a_pure_settings_constructor_can_serve_unit_tests_and_kani() -> io::Result<()> {
+    using_fixture(|fixture| {
+        let path = fixture.root.join("crates/core/src/settings_lifetimes.rs");
+        let source = std::fs::read_to_string(&path)?;
+        let method = "pub(crate) const fn shared_probe() -> usize { Self::CAPACITY }";
+        for cfg in ["any(test, kani)", "any(test, not(kani))"] {
+            std::fs::write(
+                &path,
+                format!("{source}\nimpl SettingsLifetimes {{ #[cfg({cfg})] {method} }}\n"),
+            )?;
+            let result = CapturedCoreProofs::read(&fixture.root);
+            if cfg == "any(test, kani)" {
+                result.map_err(io::Error::other)?;
+            } else {
+                assert!(matches!(result, Err(ProofError::Harnesses)));
+            }
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn proof_plans_do_not_create_native_state_or_contact_the_daemon() -> io::Result<()> {
     using_fixture(|fixture| {
         let capture = CapturedCoreProofs::read(&fixture.root).map_err(io::Error::other)?;
