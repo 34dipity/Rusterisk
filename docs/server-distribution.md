@@ -174,6 +174,10 @@ Set `RUSTERISK_CANDIDATE_SERVER` to the absolute path of the extracted server fo
 The phone tests run without a call app before they exercise optional app features.
 They cover registration, calls through a test gateway, group ringing, hold, transfer, and recovery.
 The app tests cover routing deadlines, repeated requests, authorization, digits, playback, and recording.
+The tests measure when the destination phone first rings.
+The office group forwards unanswered calls after 15 seconds.
+The server waits 5 seconds for a connected app to choose a destination.
+When the app is offline, the server calls the configured phone immediately.
 The checks create temporary settings and data directories and use loopback ports.
 
 ```sh
