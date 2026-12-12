@@ -14,7 +14,7 @@ use tokio::{
     task::JoinHandle,
 };
 
-const INVALID_CONFIG: &[u8] = b"[general]\nunsupported_reload_setting=yes\n";
+const INVALID_CONFIG: &[u8] = b"[extensions.101]\nunsupported_reload_setting=true\n";
 const APPLIED: &[u8] = b"Configuration reloaded.\n";
 
 fn verify(condition: bool, message: impl std::fmt::Display) -> io::Result<()> {
@@ -35,13 +35,13 @@ fn combine<T>(primary: io::Result<T>, cleanup: io::Result<()>) -> io::Result<T> 
 
 fn prepare(directory: &Path, input: &[u8]) -> io::Result<()> {
     fs::create_dir(directory.join("config"))?;
-    fs::write(directory.join("config/http.conf"), INVALID_CONFIG)?;
+    fs::write(directory.join("config/rusterisk.toml"), INVALID_CONFIG)?;
     fs::write(directory.join("password-stdin"), input)
 }
 
 fn unchanged(directory: &Path) -> io::Result<()> {
     verify(
-        fs::read(directory.join("config/http.conf"))? == INVALID_CONFIG,
+        fs::read(directory.join("config/rusterisk.toml"))? == INVALID_CONFIG,
         "Reload changed local configuration",
     )?;
     for name in [
@@ -318,7 +318,7 @@ async fn exchange(reply: Reply, password: &str, suffix: &str) -> io::Result<Outp
 }
 
 #[tokio::test]
-async fn only_applied_reload_succeeds_with_stdin_credentials_and_no_local_settings(
+async fn only_applied_reload_succeeds_with_stdin_credentials_and_invalid_local_settings(
 ) -> io::Result<()> {
     let maximum = format!(" {} ", "é".repeat(127));
     verify(maximum.len() == 256, "The UTF-8 password boundary changed")?;
@@ -359,7 +359,7 @@ async fn pending_and_rejected_reload_preserve_status_and_position_without_exposi
         },
         Reply {
             status: StatusCode::UNPROCESSABLE_ENTITY,
-            message: Some("pjsip.conf:9: missing endpoint auth"),
+            message: Some("rusterisk.toml:9: invalid password"),
         },
     ] {
         let output = exchange(reply, "stdin-secret-for-reload", "\n").await?;
