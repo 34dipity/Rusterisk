@@ -9,15 +9,17 @@ pub enum CallOperation {
     Get,
     End,
     Choose,
+    Media,
 }
 
 impl CallOperation {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Events,
         Self::Originate,
         Self::Get,
         Self::End,
         Self::Choose,
+        Self::Media,
     ];
 
     pub const fn path(self) -> &'static str {
@@ -25,6 +27,7 @@ impl CallOperation {
             Self::Events => "/events",
             Self::Originate | Self::Get | Self::End => "/calls/{id}",
             Self::Choose => "/calls/{id}/destination",
+            Self::Media => "/calls/{id}/media",
         }
     }
 
@@ -33,6 +36,7 @@ impl CallOperation {
             Self::Events | Self::Get => Method::Get,
             Self::Originate | Self::Choose => Method::Put,
             Self::End => Method::Delete,
+            Self::Media => Method::Post,
         }
     }
 
@@ -48,6 +52,10 @@ impl CallOperation {
             ),
             Self::Get => ("getCall", "Read a live call"),
             Self::End => ("endCall", "End a call if it is still active"),
+            Self::Media => (
+                "callMedia",
+                "Send digits, play a sound, or control recording on an answered call",
+            ),
             Self::Choose => (
                 "chooseDestination",
                 "Choose a local destination before the fallback deadline",
@@ -67,11 +75,12 @@ impl CallOperation {
             })]);
             operation["responses"]["400"] = json!({"description":"Invalid identifier or request"});
         }
-        if matches!(self, Self::Get | Self::Choose) {
+        if matches!(self, Self::Get | Self::Choose | Self::Media) {
             operation["responses"]["404"] = json!({"description":"No matching live call"});
         }
         let body = match self {
             Self::Originate => Some(generator.subschema_for::<CallRequest>()),
+            Self::Media => Some(generator.subschema_for::<super::MediaRequest>()),
             Self::Choose => Some(generator.subschema_for::<ChooseDestination>()),
             Self::End | Self::Events | Self::Get => None,
         };
@@ -90,6 +99,13 @@ impl CallOperation {
                     "description":"One snapshot followed by newline-delimited events",
                     "content":{"application/x-ndjson":{"itemSchema": generator.subschema_for::<CallEvent>()}}
                 })
+            }
+            Self::Media => {
+                operation["responses"]["202"] = json!({"description":"Media request accepted"});
+                operation["responses"]["409"] =
+                    json!({"description":"Call or recording unavailable"});
+                operation["responses"]["501"] =
+                    json!({"description":"Media operation unsupported by this phone"});
             }
             Self::End => {
                 operation["responses"]["204"] = json!({"description":"Call no longer active"})

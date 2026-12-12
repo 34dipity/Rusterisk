@@ -24,6 +24,21 @@ fn call_ids_are_opaque_path_segments_and_keep_the_clients_spelling() -> Result<(
 }
 
 #[test]
+fn the_media_operation_describes_acceptance_separately_from_completion() {
+    let document = rusterisk_api::calls::openapi();
+    let operation = &document["paths"]["/calls/{id}/media"]["post"];
+    assert_eq!(
+        operation["requestBody"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/MediaRequest"
+    );
+    assert!(operation["responses"]["202"].is_object());
+    assert!(operation["responses"]["202"].get("content").is_none());
+    for status in ["403", "404", "409", "501"] {
+        assert!(operation["responses"][status].is_object());
+    }
+}
+
+#[test]
 fn media_requests_select_a_side_or_a_recording_without_accepting_paths(
 ) -> Result<(), serde_json::Error> {
     use rusterisk_api::calls::MediaRequest;
