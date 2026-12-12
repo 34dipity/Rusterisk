@@ -20,6 +20,7 @@ mod peer_media;
 mod proofs;
 mod recording_clock;
 mod recording_gate;
+mod recording_session;
 mod recording_silence;
 mod recording_stop_keys;
 mod settings_lifetimes;
@@ -41,6 +42,7 @@ pub use owned_progress::{CallCompletion, CallMilestone, OwnedCallProgress};
 pub use peer_media::PeerMediaDirection;
 pub use recording_clock::RecordingClock;
 pub use recording_gate::{RecordingControl, RecordingGate};
+pub use recording_session::RecordingSession;
 pub use recording_silence::{RecordingSilence, RecordingTail};
 pub use recording_stop_keys::RecordingStopKey;
 pub use settings_lifetimes::{
