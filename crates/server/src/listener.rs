@@ -17,7 +17,7 @@ use tower_http::timeout::TimeoutLayer;
 pub(crate) mod reload;
 
 pub struct HttpServer {
-    listener: TcpListener,
+    listener: Option<TcpListener>,
     requested_bind: SocketAddr,
     application: Router,
     encryption: Option<TlsContext>,
@@ -102,6 +102,19 @@ async fn connection<I: AsyncRead + AsyncWrite + Send + Unpin + 'static>(
 }
 
 impl HttpServer {
+    pub(crate) fn offline(config: &Http, controller: Controller) -> Self {
+        Self {
+            listener: None,
+            requested_bind: config.bind,
+            application: Router::new(),
+            encryption: None,
+            controller,
+            media: None,
+            signaling: None,
+            publication: None,
+        }
+    }
+
     pub async fn bind(config: &Http, controller: Controller) -> Result<Self, ControlError> {
         if !config.bind.ip().is_loopback() && config.tls.is_none() {
             return Err(ControlError::Forbidden);
@@ -120,7 +133,7 @@ impl HttpServer {
         );
         let application = http::with_management(application, controller.clone(), None);
         Ok(Self {
-            listener,
+            listener: Some(listener),
             requested_bind: config.bind,
             application,
             encryption,
@@ -132,7 +145,11 @@ impl HttpServer {
     }
 
     pub fn local_addr(&self) -> Result<SocketAddr, ControlError> {
-        self.listener.local_addr().map_err(failure)
+        self.listener
+            .as_ref()
+            .ok_or(ControlError::Unsupported)?
+            .local_addr()
+            .map_err(failure)
     }
 
     pub fn with_media(mut self, media: crate::media::MediaPort) -> Self {
@@ -148,6 +165,9 @@ impl HttpServer {
     }
 
     fn application(&mut self) {
+        if self.listener.is_none() {
+            return;
+        }
         let scheme = match &self.encryption {
             Some(_) => http::HttpScheme::Https,
             None => http::HttpScheme::Http,
@@ -193,7 +213,12 @@ impl HttpServer {
                         Err(error) => break Err(error),
                     }
                 }
-                accepted = self.listener.accept(), if connections.len() < 64
+                accepted = async {
+                    match &self.listener {
+                        Some(listener) => listener.accept().await,
+                        None => std::future::pending().await,
+                    }
+                }, if connections.len() < 64
                     && self.publication.as_ref().is_none_or(reload::HttpPublication::admitting) => {
                     let (stream, peer) = match accepted { Ok(accepted) => accepted, Err(error) => break Err(failure(error)) };
                     let encryption = self.encryption.clone();

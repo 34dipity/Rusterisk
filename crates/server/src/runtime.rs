@@ -151,16 +151,21 @@ impl Server {
             Ok(control) => control,
             Err(primary) => return Err(close_startup(storage, primary).await),
         };
-        let http = match HttpServer::bind(&config.http, controller.clone()).await {
-            Ok(http) => http.with_media(media_port.clone()),
-            Err(primary) => return Err(close_startup(storage, primary).await),
-        };
-        config.http.bind = match http.local_addr() {
-            Ok(address) => address,
-            Err(primary) => {
-                drop(http);
-                return Err(close_startup(storage, primary).await);
-            }
+        let http = if config.http_enabled() {
+            let http = match HttpServer::bind(&config.http, controller.clone()).await {
+                Ok(http) => http.with_media(media_port.clone()),
+                Err(primary) => return Err(close_startup(storage, primary).await),
+            };
+            config.http.bind = match http.local_addr() {
+                Ok(address) => address,
+                Err(primary) => {
+                    drop(http);
+                    return Err(close_startup(storage, primary).await);
+                }
+            };
+            http
+        } else {
+            HttpServer::offline(&config.http, controller.clone())
         };
         let signaling = match Signaling::bind(
             config.clone(),
