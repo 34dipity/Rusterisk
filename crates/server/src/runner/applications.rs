@@ -97,6 +97,22 @@ impl AppStream {
 }
 
 impl Controller {
+    pub(crate) async fn get_call(
+        &self,
+        credentials: Credentials,
+        id: CallId,
+    ) -> Result<CallSnapshot, ControlError> {
+        let (reply, receiver) = oneshot::channel();
+        self.requests
+            .try_send(Request::GetCall {
+                credentials,
+                id,
+                reply,
+            })
+            .map_err(ControlError::queue)?;
+        self.receive(receiver).await
+    }
+
     pub(crate) async fn app_events(
         &self,
         credentials: Credentials,
@@ -127,6 +143,19 @@ impl Runner {
                 )
             })
             .ok_or(ControlError::Unauthorized)
+    }
+
+    pub(super) fn app_call(
+        &self,
+        credentials: &Credentials,
+        id: &CallId,
+    ) -> Result<CallSnapshot, ControlError> {
+        self.authorize_app(credentials)?;
+        self.apps
+            .active
+            .get(&(credentials.username.clone(), id.clone()))
+            .map(|call| call.snapshot.clone())
+            .ok_or(ControlError::NotFound("Call not found"))
     }
 
     pub(super) fn open_app(

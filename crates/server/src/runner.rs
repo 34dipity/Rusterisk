@@ -102,6 +102,11 @@ impl Credentials {
 }
 
 enum Request {
+    GetCall {
+        credentials: Credentials,
+        id: rusterisk_api::calls::CallId,
+        reply: oneshot::Sender<Result<rusterisk_api::calls::CallSnapshot, ControlError>>,
+    },
     AppEvents {
         credentials: Credentials,
         reply:
@@ -679,6 +684,15 @@ impl Runner {
 
     fn request(&mut self, request: Request, now_ms: u64) -> Result<(), ControlError> {
         match request {
+            Request::GetCall {
+                credentials,
+                id,
+                reply,
+            } => {
+                if reply.send(self.app_call(&credentials, &id)).is_err() {
+                    tracing::debug!("Call state requester disconnected");
+                }
+            }
             Request::AppEvents { credentials, reply } => {
                 if reply.send(self.open_app(&credentials)).is_err() {
                     tracing::debug!("Call event receiver disconnected");

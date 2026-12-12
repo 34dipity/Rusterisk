@@ -1,16 +1,17 @@
 use crate::{ControlError, Controller, Credentials};
 use axum::{
     body::Body,
-    extract::State,
+    extract::{Path, State},
     http::{header, HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::get,
-    Router,
+    Json, Router,
 };
 use std::collections::BTreeMap;
 
 pub(super) fn router(controller: Controller) -> Router {
     Router::new()
+        .route("/calls/{id}", get(get_call))
         .route(
             "/events",
             get(events).head(|| async { StatusCode::METHOD_NOT_ALLOWED }),
@@ -26,6 +27,23 @@ fn login(headers: &HeaderMap, uri: &Uri) -> Result<Credentials, ControlError> {
         return Err(ControlError::Forbidden);
     }
     super::credentials(headers, &BTreeMap::new())
+}
+
+async fn get_call(
+    State(controller): State<Controller>,
+    Path(id): Path<String>,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    let result = async {
+        let credentials = login(&headers, &uri)?;
+        controller.get_call(credentials, id.try_into()?).await
+    }
+    .await;
+    match result {
+        Ok(snapshot) => ([(header::CACHE_CONTROL, "no-store")], Json(snapshot)).into_response(),
+        Err(error) => super::error(error),
+    }
 }
 
 async fn events(State(controller): State<Controller>, uri: Uri, headers: HeaderMap) -> Response {
