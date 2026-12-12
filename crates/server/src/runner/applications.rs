@@ -686,7 +686,7 @@ impl Runner {
             .ok_or(ControlError::NotFound("Number not found"))?
             .members
             .len();
-        if paused || room < invitations {
+        if paused || (choice.is_some() && room < invitations) {
             return if choice.is_some() {
                 Err(ControlError::Capacity)
             } else {

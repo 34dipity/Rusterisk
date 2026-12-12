@@ -14,6 +14,29 @@ fn fill(runner: &mut Runner, key: &crate::CallKey, count: usize) -> Result<(), C
 }
 
 #[test]
+fn a_queued_fallback_starts_its_timeout_before_the_turn_drains() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let mut events = runner.open_app(&desk()?)?;
+    assert!(matches!(events.try_recv(), Ok(CallEvent::Snapshot { .. })));
+    let parent = runner.incoming_call(call("gateway", "5550100")?, 0)??;
+    let Ok(CallEvent::Incoming { call }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    fill(&mut runner, &parent, TURN_EFFECTS - 1)?;
+    runner.settle(5_000)?;
+    assert_eq!(runner.effect_room(), 1);
+    let routing = runner.app_call(&desk()?, call.id, CallCommand::Get, 5_001)?;
+    assert_eq!(routing.state, CallState::Routing);
+    assert_eq!(routing.destination.as_deref(), Some("600"));
+    assert_eq!(events.try_recv(), Ok(CallEvent::Updated { call: routing }));
+    assert!(starts(&mut runner).is_empty());
+    runner.settle(5_050)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(20_000));
+    Ok(())
+}
+
+#[test]
 fn a_trunk_waits_for_ordinary_room_and_keeps_the_public_number() -> Result<(), ControlError> {
     let mut runner = office()?;
     let id = CallId::try_from("outside".to_owned())?;
