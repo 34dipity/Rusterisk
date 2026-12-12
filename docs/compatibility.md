@@ -52,6 +52,9 @@ Replace clients of the Asterisk REST Interface (ARI) and Stasis with the [Rust c
 Older clients and settings are incompatible.
 
 Database version 6 records reservations for calls placed by apps.
+Version 7 adds a [phone realm](inbound-sip-authentication.md) that stays with the database.
+Restoring a backup restores the same realm.
+Use a separate database for each independent phone system.
 Startup marks active calls from a previous run as interrupted and [recovers unfinished recordings](recording-recovery.md).
 Use a fresh copy of the [stopped backup](server-distribution.md#upgrade-or-restore-a-backup) to roll back.
 
