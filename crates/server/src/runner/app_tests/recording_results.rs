@@ -93,6 +93,30 @@ fn only_an_admitted_recording_on_the_live_call_reports_one_storage_result(
 }
 
 #[test]
+fn late_storage_results_never_reopen_a_closed_call() -> Result<(), ControlError> {
+    let mut runner = media_office()?;
+    let (id, origin, _) = local_pair(&mut runner)?;
+    let capture = Capture::start(&mut runner, &id, "closed", 2)?;
+    transfer(&mut runner, &origin, "103")?;
+    let target = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing transfer target"))?
+        .0;
+    answer(&mut runner, &target, 4)?;
+    runner.end_app_call(&desk()?, id, 5)?;
+    assert_eq!(runner.control.call_slots().active, 0);
+    let mut events = connect(&mut runner)?;
+    runner.apply_signal(capture.finished(true), 6)?;
+    runner.apply_signal(capture.finished(false), 7)?;
+    assert!(runner
+        .control
+        .recording_call(&capture.owner, capture.token)
+        .is_none());
+    assert_eq!(events.try_recv(), Err(mpsc::error::TryRecvError::Empty));
+    Ok(())
+}
+
+#[test]
 fn a_busy_target_keeps_the_result_on_the_call_before_and_after_recovery() -> Result<(), ControlError>
 {
     for during_transfer in [true, false] {
