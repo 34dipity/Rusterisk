@@ -38,13 +38,10 @@ impl Control {
         timestamp: &str,
         now: u64,
     ) -> Result<Outcome, ControlError> {
-        let Some((bridge, peer)) = self
-            .call_pairs
-            .iter()
-            .find_map(|(bridge, pair)| pair.peer(key).map(|peer| (*bridge, peer.clone())))
-        else {
+        let Some((bridge, peer)) = self.paired_connection(key) else {
             return Ok(Outcome::empty());
         };
+        let peer = peer.clone();
         let current_peer = self
             .channels
             .by_handle(peer.handle())

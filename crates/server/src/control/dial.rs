@@ -69,13 +69,16 @@ impl Control {
         if let Some(PendingDial::Forward { destination, .. }) = &entry.pending_dial {
             return Some((State::Routing, public_number(destination)));
         }
-        if let Some((bridge, peer)) = self.paired_connection(root) {
-            let target = self.channels.by_key(peer)?;
-            let state = if entry.call.shares_connected_bridge(target.call, bridge) {
+        let after_answer = |peer, bridge: Option<u64>| {
+            if bridge.is_some_and(|id| entry.call.shares_connected_bridge(peer, id)) {
                 State::Connected
             } else {
                 State::Answered
-            };
+            }
+        };
+        if let Some((bridge, peer)) = self.paired_connection(root) {
+            let target = self.channels.by_key(peer)?;
+            let state = after_answer(target.call, Some(bridge));
             let number = target
                 .dialed_trunk_number
                 .as_ref()
@@ -89,14 +92,7 @@ impl Control {
                 let peer = self
                     .channels
                     .by_key(dial.children.get(usize::from(winner))?)?;
-                if dial
-                    .bridge
-                    .is_some_and(|bridge| entry.call.shares_connected_bridge(peer.call, bridge))
-                {
-                    State::Connected
-                } else {
-                    State::Answered
-                }
+                after_answer(peer.call, dial.bridge)
             }
             DialForkState::Ended => return None,
         };
