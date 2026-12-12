@@ -215,50 +215,59 @@ fn modeled_retained_proofs_publish_after_finish_and_preserve_native_bytes() -> i
                 && retained.harnesses() == HARNESSES,
             "Modeled proof reader changed the retained source, image, or harnesses",
         )?;
-        let metadata_path = destination.join("native-check.toml");
-        let original = fs::read(&metadata_path)?;
-        let mut legacy = metadata.clone();
-        legacy["format"] = 3.into();
-        let table = legacy
-            .as_table_mut()
-            .ok_or_else(|| io::Error::other("Missing metadata"))?;
-        table
-            .remove("solvers")
-            .ok_or_else(|| io::Error::other("Missing solvers"))?;
-        table.insert("solver".into(), "kissat".into());
-        let mut profiles = vec![legacy];
-        for suite in ["ownership", "slots", "phone"] {
-            let mut changed = metadata.clone();
-            changed["solvers"][suite] = if solvers[suite].as_str() == Some("cadical") {
-                "kissat".into()
-            } else {
-                "cadical".into()
-            };
-            profiles.push(changed);
-        }
-        for value in [
-            "type=tmpfs,target=/tmp",
-            "type=bind,source=/foreign,target=/tmp",
-        ] {
-            let mut changed = metadata.clone();
-            changed["scratch_mount"] = value.into();
-            profiles.push(changed);
-        }
-        for changed in profiles {
-            fs::write(
-                &metadata_path,
-                toml::to_string(&changed).map_err(io::Error::other)?,
-            )?;
-            require(
-                captured
-                    .read_core_proofs_artifact(&destination, IMAGE)
-                    .is_err(),
-                "Retained proof reader accepted a different execution profile",
-            )?;
-        }
-        fs::write(metadata_path, original)?;
+        reject_incompatible_profiles(&captured, &destination, &metadata, solvers)?;
         Ok(())
     })
+}
+
+fn reject_incompatible_profiles(
+    captured: &CapturedReleaseSource,
+    destination: &Path,
+    metadata: &toml::Value,
+    solvers: &toml::Table,
+) -> io::Result<()> {
+    let metadata_path = destination.join("native-check.toml");
+    let original = fs::read(&metadata_path)?;
+    let mut legacy = metadata.clone();
+    legacy["format"] = 3.into();
+    let table = legacy
+        .as_table_mut()
+        .ok_or_else(|| io::Error::other("Missing metadata"))?;
+    table
+        .remove("solvers")
+        .ok_or_else(|| io::Error::other("Missing solvers"))?;
+    table.insert("solver".into(), "kissat".into());
+    let check_rejection = |profile: &toml::Value| {
+        fs::write(
+            &metadata_path,
+            toml::to_string(profile).map_err(io::Error::other)?,
+        )?;
+        require(
+            captured
+                .read_core_proofs_artifact(destination, IMAGE)
+                .is_err(),
+            "Retained proof reader accepted a different execution profile",
+        )
+    };
+    check_rejection(&legacy)?;
+    for suite in ["ownership", "slots", "phone"] {
+        let mut changed = metadata.clone();
+        changed["solvers"][suite] = if solvers[suite].as_str() == Some("cadical") {
+            "kissat".into()
+        } else {
+            "cadical".into()
+        };
+        check_rejection(&changed)?;
+    }
+    for value in [
+        "type=tmpfs,target=/tmp",
+        "type=bind,source=/foreign,target=/tmp",
+    ] {
+        let mut changed = metadata.clone();
+        changed["scratch_mount"] = value.into();
+        check_rejection(&changed)?;
+    }
+    fs::write(metadata_path, original)
 }
 
 #[test]
