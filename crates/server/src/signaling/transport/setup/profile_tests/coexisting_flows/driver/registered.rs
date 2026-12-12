@@ -1,5 +1,5 @@
 use super::{failure, require, Fixture};
-use crate::{Action, ControlError, Credentials};
+use crate::{signaling::test_phone, ControlError};
 use rsipstack::sip::{
     headers::{
         auth::{Algorithm, AuthQop},
@@ -9,7 +9,6 @@ use rsipstack::sip::{
     services::DigestGenerator,
     HeadersExt, Method, Request, Response, SipMessage, Uri,
 };
-use rusterisk_api::ChannelId;
 use rusterisk_sip::{parse_registration_contacts, RegistrationContacts};
 use rusterisk_test_support::Wait;
 use std::net::SocketAddr;
@@ -77,7 +76,7 @@ async fn registered(
     };
     let digest = DigestGenerator {
         username: "phone",
-        password: "signaling-secret",
+        password: "password",
         nonce: &challenge.nonce,
         uri: &uri,
         realm: &challenge.realm,
@@ -198,17 +197,9 @@ async fn actual_registered_origination_keeps_the_selected_contact_and_tls_flow(
             "TLS fixture registered identical contact URIs",
         )?;
         Wait::Ready
-            .bounded(fixture.controller.execute(
-                Credentials::new("app".into(), "test".into())?,
-                None,
-                Action::Originate {
-                    id: ChannelId::try_from("registered-flow-origination".to_owned())?,
-                    endpoint: "PJSIP/phone".into(),
-                    app: "app".into(),
-                    args: Vec::new(),
-                    caller: "displayed-caller".into(),
-                    timeout: 30,
-                },
+            .bounded(test_phone::originate(
+                &fixture.controller,
+                "registered-flow-origination",
             ))
             .await
             .map_err(failure)??;
