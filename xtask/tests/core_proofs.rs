@@ -218,26 +218,11 @@ fn core_proofs_pin_the_source_image_scope_and_resource_limits() -> Result<(), Pr
     Ok(())
 }
 
+#[path = "../src/core_proofs/runner/tests/export.rs"]
+mod export;
+
 fn complete() -> serde_json::Value {
-    let solvers = [serde_json::json!({"name":"kissat","version":"4.0.1"})];
-    let cbmc: Vec<_> = HARNESSES
-        .into_iter()
-        .map(|name| serde_json::json!({"harness_id":name,"configuration":{"solver":"kissat"}}))
-        .collect();
-    let results: Vec<serde_json::Value> = HARNESS_COVERS
-        .iter()
-        .map(|&(name, goals)| {
-            let checks: Vec<_> =
-                std::iter::once(serde_json::json!({"status":"Success","category":"assertion"}))
-                    .chain(
-                        (0..goals)
-                            .map(|_| serde_json::json!({"status":"Satisfied","category":"cover"})),
-                    )
-                    .collect();
-            serde_json::json!({"harness_id": name, "status": "Success", "checks": checks})
-        })
-        .collect();
-    serde_json::json!({"metadata":{"version":"1.0", "kani_version":"0.68.0"}, "tools":{"kani":"0.68.0", "cbmc":"6.11.0", "solvers":solvers}, "cbmc":cbmc, "verification_results":{"summary":{"total_harnesses":HARNESSES.len(), "executed":HARNESSES.len(), "successful":HARNESSES.len(), "failed":0, "status":"completed"}, "results":results}})
+    export::report(HARNESS_COVERS)
 }
 
 fn report_for(selected: &[&str]) -> Result<Vec<u8>, ProofError> {

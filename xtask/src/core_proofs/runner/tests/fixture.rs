@@ -1,6 +1,6 @@
 use super::{CapturedCoreProofs, CommandMode};
 use crate::{
-    core_proofs::{HARNESSES, HARNESS_COVERS, RESULTS_BYTE_LIMIT},
+    core_proofs::{HARNESS_COVERS, RESULTS_BYTE_LIMIT},
     process::ProcessError,
 };
 use std::{
@@ -36,27 +36,13 @@ pub struct Fixture {
     pub cleanups: usize,
 }
 
+#[path = "export.rs"]
+mod export;
+
 fn native_result() -> io::Result<Vec<u8>> {
-    let solvers = [serde_json::json!({"name":"kissat","version":"4.0.1"})];
-    let cbmc: Vec<_> = HARNESSES
-        .into_iter()
-        .map(|name| serde_json::json!({"harness_id":name,"configuration":{"solver":"kissat"}}))
-        .collect();
-    let results: Vec<_> = HARNESS_COVERS
-        .iter()
-        .map(|&(name, goals)| {
-            let checks: Vec<_> =
-                std::iter::once(serde_json::json!({"status":"Success","category":"assertion"}))
-                    .chain(
-                        (0..goals)
-                            .map(|_| serde_json::json!({"status":"Satisfied","category":"cover"})),
-                    )
-                    .collect();
-            serde_json::json!({"harness_id":name,"status":"Success","checks":checks})
-        })
-        .collect();
-    serde_json::to_vec(&serde_json::json!({"metadata":{"version":"1.0","kani_version":"0.68.0"},"tools":{"kani":"0.68.0","cbmc":"6.11.0","solvers":solvers},"cbmc":cbmc,"verification_results":{"summary":{"total_harnesses":HARNESSES.len(),"executed":HARNESSES.len(),"successful":HARNESSES.len(),"failed":0,"status":"completed"},"results":results}})).map_err(io::Error::other)
+    serde_json::to_vec(&export::report(HARNESS_COVERS)).map_err(io::Error::other)
 }
+
 impl Fixture {
     pub fn working(&self) -> io::Result<&Path> {
         self.temporary
