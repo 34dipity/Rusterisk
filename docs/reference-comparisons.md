@@ -66,6 +66,12 @@ Dialing `901` from Alice's phone sends `5551200` to the gateway.
 
 ## Separate Rusterisk checks
 
+The [three-slot tests](../crates/server/tests/sip_call/office.rs) run with the HTTP service off.
+The gateway, Alice, and Bob occupy all three call slots.
+Charlie receives a call when both phones report busy or neither answers within 15 seconds.
+The tests check received audio in both directions.
+They wait for the server to release the calls and bind the signaling port again after shutdown.
+
 The [package trials](server-distribution.md#verify-a-candidate) also cover simultaneous answers, no answer, transfer recovery, registration refresh and a route change during a call.
 The app trials cover missed deadlines, repeated commands, permission limits, stream reconnection, digits, playback, and recording.
 The [browser campaign](browser-calls.md) checks web phones in a separate environment.
