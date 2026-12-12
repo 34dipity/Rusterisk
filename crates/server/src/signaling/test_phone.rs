@@ -110,3 +110,17 @@ pub(super) async fn idle(controller: &crate::Controller) -> Result<(), ControlEr
         .await
         .map_err(failure)?
 }
+
+pub(super) fn tls(
+    certificate: &std::path::Path,
+    private_key: &std::path::Path,
+    ca: &std::path::Path,
+) -> Result<Config, ControlError> {
+    let mut config = configuration(Protocol::Tls, None)?;
+    config.transports[0].tls = Some(rusterisk_config::TlsFiles {
+        certificate: certificate.to_string_lossy().into(),
+        private_key: private_key.to_string_lossy().into(),
+    });
+    config.transports[0].ca_list_file = Some(ca.to_string_lossy().into());
+    Ok(config)
+}

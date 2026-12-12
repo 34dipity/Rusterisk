@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{encryption::TlsClientContext, signaling::cleanup, ControlError};
 use hickory_resolver::proto::rr::Name;
-use rusterisk_config::{Config, Protocol, RegistrarUri, RegistrationAddress, RegistrationUriError};
+use rusterisk_config::{Protocol, RegistrarUri, RegistrationAddress, RegistrationUriError};
 use std::num::NonZeroU64;
 
 mod coexisting_flows;
@@ -31,13 +31,8 @@ impl Fixture {
         std::fs::write(&certificate, identity.cert.pem()).map_err(failure)?;
         std::fs::write(&private_key, identity.signing_key.serialize_pem()).map_err(failure)?;
         std::fs::write(&other_roots, changed.cert.pem()).map_err(failure)?;
-        let mut config = Config::parse(
-            "[general]\nbindaddr=127.0.0.1\n",
-            "[app]\ntype=user\npassword=test\n",
-            &format!("[native]\ntype=transport\nprotocol=tls\nbind=127.0.0.1:0\ncert_file={}\npriv_key_file={}\nca_list_file={}\n", certificate.display(), private_key.display(), certificate.display()),
-            "",
-            "",
-        ).map_err(failure)?;
+        let mut config =
+            crate::signaling::test_phone::tls(&certificate, &private_key, &certificate)?;
         Ok(Self {
             network: Network::bind(&mut config).await?,
             changed: TlsClientContext::load_sip(Some(other_roots.to_string_lossy().as_ref()))?,

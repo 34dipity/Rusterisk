@@ -36,20 +36,11 @@ fn configuration(
     private_key: &std::path::Path,
     ca: &std::path::Path,
 ) -> Result<Config, ControlError> {
-    let protocol = match protocol {
-        "tcp" => Protocol::Tcp,
-        "tls" => Protocol::Tls,
-        _ => return Err(ControlError::Unsupported),
-    };
-    let mut config = test_phone::configuration(protocol, None)?;
-    if protocol == Protocol::Tls {
-        config.transports[0].tls = Some(TlsFiles {
-            certificate: certificate.to_string_lossy().into(),
-            private_key: private_key.to_string_lossy().into(),
-        });
-        config.transports[0].ca_list_file = Some(ca.to_string_lossy().into());
+    match protocol {
+        "tcp" => test_phone::configuration(Protocol::Tcp, None),
+        "tls" => test_phone::tls(certificate, private_key, ca),
+        _ => Err(ControlError::Unsupported),
     }
-    Ok(config)
 }
 
 async fn receive<S: AsyncRead + Unpin>(
