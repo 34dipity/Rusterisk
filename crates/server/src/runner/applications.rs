@@ -3,7 +3,7 @@ use crate::{CallKey, ControlError, Outcome};
 use rusterisk_api::calls::{CallEvent, CallId, CallRequest, CallSnapshot, CallState};
 use rusterisk_config::{AppPermissions, CallRoute, Destination};
 use rusterisk_core::{
-    CallHandle, DestinationAction, DestinationEvent, DestinationWait, OriginAction, OriginRecord,
+    CallBinding, DestinationAction, DestinationEvent, DestinationWait, OriginAction, OriginRecord,
     OriginReservation, Wake,
 };
 use std::collections::{BTreeMap, VecDeque};
@@ -36,11 +36,19 @@ pub(super) enum CallPreparation {
 }
 
 struct LiveCall {
-    initial: CallHandle,
-    media_at_start: bool,
-    root: CallKey,
+    binding: CallBinding<CallKey>,
     snapshot: CallSnapshot,
     route: AppRoute,
+}
+
+impl LiveCall {
+    fn new(root: CallKey, media: bool, snapshot: CallSnapshot, route: AppRoute) -> Self {
+        Self {
+            binding: CallBinding::new(root.handle(), root, media),
+            snapshot,
+            route,
+        }
+    }
 }
 
 enum AppRoute {
@@ -154,19 +162,15 @@ impl Applications {
     }
 
     pub(super) fn handoff(&mut self, previous: &CallKey, current: &CallKey) {
-        for call in self
-            .active
-            .values_mut()
-            .filter(|call| call.root == *previous)
-        {
-            call.root = current.clone();
+        for call in self.active.values_mut() {
+            call.binding.handoff(previous, current);
         }
     }
 
     pub(super) fn refresh(&mut self, control: &crate::Control) -> Result<(), ControlError> {
         let mut changed = Vec::new();
         for ((app, _), call) in &mut self.active {
-            let Some((state, destination)) = control.call_progress(&call.root) else {
+            let Some((state, destination)) = control.call_progress(call.binding.current()) else {
                 continue;
             };
             if call.snapshot.state != state
@@ -183,7 +187,7 @@ impl Applications {
         let ended = self
             .active
             .iter()
-            .filter(|(_, call)| !control.has_channel(&call.root))
+            .filter(|(_, call)| !control.has_channel(call.binding.current()))
             .map(|(id, _)| id.clone())
             .collect::<Vec<_>>();
         for id in ended {
@@ -356,10 +360,12 @@ impl Runner {
             self.apps.forget_deferred(&key);
             return Ok(());
         };
-        if self.effect_room() < self.control.termination_budget(&call.root.id) {
+        if self.effect_room() < self.control.termination_budget(&call.binding.current().id) {
             return Err(ControlError::Capacity);
         }
-        let mut outcome = self.control.hangup(&call.root, &super::timestamp(), now)?;
+        let mut outcome = self
+            .control
+            .hangup(call.binding.current(), &super::timestamp(), now)?;
         self.publish(&mut outcome)
     }
 
@@ -505,13 +511,12 @@ impl Runner {
         };
         self.apps.active.insert(
             id.clone(),
-            LiveCall {
-                initial: root.handle(),
-                media_at_start: self.app_media_setting(&id.0),
+            LiveCall::new(
                 root,
+                self.app_media_setting(&id.0),
                 snapshot,
-                route: AppRoute::Originated,
-            },
+                AppRoute::Originated,
+            ),
         );
         let call = self
             .apps
@@ -538,7 +543,7 @@ impl Runner {
         if matches!(&call.route, AppRoute::Chosen(number) if number == &destination) {
             return Ok(());
         }
-        let routes = self.control.phone_routes(&call.root)?;
+        let routes = self.control.phone_routes(call.binding.current())?;
         if routes.ring(&destination).is_none()
             || !routes
                 .app(&id.0)
@@ -621,22 +626,17 @@ impl Runner {
             self.control
                 .ring_number(key, route.destination.clone(), now, timestamp)?
         };
+        let route = if connected {
+            AppRoute::Waiting(PendingChoice {
+                wait: DestinationWait::new(now, delegation.timeout),
+                fallback: fallback.clone(),
+            })
+        } else {
+            AppRoute::Fallback
+        };
         self.apps.active.insert(
             (application, id),
-            LiveCall {
-                initial: key.handle(),
-                media_at_start,
-                root: key.clone(),
-                snapshot,
-                route: if connected {
-                    AppRoute::Waiting(PendingChoice {
-                        wait: DestinationWait::new(now, delegation.timeout),
-                        fallback: fallback.clone(),
-                    })
-                } else {
-                    AppRoute::Fallback
-                },
-            },
+            LiveCall::new(key.clone(), media_at_start, snapshot, route),
         );
         Ok(outcome)
     }
@@ -686,7 +686,7 @@ impl Runner {
                 }
                 let invitations = self
                     .control
-                    .phone_routes(&call.root)?
+                    .phone_routes(call.binding.current())?
                     .ring(number)
                     .ok_or(ControlError::NotFound("Number not found"))?
                     .members
@@ -712,7 +712,7 @@ impl Runner {
         };
         call.route = choice.map_or(AppRoute::Fallback, AppRoute::Chosen);
         let mut outcome = self.control.forward(
-            &call.root,
+            call.binding.current(),
             Destination::Local(destination),
             now,
             &super::timestamp(),

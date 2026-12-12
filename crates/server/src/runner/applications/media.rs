@@ -45,7 +45,11 @@ impl Runner {
         if !self.media_permitted(&credentials.username, call) {
             return Err(ControlError::Forbidden);
         }
-        if self.control.talking_bridge(&call.root).is_none() {
+        if self
+            .control
+            .talking_bridge(call.binding.current())
+            .is_none()
+        {
             return Err(ControlError::Conflict("Call has no answering phone"));
         }
         if self.effect_room() < 1 {
@@ -53,7 +57,7 @@ impl Runner {
         }
         let result = match request {
             MediaRequest::SendDigits { side, digits } => {
-                let phone = self.control.participant(&call.root, side)?;
+                let phone = self.control.participant(call.binding.current(), side)?;
                 self.control.send_digits(
                     phone,
                     &digits,
@@ -61,18 +65,19 @@ impl Runner {
                 )?
             }
             MediaRequest::Play { side, sound } => {
-                let phone = self.control.participant(&call.root, side)?;
+                let phone = self.control.participant(call.binding.current(), side)?;
                 self.control.play_sound(phone, sound)?
             }
             MediaRequest::Record { name } => {
                 if self.recording_admissions.len() >= 64 || now.checked_add(5000).is_none() {
                     return Err(ControlError::Capacity);
                 }
-                self.control.record_pair(&call.root, call.initial, name)?
+                self.control
+                    .record_pair(call.binding.current(), call.binding.initial(), name)?
             }
-            MediaRequest::StopRecording { name } => {
-                self.control.stop_recording_pair(&call.root, &name)?
-            }
+            MediaRequest::StopRecording { name } => self
+                .control
+                .stop_recording_pair(call.binding.current(), &name)?,
         };
         Ok(result)
     }
@@ -85,12 +90,12 @@ impl Runner {
     }
 
     fn media_permitted(&self, app: &str, call: &LiveCall) -> bool {
-        call.media_at_start
-            && self.app_media_setting(app)
-            && self
-                .control
-                .phone_routes(&call.root)
-                .is_ok_and(|routes| routes.app(app).is_some_and(|account| account.media))
+        let phone = self
+            .control
+            .phone_routes(call.binding.current())
+            .is_ok_and(|routes| routes.app(app).is_some_and(|account| account.media));
+        call.binding
+            .media_permitted(phone, self.app_media_setting(app))
     }
 
     pub(in crate::runner) fn send_recording_result(
@@ -103,7 +108,7 @@ impl Runner {
             .apps
             .active
             .iter()
-            .find(|(_, call)| call.initial == recipient)
+            .find(|(_, call)| call.binding.initial() == recipient)
         else {
             return;
         };
@@ -132,12 +137,12 @@ impl Runner {
             .active
             .iter()
             .filter_map(|((app, id), call)| {
-                if self.control.talking_bridge(&call.root) != Some(bridge)
+                if self.control.talking_bridge(call.binding.current()) != Some(bridge)
                     || !self.media_permitted(app, call)
                 {
                     return None;
                 }
-                let side = if call.root == *key {
+                let side = if call.binding.current() == key {
                     CallSide::Source
                 } else {
                     CallSide::Destination
