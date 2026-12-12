@@ -471,7 +471,14 @@ impl Runner {
     }
 
     fn publish(&mut self, outcome: &mut Outcome) -> Result<(), ControlError> {
-        self.apps.refresh(&self.control, &outcome.handoffs)?;
+        for update in outcome.updates.drain(..) {
+            match update {
+                crate::control::CallUpdate::Handoff { previous, current } => {
+                    self.apps.handoff(&previous, &current);
+                }
+            }
+        }
+        self.apps.refresh(&self.control)?;
         self.publish_observations()?;
         self.publish_history(outcome)?;
         for effect in outcome.effects.drain(..) {

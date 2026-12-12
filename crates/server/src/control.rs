@@ -358,10 +358,15 @@ pub enum CallHistoryEvent {
 }
 
 #[derive(Debug)]
+pub(crate) enum CallUpdate {
+    Handoff { previous: CallKey, current: CallKey },
+}
+
+#[derive(Debug)]
 pub struct Outcome {
     pub effects: Vec<Effect>,
     pub history: Vec<CallHistoryEvent>,
-    pub(crate) handoffs: Vec<(CallKey, CallKey)>,
+    pub(crate) updates: Vec<CallUpdate>,
 }
 
 impl Outcome {
@@ -369,13 +374,20 @@ impl Outcome {
         Self {
             effects: Vec::new(),
             history: Vec::new(),
-            handoffs: Vec::new(),
+            updates: Vec::new(),
         }
     }
+    pub(crate) fn handoff(&mut self, previous: &CallKey, current: &CallKey) {
+        self.updates.push(CallUpdate::Handoff {
+            previous: previous.clone(),
+            current: current.clone(),
+        });
+    }
+
     pub(crate) fn append(&mut self, mut other: Self) {
         self.effects.append(&mut other.effects);
         self.history.append(&mut other.history);
-        self.handoffs.append(&mut other.handoffs);
+        self.updates.append(&mut other.updates);
     }
 }
 

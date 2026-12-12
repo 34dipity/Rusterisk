@@ -130,9 +130,7 @@ impl Control {
             progress: ReferProgress::Trying,
         });
         if pair.parent != survivor {
-            outcome
-                .handoffs
-                .push((pair.parent.clone(), survivor.clone()));
+            outcome.handoff(&pair.parent, &survivor);
         }
         outcome.effects.push(Effect::DialBridge {
             parent: pair.parent,
@@ -203,9 +201,7 @@ impl Control {
             refer_failure(failure),
         );
         if original.parent() != survivor {
-            outcome
-                .handoffs
-                .push((survivor.clone(), original.parent().clone()));
+            outcome.handoff(survivor, original.parent());
         }
         outcome
             .effects
