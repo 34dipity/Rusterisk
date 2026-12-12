@@ -91,20 +91,19 @@ fn end(control: &mut Control, key: CallKey) -> Result<Outcome, ControlError> {
 }
 
 #[test]
-fn admitting_a_phone_uses_the_same_memory_with_one_or_4096_dialplan_steps(
-) -> Result<(), ControlError> {
+fn admitting_a_phone_uses_the_same_memory_with_one_or_4096_routes() -> Result<(), ControlError> {
     let measured = |count| -> Result<_, ControlError> {
-        let program = rusterisk_config::Dialplan {
-            steps: (0..count)
-                .map(|number| rusterisk_config::Step {
-                    context: "internal".into(),
-                    extension: format!("{number:04}"),
-                    priority: 1,
-                    application: rusterisk_config::Application::Hangup,
-                })
-                .collect(),
-        };
-        let mut control = Control::with_dialplan(2, program);
+        let mut settings = String::from(
+            "[extensions.101]\npassword = 'first'\n[extensions.102]\npassword = 'second'\n",
+        );
+        for number in 0..count {
+            settings.push_str(&format!(
+                "[[routes]]\nfrom = ['101']\nnumber = '8{number:04}'\ndestination = '102'\n"
+            ));
+        }
+        let config =
+            rusterisk_config::Config::from_toml(&settings).map_err(ControlError::Configuration)?;
+        let mut control = Control::with_configuration(2, &config);
         let mut result = Ok(());
         let allocation = allocation_counter::measure(|| {
             result = participant(&mut control, "phone", 1).map(|_| ());
