@@ -100,3 +100,28 @@ async fn three_slots_carry_received_audio_after_a_group_times_out() -> Result<()
     )
     .await
 }
+
+#[tokio::test]
+async fn three_slots_carry_received_audio_after_both_phones_report_busy() -> Result<(), ControlError>
+{
+    run_with_capacity(
+        3,
+        Wait::Scenario,
+        std::convert::identity,
+        async |phones, config, target| {
+            let desks = [
+                (&phones.alice, super::account(config, "alice")?),
+                (&phones.bob, super::account(config, "bob")?),
+            ];
+            for (phone, auth) in desks {
+                super::contact(phone, auth, target, 300).await?;
+            }
+            let mut result = phones.reception_fallback(config, target).await;
+            for (phone, auth) in desks {
+                result = combine(result, super::contact(phone, auth, target, 0).await);
+            }
+            result
+        },
+    )
+    .await
+}
