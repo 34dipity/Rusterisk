@@ -1,110 +1,61 @@
 import assert from "node:assert/strict";
-import ari from "ari-client";
-import type { ApplicationSnapshot, EndpointSnapshot } from "./contracts.ts";
-import { application, endpoint, target } from "./contracts.ts";
-import { deadline } from "./deadline.ts";
+import { callIds } from "../../../examples/browser/tests/call-events.ts";
+import { call, target } from "./contracts.ts";
 
-type Snapshot = {
-	readonly endpoints: readonly EndpointSnapshot[];
-	readonly application: ApplicationSnapshot;
-	readonly filtered: ApplicationSnapshot;
-	readonly cleared: ApplicationSnapshot;
-	readonly subscribed: ApplicationSnapshot;
-	readonly unsubscribed: ApplicationSnapshot;
-};
+const address = target(process.env.RUSTERISK_ACTUAL_URL);
+const signal = AbortSignal.timeout(5000);
+const authorization = `Basic ${Buffer.from("desk:desk-pass").toString("base64")}`;
 
-async function snapshot(address: string): Promise<Snapshot> {
-	const client = await deadline(
-		`discovery at ${target(address)}`,
-		ari.connect(target(address), "app", "test-password"),
-		5000,
-	);
-	await deadline("event subscription", client.start("compat-node"), 5000);
-	try {
-		const resources: unknown = await deadline(
-			"endpoint list",
-			client.endpoints.list(),
-			5000,
+function request(
+	path: string,
+	method: string = "GET",
+	body?: string,
+): Promise<Response> {
+	return fetch(address + path, {
+		method,
+		headers: { authorization, "Content-Type": "application/json" },
+		redirect: "error",
+		signal,
+		...(body === undefined ? {} : { body }),
+	});
+}
+
+async function active(): Promise<readonly string[]> {
+	const response = await request("/events");
+	assert.equal(response.status, 200);
+	return callIds(response);
+}
+
+const numbers = { from: "101", number: "102" };
+const id = "node-call";
+const path = `/calls/${id}`;
+const dial = JSON.stringify(numbers);
+const expected = { id, ...numbers, caller: numbers.from, state: "calling" };
+
+assert.deepEqual(await active(), []);
+const denied = await request(
+	path,
+	"PUT",
+	JSON.stringify({ ...numbers, number: "901" }),
+);
+assert.equal(denied.status, 403);
+await denied.body?.cancel();
+try {
+	for (const method of ["PUT", "PUT", "GET"]) {
+		const response = await request(
+			path,
+			method,
+			method === "PUT" ? dial : undefined,
 		);
-		if (!Array.isArray(resources) || resources.length > 256) {
-			throw new Error("invalid endpoint list");
-		}
-		const values: unknown[] = resources;
-		const endpoints = values
-			.map(endpoint)
-			.sort((left: EndpointSnapshot, right: EndpointSnapshot): number => {
-				return left.resource < right.resource
-					? -1
-					: left.resource > right.resource
-						? 1
-						: 0;
-			});
-		const app = application(
-			await deadline(
-				"app query",
-				client.applications.get({ applicationName: "compat-node" }),
-				5000,
-			),
-		);
-		const filtered = application(
-			await deadline(
-				"event filter",
-				client.applications.filter({
-					applicationName: "compat-node",
-					filter: {
-						allowed: [{ type: "StasisStart" }],
-						disallowed: [{ type: "ChannelVarset" }],
-					},
-				}),
-				5000,
-			),
-		);
-		const cleared = application(
-			await deadline(
-				"filter reset",
-				client.applications.filter({
-					applicationName: "compat-node",
-					filter: {},
-				}),
-				5000,
-			),
-		);
-		const subscribed = application(
-			await deadline(
-				"resource subscription",
-				client.applications.subscribe({
-					applicationName: "compat-node",
-					eventSource: "endpoint:PJSIP/phone",
-				}),
-				5000,
-			),
-		);
-		const unsubscribed = application(
-			await deadline(
-				"resource removal",
-				client.applications.unsubscribe({
-					applicationName: "compat-node",
-					eventSource: "endpoint:PJSIP/phone",
-				}),
-				5000,
-			),
-		);
-		return {
-			endpoints,
-			application: app,
-			filtered,
-			cleared,
-			subscribed,
-			unsubscribed,
-		};
-	} finally {
-		client.stop();
+		assert.equal(response.status, 200);
+		assert.deepEqual(call(await response.json()), expected);
+		assert.deepEqual(await active(), [id]);
 	}
+} finally {
+	assert.equal((await request(path, "DELETE")).status, 204);
 }
-
-const reference = target(process.env.RUSTERISK_REFERENCE_URL);
-const actual = target(process.env.RUSTERISK_ACTUAL_URL);
-for (let attempt = 0; attempt < 5; attempt += 1) {
-	assert.deepEqual(await snapshot(actual), await snapshot(reference));
-}
-console.log("Existing client resource comparison passed.");
+assert.equal((await request(path, "DELETE")).status, 204);
+const replay = await request(path, "PUT", dial);
+assert.equal(replay.status, 200);
+assert.deepEqual(call(await replay.json()), { ...expected, state: "ended" });
+assert.deepEqual(await active(), []);

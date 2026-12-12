@@ -14,6 +14,8 @@ use tower::ServiceExt;
 
 #[path = "call_api/media.rs"]
 mod media;
+#[path = "call_api/node.rs"]
+mod node;
 
 const SETTINGS: &str = r#"
 [extensions.101]
