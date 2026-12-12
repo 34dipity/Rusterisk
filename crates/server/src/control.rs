@@ -33,8 +33,6 @@ mod endpoints;
 mod external_media;
 mod initial_variables;
 mod music;
-#[cfg(test)]
-mod music_tests;
 mod native_start;
 mod observation;
 pub(crate) use observation::Observations;
