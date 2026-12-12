@@ -123,13 +123,17 @@ pub(crate) const SCRATCH_MOUNT: &str = "type=volume,target=/tmp,volume-nocopy";
 pub(crate) const RESULTS_BYTE_LIMIT: usize = 8 * 1024 * 1024;
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Manifest {
+    package: toml::Table,
     lib: Library,
-    #[serde(default)]
-    dependencies: std::collections::BTreeMap<String, serde::de::IgnoredAny>,
+    workspace: toml::Table,
+    #[serde(rename = "lints")]
+    _lints: serde::de::IgnoredAny,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Library {
     name: String,
     path: String,
@@ -139,7 +143,9 @@ pub fn validate_manifest(source: &str) -> Result<(), ProofError> {
     let manifest: Manifest = toml::from_str(source).map_err(|_| ProofError::Plan)?;
     if manifest.lib.name != "rusterisk_core"
         || manifest.lib.path != "../src/lib.rs"
-        || !manifest.dependencies.is_empty()
+        || !manifest.workspace.is_empty()
+        || manifest.package.contains_key("build")
+        || manifest.package.contains_key("metadata")
     {
         return Err(ProofError::Plan);
     }

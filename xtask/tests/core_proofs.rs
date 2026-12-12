@@ -500,6 +500,13 @@ fn the_proof_manifest_must_compile_the_dependency_free_production_core() -> Resu
         manifest.replace("../src/lib.rs", "../src/model.rs"),
         manifest.replace("rusterisk_core", "proof_model"),
         format!("{manifest}\n[dependencies]\nmodel = \"1\"\n"),
+        format!("{manifest}\n[build-dependencies]\nmodel = \"1\"\n"),
+        format!("{manifest}\n[dev-dependencies]\nmodel = \"1\"\n"),
+        format!("{manifest}\n[target.'cfg(kani)'.dependencies]\nmodel = \"1\"\n"),
+        format!("{manifest}\n[package.metadata.kani.flags]\nno-default-checks = true\n"),
+        format!("{manifest}\n[workspace.metadata.kani.flags]\nno-default-checks = true\n"),
+        manifest.replace("[package]", "[package]\nbuild = \"../src/custom.rs\""),
+        manifest.replace("[lib]", "[lib]\nproc-macro = true"),
     ] {
         assert!(validate_manifest(&rejected).is_err());
     }
