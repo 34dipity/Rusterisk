@@ -57,6 +57,22 @@ fn offline_and_ordinary_calls_ring_immediately() -> Result<(), ControlError> {
 }
 
 #[test]
+fn disconnecting_an_app_releases_its_wait_without_delaying_another_call() -> Result<(), ControlError>
+{
+    let mut runner = office()?;
+    let events = connect(&mut runner)?;
+    runner.incoming_call(call("gateway", "5550100")?, 0)??;
+    assert!(starts(&mut runner).is_empty());
+    drop(events);
+    runner.settle(1)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    assert_eq!(runner.wake()?, Wake::At(15_001));
+    runner.settle(5_000)?;
+    assert!(runner.take_effect().is_none());
+    Ok(())
+}
+
+#[test]
 fn caller_hangup_retires_the_app_wait_before_the_deadline() -> Result<(), ControlError> {
     let mut runner = office()?;
     let mut events = connect(&mut runner)?;

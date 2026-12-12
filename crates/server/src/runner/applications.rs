@@ -197,13 +197,19 @@ impl Runner {
     }
 
     pub(super) fn settle_destinations(&mut self, now: u64) -> Result<(), ControlError> {
+        self.apps.streams.retain(|_, stream| !stream.is_closed());
         let expired = self
             .apps
             .active
             .iter_mut()
             .filter_map(|(id, call)| {
                 let pending = call.pending.as_mut()?;
-                (pending.wait.observe(now, DestinationEvent::Tick) == DestinationAction::Fallback)
+                let event = if self.apps.streams.contains_key(&id.0) {
+                    DestinationEvent::Tick
+                } else {
+                    DestinationEvent::Disconnected
+                };
+                (pending.wait.observe(now, event) == DestinationAction::Fallback)
                     .then(|| id.clone())
             })
             .collect::<Vec<_>>();
