@@ -231,6 +231,7 @@ fn packaged_trials_use_both_shipped_directories_and_run_the_cli() {
         NativeTrial::App(AppTrial::Late),
         NativeTrial::App(AppTrial::Choose),
         NativeTrial::App(AppTrial::Originate),
+        NativeTrial::App(AppTrial::Digits),
     ] {
         assert!(trials.contains(&(trial, root.join("office"))));
     }
@@ -278,6 +279,11 @@ enum NativeTrial {
     Refresh(Scope),
     Unanswered,
     App(AppTrial),
+}
+
+#[tokio::test]
+async fn the_app_and_phones_exchange_digits_during_the_call() -> Result<(), ControlError> {
+    run_native(NativeTrial::App(AppTrial::Digits)).await
 }
 
 #[tokio::test]
@@ -334,7 +340,7 @@ async fn run_native(trial: NativeTrial) -> Result<(), ControlError> {
     .await
 }
 
-fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 17] {
+fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 18] {
     let office = root.join("office");
     [
         (
@@ -362,6 +368,7 @@ fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 17] {
         (NativeTrial::App(AppTrial::Late), office.clone()),
         (NativeTrial::App(AppTrial::Choose), office.clone()),
         (NativeTrial::App(AppTrial::Originate), office.clone()),
+        (NativeTrial::App(AppTrial::Digits), office.clone()),
         (NativeTrial::Cutover, office),
     ]
 }

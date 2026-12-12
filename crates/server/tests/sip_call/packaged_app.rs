@@ -5,12 +5,16 @@ use rusterisk_config::Config;
 use rusterisk_server::ControlError;
 use std::net::SocketAddr;
 
+#[path = "phone_media.rs"]
+mod media;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AppTrial {
     Offline,
     Late,
     Choose,
     Originate,
+    Digits,
 }
 
 impl AppTrial {
@@ -18,6 +22,7 @@ impl AppTrial {
         file.push_str(
             r#"
 [applications.desk]
+media = true
 password = "office-app-pass"
 originate_from = ["101"]
 destinations = ["102"]
@@ -51,7 +56,7 @@ destination = "101"
             Self::Offline | Self::Late => {
                 fallback(&phones, config, target, &client, self == Self::Late).await?
             }
-            Self::Originate => originate(&phones, &client).await?,
+            Self::Originate | Self::Digits => originate(&phones, &client, self).await?,
             Self::Choose => choose(&phones, config, target, &client).await?,
         }
         for (phone, username) in desks {
@@ -61,7 +66,7 @@ destination = "101"
     }
 }
 
-async fn originate(phones: &Phones, client: &Client) -> Result<(), ControlError> {
+async fn originate(phones: &Phones, client: &Client, trial: AppTrial) -> Result<(), ControlError> {
     use super::super::{
         answer_dialog_at, exchange, finish_bye, transfer_signals::acknowledge, AudioPeer,
     };
@@ -117,6 +122,9 @@ async fn originate(phones: &Phones, client: &Client) -> Result<(), ControlError>
         client.call(&id).await.map_err(failure)?.state,
         CallState::Connected
     );
+    if trial == AppTrial::Digits {
+        media::digits(client, &id, &mut caller, peer.socket, peer.target).await?;
+    }
     for _ in 0..2 {
         client.end_call(&id).await.map_err(failure)?;
     }
