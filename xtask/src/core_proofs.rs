@@ -101,7 +101,7 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     ),
     (
         "proofs::settings::lookup_matches_domain_slot_and_generation_at_full_capacity",
-        5,
+        6,
     ),
     (
         "proofs::slots::competing_teardowns_do_not_remove_a_different_generation",

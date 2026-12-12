@@ -13,7 +13,7 @@ fn lookup_matches_domain_slot_and_generation_at_full_capacity() {
     let current = sequence();
     let published = SettingsGeneration::proof_key(owner, current, index);
     let settings = SettingsLifetimes::lookup_state(published);
-    let probe = usize::from(kani::any::<u8>());
+    let probe: usize = kani::any();
     let domain: u128 = kani::any();
     let revision = sequence();
     let token = SettingsGeneration::proof_key(domain, revision, probe);
@@ -28,5 +28,6 @@ fn lookup_matches_domain_slot_and_generation_at_full_capacity() {
     kani::cover!(index == probe && owner == domain && current > revision);
     kani::cover!(index == probe && owner != domain && current == revision);
     kani::cover!(index != probe && probe < 65 && owner == domain && current == revision);
-    kani::cover!(probe >= 65);
+    kani::cover!(probe == SettingsLifetimes::CAPACITY);
+    kani::cover!(probe == usize::MAX && owner == domain && current == revision);
 }
