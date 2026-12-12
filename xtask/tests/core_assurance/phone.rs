@@ -61,3 +61,16 @@ fn tone_completion_ownership_requires_its_own_caught_mutation() -> Result<(), As
         &["DtmfOutbox::(admit|finish|cancel)"],
     )
 }
+
+#[test]
+fn recording_silence_needs_a_caught_mutation_in_its_own_scope() -> Result<(), AssuranceError> {
+    require_scope(
+        "src/recording_silence.rs",
+        "recording silence",
+        &[
+            "RecordingSilence::observe",
+            "RecordingTail::(observe|trim_milliseconds)",
+            "SilenceRun.*::observe",
+        ],
+    )
+}

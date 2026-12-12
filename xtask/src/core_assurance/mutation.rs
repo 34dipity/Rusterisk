@@ -9,6 +9,7 @@ enum Invariant {
     Destination,
     Bridge,
     MediaTasks,
+    RecordingSilence,
     Tone,
     Ringing,
     Transfer,
@@ -19,12 +20,13 @@ enum Invariant {
 }
 
 impl Invariant {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 13] = [
         Self::Terminal,
         Self::Connection,
         Self::Destination,
         Self::Bridge,
         Self::MediaTasks,
+        Self::RecordingSilence,
         Self::Tone,
         Self::Ringing,
         Self::Transfer,
@@ -49,6 +51,17 @@ impl Invariant {
                 | "MediaTasks::cancel"
                 | "MediaTasks::finish",
             ) => Some(Self::MediaTasks),
+            (
+                "src/recording_silence.rs",
+                "RecordingSilence::observe"
+                | "RecordingTail::observe"
+                | "RecordingTail::trim_milliseconds",
+            ) => Some(Self::RecordingSilence),
+            ("src/recording_silence.rs", function)
+                if function.starts_with("SilenceRun<") && function.ends_with(">::observe") =>
+            {
+                Some(Self::RecordingSilence)
+            }
             (
                 "src/digit_admission.rs",
                 "DtmfOutbox::admit" | "DtmfOutbox::finish" | "DtmfOutbox::cancel",
@@ -112,6 +125,7 @@ impl Invariant {
             Self::Destination => "destination choice",
             Self::Bridge => "bridge exclusivity",
             Self::MediaTasks => "media ownership",
+            Self::RecordingSilence => "recording silence",
             Self::Tone => "tone ownership",
             Self::Ringing => "ringing branches",
             Self::Transfer => "transfer ownership",
