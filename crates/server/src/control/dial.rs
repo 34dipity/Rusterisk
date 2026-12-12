@@ -63,8 +63,9 @@ impl Control {
         use rusterisk_core::MediaConnection;
         let entry = self.channels.by_key(root)?;
         let public_number = |destination: &Destination| match destination {
-            Destination::Local(number) => number.clone(),
-            Destination::Trunk { .. } => entry.snapshot.number.clone(),
+            Destination::Local(number) | Destination::Trunk { dialed: number, .. } => {
+                number.clone()
+            }
         };
         if let Some(PendingDial::Forward { destination, .. }) = &entry.pending_dial {
             return Some((State::Routing, public_number(destination)));
