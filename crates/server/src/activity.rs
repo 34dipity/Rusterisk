@@ -20,11 +20,6 @@ impl Meter {
         });
     }
 
-    pub(crate) fn dropped(&self) {
-        self.0
-            .send_modify(|activity| activity.drops = activity.drops.saturating_add(1));
-    }
-
     pub(crate) fn deadline(&self, wake: Wake, now: u64) {
         self.turn(matches!(wake, Wake::At(at) if at != 0 && now > at), 0);
     }
