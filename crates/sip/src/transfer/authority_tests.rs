@@ -96,7 +96,8 @@ fn configured_peers_do_not_become_authenticated_replacement_principals() -> Resu
 #[test]
 fn realm_snapshots_use_the_actual_inbound_challenge_realm() -> Result<(), String> {
     let (source, implicit) = configuration("credential", "", "phone", "internal", true)?;
-    let (consulted, explicit) = configuration("credential", "asterisk", "phone", "internal", true)?;
+    let (consulted, explicit) =
+        configuration("credential", "rusterisk", "phone", "internal", true)?;
     assert_eq!(
         ReferAuthority::authenticated(&source, &implicit)
             .replacement_authority(&ReferAuthority::authenticated(&consulted, &explicit)),

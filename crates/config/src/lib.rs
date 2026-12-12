@@ -114,9 +114,11 @@ pub struct Auth {
 }
 
 impl Auth {
+    pub const DEFAULT_INBOUND_REALM: &str = "rusterisk";
+
     pub fn inbound_realm(&self) -> &str {
         if self.realm.is_empty() {
-            "asterisk"
+            Self::DEFAULT_INBOUND_REALM
         } else {
             &self.realm
         }

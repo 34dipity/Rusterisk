@@ -298,7 +298,7 @@ impl Config {
             name: name.clone(),
             username,
             password: Secret(password.into_inner()),
-            realm: "rusterisk".into(),
+            realm: Auth::DEFAULT_INBOUND_REALM.into(),
             supported_algorithms_uas: Default::default(),
         };
         let mut outbound_auth = Vec::new();
