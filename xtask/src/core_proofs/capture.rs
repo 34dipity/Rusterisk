@@ -5,6 +5,8 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+mod production;
+
 #[derive(PartialEq, Eq)]
 struct InputFile {
     path: PathBuf,
@@ -161,6 +163,7 @@ impl CapturedCoreProofs {
         };
         validate_manifest(text("crates/core/proofs/Cargo.toml")?)?;
         validate_root(text("crates/core/src/lib.rs")?)?;
+        production::validate(&files)?;
         validate_harnesses(text("crates/core/src/proofs.rs")?, |name| {
             text(&format!("crates/core/src/proofs/{name}.rs"))
         })?;

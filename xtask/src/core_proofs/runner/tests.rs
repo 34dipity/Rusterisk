@@ -37,6 +37,30 @@ fn the_core_root_must_run_the_checked_proofs_module() -> io::Result<()> {
 }
 
 #[test]
+fn the_production_core_keeps_its_layout_and_decisions_under_kani() -> io::Result<()> {
+    using_fixture(|fixture| {
+        let path = fixture.root.join("crates/core/src/settings_lifetimes.rs");
+        let source = std::fs::read_to_string(&path)?;
+        let capacity = "pub const CAPACITY: usize = 65;";
+        for replacement in [
+            "pub const CAPACITY: usize = if cfg!(kani) { 2 } else { 65 };",
+            "#[cfg(not(kani))] pub const CAPACITY: usize = 65; #[cfg(kani)] pub const CAPACITY: usize = 2;",
+            "pub const CAPACITY: usize = 65; #[cfg(kani)] const LIMIT: usize = 2;",
+            "pub const CAPACITY: usize = 65; fn select() { assert!(!cfg!(r#kani)); }",
+        ] {
+            let changed = source.replace(capacity, replacement);
+            assert_ne!(changed, source);
+            std::fs::write(&path, changed)?;
+            assert!(
+                matches!(CapturedCoreProofs::read(&fixture.root), Err(ProofError::Harnesses)),
+                "{replacement}"
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn proof_plans_do_not_create_native_state_or_contact_the_daemon() -> io::Result<()> {
     using_fixture(|fixture| {
         let capture = CapturedCoreProofs::read(&fixture.root).map_err(io::Error::other)?;
