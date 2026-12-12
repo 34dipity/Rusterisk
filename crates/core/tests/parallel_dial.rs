@@ -63,6 +63,41 @@ fn failures_and_timeouts_advance_once_and_failed_branches_cannot_win() -> Result
 }
 
 #[test]
+fn an_expiring_reply_releases_the_sender_and_every_pending_branch() -> Result<(), DialForkError> {
+    let token = DialToken::new(7, 9);
+    for count in 1..=16 {
+        let all = u16::MAX >> (16 - count);
+        for branch in 0..count {
+            let bit = 1_u16 << branch;
+            let mut pending = DialFork::new(token, count, 10, Some(100))?;
+            for already_failed in [false, true] {
+                if already_failed {
+                    if count == 1 {
+                        continue;
+                    }
+                    assert_eq!(pending.failed(token, branch, 109)?.release, bit);
+                }
+                let mut answer = pending;
+                let mut failure = pending;
+                for decision in [
+                    answer.answer(token, branch, 110)?,
+                    failure.failed(token, branch, 110)?,
+                ] {
+                    assert_eq!(decision.outcome, DialForkOutcome::Continue);
+                    assert_eq!(decision.release, all);
+                }
+                for mut finished in [answer, failure] {
+                    assert_eq!(finished.state(), DialForkState::Ended);
+                    assert_eq!(finished.tick(111).release, 0);
+                    assert_eq!(finished.cancel().release, 0);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn foreign_tokens_and_invalid_branches_leave_ownership_unchanged() -> Result<(), DialForkError> {
     let own = DialToken::new(1, 1);
     let foreign = DialToken::new(2, 1);
