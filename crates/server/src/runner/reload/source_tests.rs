@@ -429,6 +429,49 @@ async fn a_settings_barrier_keeps_an_earlier_destination_decision() -> Result<()
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_reconnect_during_reload_never_reopens_a_disconnected_offer() -> Result<(), ControlError>
+{
+    use super::super::{
+        app_tests::desk,
+        number_tests::{call, office, starts},
+        CallCommand,
+    };
+    use rusterisk_api::calls::CallEvent;
+
+    for hangup in [false, true] {
+        let mut runner = office()?;
+        let mut events = runner.open_app(&desk()?)?;
+        assert!(matches!(events.try_recv(), Ok(CallEvent::Snapshot { .. })));
+        let key = runner.incoming_call(call("gateway", "5550100")?, 0)??;
+        let Ok(CallEvent::Incoming { call }) = events.try_recv() else {
+            return Err(ControlError::Invalid("Missing incoming call"));
+        };
+        let mut caller = pause_admissions(&mut runner);
+        drop(events);
+        let mut replacement = runner.open_app_at(&desk()?, 1)?;
+        assert!(matches!(
+            replacement.try_recv(),
+            Ok(CallEvent::Snapshot { calls }) if matches!(calls.as_slice(), [current] if current.id == call.id)
+        ));
+        assert!(matches!(
+            runner.app_call(&desk()?, call.id, CallCommand::Choose("102".into()), 2),
+            Err(ControlError::Conflict(_))
+        ));
+        assert!(starts(&mut runner).is_empty());
+        if hangup {
+            runner.apply_signal(crate::Signal::Terminated { key, cause: 16 }, 3)?;
+        }
+        runner.finish_replacement()?;
+        caller.try_recv().map_err(failure)??;
+        runner.settle(4)?;
+        assert_eq!(starts(&mut runner).len(), if hangup { 0 } else { 2 });
+        runner.settle(5_000)?;
+        assert!(starts(&mut runner).is_empty());
+    }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_settings_barrier_defers_invitations_but_keeps_the_app_deadline(
 ) -> Result<(), ControlError> {
     use super::super::{

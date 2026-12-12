@@ -38,21 +38,6 @@ struct PendingChoice {
     fallback: String,
 }
 
-impl PendingChoice {
-    // A completed wait stays pending only until its fallback invitations fit.
-    fn fallback_queued(&self) -> bool {
-        self.wait.wake() == Wake::Idle
-    }
-
-    fn wake(&self) -> Wake {
-        if self.fallback_queued() {
-            Wake::Now
-        } else {
-            self.wait.wake()
-        }
-    }
-}
-
 impl Applications {
     fn finished(&self, id: &(String, CallId)) -> Option<&CallSnapshot> {
         self.finished
@@ -86,7 +71,9 @@ impl Applications {
         self.active
             .values()
             .filter_map(|call| call.pending.as_ref())
-            .fold(Wake::Idle, |wake, request| wake.earliest(request.wake()))
+            .fold(Wake::Idle, |wake, request| {
+                wake.earliest(request.wait.wake())
+            })
     }
 
     pub(super) fn refresh(
@@ -542,13 +529,9 @@ impl Runner {
             .iter_mut()
             .filter_map(|(id, call)| {
                 let pending = call.pending.as_mut()?;
-                let event = if self.apps.streams.contains_key(&id.0) {
-                    DestinationEvent::Tick
-                } else {
-                    DestinationEvent::Disconnected
-                };
-                (pending.fallback_queued()
-                    || pending.wait.observe(now, event) == DestinationAction::Fallback)
+                pending
+                    .wait
+                    .queue_fallback_if_due(now, self.apps.streams.contains_key(&id.0))
                     .then(|| id.clone())
             })
             .collect::<Vec<_>>();
@@ -575,7 +558,7 @@ impl Runner {
             .pending
             .as_mut()
             .ok_or(ControlError::Conflict("Destination already decided"))?;
-        if choice.is_some() && pending.fallback_queued() {
+        if choice.is_some() && pending.wait.fallback_queued() {
             return Err(ControlError::Conflict("Destination already decided"));
         }
         let number = choice.as_ref().unwrap_or(&pending.fallback);
@@ -602,7 +585,13 @@ impl Runner {
                 call.choice = Some(number.clone());
                 number
             }
-            None => pending.fallback.clone(),
+            None => {
+                if pending.wait.observe(now, DestinationEvent::Tick) != DestinationAction::Fallback
+                {
+                    return Err(ControlError::Conflict("No fallback is ready"));
+                }
+                pending.fallback.clone()
+            }
         };
         call.pending = None;
         let key = call.root.clone();
