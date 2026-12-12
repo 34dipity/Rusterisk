@@ -126,6 +126,11 @@ fn native_proofs_check_each_call_event_and_its_effect() -> Result<(), ProofError
 }
 
 #[test]
+fn native_proofs_require_both_media_paths_on_the_current_bridge() -> Result<(), ProofError> {
+    requires(&["proofs::calls::connected_media_requires_two_live_phones_on_the_requested_bridge"])
+}
+
+#[test]
 fn native_proofs_keep_hold_and_mute_independent() -> Result<(), ProofError> {
     requires(&[
         "proofs::calls::hold_and_resume_retain_media_permissions",

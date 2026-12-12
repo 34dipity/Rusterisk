@@ -195,6 +195,7 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::calls::only_the_current_bridge_can_detach_a_live_call",
         4,
     ),
+    ("proofs::calls::connected_media_requires_two_live_phones_on_the_requested_bridge", 10),
     ("proofs::calls::hold_and_resume_retain_media_permissions", 4),
     (
         "proofs::calls::audio_control_changes_only_the_requested_directions",

@@ -339,3 +339,56 @@ fn only_the_current_bridge_can_detach_a_live_call() {
     kani::cover!(call.bridge().is_some() && left.is_err() && joined.is_err());
     kani::cover!(call.media() == MediaState::Early && joined.is_err());
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn connected_media_requires_two_live_phones_on_the_requested_bridge() {
+    let left = valid_call();
+    let right = valid_call();
+    let bridge: u64 = kani::any();
+    let ready = |call: Call| {
+        matches!(call.media(), MediaState::Active | MediaState::Held)
+            && call.media_connection() == MediaConnection::Connected
+    };
+    let both = ready(left) && ready(right);
+    let members = left.bridge() == Some(bridge) && right.bridge() == Some(bridge);
+    let distinct = left.generation() != right.generation();
+    let connected = left.shares_connected_bridge(right, bridge);
+    assert!(connected == (both && members && distinct));
+    assert!(connected == right.shares_connected_bridge(left, bridge));
+
+    kani::cover!(members && both && !distinct);
+    kani::cover!(members && distinct && ready(left) && !ready(right));
+    kani::cover!(both && distinct && left.bridge() == Some(bridge) && right.bridge().is_none());
+    kani::cover!(
+        both && distinct && left.bridge() == right.bridge() && left.bridge().is_some() && !members
+    );
+    kani::cover!(
+        left.media() == MediaState::Early
+            && left.media_connection() == MediaConnection::Connected
+            && ready(right)
+    );
+    kani::cover!(left.state() == CallState::Ended && ready(right));
+    if !connected {
+        return;
+    }
+    kani::cover!(bridge == 0 && left.generation() > right.generation());
+    kani::cover!(
+        bridge == u64::MAX
+            && left.media() == MediaState::Held
+            && right.media() == MediaState::Active
+    );
+    let replacement: u64 = kani::any();
+    let move_to = |phone: Call| phone.leave(bridge).and_then(|call| call.join(replacement));
+    let (Ok(first), Ok(second)) = (move_to(left), move_to(right)) else {
+        assert!(false, "both connected phones must be able to move");
+        return;
+    };
+    assert!(first.shares_connected_bridge(right, bridge) == (replacement == bridge));
+    assert!(first.shares_connected_bridge(second, bridge) == (replacement == bridge));
+    assert!(first.shares_connected_bridge(second, replacement));
+    let ended = first.apply(CallEvent::Hangup).call();
+    assert!(!ended.shares_connected_bridge(second, replacement));
+    kani::cover!(replacement == bridge);
+    kani::cover!(replacement > bridge && right.media() == MediaState::Held);
+}
