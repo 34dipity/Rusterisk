@@ -78,6 +78,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::a_destination_decision_absorbs_every_later_event",
         3,
     ),
+    (
+        "proofs::a_queued_fallback_survives_reconnects_until_dispatch_or_cancellation",
+        6,
+    ),
     ("proofs::digit_sequences_change_only_at_their_wake", 3),
     ("proofs::media_release_follows_every_teardown_step", 2),
     ("proofs::a_call_generation_releases_its_slot_once", 1),

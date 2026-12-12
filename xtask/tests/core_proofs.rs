@@ -59,6 +59,12 @@ fn requires(contracts: &[&str]) -> Result<(), ProofError> {
 }
 
 #[test]
+fn native_proofs_keep_a_queued_fallback_until_admission_or_cancellation() -> Result<(), ProofError>
+{
+    requires(&["proofs::a_queued_fallback_survives_reconnects_until_dispatch_or_cancellation"])
+}
+
+#[test]
 fn native_proofs_check_competing_phones_and_late_replies() -> Result<(), ProofError> {
     requires(&[
         "proofs::dial_capacity_and_clock_determine_initial_ownership",

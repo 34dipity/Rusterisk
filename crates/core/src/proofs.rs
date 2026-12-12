@@ -1333,6 +1333,102 @@ fn a_destination_decision_absorbs_every_later_event() {
     kani::cover!(action == DestinationAction::Ignore && !before);
 }
 
+fn destination_event() -> DestinationEvent {
+    match kani::any::<u8>() {
+        0 => DestinationEvent::Tick,
+        1 => DestinationEvent::Choice,
+        2 => DestinationEvent::Disconnected,
+        _ => DestinationEvent::Cancelled,
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn a_queued_fallback_survives_reconnects_until_dispatch_or_cancellation() {
+    let start: u64 = kani::any();
+    let seconds: u16 = kani::any();
+    let deadline = start.saturating_add(u64::from(seconds) * 1000);
+    let mut wait = DestinationWait::new(start, seconds);
+    assert_eq!(wait.wake(), Wake::At(deadline));
+    assert!(!wait.fallback_queued());
+
+    let first: u64 = kani::any();
+    let online: bool = kani::any();
+    let due = !online || first >= deadline;
+    assert_eq!(wait.queue_fallback_if_due(first, online), due);
+    assert_eq!(wait.fallback_queued(), due);
+    assert_eq!(
+        wait.wake(),
+        if due { Wake::Now } else { Wake::At(deadline) }
+    );
+
+    let retry: u64 = kani::any();
+    let connected: bool = kani::any();
+    let queued = due || !connected || retry >= deadline;
+    assert_eq!(wait.queue_fallback_if_due(retry, connected), queued);
+    assert_eq!(wait.fallback_queued(), queued);
+    assert_eq!(
+        wait.wake(),
+        if queued {
+            Wake::Now
+        } else {
+            Wake::At(deadline)
+        }
+    );
+
+    let at: u64 = kani::any();
+    let event = destination_event();
+    let action = wait.observe(at, event);
+    let expected = match event {
+        DestinationEvent::Cancelled => DestinationAction::Ignore,
+        DestinationEvent::Tick if !queued && at < deadline => DestinationAction::Ignore,
+        DestinationEvent::Choice if !queued && at < deadline => DestinationAction::Accept,
+        DestinationEvent::Tick | DestinationEvent::Choice | DestinationEvent::Disconnected => {
+            DestinationAction::Fallback
+        }
+    };
+    assert_eq!(action, expected);
+    assert!(!wait.fallback_queued());
+    if event == DestinationEvent::Tick && !queued && at < deadline {
+        assert_eq!(wait.wake(), Wake::At(deadline));
+    } else {
+        assert_eq!(wait.wake(), Wake::Idle);
+        assert!(!wait.queue_fallback_if_due(kani::any(), kani::any()));
+        assert_eq!(
+            wait.observe(kani::any(), destination_event()),
+            DestinationAction::Ignore
+        );
+        assert_eq!(wait.wake(), Wake::Idle);
+    }
+    kani::cover!(
+        !online
+            && start < first
+            && first < retry
+            && retry < at
+            && at < deadline
+            && connected
+            && event == DestinationEvent::Choice
+    );
+    kani::cover!(
+        online
+            && !due
+            && retry == deadline
+            && connected
+            && at > retry
+            && event == DestinationEvent::Tick
+    );
+    kani::cover!(queued && event == DestinationEvent::Cancelled);
+    kani::cover!(
+        first == u64::MAX
+            && deadline == first
+            && due
+            && connected
+            && action == DestinationAction::Fallback
+    );
+    kani::cover!(!queued && action == DestinationAction::Accept);
+    kani::cover!(!queued && wait.wake() == Wake::At(deadline));
+}
+
 #[kani::proof]
 #[kani::unwind(3)]
 fn digit_sequences_change_only_at_their_wake() {
