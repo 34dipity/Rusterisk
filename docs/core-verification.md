@@ -14,14 +14,20 @@ mise x -- just core-proofs --dry-run --image "$proof_image"
 mise x -- just core-proofs --run --image "$proof_image"
 ```
 
-The [runner](../xtask/src/core_proofs/runner.rs) checks ownership and phone behavior in sequence on one snapshot of the production core.
-The two runs [share a 900-second deadline](adr/share-the-kani-deadline-across-proof-runs.md).
+The [runner](../xtask/src/core_proofs/runner.rs) checks ownership, call slots, and phone behavior in sequence on one snapshot of the production core.
+The three runs [share a 900-second deadline](adr/share-the-kani-deadline-across-proof-runs.md).
 The preview shows the limits of 510 seconds and 2 GiB of memory per run.
 At launch the runner limits the allowance to the remaining whole seconds and reserves 20 seconds for shutdown.
 Each harness has 120 seconds.
-A complete check needs both reports and every registered cover goal.
+A complete check needs all three reports and every registered cover goal.
 The runner checks the function and source file for each goal and rejects repeated positions within a harness.
-Repeat the check if a retained result has only one report.
+
+The [slot checks](adr/check-call-slots-with-the-bundled-cadical-solver.md) use CaDiCaL in C Bounded Model Checker (CBMC) 6.11.0.
+The ownership and phone checks use Kissat 4.0.1.
+The runner checks the compiler revision and the solver for each group.
+Kani reports a null solver version for CaDiCaL because the solver runs inside CBMC.
+A missing version field invalidates the report.
+Repeat a saved check if it lacks a report or a solver assignment.
 
 Include at least one [direct assertion](adr/require-an-assertion-from-each-proof.md) in each harness.
 Use `assert!(condition)` with a nonliteral expression and no custom message.
