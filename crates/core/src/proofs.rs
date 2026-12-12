@@ -1,12 +1,12 @@
 use crate::{
     AnswerProgress, AnswerStatus, AttendedStart, AttendedTransfer, AudioGate, Call, CallEvent,
     CallPairDecision, CallPairError, CallPairState, CallState, ConnectionClaim, CoreError,
-    DialFork, DialForkError, DialForkOutcome, DialToken, DialplanDispatch, DialplanError,
-    DialplanInstruction, DialplanMachine, DtmfDigit, DtmfError, DtmfSequence, DtmfTiming,
-    MediaConnection, MediaState, MediaTaskError, MediaTaskKind, MediaTaskState, MediaTasks,
-    MuteDirection, OwnedCallPair, PeerMediaDirection, SettingsError, SettingsLifetimes,
-    StasisApplication, StasisMembership, Transfer, TransferDecision, TransferError,
-    TransferOutcome, TransferState, TransferToken, Transition, Wake,
+    DestinationAction, DestinationEvent, DestinationWait, DialFork, DialForkError, DialForkOutcome,
+    DialToken, DialplanError, DtmfDigit, DtmfError, DtmfSequence, DtmfTiming, MediaConnection,
+    MediaState, MediaTaskError, MediaTaskKind, MediaTaskState, MediaTasks, MuteDirection,
+    OwnedCallPair, PeerMediaDirection, SettingsError, SettingsLifetimes, StasisApplication,
+    StasisMembership, Transfer, TransferDecision, TransferError, TransferOutcome, TransferState,
+    TransferToken, Transition, Wake,
 };
 
 #[derive(Clone, Copy, kani::Arbitrary)]
@@ -1221,36 +1221,34 @@ fn settings_reference_count_boundaries_preserve_publication() {
 
 #[kani::proof]
 #[kani::unwind(2)]
-fn dialplan_waits_change_only_at_their_wake() {
+fn destination_waits_expire_at_their_reported_deadline() {
     let now: u64 = kani::any();
     let probe: u64 = kani::any();
-    let duration: u32 = kani::any();
-    let Ok(mut dialplan) = DialplanMachine::new(kani::any(), 0, 2) else {
-        assert!(false, "dialplan construction failed");
-        return;
-    };
-    assert!(dialplan.wake() == Wake::Now);
-    match dialplan.dispatch(DialplanInstruction::Wait(duration), Some(1), now) {
-        Ok(DialplanDispatch::Execute(_)) => {
-            let Wake::At(deadline) = dialplan.wake() else {
-                assert!(false, "a waiting dialplan reported no instant");
-                return;
-            };
-            let waiting = dialplan;
-            if probe < deadline {
-                dialplan.tick(probe);
-                assert!(dialplan == waiting);
-            }
-            dialplan.tick(deadline);
-            assert!(dialplan.wake() == Wake::Now);
-            kani::cover!(probe < deadline);
-            kani::cover!(duration == 0);
-        }
-        Ok(DialplanDispatch::Suspended | DialplanDispatch::Yield | DialplanDispatch::Ended) => {
-            assert!(false, "a ready dialplan refused its first instruction")
-        }
-        Err(error) => assert!(error == DialplanError::Clock),
+    let seconds: u16 = kani::any();
+    let mut waiting = DestinationWait::new(now, seconds);
+    let expected = now
+        .checked_add(u64::from(seconds) * 1000)
+        .unwrap_or(u64::MAX);
+    assert_eq!(waiting.wake(), Wake::At(expected));
+    if probe < expected {
+        assert_eq!(
+            waiting.observe(probe, DestinationEvent::Tick),
+            DestinationAction::Ignore
+        );
+        assert_eq!(waiting.wake(), Wake::At(expected));
     }
+    assert_eq!(
+        waiting.observe(expected, DestinationEvent::Tick),
+        DestinationAction::Fallback
+    );
+    assert_eq!(waiting.wake(), Wake::Idle);
+    assert_eq!(
+        waiting.observe(kani::any(), DestinationEvent::Choice),
+        DestinationAction::Ignore
+    );
+    kani::cover!(now <= probe && probe < expected);
+    kani::cover!(expected == u64::MAX && now < expected);
+    kani::cover!(seconds == 0);
 }
 
 #[kani::proof]

@@ -29,7 +29,7 @@ pub const HARNESSES: [&str; 25] = [
     "proofs::settings_candidates_cannot_cross_domains_or_replace_later_candidates",
     "proofs::settings_foreign_references_leave_both_domains_unchanged",
     "proofs::settings_reference_count_boundaries_preserve_publication",
-    "proofs::dialplan_waits_change_only_at_their_wake",
+    "proofs::destination_waits_expire_at_their_reported_deadline",
     "proofs::dial_forks_change_only_at_their_wake",
     "proofs::answers_change_only_at_their_wake",
     "proofs::digit_sequences_change_only_at_their_wake",

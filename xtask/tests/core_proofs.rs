@@ -27,7 +27,7 @@ const PAIR_HARNESSES: [&str; 2] = [
     "proofs::owned_pair_release_is_absorbing",
 ];
 const WAKE_HARNESSES: [&str; 4] = [
-    "proofs::dialplan_waits_change_only_at_their_wake",
+    "proofs::destination_waits_expire_at_their_reported_deadline",
     "proofs::dial_forks_change_only_at_their_wake",
     "proofs::answers_change_only_at_their_wake",
     "proofs::digit_sequences_change_only_at_their_wake",
