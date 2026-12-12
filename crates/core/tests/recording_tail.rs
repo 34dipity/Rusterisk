@@ -24,3 +24,16 @@ fn sample_boundaries_do_not_change_the_input_clock_or_the_saved_tail() {
     assert!(tail.observe(1, true, RecordingGate::Open));
     assert_eq!(tail.trim_milliseconds(), 801);
 }
+
+#[test]
+fn an_empty_frame_or_a_disabled_limit_leaves_the_tail_unchanged() {
+    let mut tail = RecordingTail::new(1);
+    assert!(!tail.observe(8007, true, RecordingGate::Open));
+    let current = tail;
+    assert!(!tail.observe(0, false, RecordingGate::Paused));
+    assert_eq!(tail, current);
+    assert!(tail.observe(1, true, RecordingGate::Open));
+    let mut disabled = RecordingTail::new(0);
+    assert!(!disabled.observe(u64::MAX, true, RecordingGate::Open));
+    assert_eq!(disabled, RecordingTail::new(0));
+}

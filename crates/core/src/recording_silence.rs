@@ -104,6 +104,9 @@ impl RecordingTail {
         if matches!(self.input.phase, Phase::Expired { .. }) {
             return true;
         }
+        if samples == 0 || self.input.maximum_milliseconds == 0 {
+            return false;
+        }
         if !silent {
             self.partial_samples = 0;
             self.saved_samples = 0;
