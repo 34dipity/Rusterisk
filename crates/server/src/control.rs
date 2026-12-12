@@ -29,7 +29,6 @@ mod diagnosis;
 mod dial;
 mod endpoints;
 mod external_media;
-mod initial_variables;
 mod music;
 mod native_start;
 mod observation;
@@ -540,22 +539,6 @@ fn endpoint_resource(destination: &str) -> Result<&str, ControlError> {
         .map_err(|_| ControlError::Invalid("Invalid PJSIP dial resource"))
 }
 
-fn validate_variable(name: &str) -> Result<(), ControlError> {
-    if name.is_empty() || name.len() > 128 {
-        return Err(ControlError::Invalid("Invalid variable name"));
-    }
-    if name.contains(['(', ')']) {
-        return Err(ControlError::Unsupported);
-    }
-    if !name
-        .bytes()
-        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-    {
-        return Err(ControlError::Invalid("Invalid variable name"));
-    }
-    Ok(())
-}
-
 fn application_name(
     applications: &BTreeMap<String, StasisApplication>,
     membership: StasisMembership,
@@ -572,12 +555,6 @@ fn application_name(
                 })
         }
     }
-}
-
-enum CallerField {
-    Name,
-    Number,
-    All,
 }
 
 struct BridgeEntry {
@@ -601,7 +578,6 @@ pub struct Control {
     recordings: BTreeMap<ChannelId, recording::RecordingEntry>,
     endpoints: Endpoints,
     media_connections: BTreeMap<ChannelId, (CallKey, crate::media_websocket::MediaLinkOptions)>,
-    websocket: rusterisk_config::WebSocketConfig,
     transfers: BTreeMap<rusterisk_core::TransferToken, transfer::ActiveTransfer>,
     call_pairs: BTreeMap<u64, call_pairs::ActivePair>,
 }
@@ -703,7 +679,6 @@ impl Control {
     pub fn with_configuration(capacity: usize, config: &rusterisk_config::Config) -> Self {
         let mut control = Self::with_initial_settings(capacity, CallSettings::configured(config));
         control.endpoints = Endpoints::configured(config);
-        control.websocket = config.websocket.clone();
         control
     }
 
@@ -723,7 +698,6 @@ impl Control {
             recordings: BTreeMap::new(),
             endpoints: Endpoints::default(),
             media_connections: BTreeMap::new(),
-            websocket: rusterisk_config::WebSocketConfig::default(),
             transfers: BTreeMap::new(),
             call_pairs: BTreeMap::new(),
         }
