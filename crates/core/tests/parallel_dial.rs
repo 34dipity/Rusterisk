@@ -63,6 +63,23 @@ fn failures_and_timeouts_advance_once_and_failed_branches_cannot_win() -> Result
 }
 
 #[test]
+fn cancelling_a_connected_group_releases_its_only_winner_once() -> Result<(), DialForkError> {
+    let token = DialToken::new(27, 2);
+    for winner in 0..16 {
+        let mut fork = DialFork::new(token, 16, 0, Some(100))?;
+        let accepted = fork.answer(token, winner, 99)?;
+        let cancelled = fork.cancel();
+        assert_eq!(cancelled.outcome, DialForkOutcome::End);
+        assert_eq!(cancelled.release, 1 << winner);
+        assert_eq!(accepted.release & cancelled.release, 0);
+        assert_eq!(accepted.release | cancelled.release, u16::MAX);
+        assert_eq!(fork.state(), DialForkState::Ended);
+        assert_eq!(fork.cancel().release, 0);
+    }
+    Ok(())
+}
+
+#[test]
 fn a_late_failure_releases_only_the_losing_phone() -> Result<(), DialForkError> {
     let token = DialToken::new(5, 12);
     for winner in 0..16 {
