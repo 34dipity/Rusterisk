@@ -94,15 +94,6 @@ impl Silent {
         Ok(effect)
     }
 
-    // Requests an action and serves the call decisions until its answer arrives.
-    async fn request(&mut self, action: Action) -> Result<crate::Outcome, ControlError> {
-        let controller = self.controller.clone();
-        let credentials = Credentials::new("app".into(), "test-password".into())?;
-        self.signaling
-            .control_until(controller.execute(credentials, None, action))
-            .await?
-    }
-
     async fn turn(&mut self, effect: Effect) -> Result<(), ControlError> {
         Wait::Responsive
             .bounded(self.signaling.effect(effect, 0))
@@ -222,12 +213,24 @@ fn bridge() -> Result<Action, ControlError> {
     })
 }
 
-fn playback() -> Result<Action, ControlError> {
-    Ok(Action::PlayBridge {
-        bridge: id("held")?,
-        id: id("pending-playback")?,
+fn reservation(kind: MediaTaskKind) -> Result<(MediaOwner, MediaTaskToken), ControlError> {
+    let owner = MediaOwner::Bridge {
+        id: id("held")?,
+        generation: 1,
+    };
+    let mut tasks = MediaTasks::new(1);
+    let token = tasks.reserve(kind)?;
+    tasks.start(token)?;
+    Ok((owner, token))
+}
+
+fn playback() -> Result<Effect, ControlError> {
+    let (owner, token) = reservation(MediaTaskKind::Playback)?;
+    Ok(Effect::PlayMedia {
+        owner,
+        token,
         media: MediaUri::try_from("sound:known").map_err(failure)?,
-        language: None,
+        language: String::new(),
         options: Default::default(),
     })
 }
@@ -235,8 +238,7 @@ fn playback() -> Result<Action, ControlError> {
 #[tokio::test]
 async fn a_playback_reservation_leaves_the_turn_free() -> Result<(), ControlError> {
     silent(async |fixture: &mut Silent| {
-        fixture.request(bridge()?).await?;
-        fixture.apply(playback()?).await?;
+        fixture.turn(playback()?).await?;
         fixture.registers().await
     })
     .await
@@ -246,10 +248,11 @@ async fn a_playback_reservation_leaves_the_turn_free() -> Result<(), ControlErro
 async fn a_recording_reservation_with_its_prompt_leaves_the_turn_free() -> Result<(), ControlError>
 {
     silent(async |fixture: &mut Silent| {
-        fixture.request(bridge()?).await?;
+        let (owner, token) = reservation(MediaTaskKind::Recording)?;
         fixture
-            .apply(Action::RecordBridge {
-                bridge: id("held")?,
+            .turn(Effect::RecordMedia {
+                owner,
+                token,
                 name: id("pending-recording")?,
                 options: RecordingOptions {
                     beep: true,
@@ -265,10 +268,11 @@ async fn a_recording_reservation_with_its_prompt_leaves_the_turn_free() -> Resul
 #[tokio::test]
 async fn a_stop_after_a_reservation_stays_behind_it_in_the_queue() -> Result<(), ControlError> {
     silent(async |fixture: &mut Silent| {
-        fixture.request(bridge()?).await?;
-        let Effect::PlayMedia { token, .. } = fixture.apply(playback()?).await? else {
+        let effect = playback()?;
+        let Effect::PlayMedia { token, .. } = effect else {
             return Err(ControlError::Invalid("Expected the playback effect"));
         };
+        fixture.turn(effect).await?;
         fixture
             .turn(Effect::ControlPlayback {
                 token,
