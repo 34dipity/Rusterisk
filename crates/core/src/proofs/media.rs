@@ -338,3 +338,69 @@ fn only_a_started_task_can_be_paused_or_resumed() {
     kani::cover!(pause && found == Some((0, Playback, Paused)) && result.is_ok());
     kani::cover!(!pause && found == Some((7, Recording, Active)) && result.is_ok());
 }
+
+#[kani::proof]
+#[kani::unwind(12)]
+fn completion_and_cancellation_release_each_media_slot_once() {
+    use MediaTaskError::Ended;
+    use MediaTaskKind::{Playback, Recording};
+    use MediaTaskState::{Active, Paused, Queued};
+
+    let owner = kani::any();
+    let issued = kani::any();
+    let requested = kani::any();
+    let sequence = kani::any();
+    let token = MediaTaskToken::for_sequence(requested, sequence);
+    let slots: [Option<(u64, MediaTaskKind, MediaTaskState)>; 8] = kani::any();
+    let mut found = None;
+    let mut occupied = 0;
+    for (index, slot) in slots.iter().enumerate() {
+        if let Some((number, _, _)) = *slot {
+            occupied += 1;
+            if owner == requested && sequence == number {
+                if found.is_some() {
+                    return;
+                }
+                found = Some(index);
+            }
+        }
+    }
+
+    let mut tasks = MediaTasks::open_with_slots(owner, issued, slots);
+    let probe = usize::from(kani::any::<u8>() % 8);
+    let before = tasks.task_at(probe);
+    let remaining = if found == Some(probe) { None } else { before };
+    let finished = tasks.finish(token);
+    assert!(finished == found.is_some());
+    assert!(tasks.task_at(probe) == remaining);
+    assert!(!tasks.finish(token));
+    assert!(tasks.task_at(probe) == remaining);
+    assert!(tasks.issued() == issued);
+    let released = tasks.cancel();
+    assert!(released[probe] == remaining.map(|(id, _, _)| id));
+    assert!(tasks.task_at(probe).is_none());
+    assert!(tasks.next_playback().is_none());
+    assert!(tasks.cancel() == [None; 8]);
+    assert!(tasks.start(token) == Err(Ended));
+    assert!(tasks.pause(token) == Err(Ended));
+    assert!(tasks.resume(token) == Err(Ended));
+    assert!(tasks.reserve(kani::any()) == Err(Ended));
+    assert!(!tasks.finish(token));
+    assert!(tasks.issued() == issued);
+
+    kani::cover!(occupied == 0 && !finished);
+    kani::cover!(occupied == 8 && !finished && released[7].is_some());
+    kani::cover!(occupied == 8 && found == Some(7) && released[0].is_some());
+    kani::cover!(
+        requested != owner && slots[probe] == Some((sequence, Playback, Active)) && !finished
+    );
+    kani::cover!(
+        requested == owner
+            && sequence == 1
+            && slots[0] == Some((2, Recording, Active))
+            && !finished
+    );
+    kani::cover!(found == Some(probe) && slots[probe] == Some((sequence, Playback, Queued)));
+    kani::cover!(found == Some(probe) && slots[probe] == Some((sequence, Playback, Paused)));
+    kani::cover!(found == Some(probe) && slots[probe] == Some((sequence, Recording, Active)));
+}
