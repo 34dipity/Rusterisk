@@ -46,7 +46,7 @@ fn replacement_configuration(keep_endpoint: bool) -> Result<Config, SipError> {
     if keep_endpoint {
         let endpoint = &mut config.endpoints[0];
         endpoint.context = "replacement-context".into();
-        endpoint.codecs = vec![rusterisk_config::Codec::Pcma];
+        endpoint.codecs = Vec::from([rusterisk_config::Codec::Pcma]);
         endpoint.allow_transfer = false;
         endpoint.refer_blind_progress = false;
     } else {

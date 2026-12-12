@@ -42,7 +42,7 @@ fn configuration(protocol: Protocol, replacement: bool) -> Result<Config, SipErr
                 "published-remote",
                 "published-outbound",
                 "published-context",
-                vec![Codec::Pcma],
+                Vec::from([Codec::Pcma]),
                 false,
                 "published-user",
             )
@@ -53,7 +53,7 @@ fn configuration(protocol: Protocol, replacement: bool) -> Result<Config, SipErr
                 "starting-remote",
                 "starting-outbound",
                 "starting-context",
-                vec![Codec::Pcmu, Codec::Pcma],
+                Vec::from([Codec::Pcmu, Codec::Pcma]),
                 true,
                 "starting-user",
             )
