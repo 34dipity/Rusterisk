@@ -380,28 +380,34 @@ impl Control {
         outcome
     }
 
-    pub(super) fn end_transfer_participant(&mut self, key: &CallKey) -> Outcome {
-        let decisions: Vec<_> = self
+    pub(super) fn end_transfer_participant(
+        &mut self,
+        key: &CallKey,
+        timestamp: &str,
+        now: u64,
+    ) -> Result<Outcome, ControlError> {
+        let Some((token, transfer)) = self
             .transfers
             .iter_mut()
-            .map(|(token, transfer)| transfer.state.participant_ended(*token, key.generation))
-            .collect();
-        let mut outcome = Outcome::empty();
-        for decision in decisions {
-            outcome.append(
-                self.apply_transfer_decision(
-                    decision,
-                    ReferProgress::Failed(ReferFailure::Cancelled),
-                ),
-            );
+            .find(|(_, transfer)| transfer.survivor == *key)
+        else {
+            return Ok(Outcome::empty());
+        };
+        let source = transfer.source.clone();
+        let decision = transfer.state.participant_ended(*token, key.generation);
+        let mut outcome =
+            self.apply_transfer_decision(decision, ReferProgress::Failed(ReferFailure::Cancelled));
+        if self.channels.by_key(&source).is_some() {
+            outcome.append(self.end_at(&source.id, timestamp, 16, now)?);
         }
-        outcome
+        Ok(outcome)
     }
 
     pub(super) fn transfer_terminal_effects(&self, key: &CallKey) -> usize {
         self.transfers
             .values()
             .filter(|transfer| transfer.survivor == *key)
-            .count()
+            .map(|transfer| 1 + usize::from(self.channels.by_key(&transfer.source).is_some()))
+            .sum()
     }
 }

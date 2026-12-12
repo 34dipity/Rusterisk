@@ -120,6 +120,44 @@ fn a_local_call_bridges_the_answer_and_releases_both_legs() -> Result<(), Contro
 }
 
 #[test]
+fn the_transferee_hanging_up_cancels_the_target_and_ends_the_source() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let (source, peer) = answered_pair(&mut runner)?;
+    transfer(&mut runner, &source, "103")?;
+    let target = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing transfer target"))?
+        .0;
+    runner.apply_signal(
+        Signal::Terminated {
+            key: peer.clone(),
+            cause: 16,
+        },
+        4,
+    )?;
+    assert_eq!(runner.control.call_slots().active, 0);
+    let mut released = Vec::new();
+    let mut cancelled = 0;
+    while let Some(effect) = runner.take_effect() {
+        match effect {
+            Effect::Release { key } => released.push(key),
+            Effect::ReferProgress {
+                progress:
+                    rusterisk_sip::ReferProgress::Failed(rusterisk_sip::ReferFailure::Cancelled),
+                ..
+            } => cancelled += 1,
+            _ => {}
+        }
+    }
+    assert_eq!(released.len(), 3);
+    for key in [peer, target, source] {
+        assert!(released.contains(&key));
+    }
+    assert_eq!(cancelled, 1);
+    Ok(())
+}
+
+#[test]
 fn only_the_transfer_target_answer_releases_the_source() -> Result<(), ControlError> {
     let mut runner = office()?;
     let (source, peer) = answered_pair(&mut runner)?;

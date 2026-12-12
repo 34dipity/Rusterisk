@@ -1947,7 +1947,7 @@ impl Control {
                         timestamp,
                         now,
                     )?);
-                    outcome.append(self.end_transfer_participant(&key));
+                    outcome.append(self.end_transfer_participant(&key, timestamp, now)?);
                     outcome
                         .ended_sources
                         .push(subscriptions::EndedSource::Channel {
