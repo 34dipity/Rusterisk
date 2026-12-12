@@ -136,3 +136,22 @@ async fn the_demo_command_needs_no_files_and_cleans_up_on_interrupt() -> io::Res
     assert!(working.path().read_dir()?.next().is_none());
     working.close()
 }
+
+#[tokio::test]
+async fn temporary_phones_register_at_the_same_time_from_the_served_pages() -> io::Result<()> {
+    serve(|address| async move {
+        let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/browser/tests/demo-registration.ts");
+        let result = tokio::process::Command::new("node")
+            .arg("--max-old-space-size=128")
+            .arg(script)
+            .arg(format!("http://{address}"))
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true)
+            .status()
+            .await?;
+        assert!(result.success());
+        Ok(())
+    })
+    .await
+}
