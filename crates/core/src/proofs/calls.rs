@@ -330,9 +330,9 @@ fn only_the_current_bridge_can_detach_a_live_call() {
                 ..call
             })
         );
-        assert_eq!(left.and_then(|member| member.join(bridge)), Ok(call));
+        assert!(left.and_then(|member| member.join(bridge)) == Ok(call));
     } else {
-        assert_eq!(left, Err(CoreError::WrongBridge));
+        assert!(left == Err(CoreError::WrongBridge));
     }
     kani::cover!(call.media() == MediaState::Held && left.is_ok());
     kani::cover!(call.media() == MediaState::Active && bridge == u64::MAX && joined.is_ok());
