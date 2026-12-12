@@ -377,6 +377,48 @@ busy = "200"
 }
 
 #[test]
+fn every_three_number_graph_rejects_exactly_the_forwarding_loops() {
+    let numbers = ["101", "102", "600"];
+    let tables = [
+        "[extensions.101]\npassword = \"sample-a\"\n",
+        "[extensions.102]\npassword = \"sample-b\"\n",
+        "[groups.600]\nmembers = [\"101\", \"102\"]\n",
+    ];
+    for graph in 0..3_usize.pow(6) {
+        let mut choices = graph;
+        let mut settings = String::new();
+        let mut edges = Vec::new();
+        for (from, table) in tables.iter().enumerate() {
+            settings.push_str(table);
+            for rule in ["busy", "no_answer"] {
+                let to = (from + choices % 3) % 3;
+                choices /= 3;
+                if to != from {
+                    settings.push_str(&format!("{rule} = \"{}\"\n", numbers[to]));
+                    edges.push((from, to, settings.lines().count()));
+                }
+            }
+        }
+        // A return path through three numbers needs at most two edges.
+        let direct = |a, b| edges.iter().any(|&(from, to, _)| from == a && to == b);
+        let cycles = edges
+            .iter()
+            .filter_map(|&(from, to, line)| {
+                (direct(to, from) || (0..3).any(|via| direct(to, via) && direct(via, from)))
+                    .then_some(line)
+            })
+            .collect::<Vec<_>>();
+        match Config::from_toml(&settings) {
+            Ok(_) => assert!(cycles.is_empty(), "accepted graph {graph}"),
+            Err(error) => {
+                assert_eq!(error.reason, "forwarding loop", "graph {graph}");
+                assert!(cycles.contains(&error.line), "graph {graph} at {error}");
+            }
+        }
+    }
+}
+
+#[test]
 fn extensions_and_groups_can_forward_to_other_local_numbers() -> io::Result<()> {
     let desk = format!("{PHONES}busy = \"101\"\nno_answer = \"101\"\ntimeout = 20\n");
     let group = "[groups.600]\nmembers = [\"101\", \"102\"]\nbusy = \"101\"\nno_answer = \"102\"";
