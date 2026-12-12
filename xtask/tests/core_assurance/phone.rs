@@ -89,3 +89,12 @@ fn a_caught_choice_mutation_cannot_replace_a_queued_fallback() -> Result<(), Ass
         &["DestinationWait::(new|wake|queue_fallback_if_due|observe)"],
     )
 }
+#[test]
+fn tone_admission_mutations_cannot_replace_scheduling_mutations() -> Result<(), AssuranceError> {
+    require_scope(
+        "src/digit_sequence.rs",
+        "DtmfSequence::advance",
+        "tone scheduling",
+        &["DtmfSequence::(new|supported_by|advance|cancel)"],
+    )
+}

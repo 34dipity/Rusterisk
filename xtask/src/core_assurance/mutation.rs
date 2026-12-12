@@ -12,6 +12,7 @@ enum Invariant {
     MediaTasks,
     RecordingSilence,
     Tone,
+    ToneSchedule,
     Ringing,
     Transfer,
     AttendedTransfer,
@@ -21,7 +22,7 @@ enum Invariant {
 }
 
 impl Invariant {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 15] = [
         Self::Terminal,
         Self::Connection,
         Self::Destination,
@@ -30,6 +31,7 @@ impl Invariant {
         Self::MediaTasks,
         Self::RecordingSilence,
         Self::Tone,
+        Self::ToneSchedule,
         Self::Ringing,
         Self::Transfer,
         Self::AttendedTransfer,
@@ -72,6 +74,13 @@ impl Invariant {
                 "src/digit_admission.rs",
                 "DtmfOutbox::admit" | "DtmfOutbox::finish" | "DtmfOutbox::cancel",
             ) => Some(Self::Tone),
+            (
+                "src/digit_sequence.rs",
+                "DtmfSequence::new"
+                | "DtmfSequence::supported_by"
+                | "DtmfSequence::advance"
+                | "DtmfSequence::cancel",
+            ) => Some(Self::ToneSchedule),
             (
                 "src/dial_fork.rs",
                 "DialFork::answer" | "DialFork::failed" | "DialFork::tick" | "DialFork::cancel",
@@ -134,6 +143,7 @@ impl Invariant {
             Self::MediaTasks => "media ownership",
             Self::RecordingSilence => "recording silence",
             Self::Tone => "tone ownership",
+            Self::ToneSchedule => "tone scheduling",
             Self::Ringing => "ringing branches",
             Self::Transfer => "transfer ownership",
             Self::AttendedTransfer => "attended transfer ownership",

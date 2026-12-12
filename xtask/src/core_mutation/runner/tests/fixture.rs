@@ -75,6 +75,7 @@ fn mutants() -> Vec<Mutant> {
         ("src/media_tasks.rs", "MediaTasks::cancel"),
         ("src/recording_silence.rs", "RecordingTail::observe"),
         ("src/digit_admission.rs", "DtmfOutbox::finish"),
+        ("src/digit_sequence.rs", "DtmfSequence::advance"),
         ("src/dial_fork.rs", "DialFork::answer"),
         ("src/transfer.rs", "Transfer::begin"),
         ("src/attended_transfer.rs", "AttendedTransfer::begin"),
