@@ -1,7 +1,7 @@
 use super::{CallKey, Control, ControlError, Effect, MediaOwner, Outcome};
 use crate::media::RecordingEnd;
 use rusterisk_api::ChannelId;
-use rusterisk_core::{MediaTaskKind, MediaTaskToken};
+use rusterisk_core::{CallHandle, MediaTaskKind, MediaTaskToken};
 
 #[derive(Clone, Copy)]
 enum Phase {
@@ -12,6 +12,7 @@ enum Phase {
 
 pub(super) struct RecordingEntry {
     owner: MediaOwner,
+    recipient: CallHandle,
     root: CallKey,
     token: MediaTaskToken,
     name: ChannelId,
@@ -48,7 +49,7 @@ impl Control {
         &self,
         owner: &MediaOwner,
         token: MediaTaskToken,
-    ) -> Option<(&CallKey, &ChannelId)> {
+    ) -> Option<(CallHandle, &ChannelId)> {
         self.recordings.values().find_map(|entry| {
             if entry.owner != *owner
                 || entry.token != token
@@ -59,13 +60,14 @@ impl Control {
             {
                 return None;
             }
-            Some((&entry.root, &entry.name))
+            Some((entry.recipient, &entry.name))
         })
     }
 
     pub(crate) fn record_pair(
         &mut self,
         root: &CallKey,
+        recipient: CallHandle,
         name: ChannelId,
     ) -> Result<Outcome, ControlError> {
         let generation = self
@@ -85,6 +87,7 @@ impl Control {
             generation,
         };
         let entry = RecordingEntry {
+            recipient,
             root: root.clone(),
             owner: owner.clone(),
             token,

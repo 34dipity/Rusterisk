@@ -68,7 +68,7 @@ impl Runner {
                 if self.recording_admissions.len() >= 64 || now.checked_add(5000).is_none() {
                     return Err(ControlError::Capacity);
                 }
-                self.control.record_pair(&call.root, name)?
+                self.control.record_pair(&call.root, call.initial, name)?
             }
             MediaRequest::StopRecording { name } => {
                 self.control.stop_recording_pair(&call.root, &name)?
@@ -100,13 +100,13 @@ impl Runner {
         else {
             return None;
         };
-        let (root, name) = self.control.recording_call(owner, *token)?;
-        let ((app, id), _) = self
+        let (recipient, name) = self.control.recording_call(owner, *token)?;
+        let ((app, id), live) = self
             .apps
             .active
             .iter()
-            .find(|(_, call)| call.root == *root)?;
-        self.media_permitted(app, root).then(|| {
+            .find(|(_, call)| call.initial == recipient)?;
+        self.media_permitted(app, &live.root).then(|| {
             (
                 app.clone(),
                 CallEvent::RecordingFinished {

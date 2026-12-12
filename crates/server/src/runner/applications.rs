@@ -3,7 +3,7 @@ use crate::{CallKey, ControlError, Outcome};
 use rusterisk_api::calls::{CallEvent, CallId, CallRequest, CallSnapshot, CallState};
 use rusterisk_config::{AppPermissions, CallRoute, Destination};
 use rusterisk_core::{
-    DestinationAction, DestinationEvent, DestinationWait, OriginAction, OriginRecord,
+    CallHandle, DestinationAction, DestinationEvent, DestinationWait, OriginAction, OriginRecord,
     OriginReservation, Wake,
 };
 use std::collections::{BTreeMap, VecDeque};
@@ -36,6 +36,7 @@ pub(super) enum CallPreparation {
 }
 
 struct LiveCall {
+    initial: CallHandle,
     root: CallKey,
     snapshot: CallSnapshot,
     route: AppRoute,
@@ -507,6 +508,7 @@ impl Runner {
         self.apps.active.insert(
             id.clone(),
             LiveCall {
+                initial: root.handle(),
                 root,
                 snapshot,
                 route: AppRoute::Originated,
@@ -622,6 +624,7 @@ impl Runner {
         self.apps.active.insert(
             (application, id),
             LiveCall {
+                initial: key.handle(),
                 root: key.clone(),
                 snapshot,
                 route: if connected {

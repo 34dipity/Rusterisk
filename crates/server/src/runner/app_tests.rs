@@ -204,7 +204,9 @@ fn only_an_admitted_recording_on_the_live_call_reports_one_storage_result(
     }
     for stored in [true, false] {
         let name = rusterisk_api::ChannelId::try_from("meeting".to_owned())?;
-        let mut started = runner.control.record_pair(&root, name.clone())?;
+        let mut started = runner
+            .control
+            .record_pair(&root, root.handle(), name.clone())?;
         let Some(Effect::RecordMedia { owner, token, .. }) = started.effects.pop() else {
             return Err(ControlError::Invalid("Missing recording task"));
         };
