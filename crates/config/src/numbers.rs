@@ -41,18 +41,15 @@ impl PhoneRoutes {
         let mut forwards = BTreeMap::new();
         for (name, phone) in &settings.extensions {
             let phone = phone.get_ref();
+            let targets = [phone.busy.as_ref(), phone.no_answer.as_ref()];
             let ring = settings.ring(
                 source,
                 name,
                 Vec::from([name.clone()]),
-                &phone.timeout,
-                &phone.busy,
-                &phone.no_answer,
+                phone.timeout.as_ref(),
+                targets,
             )?;
-            forwards.insert(
-                name.as_str(),
-                [phone.busy.as_ref(), phone.no_answer.as_ref()],
-            );
+            forwards.insert(name.as_str(), targets);
             rings.insert(name.clone(), ring);
         }
         for (name, group) in &settings.groups {
@@ -72,18 +69,15 @@ impl PhoneRoutes {
                     "a group needs 1 to 16 distinct extensions",
                 ));
             }
+            let targets = [group.busy.as_ref(), group.no_answer.as_ref()];
             let ring = settings.ring(
                 source,
                 name,
                 members.clone(),
-                &group.timeout,
-                &group.busy,
-                &group.no_answer,
+                group.timeout.as_ref(),
+                targets,
             )?;
-            forwards.insert(
-                name.as_str(),
-                [group.busy.as_ref(), group.no_answer.as_ref()],
-            );
+            forwards.insert(name.as_str(), targets);
             rings.insert(name.clone(), ring);
         }
 
@@ -161,15 +155,16 @@ struct Group {
     no_answer: Option<Spanned<String>>,
 }
 
+type ForwardTargets<'a> = [Option<&'a Spanned<String>>; 2];
+
 impl Settings {
     fn ring(
         &self,
         source: &Source<'_>,
         name: &str,
         members: Vec<String>,
-        timeout: &Option<Spanned<u16>>,
-        busy: &Option<Spanned<String>>,
-        no_answer: &Option<Spanned<String>>,
+        timeout: Option<&Spanned<u16>>,
+        [busy, no_answer]: ForwardTargets<'_>,
     ) -> Result<RingGroup, ConfigError> {
         let check = |target: &Spanned<String>| {
             let number = target.get_ref();
@@ -182,9 +177,9 @@ impl Settings {
         };
         Ok(RingGroup {
             members,
-            timeout: source.timeout(timeout.as_ref(), 15)?,
-            busy: busy.as_ref().map(check).transpose()?,
-            no_answer: no_answer.as_ref().map(check).transpose()?,
+            timeout: source.timeout(timeout, 15)?,
+            busy: busy.map(check).transpose()?,
+            no_answer: no_answer.map(check).transpose()?,
         })
     }
 }
@@ -194,7 +189,7 @@ struct Source<'a>(&'a str);
 impl Source<'_> {
     fn check_forwarding(
         &self,
-        mut pending: BTreeMap<&str, [Option<&Spanned<String>>; 2]>,
+        mut pending: BTreeMap<&str, ForwardTargets<'_>>,
     ) -> Result<(), ConfigError> {
         let mut active = BTreeSet::new();
         let mut path = Vec::with_capacity(pending.len());
