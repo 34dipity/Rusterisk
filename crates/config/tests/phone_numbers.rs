@@ -58,6 +58,50 @@ fn invalid_settings_identify_the_source_without_repeating_secrets() -> io::Resul
     Ok(())
 }
 
+const RECEPTION: &str = r#"
+[applications.reception]
+password = "reception-pass"
+destinations = ["101", "102"]
+originate_from = ["101"]
+
+[[routes]]
+from = ["gateway"]
+number = "5550100"
+application = "reception"
+destination = "102"
+"#;
+
+#[test]
+fn only_explicit_routes_can_request_an_app_destination() -> io::Result<()> {
+    let phones = format!("{PHONES}{TRUNK}{LINES}");
+    let config = read(&format!("{phones}{RECEPTION}"))?.map_err(io::Error::other)?;
+    assert!(config.http_enabled());
+    assert!(!format!("{config:?}").contains("reception-pass"));
+    assert!(config.users.is_empty());
+    for bad in [
+        RECEPTION.replace("application = \"reception\"", "application = \"other\""),
+        RECEPTION.replace(
+            "originate_from = [\"101\"]",
+            "originate_from = [\"gateway\"]",
+        ),
+        RECEPTION.replace(
+            "destinations = [\"101\", \"102\"]",
+            "destinations = [\"999\"]",
+        ),
+        RECEPTION
+            .replace(
+                "destination = \"102\"",
+                "trunk = \"gateway\"\nsend = \"5551200\"",
+            )
+            .replace("from = [\"gateway\"]", "from = [\"101\"]"),
+        RECEPTION.replace("destination =", "timeout = 0\ndestination ="),
+        RECEPTION.replace("application = \"reception\"", "timeout = 5"),
+    ] {
+        assert!(read(&format!("{phones}{bad}"))?.is_err());
+    }
+    Ok(())
+}
+
 #[test]
 fn external_dialing_needs_an_exact_source_and_number_match() -> io::Result<()> {
     use rusterisk_config::Destination;

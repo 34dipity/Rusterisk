@@ -9,7 +9,7 @@ use toml::Spanned;
 
 mod routes;
 use routes::Route;
-pub use routes::{CallRoute, Destination};
+pub use routes::{AppPermissions, CallRoute, Delegation, Destination};
 
 const FILE: &str = "rusterisk.toml";
 
@@ -18,6 +18,7 @@ pub struct PhoneRoutes {
     extensions: BTreeSet<String>,
     rings: BTreeMap<String, RingGroup>,
     routes: BTreeMap<String, BTreeMap<String, CallRoute>>,
+    apps: BTreeMap<String, AppPermissions>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,6 +112,7 @@ impl PhoneRoutes {
             ..Self::default()
         };
         result.add_routes(settings, source)?;
+        result.add_apps(settings, source)?;
         Ok(result)
     }
 }
@@ -126,6 +128,8 @@ struct Settings {
     trunks: BTreeMap<String, Spanned<Trunk>>,
     #[serde(default)]
     routes: Vec<Spanned<Route>>,
+    #[serde(default)]
+    applications: BTreeMap<String, Spanned<routes::App>>,
 }
 
 #[derive(Deserialize)]
@@ -227,6 +231,10 @@ impl Config {
 
     pub fn http_enabled(&self) -> bool {
         !self.users.is_empty()
+            || self
+                .numbers
+                .as_ref()
+                .is_some_and(|routes| !routes.apps.is_empty())
             || self
                 .transports
                 .iter()

@@ -9,6 +9,29 @@ pub enum Destination {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallRoute {
     pub destination: Destination,
+    pub delegation: Option<Delegation>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Delegation {
+    pub name: String,
+    pub timeout: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppPermissions {
+    pub password: crate::Secret,
+    pub destinations: Vec<String>,
+    pub originate_from: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct App {
+    password: Spanned<String>,
+    destinations: Spanned<Vec<String>>,
+    #[serde(default)]
+    originate_from: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -19,6 +42,8 @@ pub(super) struct Route {
     destination: Option<Spanned<String>>,
     trunk: Option<Spanned<String>>,
     send: Option<Spanned<String>>,
+    application: Option<Spanned<String>>,
+    timeout: Option<Spanned<u16>>,
 }
 
 fn dialable(value: &str) -> bool {
@@ -26,6 +51,62 @@ fn dialable(value: &str) -> bool {
 }
 
 impl PhoneRoutes {
+    pub fn app(&self, name: &str) -> Option<&AppPermissions> {
+        self.apps.get(name)
+    }
+
+    pub(super) fn add_apps(
+        &mut self,
+        settings: &Settings,
+        source: &Source<'_>,
+    ) -> Result<(), ConfigError> {
+        if settings.applications.len() > 64 {
+            return Err(source.error(0, "too many apps"));
+        }
+        for (name, entry) in &settings.applications {
+            let app = entry.get_ref();
+            let password = app.password.get_ref();
+            let destinations = app.destinations.get_ref();
+            if !super::object_name(name)
+                || !(1..=256).contains(&password.len())
+                || password.chars().any(char::is_control)
+            {
+                return Err(source.error(app.password.span().start, "invalid app name or password"));
+            }
+            if app.originate_from.len() > 64
+                || app
+                    .originate_from
+                    .iter()
+                    .any(|caller| !self.extensions.contains(caller))
+            {
+                return Err(source.error(
+                    entry.span().start,
+                    "apps can only originate from local extensions",
+                ));
+            }
+            if !(1..=256).contains(&destinations.len())
+                || destinations.iter().any(|destination| {
+                    !self.rings.contains_key(destination)
+                        && !app.originate_from.iter().any(|caller| {
+                            self.lookup(caller, destination)
+                                .is_some_and(|route| route.delegation.is_none())
+                        })
+                })
+            {
+                return Err(source.error(app.destinations.span().start, "invalid app destinations"));
+            }
+            self.apps.insert(
+                name.clone(),
+                AppPermissions {
+                    password: crate::Secret(password.clone()),
+                    originate_from: app.originate_from.clone(),
+                    destinations: destinations.clone(),
+                },
+            );
+        }
+        Ok(())
+    }
+
     pub fn lookup(&self, source: &str, number: &str) -> Option<CallRoute> {
         if let Some(route) = self
             .routes
@@ -36,6 +117,7 @@ impl PhoneRoutes {
         }
         (self.extensions.contains(source) && self.rings.contains_key(number)).then(|| CallRoute {
             destination: Destination::Local(number.to_owned()),
+            delegation: None,
         })
     }
 
@@ -70,6 +152,24 @@ impl PhoneRoutes {
                     ))
                 }
             };
+            let delegation = match &rule.application {
+                Some(name)
+                    if settings.applications.contains_key(name.get_ref())
+                        && matches!(destination, Destination::Local(_)) =>
+                {
+                    Some(Delegation {
+                        name: name.get_ref().clone(),
+                        timeout: source.timeout(rule.timeout.as_ref(), 5)?,
+                    })
+                }
+                None if rule.timeout.is_none() => None,
+                _ => {
+                    return Err(source.error(
+                        entry.span().start,
+                        "app routes need a configured app and local fallback",
+                    ))
+                }
+            };
             let sources = rule.from.get_ref();
             count += sources.len();
             if sources.is_empty() || count > 4096 {
@@ -96,6 +196,7 @@ impl PhoneRoutes {
                     dialed.clone(),
                     CallRoute {
                         destination: destination.clone(),
+                        delegation: delegation.clone(),
                     },
                 );
             }
