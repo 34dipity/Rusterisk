@@ -3,23 +3,35 @@ use rsipstack::sip::{HeadersExt, Method, Request};
 use rusterisk_server::ControlError;
 use std::net::SocketAddr;
 
-pub(super) async fn request_transfer(
+pub(super) async fn send_transfer(
     desk: &Peer,
     target: SocketAddr,
     ack: &Request,
     number: &str,
-) -> Result<String, ControlError> {
+    sequence: u32,
+) -> Result<(), ControlError> {
     let call_id = ack.call_id_header().map_err(failure)?.value();
     let from = ack.from_header().map_err(failure)?.value();
     let to = ack.to_header().map_err(failure)?.value();
     let local = desk.contact()?;
     let branch = BranchNamespace::random()?.branch(0);
     let remote = &ack.uri;
-    let packet = format!("REFER {remote} SIP/2.0\r\nVia: SIP/2.0/UDP {local};branch={branch};rport\r\nFrom: {from}\r\nTo: {to}\r\nCall-ID: {call_id}\r\nCSeq: 2 REFER\r\nContact: <sip:bob@{local}>\r\nRefer-To: <sip:{number}@{target}>\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n");
+    let packet = format!("REFER {remote} SIP/2.0\r\nVia: SIP/2.0/UDP {local};branch={branch};rport\r\nFrom: {from}\r\nTo: {to}\r\nCall-ID: {call_id}\r\nCSeq: {sequence} REFER\r\nContact: <sip:bob@{local}>\r\nRefer-To: <sip:{number}@{target}>\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n");
     desk.signal
         .send_to(packet.as_bytes(), target)
         .await
         .map_err(failure)?;
+    Ok(())
+}
+
+pub(super) async fn request_transfer(
+    desk: &Peer,
+    target: SocketAddr,
+    ack: &Request,
+    number: &str,
+) -> Result<String, ControlError> {
+    send_transfer(desk, target, ack, number, 2).await?;
+    let call_id = ack.call_id_header().map_err(failure)?.value();
     let reply = final_response(&desk.signal).await?;
     assert_eq!(reply.status_code.code(), 202);
     assert_eq!(reply.call_id_header().map_err(failure)?.value(), call_id);

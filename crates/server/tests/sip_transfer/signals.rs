@@ -101,16 +101,25 @@ impl TransferSignals {
     }
 
     pub(super) fn new(answer: &Response, requests: RequestRoute) -> Result<Self, ControlError> {
+        let remote = answer
+            .contact_header()
+            .map_err(failure)?
+            .typed()
+            .map_err(failure)?
+            .uri;
+        Self::in_dialog(answer, remote, requests)
+    }
+
+    pub(super) fn in_dialog(
+        local: &impl HeadersExt,
+        remote: Uri,
+        requests: RequestRoute,
+    ) -> Result<Self, ControlError> {
         Ok(Self {
-            from: answer.to_header().map_err(failure)?.value().into(),
-            to: answer.from_header().map_err(failure)?.value().into(),
-            call_id: answer.call_id_header().map_err(failure)?.value().into(),
-            remote: answer
-                .contact_header()
-                .map_err(failure)?
-                .typed()
-                .map_err(failure)?
-                .uri,
+            from: local.to_header().map_err(failure)?.value().into(),
+            to: local.from_header().map_err(failure)?.value().into(),
+            call_id: local.call_id_header().map_err(failure)?.value().into(),
+            remote,
             requests,
             event: None,
             response: None,
