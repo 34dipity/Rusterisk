@@ -39,7 +39,7 @@ fn finish_trial<T>(
 async fn a_missing_trial_log_preserves_the_failure_and_reaps_the_server() -> Result<(), ControlError>
 {
     let root = tempfile::tempdir().map_err(failure)?;
-    super::phone_settings(root.path())?;
+    super::phones::settings(root.path(), 2)?;
     let mut server = ChildServer::start(
         root.path(),
         &root.path().join("data"),

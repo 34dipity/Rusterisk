@@ -18,28 +18,13 @@ mod load;
 mod process;
 use process::{combine, failure, ChildServer};
 
-fn phone_settings(directory: &Path) -> Result<(), ControlError> {
-    std::fs::write(
-        directory.join("rusterisk.toml"),
-        r#"
-sip = "127.0.0.1:0"
-http = "127.0.0.1:0"
-[management]
-username = "operator"
-password = "test-password"
-[extensions.100]
-password = "left-test"
-[extensions.101]
-password = "right-test"
-[applications.recovery]
-password = "app-password"
-originate_from = ["100"]
-destinations = ["101"]
-media = true
-"#,
-    )
-    .map_err(failure)
-}
+#[path = "sip_call/wire.rs"]
+mod wire;
+use wire::response;
+#[path = "process_recovery/phones.rs"]
+mod phones;
+#[path = "sip_call/registration.rs"]
+mod registration;
 
 type Events = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
@@ -497,7 +482,7 @@ async fn verify_install(
 async fn a_failed_or_panicking_scenario_reaps_its_server() -> Result<(), ControlError> {
     for unexpected_status in [false, true] {
         let root = tempfile::tempdir().map_err(failure)?;
-        phone_settings(root.path())?;
+        phones::settings(root.path(), 2)?;
         let mut server = ChildServer::start(
             root.path(),
             &root.path().join("data"),
@@ -523,7 +508,7 @@ async fn a_failed_or_panicking_scenario_reaps_its_server() -> Result<(), Control
 async fn an_unavailable_distribution_binary_cannot_start_a_process_check(
 ) -> Result<(), ControlError> {
     let root = tempfile::tempdir().map_err(failure)?;
-    phone_settings(root.path())?;
+    phones::settings(root.path(), 2)?;
     let missing = root.path().join("missing-server");
     assert!(ChildServer::start_from(
         &missing,
@@ -551,4 +536,32 @@ async fn the_candidate_upgrades_old_recordings_and_restores_the_stopped_backup(
             "The candidate server binary is required",
         ))?;
     recovery(Some(&previous), &next).await
+}
+
+#[tokio::test]
+async fn two_phone_pairs_can_end_independently_before_process_shutdown() -> Result<(), ControlError>
+{
+    let root = tempfile::tempdir().map_err(failure)?;
+    phones::settings(root.path(), 4)?;
+    let mut server = ChildServer::start(
+        root.path(),
+        &root.path().join("data"),
+        root.path().join("server.log"),
+    )
+    .await?;
+    let client = phones::client(server.address())?;
+    let target = server.phone.ok_or(ControlError::ServiceClosed)?;
+    server
+        .supervise(async {
+            let first = phones::dial(&client, target, 0).await?;
+            let second = phones::dial(&client, target, 1).await?;
+            first.end(&client).await?;
+            let active = phones::current(&client).await?;
+            assert_eq!(active.len(), 1);
+            assert_eq!(active[0].id, second.id);
+            second.end(&client).await?;
+            assert!(phones::current(&client).await?.is_empty());
+            Ok(())
+        })
+        .await
 }
