@@ -1368,7 +1368,6 @@ fn digit_sequences_change_only_at_their_wake() {
 fn media_release_follows_every_teardown_step() {
     use crate::{CallHandle, CallTable, TeardownStep};
     let key = CallHandle::new(1 + u64::from(kani::any::<u8>()) * 64);
-    let prefix = kani::any::<u8>() % 7;
     let mut table = CallTable::<1>::new();
     assert!(table.admit(key));
     let Some(mut cleanup) = table.teardown(key) else {
@@ -1382,14 +1381,15 @@ fn media_release_follows_every_teardown_step() {
         TeardownStep::Dial,
         TeardownStep::Media,
     ];
-    for step in expected.iter().take(usize::from(prefix)) {
+    let prefix = usize::from(kani::any::<u8>()) % (expected.len() + 1);
+    for step in expected.iter().take(prefix) {
         assert!(!table.acknowledge(key));
         assert!(cleanup.next() == Some(*step));
     }
-    assert!(table.await_media(cleanup) == (prefix == 6));
-    assert!(table.acknowledge(key) == (prefix == 6));
+    assert!(table.await_media(cleanup) == (prefix == expected.len()));
+    assert!(table.acknowledge(key) == (prefix == expected.len()));
     kani::cover!(prefix == 0);
-    kani::cover!(prefix == 6);
+    kani::cover!(prefix == expected.len());
 }
 
 #[kani::proof]
