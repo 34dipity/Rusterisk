@@ -101,6 +101,17 @@ impl DtmfSequence {
             .all(|digit| events & (1 << digit.event()) != 0)
     }
 
+    #[cfg(any(test, kani))]
+    pub(crate) const fn armed_at(mut self, index: usize, deadline: u64) -> Self {
+        self.index = index;
+        self.phase = if index == self.len {
+            Phase::Completing(deadline)
+        } else {
+            Phase::Waiting(deadline)
+        };
+        self
+    }
+
     #[cfg(kani)]
     pub(crate) fn unchanged_from(&self, earlier: &Self) -> bool {
         self.len == earlier.len
@@ -158,5 +169,34 @@ impl DtmfSequence {
         }
         self.phase = phase;
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DtmfDigit, DtmfError, DtmfSequence, DtmfTiming};
+
+    #[test]
+    fn each_armed_position_matches_the_schedule_reached_by_sending_keys() -> Result<(), DtmfError> {
+        let mut digits = [DtmfDigit::Zero; 32];
+        for (index, digit) in digits.iter_mut().enumerate() {
+            *digit = DtmfDigit::from_event((index % 16) as u8).ok_or(DtmfError::Unsupported)?;
+        }
+        let timing = DtmfTiming::new(10, 30, 25, 40)?;
+        for len in 1..=digits.len() {
+            let original = DtmfSequence::new(&digits[..len], timing)?;
+            let mut sending = original;
+            assert_eq!(sending.advance(7)?, None);
+            let mut due = 17;
+            for (position, &key) in digits[..len].iter().enumerate() {
+                assert_eq!(sending, original.armed_at(position, due));
+                assert_eq!(sending.advance(due)?.map(|tone| tone.digit), Some(key));
+                due += 25 + if position + 1 == len { 40 } else { 30 };
+            }
+            assert_eq!(sending, original.armed_at(len, due));
+            assert_eq!(sending.advance(due)?, None);
+            assert!(sending.finished());
+        }
+        Ok(())
     }
 }
