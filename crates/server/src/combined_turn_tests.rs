@@ -402,7 +402,6 @@ impl Combined {
             ("reload", started)
         };
         self.control.commit_configuration(candidate)?;
-        self.control.configuration_published(STAMP.into());
         self.engine.publish_configuration(prepared);
         turns.push(Turn {
             input,

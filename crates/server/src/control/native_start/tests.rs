@@ -91,13 +91,9 @@ fn a_terminal_call_releases_its_settings_and_cannot_claim_a_reused_identifier(
 }
 
 #[test]
-fn startup_identity_is_shared_with_the_settings_domain() -> Result<(), ControlError> {
+fn independent_servers_have_distinct_settings_generations() -> Result<(), ControlError> {
     let control = configured()?;
     let other = configured()?;
-    assert_ne!(
-        control.server_info().settings_owner(),
-        other.server_info().settings_owner()
-    );
     assert_ne!(control.settings.current(), other.settings.current());
     Ok(())
 }

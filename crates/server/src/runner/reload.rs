@@ -685,7 +685,6 @@ impl Runner {
             .pending
             .take()
             .ok_or(ControlError::Conflict("Settings publication is missing"))?;
-        self.control.configuration_published(super::timestamp());
         respond(pending.reply, Ok(()));
         Ok(())
     }

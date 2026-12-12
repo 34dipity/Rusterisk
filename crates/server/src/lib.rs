@@ -19,7 +19,6 @@ mod reload;
 pub mod rtp;
 mod runner;
 pub mod runtime;
-mod server_info;
 pub mod signaling;
 pub mod storage;
 #[doc(hidden)]

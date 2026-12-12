@@ -155,10 +155,6 @@ enum Request {
         channel: rusterisk_api::ChannelId,
         reply: oneshot::Sender<Result<Outcome, ControlError>>,
     },
-    Info {
-        only: Option<String>,
-        reply: oneshot::Sender<Result<rusterisk_api::AsteriskInfo, ControlError>>,
-    },
     Sounds {
         credentials: Credentials,
         origin: Option<String>,
@@ -364,20 +360,6 @@ impl Controller {
 
     pub fn shutdown(&self) {
         self.shutdown.send_replace(true);
-    }
-
-    pub(crate) async fn server_info(
-        &self,
-        only: Option<&str>,
-    ) -> Result<rusterisk_api::AsteriskInfo, ControlError> {
-        let (reply, receiver) = oneshot::channel();
-        self.requests
-            .try_send(Request::Info {
-                only: only.map(str::to_owned),
-                reply,
-            })
-            .map_err(ControlError::queue)?;
-        self.receive(receiver).await
     }
 
     pub fn shutdown_signal(&self) -> watch::Receiver<bool> {
@@ -883,12 +865,6 @@ impl Runner {
                 reply,
             } => {
                 self.request_answer(credentials, origin, channel, reply, now_ms);
-            }
-            Request::Info { only, reply } => {
-                let selected = self.control.server_info().selected(only.as_deref());
-                if reply.send(Ok(selected)).is_err() {
-                    tracing::debug!("Server info requester disconnected");
-                }
             }
             Request::Sounds {
                 credentials,

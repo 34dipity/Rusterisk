@@ -80,8 +80,4 @@ impl Control {
     pub(crate) fn configuration_generation(&self) -> rusterisk_core::SettingsGeneration {
         self.settings.current()
     }
-
-    pub(crate) fn configuration_published(&mut self, timestamp: String) {
-        self.info.configuration_published(timestamp);
-    }
 }

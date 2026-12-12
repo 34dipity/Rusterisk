@@ -923,7 +923,6 @@ pub struct Control {
     playbacks: BTreeMap<ChannelId, playback::PlaybackEntry>,
     settings: SettingsGenerations<CallSettings>,
     pending_configuration: Option<reload::PreparedConfiguration>,
-    info: crate::server_info::ServerInfo,
     recordings: BTreeMap<ChannelId, recording::RecordingEntry>,
     endpoints: Endpoints,
     media_connections: BTreeMap<ChannelId, (CallKey, crate::media_websocket::MediaLinkOptions)>,
@@ -1094,7 +1093,6 @@ impl Control {
     }
 
     fn with_initial_settings(capacity: usize, settings: CallSettings) -> Self {
-        let info = crate::server_info::ServerInfo::new(capacity);
         Self {
             capacity: capacity.min(64),
             call_capacity_refusals: 0,
@@ -1105,9 +1103,8 @@ impl Control {
             event_filters: BTreeMap::new(),
             resource_subscriptions: BTreeMap::new(),
             playbacks: BTreeMap::new(),
-            settings: SettingsGenerations::new(settings, info.settings_owner()),
+            settings: SettingsGenerations::new(settings, uuid::Uuid::new_v4().as_u128()),
             pending_configuration: None,
-            info,
             recordings: BTreeMap::new(),
             endpoints: Endpoints::default(),
             media_connections: BTreeMap::new(),

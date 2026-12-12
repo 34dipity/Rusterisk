@@ -366,14 +366,14 @@ async fn a_stopped_control_service_is_distinct_from_full_admission_queues(
         reservations.push(slot);
     }
     assert!(matches!(
-        controller.server_info(None).await,
+        controller.authorize(credentials()?, None, true).await,
         Err(ControlError::Capacity)
     ));
     drop(reservations);
     drop(runner);
     let expected = "Service stopped";
     let error = controller
-        .server_info(None)
+        .authorize(credentials()?, None, true)
         .await
         .err()
         .ok_or(ControlError::Invalid("Expected closed service"))?;

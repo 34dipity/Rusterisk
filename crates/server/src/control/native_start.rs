@@ -64,10 +64,6 @@ impl NativeStartCapsule {
 }
 
 impl Control {
-    pub(crate) fn server_info(&self) -> &crate::server_info::ServerInfo {
-        &self.info
-    }
-
     pub(super) fn publish_call_settings(
         &mut self,
         settings: CallSettings,
