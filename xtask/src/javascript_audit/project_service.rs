@@ -17,21 +17,21 @@ const SOURCE: &str =
     include_str!("../../../tests/interop/node-calls/project-service-only/index.ts");
 #[derive(Clone, Copy)]
 pub(super) enum FixtureRole {
-    Comparison,
+    Calls,
     Browser,
 }
 
 impl FixtureRole {
     fn entry(self) -> &'static str {
         match self {
-            Self::Comparison => DIRECTORY,
+            Self::Calls => DIRECTORY,
             Self::Browser => "../../tests/interop/node-calls/project-service-only",
         }
     }
 
     fn override_path(self) -> &'static str {
         match self {
-            Self::Comparison => "file:../../../project-service-only",
+            Self::Calls => "file:../../../project-service-only",
             Self::Browser => "file:../../../../../tests/interop/node-calls/project-service-only",
         }
     }
@@ -41,7 +41,7 @@ impl FixtureRole {
             return Err(AuditError::Boundary);
         }
         let (mut directory, components): (PathBuf, &[&str]) = match self {
-            Self::Comparison => (root.to_owned(), &[DIRECTORY]),
+            Self::Calls => (root.to_owned(), &[DIRECTORY]),
             Self::Browser => {
                 let examples = root.parent().ok_or(AuditError::Boundary)?;
                 if !fs::symlink_metadata(examples)?.is_dir() {
@@ -64,7 +64,7 @@ impl FixtureRole {
 
     fn eslint(self) -> &'static str {
         match self {
-            Self::Comparison => {
+            Self::Calls => {
                 include_str!("../../../tests/interop/node-calls/eslint.config.mjs")
             }
             Self::Browser => include_str!("../../../examples/browser/eslint.config.mjs"),
@@ -73,7 +73,7 @@ impl FixtureRole {
 
     fn typescript(self) -> &'static str {
         match self {
-            Self::Comparison => {
+            Self::Calls => {
                 include_str!("../../../tests/interop/node-calls/tsconfig.json")
             }
             Self::Browser => include_str!("../../../examples/browser/tsconfig.json"),

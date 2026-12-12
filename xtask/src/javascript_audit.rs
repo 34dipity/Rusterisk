@@ -198,7 +198,7 @@ pub fn assess_fixture(fixture: &Path, report: &str) -> Result<(), AuditError> {
         fixture,
         &manifest,
         &lock,
-        project_service::FixtureRole::Comparison,
+        project_service::FixtureRole::Calls,
     )?;
     assess_lock(&lock, report, Some(&local))
 }

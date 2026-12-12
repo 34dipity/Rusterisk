@@ -4,7 +4,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
-use xtask::legacy_audit::{assess, assess_fixture, AuditError};
+use xtask::javascript_audit::{assess, assess_fixture, AuditError};
 
 #[path = "project_service_profile/browser.rs"]
 mod browser;

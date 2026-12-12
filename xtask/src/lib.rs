@@ -9,7 +9,7 @@ pub mod core_mutation;
 pub mod core_proofs;
 pub mod distribution;
 pub mod input_fuzz;
-pub mod legacy_audit;
+pub mod javascript_audit;
 pub mod native_sanitizers;
 pub mod process;
 mod recorded_path;

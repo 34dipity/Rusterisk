@@ -1,7 +1,7 @@
 use super::{fixture, read_json, write_json};
 use serde_json::{json, Value};
 use std::{fs, io, path::Path};
-use xtask::legacy_audit::check_browser_fixture;
+use xtask::javascript_audit::check_browser_fixture;
 
 const ADAPTER: &str = "tests/interop/node-calls/project-service-only";
 const LOCK_ENTRY: &str = "../../tests/interop/node-calls/project-service-only";

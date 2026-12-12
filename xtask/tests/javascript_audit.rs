@@ -1,4 +1,4 @@
-use xtask::legacy_audit::{assess, AuditError};
+use xtask::javascript_audit::{assess, AuditError};
 
 const MANIFEST: &str = include_str!("../../tests/interop/node-calls/package.json");
 const LOCK: &str = include_str!("../../tests/interop/node-calls/package-lock.json");

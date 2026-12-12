@@ -63,7 +63,7 @@ fn audit_node_calls(root: &Path) -> Result<(), TaskError> {
         Duration::from_secs(120),
     )
     .map_err(TaskError::Process)?;
-    xtask::legacy_audit::assess_fixture(fixture, &bounded_text(&path)?)
+    xtask::javascript_audit::assess_fixture(fixture, &bounded_text(&path)?)
         .map_err(|error| TaskError::Contract(error.to_string()))
 }
 
@@ -144,7 +144,7 @@ fn snapshot(root: &Path) -> Result<(), TaskError> {
         ])?;
     }
     audit_node_calls(root)?;
-    xtask::legacy_audit::check_browser_fixture(Path::new("examples/browser"))
+    xtask::javascript_audit::check_browser_fixture(Path::new("examples/browser"))
         .map_err(|error| TaskError::Contract(error.to_string()))?;
     let npm = if cfg!(windows) { "npm.cmd" } else { "npm" };
     println!("check: npm --prefix examples/browser audit --audit-level=low");
