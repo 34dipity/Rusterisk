@@ -4,10 +4,10 @@ use rusterisk_api::{
     RecordingOptions,
 };
 use rusterisk_core::{
-    AudioGate, Call, CallEvent, CallState, ContactPresence, DtmfCommand, DtmfDigit, DtmfError,
-    DtmfOutbox, DtmfTiming, DtmfToken, MediaConnection, MediaState, MediaTaskError, MediaTaskToken,
-    MediaTasks, MuteDirection, PeerMediaDirection, RecordingControl, StasisApplication,
-    StasisMembership, Transition, Wake,
+    AudioGate, Call, CallEvent, CallState, ContactPresence, DtmfCommand, DtmfError, DtmfOutbox,
+    DtmfTiming, DtmfToken, MediaConnection, MediaState, MediaTaskError, MediaTaskToken, MediaTasks,
+    MuteDirection, PeerMediaDirection, RecordingControl, StasisApplication, StasisMembership,
+    Transition, Wake,
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,6 +29,7 @@ mod music_tests;
 mod native_start;
 mod observation;
 mod origination;
+mod phone_media;
 mod playback;
 mod recording;
 mod reload;
@@ -1384,35 +1385,14 @@ impl Control {
                 digits,
                 timing,
             } => {
-                if digits.is_empty() || digits.len() > 32 {
-                    return Err(ControlError::Invalid("Invalid DTMF digits"));
-                }
-                let mut values = [DtmfDigit::Zero; 32];
-                for (index, symbol) in digits.chars().enumerate() {
-                    values[index] = DtmfDigit::from_symbol(symbol)
-                        .ok_or(ControlError::Invalid("Invalid DTMF digits"))?;
-                }
                 let entry = self
                     .channels
-                    .get_mut(&channel)
+                    .get(&channel)
                     .ok_or(ControlError::NotFound("Channel not found"))?;
                 if !matches!(entry.call.stasis(), StasisMembership::Entered(_)) {
                     return Err(ControlError::Conflict("Channel not in Stasis application"));
                 }
-                if entry.call.state() != CallState::Up {
-                    return Err(ControlError::InvalidState("Channel in invalid state"));
-                }
-                let outbox = entry.dtmf.as_mut().ok_or(ControlError::Unsupported)?;
-                let command = outbox.admit(&values[..digits.len()], timing)?;
-                let mut outcome = Outcome::empty();
-                outcome.effects.push(Effect::Dtmf {
-                    key: CallKey {
-                        id: channel,
-                        generation: entry.call.generation(),
-                    },
-                    command,
-                });
-                Ok(outcome)
+                self.send_digits(channel, &digits, timing)
             }
             Action::ListChannels => Outcome::json(
                 self.channels

@@ -31,7 +31,7 @@ impl Runner {
         &mut self,
         credentials: &Credentials,
         id: CallId,
-        _request: MediaRequest,
+        request: MediaRequest,
     ) -> Result<Outcome, ControlError> {
         if !self.authorize_app(credentials)?.media {
             return Err(ControlError::Forbidden);
@@ -47,7 +47,24 @@ impl Runner {
         if self.control.talking_bridge(&call.root).is_none() {
             return Err(ControlError::Conflict("Call has no answering phone"));
         }
-        Err(ControlError::Unsupported)
+        if self.effect_room() < 1 {
+            return Err(ControlError::Capacity);
+        }
+        let mut result = match request {
+            MediaRequest::SendDigits { side, digits } => {
+                let phone = self.control.participant(&call.root, side)?;
+                self.control.send_digits(
+                    phone,
+                    &digits,
+                    rusterisk_core::DtmfTiming::new(0, 100, 100, 0)?,
+                )?
+            }
+            MediaRequest::Play { .. }
+            | MediaRequest::Record { .. }
+            | MediaRequest::StopRecording { .. } => return Err(ControlError::Unsupported),
+        };
+        self.publish(&mut result)?;
+        Ok(result)
     }
 
     fn media_permitted(&self, app: &str, root: &CallKey) -> bool {

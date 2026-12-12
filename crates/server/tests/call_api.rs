@@ -12,6 +12,9 @@ use rusterisk_test_support::Wait;
 use std::io;
 use tower::ServiceExt;
 
+#[path = "call_api/media.rs"]
+mod media;
+
 const SETTINGS: &str = r#"
 [extensions.101]
 password = "sample-a"
