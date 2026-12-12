@@ -1,8 +1,6 @@
 use super::{CallKey, Control, ControlError, Effect, MediaOwner, Outcome};
-use crate::media::PlaybackControl;
 use crate::storage::{MusicSelection, PreparedMusic};
-use rusterisk_api::{ChannelId, ChannelState};
-use rusterisk_core::{CallState, MediaState, MediaTaskKind, MediaTaskToken, StasisMembership};
+use rusterisk_core::{CallState, MediaState, MediaTaskToken};
 
 pub(super) enum MusicTask {
     Selected {
@@ -29,14 +27,6 @@ impl MusicTask {
             | Self::Running { token, .. } => *token,
         }
     }
-
-    fn class(&self) -> Option<&str> {
-        match self {
-            Self::Selected { class, .. }
-            | Self::Preparing { class, .. }
-            | Self::Running { class, .. } => class.as_deref(),
-        }
-    }
 }
 
 impl Control {
@@ -54,162 +44,6 @@ impl Control {
                 .values()
                 .filter(|entry| entry.music.is_some())
                 .count()
-    }
-
-    pub(super) fn start_music(
-        &mut self,
-        channel: ChannelId,
-        requested: Option<String>,
-    ) -> Result<Outcome, ControlError> {
-        let catalog = self
-            .channel_settings(&channel)?
-            .music_catalog
-            .as_ref()
-            .ok_or(ControlError::Unsupported)?;
-        let selection = requested
-            .as_deref()
-            .filter(|name| !name.is_empty())
-            .and_then(|name| catalog.select(name))
-            .or_else(|| catalog.select("default"))
-            .ok_or(ControlError::Invalid("Music class unavailable"));
-        self.start_selected_music(channel, selection)
-    }
-
-    pub(super) fn start_default_music(
-        &mut self,
-        channel: ChannelId,
-    ) -> Result<Outcome, ControlError> {
-        match self
-            .channel_settings(&channel)?
-            .music_catalog
-            .as_ref()
-            .and_then(|catalog| catalog.select("default"))
-        {
-            Some(selection) => self.start_selected_music(channel, Ok(selection)),
-            None => Ok(Outcome::empty()),
-        }
-    }
-
-    fn start_selected_music(
-        &mut self,
-        channel: ChannelId,
-        selection: Result<MusicSelection, ControlError>,
-    ) -> Result<Outcome, ControlError> {
-        let class = selection
-            .as_ref()
-            .ok()
-            .map(|selection| selection.class_name().to_owned());
-        let entry = self
-            .channels
-            .get(&channel)
-            .ok_or(ControlError::NotFound("Channel not found"))?;
-        if !matches!(entry.call.stasis(), StasisMembership::Entered(_)) {
-            return Err(ControlError::Conflict("Channel not in Stasis application"));
-        }
-        if matches!(
-            entry.snapshot.state,
-            ChannelState::Down | ChannelState::Rsrved | ChannelState::Ringing
-        ) {
-            return Err(ControlError::InvalidState("Channel in invalid state"));
-        }
-        if !matches!(entry.call.state(), CallState::Up | CallState::Ringing) {
-            return Err(ControlError::Unsupported);
-        }
-        if selection.is_err() && entry.music.is_some() {
-            let mut outcome = Outcome::empty();
-            outcome.effects.push(Effect::MusicClassUnavailable {
-                key: CallKey {
-                    id: channel,
-                    generation: entry.call.generation(),
-                },
-            });
-            return Ok(outcome);
-        }
-        if entry
-            .music
-            .as_ref()
-            .is_some_and(|music| music.class() == class.as_deref())
-        {
-            return Ok(Outcome::empty());
-        }
-        if self.music_source_count() >= 64 {
-            return Err(ControlError::Capacity);
-        }
-        let key = CallKey {
-            id: channel,
-            generation: entry.call.generation(),
-        };
-        let entry = self
-            .channels
-            .by_handle_mut(key.handle())
-            .ok_or(ControlError::Capacity)?;
-        let token = entry.media_tasks.reserve(MediaTaskKind::Playback)?;
-        let mut outcome = Outcome::empty();
-        if let Some(previous) = entry.music.take() {
-            if !entry.media_tasks.finish(previous.token()) {
-                entry.music = Some(previous);
-                if !entry.media_tasks.finish(token) {
-                    return Err(ControlError::Conflict("Music replacement rollback failed"));
-                }
-                return Err(ControlError::Conflict("Music ownership changed"));
-            }
-            outcome.effects.push(Effect::ControlPlayback {
-                token: previous.token(),
-                operation: PlaybackControl::Stop,
-            });
-        }
-        entry.music = Some(MusicTask::Selected {
-            token,
-            class,
-            selection,
-        });
-        self.next_playback(&MediaOwner::Channel(key), &mut outcome)?;
-        Ok(outcome)
-    }
-
-    pub(super) fn stop_music(&mut self, channel: ChannelId) -> Result<Outcome, ControlError> {
-        let entry = self
-            .channels
-            .get(&channel)
-            .ok_or(ControlError::NotFound("Channel not found"))?;
-        if !matches!(entry.call.stasis(), StasisMembership::Entered(_)) {
-            return Err(ControlError::Conflict("Channel not in Stasis application"));
-        }
-        if matches!(
-            entry.snapshot.state,
-            ChannelState::Down | ChannelState::Rsrved | ChannelState::Ringing
-        ) {
-            return Err(ControlError::InvalidState("Channel in invalid state"));
-        }
-        let key = CallKey {
-            id: channel,
-            generation: entry.call.generation(),
-        };
-        let mut outcome = Outcome::empty();
-        self.stop_music_for_playback(&key, &mut outcome)?;
-        Ok(outcome)
-    }
-
-    pub(super) fn stop_music_for_playback(
-        &mut self,
-        key: &CallKey,
-        outcome: &mut Outcome,
-    ) -> Result<(), ControlError> {
-        let Some(entry) = self.channels.by_handle_mut(key.handle()) else {
-            return Ok(());
-        };
-        let Some(music) = entry.music.take() else {
-            return Ok(());
-        };
-        if !entry.media_tasks.finish(music.token()) {
-            entry.music = Some(music);
-            return Err(ControlError::Conflict("Music ownership changed"));
-        }
-        outcome.effects.push(Effect::ControlPlayback {
-            token: music.token(),
-            operation: PlaybackControl::Stop,
-        });
-        self.next_playback(&MediaOwner::Channel(key.clone()), outcome)
     }
 
     pub(super) fn next_music(
