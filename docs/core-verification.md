@@ -47,6 +47,12 @@ It follows the admitted group through an answer and cancellation.
 On cancellation, the checks account for each phone exactly once across the answer and cleanup.
 The [turn tests](../crates/server/src/runner/turn_capacity_tests.rs) check the server's actual queue limits.
 
+The [connection check](../crates/core/src/proofs/calls.rs) varies two call generations, their media states, and the expected bridge.
+It compares both call orders with the [connection rule](adr/check-both-phones-on-the-current-bridge.md).
+It then moves the connected phones in turn.
+Moving both phones to a different bridge leaves the original bridge disconnected.
+The server tests cover [dialed calls](../crates/server/src/control/attended_tests/handoff.rs) and [transferred pairs](../crates/server/src/control/call_pairs/tests.rs).
+
 Each result covers the modeled states and the stated loop bounds.
 The [phone command checks](adr/check-every-key-in-a-phone-command.md) use an unwinding bound of 33 for 32 keys and the loop exit.
 The [settings table check](../crates/core/src/proofs/settings.rs) uses an unwinding bound of 66 for 65 slots and the loop exit.
