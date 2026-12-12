@@ -37,3 +37,34 @@ pub struct CallRequest {
 pub struct ChooseDestination {
     pub destination: String,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CallState {
+    AwaitingDestination,
+    Calling,
+    Ringing,
+    Answered,
+    Connected,
+    Ended,
+    Interrupted,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CallSnapshot {
+    pub id: CallId,
+    pub from: String,
+    pub caller: String,
+    pub number: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub destination: Option<String>,
+    pub state: CallState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum CallEvent {
+    Snapshot { calls: Vec<CallSnapshot> },
+    Incoming { call: CallSnapshot },
+    Updated { call: CallSnapshot },
+}

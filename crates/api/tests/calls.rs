@@ -43,3 +43,39 @@ fn commands_only_accept_a_source_number_or_a_local_destination() -> Result<(), s
     );
     Ok(())
 }
+
+#[test]
+fn snapshots_and_live_events_share_one_call_identity() -> Result<(), serde_json::Error> {
+    use rusterisk_api::calls::{CallEvent, CallSnapshot, CallState};
+    let mut call: CallSnapshot = serde_json::from_str(
+        r#"{"id":"call-1","from":"gateway","caller":"101","number":"5550100","state":"awaiting_destination"}"#,
+    )?;
+    assert_eq!(call.state, CallState::AwaitingDestination);
+    assert_eq!(call.destination, None);
+    let live = CallEvent::Incoming { call: call.clone() };
+    let snapshot = CallEvent::Snapshot {
+        calls: Vec::from([call.clone()]),
+    };
+    let first = serde_json::to_value(snapshot)?;
+    assert_eq!(first["event"], "snapshot");
+    assert_eq!(first["calls"][0], serde_json::to_value(&live)?["call"]);
+    assert_eq!(serde_json::to_value(live)?["event"], "incoming");
+    for state in [
+        CallState::Calling,
+        CallState::Ringing,
+        CallState::Answered,
+        CallState::Connected,
+        CallState::Ended,
+        CallState::Interrupted,
+    ] {
+        call.state = state;
+        let value = serde_json::to_value(CallEvent::Updated { call: call.clone() })?;
+        assert_eq!(value["event"], "updated");
+        assert_eq!(value["call"]["id"], "call-1");
+        assert_eq!(
+            serde_json::from_value::<CallSnapshot>(value["call"].clone())?,
+            call
+        );
+    }
+    Ok(())
+}
