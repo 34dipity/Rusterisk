@@ -444,9 +444,6 @@ impl Runner {
         {
             return Err(ControlError::Forbidden);
         }
-        if self.admissions_paused() {
-            return Err(ControlError::Capacity);
-        }
         self.settle_destinations(now)?;
         self.resolve_destination(id, Some(destination), now)
     }
@@ -567,6 +564,7 @@ impl Runner {
         choice: Option<String>,
         now: u64,
     ) -> Result<(), ControlError> {
+        let paused = self.admissions_paused();
         let room = self.effect_room();
         let call = self
             .apps
@@ -588,7 +586,7 @@ impl Runner {
             .ok_or(ControlError::NotFound("Number not found"))?
             .members
             .len();
-        if room < invitations {
+        if paused || room < invitations {
             return if choice.is_some() {
                 Err(ControlError::Capacity)
             } else {

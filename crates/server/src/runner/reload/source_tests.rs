@@ -372,3 +372,53 @@ async fn phone_route_preparation_does_not_require_a_storage_worker() -> Result<(
     controller.shutdown();
     combine(result, bounded(signaling.run(stop)).await)
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_settings_barrier_keeps_an_earlier_destination_decision() -> Result<(), ControlError> {
+    use super::super::{
+        app_tests::desk,
+        number_tests::{call, office, starts},
+        CallCommand,
+    };
+    use rusterisk_api::calls::{CallEvent, CallState};
+
+    let mut runner = office()?;
+    let mut events = runner.open_app(&desk()?)?;
+    assert!(matches!(events.try_recv(), Ok(CallEvent::Snapshot { .. })));
+    runner.incoming_call(call("gateway", "5550100")?, 0)??;
+    let Ok(CallEvent::Incoming { call }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    let choose = |runner: &mut Runner, destination: &str| {
+        runner.app_call(
+            &desk()?,
+            call.id.clone(),
+            CallCommand::Choose(destination.into()),
+            1,
+        )
+    };
+    let accepted = choose(&mut runner, "102")?;
+    assert_eq!(accepted.state, CallState::Ringing);
+    assert_eq!(starts(&mut runner).len(), 1);
+    let (reply, _caller) = oneshot::channel();
+    runner.reload.pending = Some(super::Pending {
+        reply,
+        key: None,
+        phase: super::Phase::Quiescing,
+        deadline: Instant::now() + Duration::from_secs(10),
+        barrier: true,
+        reserved: false,
+        failure: None,
+    });
+    assert_eq!(choose(&mut runner, "102")?, accepted);
+    assert!(matches!(
+        choose(&mut runner, "101"),
+        Err(ControlError::Forbidden)
+    ));
+    assert!(matches!(
+        choose(&mut runner, "103"),
+        Err(ControlError::Conflict("Destination already decided"))
+    ));
+    assert!(starts(&mut runner).is_empty());
+    Ok(())
+}
