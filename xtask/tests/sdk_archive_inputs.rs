@@ -18,7 +18,6 @@ rusterisk-core = { version = "0.1.0", path = "../core" }
 [dev-dependencies]
 rusterisk-server = { path = "../server" }
 rusterisk-config = { path = "../config" }
-rusterisk-media = { path = "../media" }
 "#;
 
 #[test]
@@ -43,7 +42,7 @@ fn ordinary_sdk_dependencies_keep_registry_versions_and_workspace_paths() {
             assert_ne!(source, CLIENT);
             let result = validate_sdk_archive_inputs(&source, "0.1.0");
             assert!(
-                matches!(result, Err(SdkArchiveError::Dependency { name: found }) if found == name),
+                matches!(&result, Err(SdkArchiveError::Dependency { name: found }) if found == name),
                 "{result:?}"
             );
         }
@@ -52,10 +51,16 @@ fn ordinary_sdk_dependencies_keep_registry_versions_and_workspace_paths() {
 
 #[test]
 fn workspace_only_dev_dependencies_cannot_leak_registry_requirements() {
+    for name in ["rusterisk-media", "rusterisk-storage"] {
+        let source = format!("{CLIENT}\n{name} = {{ path = '../other' }}\n");
+        assert!(matches!(validate_sdk_archive_inputs(&source, "0.1.0"),
+            Err(SdkArchiveError::Dependency { name: found }) if found == name));
+    }
+    let media = format!("{CLIENT}\nrusterisk-media = {{ path = '../media' }}\n");
+    assert!(validate_sdk_archive_inputs(&media, "0.1.0").is_err());
     for (name, path) in [
         ("rusterisk-server", "../server"),
         ("rusterisk-config", "../config"),
-        ("rusterisk-media", "../media"),
     ] {
         let valid = format!("{name} = {{ path = \"{path}\" }}");
         for invalid in [
@@ -67,7 +72,7 @@ fn workspace_only_dev_dependencies_cannot_leak_registry_requirements() {
             assert_ne!(source, CLIENT);
             let result = validate_sdk_archive_inputs(&source, "0.1.0");
             assert!(
-                matches!(result, Err(SdkArchiveError::Dependency { name: found }) if found == name),
+                matches!(&result, Err(SdkArchiveError::Dependency { name: found }) if found == name),
                 "{result:?}"
             );
         }
