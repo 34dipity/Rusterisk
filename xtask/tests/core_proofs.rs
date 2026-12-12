@@ -152,6 +152,11 @@ fn native_proofs_preserve_playback_order_after_slot_reuse() -> Result<(), ProofE
 }
 
 #[test]
+fn native_proofs_match_the_negotiated_phone_events() -> Result<(), ProofError> {
+    requires(&["proofs::digits::every_requested_key_must_be_supported_before_admission"])
+}
+
+#[test]
 fn the_native_plan_selects_every_wake_contract() -> Result<(), ProofError> {
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for harness in WAKE_HARNESSES {
