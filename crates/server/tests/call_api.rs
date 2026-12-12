@@ -88,6 +88,29 @@ async fn app_events_require_header_credentials_and_start_with_a_line_of_current_
 }
 
 #[tokio::test]
+async fn openapi_exposes_the_call_contract_without_access_to_call_data() -> io::Result<()> {
+    let config = Config::from_toml(SETTINGS).map_err(io::Error::other)?;
+    let (controller, runner, _effects) = Controller::new(config, 8);
+    let app = router(controller.clone());
+    let running = tokio::spawn(runner.run());
+    let response = get(&app, "/openapi.json", None).await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 128 * 1024)
+        .await
+        .map_err(io::Error::other)?;
+    let spec: serde_json::Value = serde_json::from_slice(&bytes)?;
+    assert_eq!(spec, rusterisk_api::calls::openapi());
+    assert!(!spec.to_string().contains("desk-pass"));
+    controller.shutdown();
+    Wait::Shutdown
+        .bounded(running)
+        .await
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)
+}
+
+#[tokio::test]
 async fn restarting_with_the_same_store_never_redials_an_existing_request() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     for expected in [StatusCode::OK, StatusCode::CONFLICT] {

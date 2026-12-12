@@ -7,15 +7,22 @@ use axum::{
     routing::{get, put},
     Json, Router,
 };
-use rusterisk_api::calls::{CallRequest, ChooseDestination};
+use rusterisk_api::calls::{CallOperation, CallRequest, ChooseDestination};
 use std::collections::BTreeMap;
 
 pub(super) fn router(controller: Controller) -> Router {
     Router::new()
-        .route("/calls/{id}", get(get_call).put(originate).delete(end_call))
-        .route("/calls/{id}/destination", put(choose_destination))
         .route(
-            "/events",
+            "/openapi.json",
+            get(|| async { Json(rusterisk_api::calls::openapi()) }),
+        )
+        .route(
+            CallOperation::Get.path(),
+            get(get_call).put(originate).delete(end_call),
+        )
+        .route(CallOperation::Choose.path(), put(choose_destination))
+        .route(
+            CallOperation::Events.path(),
             get(events).head(|| async { StatusCode::METHOD_NOT_ALLOWED }),
         )
         .layer(DefaultBodyLimit::max(16384))
