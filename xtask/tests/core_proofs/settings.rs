@@ -18,42 +18,42 @@ fn bound(name: &str) -> u16 {
     }
 }
 
-fn harnesses(selected: &str, selected_bound: u16) -> Result<String, ProofError> {
-    HARNESSES
-        .iter()
-        .chain(SETTINGS.iter())
-        .copied()
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
-        .map(|name| {
-            let unwind = if name == selected {
-                selected_bound
-            } else if SETTINGS.contains(&name) {
-                bound(name)
-            } else {
-                12
-            };
-            let count = HARNESS_COVERS.iter().find(|(harness, _)| *harness == name)
-                .ok_or(ProofError::Harnesses)?.1;
-            let covers = "kani::cover!(true);".repeat(count);
-            let name = name.strip_prefix("proofs::").ok_or(ProofError::Harnesses)?;
-            Ok(format!(
-                "#[kani::proof]\n#[kani::unwind({unwind})]\nfn {name}() {{ assert!(true); {covers} }}\n"
-            ))
-        })
-        .collect()
+fn checked_bound(selected: &str, selected_bound: u16) -> Result<(), ProofError> {
+    let mut root = String::new();
+    let mut children = std::collections::BTreeMap::<&str, String>::new();
+    for &(name, count) in HARNESS_COVERS {
+        let unwind = if name == selected {
+            selected_bound
+        } else if SETTINGS.contains(&name) {
+            bound(name)
+        } else {
+            12
+        };
+        let covers = "kani::cover!(true);".repeat(count);
+        let path = name.strip_prefix("proofs::").ok_or(ProofError::Harnesses)?;
+        let (file, function) = match path.split_once("::") {
+            Some((module, function)) => (children.entry(module).or_default(), function),
+            None => (&mut root, path),
+        };
+        file.push_str(&format!(
+            "#[kani::proof]\n#[kani::unwind({unwind})]\nfn {function}() {{ assert!(true); {covers} }}\n"
+        ));
+    }
+    for name in children.keys() {
+        root.push_str(&format!("mod {name};\n"));
+    }
+    validate_harnesses(&root, |name| {
+        children.get(name).ok_or(ProofError::Harnesses)
+    })
 }
 
 #[test]
 fn settings_harnesses_require_their_exact_transition_bounds() -> Result<(), ProofError> {
     for name in SETTINGS {
         let expected = bound(name);
-        validate_harnesses(&harnesses(name, expected)?)?;
+        checked_bound(name, expected)?;
         for rejected in [expected - 1, expected + 1] {
-            assert!(
-                validate_harnesses(&harnesses(name, rejected)?).is_err(),
-                "{name}: {rejected}"
-            );
+            assert!(checked_bound(name, rejected).is_err(), "{name}: {rejected}");
         }
     }
     Ok(())
@@ -66,9 +66,9 @@ fn existing_harnesses_keep_their_original_bound_range() -> Result<(), ProofError
         .filter(|name| !SETTINGS.contains(name))
     {
         for bound in [1, 32] {
-            validate_harnesses(&harnesses(name, bound)?)?;
+            checked_bound(name, bound)?;
         }
-        assert!(validate_harnesses(&harnesses(name, 66)?).is_err(), "{name}");
+        assert!(checked_bound(name, 66).is_err(), "{name}");
     }
     Ok(())
 }

@@ -137,7 +137,9 @@ impl CapturedCoreProofs {
             std::str::from_utf8(bytes).map_err(|_| ProofError::Plan)
         };
         validate_manifest(text("crates/core/proofs/Cargo.toml")?)?;
-        validate_harnesses(text("crates/core/src/proofs.rs")?)?;
+        validate_harnesses(text("crates/core/src/proofs.rs")?, |name| {
+            text(&format!("crates/core/src/proofs/{name}.rs"))
+        })?;
         Ok(Self { files })
     }
 

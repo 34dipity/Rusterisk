@@ -481,60 +481,88 @@ impl<'ast> syn::visit::Visit<'ast> for HarnessBody {
     }
 }
 
-pub fn validate_harnesses(source: &str) -> Result<(), ProofError> {
-    use syn::visit::Visit;
-    let parsed = syn::parse_file(source).map_err(ProofError::Syntax)?;
-    let mut all = HarnessBody::default();
-    all.visit_file(&parsed);
-    if all.forbidden {
-        return Err(ProofError::Harnesses);
-    }
+pub fn validate_harnesses<S: AsRef<str>>(
+    source: &str,
+    read: impl Fn(&str) -> Result<S, ProofError>,
+) -> Result<(), ProofError> {
     let mut names = std::collections::BTreeSet::new();
-    for item in parsed.items {
-        if let syn::Item::Fn(function) = item {
-            if !function
-                .attrs
-                .iter()
-                .any(|attribute| kani_attribute(attribute, "proof"))
-            {
-                continue;
-            }
-            let name = format!("proofs::{}", function.sig.ident);
-            let settings_bound = match name.as_str() {
-                "proofs::settings_references_preserve_their_generation_until_release"
-                | "proofs::settings_candidates_cannot_cross_domains_or_replace_later_candidates"
-                | "proofs::settings_foreign_references_leave_both_domains_unchanged" => Some(3),
-                "proofs::settings_reference_count_boundaries_preserve_publication" => Some(2),
-                _ => None,
-            };
-            let bounded = function.attrs.iter().any(|attribute| {
-                kani_attribute(attribute, "unwind")
-                    && attribute
-                        .parse_args::<syn::LitInt>()
-                        .ok()
-                        .is_some_and(|value| {
-                            value.base10_parse::<u16>().is_ok_and(|bound| {
-                                settings_bound.map_or_else(
-                                    || (1..=32).contains(&bound),
-                                    |expected| bound == expected,
-                                )
-                            })
-                        })
-            });
-            let mut body = HarnessBody::default();
-            body.visit_block(&function.block);
-            if !bounded
-                || body.assertions == 0
-                || body.covers == 0
-                || Some(body.covers) != cover_count(&name)
-                || !names.insert(name)
-            {
+    for item in syn::parse_file(source).map_err(ProofError::Syntax)?.items {
+        if let syn::Item::Mod(module) = item {
+            if !module.attrs.is_empty() || module.content.is_some() {
                 return Err(ProofError::Harnesses);
             }
+            let name = module.ident.to_string();
+            let prefix = format!("proofs::{name}");
+            let before = names.len();
+            let child = syn::parse_file(read(&name)?.as_ref()).map_err(ProofError::Syntax)?;
+            for item in child.items {
+                validate_item(&prefix, &item, &mut names)?;
+            }
+            if names.len() == before {
+                return Err(ProofError::Harnesses);
+            }
+        } else {
+            validate_item("proofs", &item, &mut names)?;
         }
     }
     if names.len() != HARNESSES.len() {
         return Err(ProofError::Harnesses);
     }
+    Ok(())
+}
+
+fn validate_item(
+    prefix: &str,
+    item: &syn::Item,
+    names: &mut std::collections::BTreeSet<String>,
+) -> Result<(), ProofError> {
+    use syn::visit::Visit;
+    let mut all = HarnessBody::default();
+    all.visit_item(item);
+    if all.forbidden {
+        return Err(ProofError::Harnesses);
+    }
+    if let syn::Item::Fn(function) = item {
+        if !function
+            .attrs
+            .iter()
+            .any(|attribute| kani_attribute(attribute, "proof"))
+        {
+            return Ok(());
+        }
+        let name = format!("{prefix}::{}", function.sig.ident);
+        let settings_bound = match name.as_str() {
+            "proofs::settings_references_preserve_their_generation_until_release"
+            | "proofs::settings_candidates_cannot_cross_domains_or_replace_later_candidates"
+            | "proofs::settings_foreign_references_leave_both_domains_unchanged" => Some(3),
+            "proofs::settings_reference_count_boundaries_preserve_publication" => Some(2),
+            _ => None,
+        };
+        let bounded = function.attrs.iter().any(|attribute| {
+            kani_attribute(attribute, "unwind")
+                && attribute
+                    .parse_args::<syn::LitInt>()
+                    .ok()
+                    .is_some_and(|value| {
+                        value.base10_parse::<u16>().is_ok_and(|bound| {
+                            settings_bound.map_or_else(
+                                || (1..=32).contains(&bound),
+                                |expected| bound == expected,
+                            )
+                        })
+                    })
+        });
+        let mut body = HarnessBody::default();
+        body.visit_block(&function.block);
+        if !bounded
+            || body.assertions == 0
+            || body.covers == 0
+            || Some(body.covers) != cover_count(&name)
+            || !names.insert(name)
+        {
+            return Err(ProofError::Harnesses);
+        }
+    }
+
     Ok(())
 }

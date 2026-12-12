@@ -1,7 +1,14 @@
 use xtask::core_proofs::{
-    validate_harnesses, validate_manifest, validate_results, CoreProofPlan, ProofError, HARNESSES,
-    HARNESS_COVERS,
+    validate_manifest, validate_results, CoreProofPlan, ProofError, HARNESSES, HARNESS_COVERS,
 };
+
+fn validate_harnesses(source: &str) -> Result<(), ProofError> {
+    xtask::core_proofs::validate_harnesses(source, |name| {
+        let dir =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/core/src/proofs");
+        std::fs::read_to_string(dir.join(format!("{name}.rs"))).map_err(ProofError::Io)
+    })
+}
 
 const IMAGE: &str = "registry.example/core-proofs@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 #[path = "core_proofs/execution_profile.rs"]
