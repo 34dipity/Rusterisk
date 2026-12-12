@@ -531,7 +531,7 @@ fn transfer_observations_stay_in_their_generation() {
                 release: token,
             }
         };
-        assert_eq!(decision, expected);
+        assert!(decision == expected);
         assert_eq!(
             transfer.state(),
             TransferState::Finished(TransferOutcome::Succeeded)
@@ -555,7 +555,7 @@ fn transfer_observations_stay_in_their_generation() {
         transfer.participant_ended(token, generation),
         TransferDecision::Ignore
     );
-    assert_eq!(transfer, before);
+    assert!(transfer == before);
     kani::cover!(finished);
     kani::cover!(!finished);
 }
