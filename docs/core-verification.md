@@ -27,6 +27,14 @@ Check that each goal reaches a meaningful case.
 For example, a failed transfer can restore a pair whose generation numbers run in descending order.
 An unreachable goal leaves the check incomplete even if every assertion passed.
 
+The [call reservation check](../crates/core/src/proofs/origination.rs) represents the source and number with two independent 64-bit values.
+Only equality matters to the [decision](../crates/core/src/origin_admission.rs).
+A matching pending request can dial.
+Once a call starts, a matching request returns its result.
+An existing reservation with no recorded request prevents another call.
+The [server tests](../crates/server/src/runner/turn_capacity_tests.rs) exercise actual storage and a competing incoming call.
+The [retry tests](../crates/server/src/runner/applications/origin_tests.rs) cover delivery, cancellation, and cache eviction.
+
 Each result covers the modeled states and the stated loop bounds.
 The [phone command checks](adr/check-every-key-in-a-phone-command.md) use an unwinding bound of 33 for 32 keys and the loop exit.
 The [settings table check](../crates/core/src/proofs/settings.rs) uses an unwinding bound of 66 for 65 slots and the loop exit.
