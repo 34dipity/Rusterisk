@@ -13,6 +13,8 @@ use rusterisk_sip::Session;
 use rusterisk_test_support::Wait;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use tokio::{net::UdpSocket, sync::mpsc};
+#[path = "recording_handoff.rs"]
+mod recording;
 #[path = "attended_reference.rs"]
 mod reference;
 use super::survivor_shutdown;
