@@ -392,6 +392,7 @@ pub(crate) struct ChannelSnapshot {
 struct ChannelEntry {
     call: Call,
     endpoint: String,
+    dialed_trunk_number: Option<String>,
     snapshot: ChannelSnapshot,
     deadline: Option<u64>,
     dtmf: Option<DtmfOutbox>,
@@ -479,6 +480,7 @@ impl Control {
             ChannelEntry {
                 call,
                 endpoint: incoming.endpoint,
+                dialed_trunk_number: None,
                 snapshot,
                 deadline: None,
                 dtmf: None,

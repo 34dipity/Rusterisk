@@ -79,7 +79,11 @@ impl Control {
             } else {
                 State::Answered
             };
-            return Some((state, target.endpoint.clone()));
+            let number = target
+                .dialed_trunk_number
+                .as_ref()
+                .unwrap_or(&target.endpoint);
+            return Some((state, number.clone()));
         }
         let dial = entry.dial.as_ref()?;
         let state = match dial.fork.state() {
@@ -616,6 +620,10 @@ impl Control {
                 ChannelEntry {
                     call: Call::outgoing(generation),
                     endpoint: resource,
+                    dialed_trunk_number: match &destination {
+                        Destination::Local(_) => None,
+                        Destination::Trunk { dialed, .. } => Some(dialed.clone()),
+                    },
                     snapshot: child,
                     deadline: None,
                     dtmf: None,

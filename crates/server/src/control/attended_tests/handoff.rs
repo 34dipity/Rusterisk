@@ -77,6 +77,25 @@ fn released(outcome: &Outcome, key: &CallKey) -> usize {
 }
 
 #[test]
+fn a_consultation_with_a_trunk_keeps_the_dialed_number_after_handoff() -> Result<(), ControlError> {
+    use rusterisk_api::calls::CallState;
+    let mut fixture = Fixture::consult_number(configuration()?, "901")?;
+    let before = fixture.control.call_progress(&fixture.consultation.source);
+    assert_eq!(before, Some((CallState::Answered, "901".into())));
+    handoff(&mut fixture)?;
+    let progress = fixture.control.call_progress(&fixture.source.peer);
+    assert_eq!(progress, before);
+    assert_eq!(
+        fixture.control.call_progress(&fixture.consultation.peer),
+        Some((CallState::Answered, "100".into()))
+    );
+    let stopped = fixture.control.shutdown("stop")?;
+    assert_eq!(released(&stopped, &fixture.source.peer), 1);
+    assert_eq!(released(&stopped, &fixture.consultation.peer), 1);
+    Ok(())
+}
+
+#[test]
 fn handoff_joins_the_existing_peers_before_releasing_the_transferors() -> Result<(), ControlError> {
     let mut fixture = Fixture::new()?;
     let before = [

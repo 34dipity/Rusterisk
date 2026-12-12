@@ -34,6 +34,7 @@ impl Control {
             ChannelEntry {
                 call: Call::outgoing(generation),
                 endpoint: request.from.clone(),
+                dialed_trunk_number: None,
                 snapshot,
                 deadline: Some(deadline),
                 dtmf: None,

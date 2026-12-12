@@ -30,6 +30,15 @@ password = "consultation-pass"
 password = "bob-pass"
 [extensions.200]
 password = "target-pass"
+[trunks.gateway]
+username = "line"
+password = "line-pass"
+contact = "sip:line@127.0.0.1:5080"
+[[routes]]
+from = ["102"]
+number = "901"
+trunk = "gateway"
+send = "5551200"
 "#,
     )
     .map_err(failure)?;
@@ -85,6 +94,13 @@ impl Fixture {
     }
 
     pub fn with_consultation(consultation: Config) -> Result<Self, ControlError> {
+        Self::consult_number(consultation, "200")
+    }
+
+    pub fn consult_number(
+        consultation: Config,
+        extension: &'static str,
+    ) -> Result<Self, ControlError> {
         let config = configuration()?;
         let mut source_config = config.clone();
         source_config
@@ -118,7 +134,7 @@ impl Fixture {
             &consultation,
             Invitation {
                 endpoint: "102",
-                extension: "200",
+                extension,
                 call_id: "consultation-dialog",
                 tag: "Consultation",
                 address: "127.0.0.1:5071".parse().map_err(failure)?,
