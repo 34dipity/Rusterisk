@@ -30,16 +30,16 @@ fn combine<T>(
 }
 
 fn configuration(password: &str) -> Result<Config, ControlError> {
-    let mut config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        &format!("[app]\ntype=user\npassword={password}\n"),
-        "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n",
-        "",
-        "",
-    )
-    .map_err(failure)?;
-    config.http.bind.set_port(0);
-    Ok(config)
+    Config::from_toml(&format!(
+        "http = '127.0.0.1:0'
+        sip = '127.0.0.1:0'
+        [management]
+        username = 'app'
+        password = '{password}'
+        [extensions.101]
+        password = 'test'"
+    ))
+    .map_err(failure)
 }
 
 async fn acknowledged(
