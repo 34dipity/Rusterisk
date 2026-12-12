@@ -26,3 +26,27 @@ pub(super) fn configuration(
     config.rtp.end = 0;
     Ok(config)
 }
+
+pub(super) fn credentials() -> Result<crate::Credentials, ControlError> {
+    crate::Credentials::new("app".into(), "test".into())
+}
+
+pub(super) async fn originate(
+    controller: &crate::Controller,
+    id: &str,
+) -> Result<rusterisk_api::calls::CallId, ControlError> {
+    use rusterisk_api::calls::{CallId, CallRequest};
+    let id = CallId::try_from(id.to_owned())?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    controller
+        .request_call(
+            credentials()?,
+            id.clone(),
+            crate::runner::CallCommand::Originate(request),
+        )
+        .await?;
+    Ok(id)
+}
