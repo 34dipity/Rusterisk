@@ -287,6 +287,11 @@ impl Control {
             token,
             refer_failure(failure),
         );
+        if original.parent != *survivor {
+            outcome
+                .handoffs
+                .push((survivor.clone(), original.parent.clone()));
+        }
         outcome.effects.push(self.restore_dial(original, bridge)?);
         Ok(Some(outcome))
     }

@@ -13,7 +13,7 @@ pub(super) struct DialBranches {
     children: Vec<CallKey>,
     failure: DialFailure,
     destination: Option<Destination>,
-    parent: CallKey,
+    pub(super) parent: CallKey,
     bridge: Option<u64>,
 }
 

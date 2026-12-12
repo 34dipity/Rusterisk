@@ -57,6 +57,36 @@ fn offline_and_ordinary_calls_ring_immediately() -> Result<(), ControlError> {
 }
 
 #[test]
+fn a_failed_transfer_tracks_the_original_pair_under_the_same_id() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let (id, origin) = originate(&mut runner)?;
+    answer(&mut runner, &origin, 1)?;
+    let other = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing destination"))?
+        .0;
+    answer(&mut runner, &other, 2)?;
+    super::number_tests::transfer(&mut runner, &origin, "103")?;
+    let target = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing transfer target"))?
+        .0;
+    runner.apply_signal(
+        crate::Signal::Terminated {
+            key: target,
+            cause: 17,
+        },
+        4,
+    )?;
+    let current = runner.app_call(&desk()?, id.clone(), super::CallCommand::Get, 5)?;
+    assert_eq!(current.destination.as_deref(), Some("102"));
+    assert_eq!(current.state, CallState::Answered);
+    runner.end_app_call(&desk()?, id, 6)?;
+    assert_eq!(runner.control.call_slots().active, 0);
+    Ok(())
+}
+
+#[test]
 fn transferring_the_origin_keeps_the_call_id_live_after_the_source_leaves(
 ) -> Result<(), ControlError> {
     let mut runner = office()?;
