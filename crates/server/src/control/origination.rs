@@ -51,7 +51,6 @@ impl Control {
                 call: Call::outgoing(generation),
                 endpoint: request.from.clone(),
                 snapshot,
-                arguments: Vec::new(),
                 deadline: Some(deadline),
                 dtmf: None,
                 dial: None,

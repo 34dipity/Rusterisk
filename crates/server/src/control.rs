@@ -1,12 +1,11 @@
 use crate::media::{PlaybackControl, RecordingEnd};
 use rusterisk_api::{
-    Bridge, Caller, Channel, ChannelId, ChannelState, Dialplan, Event, EventKind, MediaUri,
-    RecordingOptions,
+    Bridge, Caller, Channel, ChannelId, ChannelState, Dialplan, MediaUri, RecordingOptions,
 };
 use rusterisk_core::{
     AudioGate, Call, CallEvent, CallState, ContactPresence, DtmfCommand, DtmfError, DtmfOutbox,
     DtmfToken, MediaState, MediaTaskError, MediaTaskToken, MediaTasks, PeerMediaDirection,
-    RecordingControl, StasisApplication, StasisMembership, Transition, Wake,
+    RecordingControl, Wake,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -391,7 +390,6 @@ pub struct Outcome {
     pub location: Option<String>,
     pub body: Option<Value>,
     pub effects: Vec<Effect>,
-    pub events: Vec<Event>,
     pub history: Vec<CallHistoryEvent>,
     pub(crate) handoffs: Vec<(CallKey, CallKey)>,
 }
@@ -403,7 +401,6 @@ impl Outcome {
             location: None,
             body: None,
             effects: Vec::new(),
-            events: Vec::new(),
             history: Vec::new(),
             handoffs: Vec::new(),
         }
@@ -414,27 +411,12 @@ impl Outcome {
             location: None,
             body: Some(serde_json::to_value(value)?),
             effects: Vec::new(),
-            events: Vec::new(),
             history: Vec::new(),
             handoffs: Vec::new(),
         })
     }
-    fn event(&mut self, application: &str, timestamp: &str, kind: EventKind) {
-        self.events.push(Event {
-            application: application.into(),
-            timestamp: timestamp.into(),
-            kind,
-        });
-    }
-    fn optional_event(&mut self, application: Option<&str>, timestamp: &str, kind: EventKind) {
-        if let Some(application) = application {
-            self.event(application, timestamp, kind);
-        }
-    }
-
     pub(crate) fn append(&mut self, mut other: Self) {
         self.effects.append(&mut other.effects);
-        self.events.append(&mut other.events);
         self.history.append(&mut other.history);
         self.handoffs.append(&mut other.handoffs);
     }
@@ -444,7 +426,6 @@ struct ChannelEntry {
     call: Call,
     endpoint: String,
     snapshot: Channel,
-    arguments: Vec<String>,
     deadline: Option<u64>,
     dtmf: Option<DtmfOutbox>,
     dial: Option<dial::DialBranches>,
@@ -464,24 +445,6 @@ fn endpoint_resource(destination: &str) -> Result<&str, ControlError> {
         .map_err(|_| ControlError::Invalid("Invalid PJSIP dial resource"))
 }
 
-fn application_name(
-    applications: &BTreeMap<String, StasisApplication>,
-    membership: StasisMembership,
-) -> Result<Option<&str>, ControlError> {
-    match membership {
-        StasisMembership::Outside | StasisMembership::Released => Ok(None),
-        StasisMembership::Pending(application) | StasisMembership::Entered(application) => {
-            applications
-                .iter()
-                .find_map(|(name, current)| (*current == application).then_some(name.as_str()))
-                .map(Some)
-                .ok_or_else(|| {
-                    ControlError::Adapter("Stasis application ownership is missing".into())
-                })
-        }
-    }
-}
-
 struct BridgeEntry {
     token: u64,
     snapshot: Bridge,
@@ -494,7 +457,6 @@ pub struct Control {
     generation: u64,
     channels: ChannelSlots,
     bridges: BTreeMap<ChannelId, BridgeEntry>,
-    applications: BTreeMap<String, StasisApplication>,
     playbacks: BTreeMap<MediaTaskToken, playback::PlaybackEntry>,
     settings: SettingsGenerations<CallSettings>,
     pending_configuration: Option<reload::PreparedConfiguration>,
@@ -566,7 +528,6 @@ impl Control {
                 call,
                 endpoint: incoming.endpoint,
                 snapshot,
-                arguments: Vec::new(),
                 deadline: None,
                 dtmf: None,
                 dial: None,
@@ -608,7 +569,6 @@ impl Control {
             generation: 0,
             channels: ChannelSlots::default(),
             bridges: BTreeMap::new(),
-            applications: BTreeMap::new(),
             playbacks: BTreeMap::new(),
             settings: SettingsGenerations::new(settings, uuid::Uuid::new_v4().as_u128()),
             pending_configuration: None,
@@ -720,9 +680,6 @@ impl Control {
             .channels
             .end(id)
             .ok_or(ControlError::NotFound("Channel not found"))?;
-        let application =
-            application_name(&self.applications, entry.call.stasis())?.map(str::to_owned);
-        let was_in_stasis = matches!(entry.call.stasis(), StasisMembership::Entered(_));
         let mut outcome = Outcome::empty();
         let mut settings = Some(entry.settings);
         for step in teardown.by_ref() {
@@ -761,14 +718,6 @@ impl Control {
                             .filter(|bridge| bridge.token == token)
                         {
                             bridge.snapshot.channels.retain(|value| value != id);
-                            outcome.optional_event(
-                                application.as_deref(),
-                                timestamp,
-                                EventKind::ChannelLeftBridge {
-                                    bridge: bridge.snapshot.clone(),
-                                    channel: entry.snapshot.clone(),
-                                },
-                            );
                             let keys = bridge
                                 .snapshot
                                 .channels
@@ -806,32 +755,6 @@ impl Control {
         if !self.channels.await_media(teardown) {
             return Err(ControlError::Conflict("Call teardown is incomplete"));
         }
-        if was_in_stasis {
-            outcome.optional_event(
-                application.as_deref(),
-                timestamp,
-                EventKind::StasisEnd {
-                    channel: entry.snapshot.clone(),
-                },
-            );
-        }
-        outcome.optional_event(
-            application.as_deref(),
-            timestamp,
-            EventKind::ChannelDestroyed {
-                cause,
-                cause_txt: match cause {
-                    16 => "Normal Clearing",
-                    17 => "User busy",
-                    19 => "User alerting, no answer",
-                    21 => "Call Rejected",
-                    102 => "Recover on timer expiry",
-                    _ => "Unknown",
-                }
-                .into(),
-                channel: entry.snapshot,
-            },
-        );
         if let Some(branch) = branch {
             outcome.append(self.failed_dial_branch(branch, cause, now, timestamp)?);
         }
@@ -877,7 +800,6 @@ impl Control {
                         && entry.call.state() != CallState::Ended
                 }) {
                     if entry.call.peer_direction() != direction {
-                        let was_held = !entry.call.peer_direction().can_receive();
                         entry.call = entry.call.with_peer_direction(direction)?;
                         if entry.call.state() == CallState::Up
                             || entry.call.media() == MediaState::Early
@@ -888,25 +810,6 @@ impl Control {
                                 gate: entry.call.audio_gate(),
                                 generated_audio_gate: entry.call.generated_audio_gate(),
                             });
-                        }
-                        if entry.call.state() == CallState::Up {
-                            let held = !direction.can_receive();
-                            if held != was_held {
-                                outcome.optional_event(
-                                    application_name(&self.applications, entry.call.stasis())?,
-                                    timestamp,
-                                    if held {
-                                        EventKind::ChannelHold {
-                                            channel: entry.snapshot.clone(),
-                                            musicclass: Some("default".into()),
-                                        }
-                                    } else {
-                                        EventKind::ChannelUnhold {
-                                            channel: entry.snapshot.clone(),
-                                        }
-                                    },
-                                );
-                            }
                         }
                     }
                 }
@@ -937,29 +840,7 @@ impl Control {
                 }
                 Ok(Outcome::empty())
             }
-            Signal::DtmfReceived {
-                key,
-                digit,
-                duration_ms,
-            } => {
-                let mut outcome = Outcome::empty();
-                if let Some(entry) = self.channels.by_key(&key).filter(|entry| {
-                    entry.call.generation() == key.generation
-                        && entry.call.state() == CallState::Up
-                        && matches!(entry.call.stasis(), StasisMembership::Entered(_))
-                }) {
-                    outcome.optional_event(
-                        application_name(&self.applications, entry.call.stasis())?,
-                        timestamp,
-                        EventKind::ChannelDtmfReceived {
-                            digit: digit.symbol().to_string(),
-                            duration_ms,
-                            channel: entry.snapshot.clone(),
-                        },
-                    );
-                }
-                Ok(outcome)
-            }
+            Signal::DtmfReceived { .. } => Ok(Outcome::empty()),
             Signal::Terminated { key, cause } => {
                 if self
                     .channels
@@ -1010,58 +891,19 @@ impl Control {
                             CallState::Up => ChannelState::Up,
                             CallState::Ended => ChannelState::Down,
                         };
-                        if entry.call.state() != before {
-                            if entry.call.state() == CallState::Up
-                                && (was_early || entry.call.audio_gate() != AudioGate::Open)
-                            {
-                                outcome.effects.push(Effect::Gate {
-                                    key: key.clone(),
-                                    gate: entry.call.audio_gate(),
-                                    generated_audio_gate: entry.call.generated_audio_gate(),
-                                });
-                            }
-                            outcome.optional_event(
-                                application_name(&self.applications, entry.call.stasis())?,
-                                timestamp,
-                                EventKind::ChannelStateChange {
-                                    channel: entry.snapshot.clone(),
-                                },
-                            );
-                            if let (CallState::Up, StasisMembership::Pending(application)) =
-                                (entry.call.state(), entry.call.stasis())
-                            {
-                                entry.call = entry.call.enter_stasis(application)?;
-                                entry.deadline = None;
-                                entry.snapshot.dialplan.app_name = "Stasis".into();
-                                entry.snapshot.dialplan.app_data =
-                                    application_name(&self.applications, entry.call.stasis())?
-                                        .ok_or(ControlError::NotFound("Application not found"))?
-                                        .into();
-                                outcome.optional_event(
-                                    application_name(&self.applications, entry.call.stasis())?,
-                                    timestamp,
-                                    EventKind::StasisStart {
-                                        args: entry.arguments.clone(),
-                                        channel: entry.snapshot.clone(),
-                                    },
-                                );
-                            }
+                        if entry.call.state() != before
+                            && entry.call.state() == CallState::Up
+                            && (was_early || entry.call.audio_gate() != AudioGate::Open)
+                        {
+                            outcome.effects.push(Effect::Gate {
+                                key: key.clone(),
+                                gate: entry.call.audio_gate(),
+                                generated_audio_gate: entry.call.generated_audio_gate(),
+                            });
                         }
                     }
                     Milestone::MediaConnected => {
-                        let decision = entry.call.connect_media();
-                        entry.call = decision.call();
-                        if decision.transition() == Transition::Notify {
-                            outcome.optional_event(
-                                application_name(&self.applications, entry.call.stasis())?,
-                                timestamp,
-                                EventKind::ChannelVarset {
-                                    variable: "RUSTERISK_MEDIA_CONNECTED".into(),
-                                    value: "1".into(),
-                                    channel: entry.snapshot.clone(),
-                                },
-                            );
-                        }
+                        entry.call = entry.call.connect_media().call();
                     }
                     Milestone::Ended => {
                         return Err(ControlError::Conflict("Terminal event was already handled"))

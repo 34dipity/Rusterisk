@@ -711,7 +711,6 @@ impl Control {
                     call: Call::outgoing(generation),
                     endpoint: resource,
                     snapshot: child,
-                    arguments: Vec::new(),
                     deadline: None,
                     dtmf: None,
                     dial: None,
