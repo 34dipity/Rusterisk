@@ -147,9 +147,9 @@ fn hold_and_resume_retain_media_permissions() {
                 media: MediaState::Held,
                 ..call
             };
-            assert_eq!(held, Ok(waiting));
+            assert!(held == Ok(waiting));
             assert_eq!(waiting.audio_gate(), AudioGate::Closed);
-            assert_eq!(waiting.generated_audio_gate(), call.generated_audio_gate());
+            assert!(waiting.generated_audio_gate() == call.generated_audio_gate());
             assert_eq!(waiting.hold(), held);
             assert_eq!(
                 waiting.resume(),
