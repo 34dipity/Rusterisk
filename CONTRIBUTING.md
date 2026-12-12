@@ -18,5 +18,7 @@ mise x -- just check
 mise x -- just security
 ```
 
-Use the [compatibility contract](docs/compatibility.md) to choose assertions for Asterisk behavior.
+Use the [phone contract](docs/compatibility.md) to choose assertions for registered phones and trunks.
+Run `./target/debug/rusterisk demo` to try a call between browser tabs.
+Check the [office settings](examples/office/rusterisk.toml) with `./target/debug/rusterisk --config-dir examples/office --check-config --explain`.
 Exercise audio changes with the [reference comparisons](docs/reference-comparisons.md).
