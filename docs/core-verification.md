@@ -237,6 +237,9 @@ mise x -- just core-mutation --run --image "$test_image"
 
 Miri must run every integration test in the [assurance manifest](../crates/core/assurance/Cargo.toml).
 The mutation check changes selected decisions in an isolated copy of the same core.
+Repeated builds use an [anonymous volume](adr/build-core-mutants-in-a-container-volume.md) for temporary copies and Cargo output.
+Docker removes the volume on exit.
+The runner requests its removal after an interruption.
 Every [required behavior](../xtask/src/core_assurance/mutation.rs) needs a change that builds and causes a test to fail.
 A build failure earns no credit.
 A missed change or a timeout leaves the check incomplete.
