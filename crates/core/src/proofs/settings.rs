@@ -186,3 +186,89 @@ fn a_full_table_commits_only_into_the_slot_that_lost_its_last_reference() {
     kani::cover!(!held_current && index == 63 && probe == 63);
     kani::cover!(owner == u128::MAX && probe != index && index > 0 && index < 63);
 }
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn cancelled_reloads_never_reuse_a_generation_at_the_counter_limit() {
+    use SettingsError::{Capacity, UnknownCandidate, UnknownGeneration};
+
+    let owner: u128 = kani::any();
+    let revision = sequence();
+    let initial = SettingsGeneration::proof_key(owner, revision, 0);
+    let mut settings = SettingsLifetimes::lookup_state(initial);
+    let first = settings.prepare();
+    if revision == NonZeroU64::MAX {
+        assert!(first == Err(Capacity));
+        assert!(settings.current() == initial);
+        kani::cover!(owner == u128::MAX);
+        return;
+    }
+    let Ok(cancelled) = first else {
+        assert!(false, "the counter has room for a candidate");
+        return;
+    };
+    let Ok(call) = settings.retain(initial) else {
+        assert!(
+            false,
+            "a call can retain the current settings during preparation"
+        );
+        return;
+    };
+    assert!(settings.cancel(cancelled).is_ok());
+    let ended: bool = kani::any();
+    let active = if ended {
+        assert!(settings.release(call) == Ok(None));
+        None
+    } else {
+        Some(call)
+    };
+
+    let retry = settings.prepare();
+    assert!(settings.cancel(cancelled) == Err(UnknownCandidate));
+    assert!(matches!(settings.commit(cancelled), Err(UnknownCandidate)));
+    assert!(settings.current() == initial);
+    assert!(settings.slot(initial).map(|slot| slot.index()) == Ok(0));
+    let Some(next) = revision.checked_add(2) else {
+        assert!(retry == Err(Capacity));
+        assert!(matches!(settings.retain_unpublished(), Err(Capacity)));
+        if let Some(call) = active {
+            assert!(settings.release(call) == Ok(None));
+        }
+        assert!(settings.current() == initial);
+        kani::cover!(ended && retry.is_err());
+        kani::cover!(!ended && retry.is_err());
+        return;
+    };
+    let Ok(candidate) = retry else {
+        assert!(false, "a new candidate still fits");
+        return;
+    };
+    assert!(candidate != cancelled && candidate.follows(initial));
+    let Ok(publication) = settings.commit(candidate) else {
+        assert!(false, "a stale candidate must leave the new one intact");
+        return;
+    };
+    let slot = usize::from(!ended);
+    let expected = SettingsGeneration::proof_key(owner, next, slot);
+    assert!(settings.current() == expected && publication.generation() == expected);
+    assert!(publication.slot().index() == slot);
+    assert!(publication.retired_slot().map(|slot| slot.index()) == ended.then_some(0));
+    if let Some(call) = active {
+        assert!(settings.slot(call.generation()).map(|slot| slot.index()) == Ok(0));
+        assert!(
+            settings
+                .release(call)
+                .map(|old| old.map(|slot| slot.index()))
+                == Ok(Some(0))
+        );
+    }
+    assert!(settings.slot(initial) == Err(UnknownGeneration));
+    assert!(settings.slot(expected) == Ok(publication.slot()));
+    assert!(settings.retain(initial) == Err(UnknownGeneration));
+    kani::cover!(next == NonZeroU64::MAX && ended);
+    kani::cover!(next == NonZeroU64::MAX && !ended);
+    kani::cover!(revision == NonZeroU64::MIN && ended);
+    kani::cover!(revision == NonZeroU64::MIN && !ended);
+    kani::cover!(revision.get() == u64::from(u32::MAX) && owner == 0 && ended);
+    kani::cover!(next.get() == 1_u64 << 63 && owner == u128::MAX && !ended);
+}
