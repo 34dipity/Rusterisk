@@ -45,6 +45,29 @@ async fn received(peer: &SocketPair) -> Result<(), MediaError> {
 }
 
 #[tokio::test]
+async fn one_sample_per_frame_cannot_confirm_sound_playback() -> Result<(), MediaError> {
+    let peer = SocketPair::bind(Ipv4Addr::LOCALHOST.into(), 0, 0).map_err(failure)?;
+    let target = peer.local_addr().map_err(failure)?;
+    for sequence in 0..100 {
+        let bytes = RtpPacket::new(
+            0,
+            sequence,
+            u32::from(sequence) * 160,
+            7,
+            &[rusterisk_media::mulaw_encode(4000)],
+        )?
+        .encode()?;
+        peer.data().send_to(&bytes, target).await.map_err(failure)?;
+    }
+    let result = received(&peer).await;
+    assert!(
+        matches!(result, Err(MediaError::InvalidFrame)),
+        "{result:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn bridge_playback_reaches_every_peer_and_is_included_in_its_recording(
 ) -> Result<(), MediaError> {
     let directory = tempfile::tempdir().map_err(failure)?;
