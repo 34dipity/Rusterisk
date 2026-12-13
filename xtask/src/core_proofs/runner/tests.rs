@@ -300,6 +300,14 @@ fn a_changed_assertion_cannot_reuse_a_report_with_the_same_goals() -> io::Result
 }
 
 #[test]
+fn a_report_missing_the_second_direct_assertion_is_incomplete() -> io::Result<()> {
+    reject_earlier_report(
+        "assert_eq!(ended.connection_claim(), ConnectionClaim::Released);",
+        "assert!(ended.connection_claim() == ConnectionClaim::Released);",
+    )
+}
+
+#[test]
 fn captured_proof_input_changes_prevent_completion_even_with_a_valid_native_report(
 ) -> io::Result<()> {
     using_fixture(|fixture| {
