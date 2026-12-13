@@ -45,7 +45,25 @@ fn native_result(suite: ProofSuite) -> io::Result<Vec<u8>> {
         .copied()
         .filter(|(name, _)| suite.harnesses().contains(name))
         .collect();
-    serde_json::to_vec(&export::report(&selected)).map_err(io::Error::other)
+    let project = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .ok_or_else(|| io::Error::other("workspace missing"))?;
+    let baseline = CapturedCoreProofs::read(project).map_err(io::Error::other)?;
+    let mut report = export::report(&selected);
+    for (index, (name, _)) in selected.iter().enumerate() {
+        let goals = baseline
+            .goals
+            .get(*name)
+            .ok_or_else(|| io::Error::other("missing goals"))?;
+        let checks = &mut report["verification_results"]["results"][index]["checks"];
+        for (number, goal) in goals.iter().enumerate() {
+            let check = &mut checks[number + 1];
+            check["location"]["line"] = goal.line.to_string().into();
+            check["location"]["column"] = goal.column.to_string().into();
+            check["description"] = format!("cover condition: {}", goal.expression).into();
+        }
+    }
+    serde_json::to_vec(&report).map_err(io::Error::other)
 }
 
 impl Fixture {

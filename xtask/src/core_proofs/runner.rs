@@ -143,7 +143,11 @@ fn print(plan: &CoreProofPlan) {
     );
 }
 
-fn native_bytes(results: &Path, suite: ProofSuite) -> Result<Vec<u8>, ProofError> {
+fn native_bytes(
+    captured: &CapturedCoreProofs,
+    results: &Path,
+    suite: ProofSuite,
+) -> Result<Vec<u8>, ProofError> {
     let directory = results.join(suite.directory());
     if !std::fs::symlink_metadata(&directory)?.is_dir() {
         return Err(ProofError::Results);
@@ -158,13 +162,14 @@ fn native_bytes(results: &Path, suite: ProofSuite) -> Result<Vec<u8>, ProofError
     std::fs::File::open(path)?
         .take(RESULTS_BYTE_LIMIT as u64 + 1)
         .read_to_end(&mut bytes)?;
-    suite.validate(&bytes)?;
+    let results = super::validate_selected(&bytes, suite.harnesses())?;
+    super::conditions::validate(&captured.goals, &results)?;
     Ok(bytes)
 }
 
-fn native(results: &Path) -> Result<(), ProofError> {
+fn native(captured: &CapturedCoreProofs, results: &Path) -> Result<(), ProofError> {
     for suite in ProofSuite::ALL {
-        native_bytes(results, suite)?;
+        native_bytes(captured, results, suite)?;
     }
     Ok(())
 }
@@ -184,7 +189,7 @@ fn perform_plan(
             captured.check(source),
             "captured proof source check failed",
         )?;
-        native_bytes(results, suite)?;
+        native_bytes(captured, results, suite)?;
     }
     Ok(())
 }
@@ -260,7 +265,7 @@ impl RetainedProof {
     pub(crate) fn check(&self) -> Result<(), ProofError> {
         follow(
             self.checked.captured.check(&self.source),
-            native(&self.results),
+            native(&self.checked.captured, &self.results),
             "retained proof output check failed",
         )
     }
@@ -273,7 +278,7 @@ impl RetainedProof {
         let results = directory.join("results");
         std::fs::create_dir(&results)?;
         for suite in ProofSuite::ALL {
-            let bytes = native_bytes(&self.results, suite)?;
+            let bytes = native_bytes(&self.checked.captured, &self.results, suite)?;
             let directory = results.join(suite.directory());
             std::fs::create_dir(&directory)?;
             let mut file = std::fs::OpenOptions::new()
@@ -296,7 +301,7 @@ impl RetainedProof {
     pub(crate) fn check_preserved(&self, directory: &Path) -> Result<(), ProofError> {
         follow(
             self.checked.captured.check(&directory.join("core-source")),
-            native(&directory.join("results")),
+            native(&self.checked.captured, &directory.join("results")),
             "preserved proof output check failed",
         )
     }
@@ -341,7 +346,7 @@ pub(crate) fn read_retained(
 ) -> Result<CoreProofOutcome, ProofError> {
     follow(
         captured.check(source),
-        native(results),
+        native(&captured, results),
         "retained proof output check failed",
     )?;
     Ok(CoreProofOutcome { captured, plan })

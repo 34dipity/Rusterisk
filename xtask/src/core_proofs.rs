@@ -2,6 +2,7 @@ use crate::{process::ProcessError, reference::Step};
 use serde::Deserialize;
 use std::time::Duration;
 mod capture;
+mod conditions;
 mod runner;
 pub use capture::CapturedCoreProofs;
 #[cfg(all(test, unix))]
@@ -296,7 +297,7 @@ impl ProofSuite {
     }
 
     pub fn validate(self, bytes: &[u8]) -> Result<(), ProofError> {
-        validate_selected(bytes, self.harnesses())
+        validate_selected(bytes, self.harnesses()).map(drop)
     }
 }
 
@@ -713,10 +714,10 @@ fn validate_size(bytes: u64) -> Result<(), ProofError> {
 }
 
 pub fn validate_results(bytes: &[u8]) -> Result<(), ProofError> {
-    validate_selected(bytes, &HARNESSES)
+    validate_selected(bytes, &HARNESSES).map(drop)
 }
 
-fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> {
+fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<Vec<HarnessResult>, ProofError> {
     validate_size(bytes.len() as u64)?;
     let export: Export = serde_json::from_slice(bytes).map_err(ProofError::Json)?;
     let verification = export.verification_results;
@@ -779,7 +780,7 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> 
             return Err(ProofError::Results);
         }
     }
-    for result in verification.results {
+    for result in &verification.results {
         let expected = cover_count(&result.harness_id).ok_or(ProofError::Results)?;
         if !selected.contains(&result.harness_id.as_str())
             || result.status != HarnessStatus::Success
@@ -799,7 +800,7 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> 
             .ok_or(ProofError::Results)?;
         let file = format!("../src/{}.rs", module.replace("::", "/"));
         let mut covered = std::collections::BTreeSet::new();
-        for (index, check) in result.checks.into_iter().enumerate() {
+        for (index, check) in result.checks.iter().enumerate() {
             if check.id != index + 1 {
                 return Err(ProofError::Results);
             }
@@ -810,10 +811,11 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> 
                 )
             {
                 return Err(ProofError::UnreachedCover {
-                    harness: result.harness_id,
+                    harness: result.harness_id.clone(),
                     check: check.id,
                     line: check
                         .location
+                        .as_ref()
                         .and_then(|location| location.line.parse().ok()),
                 });
             }
@@ -836,7 +838,7 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> 
             }
             assertion = assertion || check.reports_condition(&result.harness_id, &file);
             if check.category == "cover" {
-                let source = check.location.ok_or(ProofError::Results)?;
+                let source = check.location.as_ref().ok_or(ProofError::Results)?;
                 if check.function.as_deref() != Some(result.harness_id.as_str())
                     || source.file != file
                     || !covered.insert(source.position()?)
@@ -846,7 +848,7 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> 
             }
         }
         if !assertion {
-            return Err(ProofError::MissingAssertion(result.harness_id));
+            return Err(ProofError::MissingAssertion(result.harness_id.clone()));
         }
         if covered.is_empty()
             || covered.len() != expected
@@ -855,7 +857,7 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<(), ProofError> 
             return Err(ProofError::Results);
         }
     }
-    Ok(())
+    Ok(verification.results)
 }
 
 fn kani_attribute(attribute: &syn::Attribute, name: &str) -> bool {
@@ -868,6 +870,7 @@ fn kani_attribute(attribute: &syn::Attribute, name: &str) -> bool {
 struct HarnessBody {
     assertions: usize,
     covers: Vec<syn::Expr>,
+    goals: Vec<conditions::Condition>,
     forbidden: bool,
 }
 
@@ -962,6 +965,7 @@ impl<'ast> syn::visit::Visit<'ast> for HarnessBody {
                     if !boolean_literal(&condition) && !self.covers.contains(&condition) =>
                 {
                     self.covers.push(condition);
+                    self.goals.push(conditions::Condition::from_macro(value));
                 }
                 _ => self.forbidden = true,
             }
@@ -975,7 +979,14 @@ pub fn validate_harnesses<S: AsRef<str>>(
     source: &str,
     read: impl Fn(&str) -> Result<S, ProofError>,
 ) -> Result<(), ProofError> {
-    let mut names = std::collections::BTreeSet::new();
+    harness_goals(source, read).map(drop)
+}
+
+fn harness_goals<S: AsRef<str>>(
+    source: &str,
+    read: impl Fn(&str) -> Result<S, ProofError>,
+) -> Result<conditions::Goals, ProofError> {
+    let mut names = conditions::Goals::new();
     for item in syn::parse_file(source).map_err(ProofError::Syntax)?.items {
         if let syn::Item::Mod(module) = item {
             if !module.attrs.is_empty() || module.content.is_some() {
@@ -998,13 +1009,13 @@ pub fn validate_harnesses<S: AsRef<str>>(
     if names.len() != HARNESSES.len() {
         return Err(ProofError::Harnesses);
     }
-    Ok(())
+    Ok(names)
 }
 
 fn validate_item(
     prefix: &str,
     item: &syn::Item,
-    names: &mut std::collections::BTreeSet<String>,
+    names: &mut conditions::Goals,
 ) -> Result<(), ProofError> {
     use syn::visit::Visit;
     let mut all = HarnessBody::default();
@@ -1052,7 +1063,7 @@ fn validate_item(
         if !bounded
             || body.covers.is_empty()
             || Some(body.covers.len()) != cover_count(&name)
-            || !names.insert(name)
+            || names.insert(name, body.goals).is_some()
         {
             return Err(ProofError::Harnesses);
         }
