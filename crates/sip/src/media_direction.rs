@@ -2,6 +2,28 @@ use crate::{
     Direction, DtlsSetup, ReachableAddress, Session, SessionSecurity, SipError, WebRtcDescription,
 };
 
+impl Direction {
+    fn property(line: &str) -> Option<Self> {
+        match line {
+            "a=sendrecv" => Some(Self::SendRecv),
+            "a=sendonly" => Some(Self::SendOnly),
+            "a=recvonly" => Some(Self::RecvOnly),
+            "a=inactive" => Some(Self::Inactive),
+            _ => None,
+        }
+    }
+
+    pub(super) fn parse_attribute(line: &str) -> Result<Option<Self>, SipError> {
+        if let Some((name, _)) = line.split_once(':') {
+            if Self::property(name).is_some() {
+                return Err(SipError::InvalidPacket);
+            }
+            return Ok(None);
+        }
+        Ok(Self::property(line))
+    }
+}
+
 fn origin(source: &str) -> Result<([&str; 5], u64), SipError> {
     let mut origins = source.lines().filter_map(|line| line.strip_prefix("o="));
     let line = origins.next().ok_or(SipError::InvalidPacket)?;
@@ -27,10 +49,7 @@ fn origin(source: &str) -> Result<([&str; 5], u64), SipError> {
 fn unchanged(line: &&str, webrtc: bool) -> bool {
     !line.starts_with("o=")
         && !(webrtc && line.starts_with("a=setup:"))
-        && !matches!(
-            *line,
-            "a=sendrecv" | "a=sendonly" | "a=recvonly" | "a=inactive"
-        )
+        && Direction::property(line.trim()).is_none()
 }
 
 fn compatible(local: DtlsSetup, peer: DtlsSetup) -> bool {
@@ -150,10 +169,7 @@ pub(super) fn answer(
             source.push_str(&format!(
                 "o={user} {id} {version} {network} {family} {host}\r\n"
             ));
-        } else if !matches!(
-            line,
-            "a=sendrecv" | "a=sendonly" | "a=recvonly" | "a=inactive"
-        ) {
+        } else if Direction::property(line.trim()).is_none() {
             source.push_str(line);
             source.push_str("\r\n");
         }

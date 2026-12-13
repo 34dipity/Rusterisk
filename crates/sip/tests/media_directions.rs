@@ -14,6 +14,23 @@ fn parse(session: &str, media: &str) -> Result<Session, SipError> {
 }
 
 #[test]
+fn value_attributes_cannot_disguise_a_direction_property() -> Result<(), SipError> {
+    // RFC 8866 section 5.13 distinguishes properties and unknown extensions.
+    for (attribute, _) in ATTRIBUTES {
+        for value in ["", "off", "sendrecv"] {
+            let invalid = format!("{}:{value}\r\n", attribute.trim_end());
+            assert!(matches!(parse(&invalid, ""), Err(SipError::InvalidPacket)));
+            assert!(matches!(parse("", &invalid), Err(SipError::InvalidPacket)));
+        }
+    }
+    assert_eq!(
+        parse("a=recvonly\r\n", "a=sendonly-extension:on\r\n")?.direction,
+        Direction::RecvOnly
+    );
+    Ok(())
+}
+
+#[test]
 fn each_level_accepts_only_one_direction_even_if_another_level_overrides_it() {
     // RFC 8866 section 6.7 limits each level independently.
     for (first, _) in ATTRIBUTES {

@@ -211,14 +211,7 @@ impl Session {
                     }
                     _ => {}
                 }
-            } else {
-                let direction = match line {
-                    "a=sendrecv" => Direction::SendRecv,
-                    "a=sendonly" => Direction::SendOnly,
-                    "a=recvonly" => Direction::RecvOnly,
-                    "a=inactive" => Direction::Inactive,
-                    _ => continue,
-                };
+            } else if let Some(direction) = Direction::parse_attribute(line)? {
                 let scope = if port.is_some() {
                     &mut media_direction
                 } else {
