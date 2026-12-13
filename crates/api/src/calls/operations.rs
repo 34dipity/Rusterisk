@@ -51,7 +51,7 @@ impl CallOperation {
                 "Ring the source phone once for the supplied call ID",
             ),
             Self::Get => ("getCall", "Read a live call"),
-            Self::End => ("endCall", "End a call if it is still active"),
+            Self::End => ("endCall", "Cancel a pending call or end an active call"),
             Self::Media => (
                 "callMedia",
                 "Send digits, play a sound, or control recording on an answered call",
@@ -87,16 +87,24 @@ impl CallOperation {
             operation["responses"]["404"] = json!({"description":"No matching live call"});
         }
         let body = match self {
-            Self::Originate => Some(generator.subschema_for::<CallRequest>()),
-            Self::Media => Some(generator.subschema_for::<super::MediaRequest>()),
-            Self::Choose => Some(generator.subschema_for::<ChooseDestination>()),
+            Self::Originate => Some((
+                generator.subschema_for::<CallRequest>(),
+                "The ID conflicts with an earlier request or a hangup cancelled the call",
+            )),
+            Self::Media => Some((
+                generator.subschema_for::<super::MediaRequest>(),
+                "Call or recording unavailable",
+            )),
+            Self::Choose => Some((
+                generator.subschema_for::<ChooseDestination>(),
+                "Call ID or destination already used",
+            )),
             Self::End | Self::Events | Self::Get => None,
         };
-        if let Some(schema) = body {
+        if let Some((schema, conflict)) = body {
             operation["requestBody"] =
                 json!({"required":true, "content":{"application/json":{"schema":schema}}});
-            operation["responses"]["409"] =
-                json!({"description":"Call ID or destination already used"});
+            operation["responses"]["409"] = json!({"description":conflict});
             operation["responses"]["413"] = json!({"description":"Request too large"});
             operation["responses"]["415"] = json!({"description":"Expected JSON"});
             operation["responses"]["422"] = json!({"description":"Invalid request fields"});
@@ -110,13 +118,12 @@ impl CallOperation {
             }
             Self::Media => {
                 operation["responses"]["202"] = json!({"description":"Media request accepted"});
-                operation["responses"]["409"] =
-                    json!({"description":"Call or recording unavailable"});
                 operation["responses"]["501"] =
                     json!({"description":"Media operation unsupported by this phone"});
             }
             Self::End => {
-                operation["responses"]["204"] = json!({"description":"Call no longer active"})
+                operation["responses"]["204"] =
+                    json!({"description":"No pending or active call remains for this app and ID"})
             }
             Self::Get | Self::Originate | Self::Choose => {
                 operation["responses"]["200"] = json!({
