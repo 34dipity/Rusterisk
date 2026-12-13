@@ -102,7 +102,7 @@ fn call_slots_use_the_embedded_solver_exclusively() -> Result<(), ProofError> {
             .collect();
         let expected = match suite {
             ProofSuite::Slots => "cadical",
-            ProofSuite::Ownership | ProofSuite::Phone => "kissat",
+            ProofSuite::Ownership | ProofSuite::Media | ProofSuite::Phone => "kissat",
         };
         assert_eq!(solvers, [expected], "{suite:?}");
     }

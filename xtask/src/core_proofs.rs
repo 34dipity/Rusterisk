@@ -122,6 +122,19 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::slots::admission_is_exclusive_in_each_of_the_sixty_four_slots",
         4,
     ),
+    (
+        "proofs::media::recording_is_exclusive_during_playback_until_it_finishes",
+        3,
+    ),
+    ("proofs::media::only_the_earliest_playback_is_ready_across_all_eight_slots", 9),
+    ("proofs::media::a_media_reservation_requires_space_and_a_fresh_sequence", 8),
+    ("proofs::media::a_media_start_changes_only_the_eligible_task", 10),
+    ("proofs::media::only_a_started_task_can_be_paused_or_resumed", 10),
+    ("proofs::media::completion_and_cancellation_release_each_media_slot_once", 9),
+    (
+        "proofs::media::slot_reuse_cannot_move_new_playback_ahead_of_the_queue",
+        3,
+    ),
     ("proofs::stale_media_notices_preserve_the_reused_slot", 1),
     (
         "proofs::digits::tone_completions_require_both_the_call_generation_and_sequence",
@@ -136,10 +149,6 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         3,
     ),
     (
-        "proofs::media::recording_is_exclusive_during_playback_until_it_finishes",
-        3,
-    ),
-    (
         "proofs::digits::stale_tone_completions_never_free_a_reused_slot",
         3,
     ),
@@ -151,15 +160,6 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     (
         "proofs::digits::every_requested_key_must_be_supported_before_admission",
         5,
-    ),
-    ("proofs::media::only_the_earliest_playback_is_ready_across_all_eight_slots", 9),
-    ("proofs::media::a_media_reservation_requires_space_and_a_fresh_sequence", 8),
-    ("proofs::media::a_media_start_changes_only_the_eligible_task", 10),
-    ("proofs::media::only_a_started_task_can_be_paused_or_resumed", 10),
-    ("proofs::media::completion_and_cancellation_release_each_media_slot_once", 9),
-    (
-        "proofs::media::slot_reuse_cannot_move_new_playback_ahead_of_the_queue",
-        3,
     ),
     (
         "proofs::recording::frame_boundaries_preserve_silent_samples_until_expiry",
@@ -265,18 +265,21 @@ pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {
 pub enum ProofSuite {
     Ownership,
     Slots,
+    Media,
     Phone,
 }
 
 impl ProofSuite {
-    pub const ALL: [Self; 3] = [Self::Ownership, Self::Slots, Self::Phone];
+    pub const ALL: [Self; 4] = [Self::Ownership, Self::Slots, Self::Media, Self::Phone];
 
     pub const fn harnesses(self) -> &'static [&'static str] {
         let (ownership, rest) = HARNESSES.split_at(31);
-        let (slots, phone) = rest.split_at(7);
+        let (slots, rest) = rest.split_at(7);
+        let (media, phone) = rest.split_at(7);
         match self {
             Self::Ownership => ownership,
             Self::Slots => slots,
+            Self::Media => media,
             Self::Phone => phone,
         }
     }
@@ -285,13 +288,14 @@ impl ProofSuite {
         match self {
             Self::Ownership => "ownership",
             Self::Slots => "slots",
+            Self::Media => "media",
             Self::Phone => "phone",
         }
     }
 
     pub(crate) const fn solver(self) -> Solver {
         match self {
-            Self::Ownership | Self::Phone => Solver::Kissat,
+            Self::Ownership | Self::Media | Self::Phone => Solver::Kissat,
             Self::Slots => Solver::Cadical,
         }
     }
