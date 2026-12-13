@@ -5,10 +5,14 @@ fn sequence() -> NonZeroU64 {
     NonZeroU64::new(kani::any()).unwrap_or(NonZeroU64::MIN)
 }
 
+fn slot_index() -> usize {
+    usize::from(kani::any::<u8>()).min(SettingsLifetimes::CAPACITY - 1)
+}
+
 #[kani::proof]
 #[kani::unwind(2)]
 fn lookup_matches_domain_slot_and_generation_at_full_capacity() {
-    let index = usize::from(kani::any::<u8>()) % SettingsLifetimes::CAPACITY;
+    let index = slot_index();
     let owner: u128 = kani::any();
     let current = sequence();
     let published = SettingsGeneration::proof_key(owner, current, index);
@@ -35,7 +39,7 @@ fn lookup_matches_domain_slot_and_generation_at_full_capacity() {
 #[kani::proof]
 #[kani::unwind(3)]
 fn a_retained_generation_survives_publication_from_any_settings_slot() {
-    let index = usize::from(kani::any::<u8>()) % SettingsLifetimes::CAPACITY;
+    let index = slot_index();
     let owner: u128 = kani::any();
     let revision = sequence();
     let current = SettingsGeneration::proof_key(owner, revision, index);
@@ -95,7 +99,7 @@ fn a_retained_generation_survives_publication_from_any_settings_slot() {
 #[kani::proof]
 #[kani::unwind(3)]
 fn unpublished_settings_never_replace_the_current_generation() {
-    let index = usize::from(kani::any::<u8>()) % SettingsLifetimes::CAPACITY;
+    let index = slot_index();
     let owner: u128 = kani::any();
     let revision = sequence();
     let current = SettingsGeneration::proof_key(owner, revision, index);
@@ -138,8 +142,8 @@ fn a_full_table_commits_only_into_the_slot_that_lost_its_last_reference() {
     let (mut settings, mut references, candidate) =
         SettingsLifetimes::saturated_publication_state(owner);
     let prior = settings.current();
-    let index = usize::from(kani::any::<u8>()) % SettingsLifetimes::CAPACITY;
-    let probe = usize::from(kani::any::<u8>()) % SettingsLifetimes::CAPACITY;
+    let index = slot_index();
+    let probe = slot_index();
     let Some(observed) = references[probe]
         .as_ref()
         .map(crate::SettingsReference::generation)
