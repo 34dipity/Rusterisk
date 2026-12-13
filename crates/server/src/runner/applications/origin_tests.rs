@@ -6,24 +6,25 @@ use crate::runner::{
 use crate::ControlError;
 use rusterisk_api::calls::{CallId, CallRequest, CallState};
 
+fn from_101(number: &str) -> CallRequest {
+    CallRequest {
+        from: "101".into(),
+        number: number.into(),
+    }
+}
+
 #[test]
 fn a_competing_number_cannot_take_a_call_id_during_storage() -> Result<(), ControlError> {
     let mut runner = office()?;
     let account = desk()?;
     let id = CallId::try_from("preparing".to_owned())?;
-    let request = CallRequest {
-        from: "101".into(),
-        number: "102".into(),
-    };
+    let request = from_101("102");
     let super::CallPreparation::Reserve(_, permit) =
         runner.prepare_call(&account, id.clone(), &request)?
     else {
         return Err(ControlError::Invalid("Unexpected call result"));
     };
-    let competing = CallRequest {
-        number: "103".into(),
-        ..request.clone()
-    };
+    let competing = from_101("103");
     assert!(matches!(
         runner.prepare_call(&account, id.clone(), &competing),
         Err(ControlError::Conflict(_))
@@ -58,10 +59,7 @@ originate_from = ["101"]
     let support = crate::Credentials::new("support".into(), "support-pass".into())?;
     let original = CallId::try_from("general".to_owned())?;
     let other = CallId::try_from("other".to_owned())?;
-    let request = CallRequest {
-        from: "101".into(),
-        number: "102".into(),
-    };
+    let request = from_101("102");
     for (app, id) in [(&desk, other), (&support, original.clone())] {
         let super::CallPreparation::Reserve(_, permit) =
             runner.prepare_call(&desk, original.clone(), &request)?
@@ -88,10 +86,7 @@ originate_from = ["101"]
 async fn shutdown_cancels_all_prepared_calls_without_another_turn() -> Result<(), ControlError> {
     let mut runner = office()?;
     let account = desk()?;
-    let request = CallRequest {
-        from: "101".into(),
-        number: "102".into(),
-    };
+    let request = from_101("102");
     let mut pending = Vec::new();
     for label in ["first", "second", "first"] {
         let id = CallId::try_from(label.to_owned())?;
@@ -121,10 +116,7 @@ fn the_last_abandoned_attempt_releases_its_preparation_on_the_next_turn() -> Res
     let mut runner = office()?;
     let account = desk()?;
     let id = CallId::try_from("abandoned".to_owned())?;
-    let request = CallRequest {
-        from: "101".into(),
-        number: "102".into(),
-    };
+    let request = from_101("102");
     let first = runner.prepare_call(&account, id.clone(), &request)?;
     let retry = runner.prepare_call(&account, id, &request)?;
     assert_eq!(runner.apps.preparing.len(), 1);
@@ -153,10 +145,7 @@ async fn hangup_before_dispatch_cancels_a_call_already_reserved_in_storage(
     let (controller, runner, _effects) = crate::Controller::new(config, 2);
     let mut runner = runner.with_storage(port.clone())?.compose();
     let id = CallId::try_from("cancel-before-dial".to_owned())?;
-    let request = CallRequest {
-        from: "101".into(),
-        number: "102".into(),
-    };
+    let request = from_101("102");
     let call = controller.request_call(desk()?, id.clone(), CallCommand::Originate(request));
     tokio::pin!(call);
     assert!(call.as_mut().now_or_never().is_none());
@@ -208,10 +197,7 @@ fn deleting_a_deferred_call_prevents_a_late_retry_from_ringing() -> Result<(), C
     let mut runner = office()?;
     let account = desk()?;
     let id = CallId::try_from("deferred".to_owned())?;
-    let request = CallRequest {
-        from: "101".into(),
-        number: "102".into(),
-    };
+    let request = from_101("102");
     runner.apps.remember(
         &account.username,
         SavedOrigin::Deferred {
@@ -247,14 +233,8 @@ fn conflicting_calls_stop_before_any_storage_request() -> Result<(), ControlErro
     let mut runner = office()?;
     let account = desk()?;
     let id = CallId::try_from("one-call".to_owned())?;
-    let initial = CallRequest {
-        from: "101".into(),
-        number: "102".into(),
-    };
-    let other = CallRequest {
-        from: "101".into(),
-        number: "103".into(),
-    };
+    let initial = from_101("102");
+    let other = from_101("103");
     runner.app_call(&account, id.clone(), CallCommand::Originate(initial), 0)?;
     assert_eq!(starts(&mut runner).len(), 1);
     for turn in 1..=2 {
@@ -273,10 +253,7 @@ fn evicting_a_pending_reservation_disallows_retry_even_with_the_same_body(
 ) -> Result<(), ControlError> {
     use super::{Applications, OriginAction, OriginReservation, REPLAY_LIMIT};
     let mut apps = Applications::default();
-    let request = CallRequest {
-        from: "101".into(),
-        number: "102".into(),
-    };
+    let request = from_101("102");
     let key = (
         "reception".to_owned(),
         CallId::try_from("waiting".to_owned())?,
@@ -328,10 +305,7 @@ async fn replaying_a_live_or_finished_call_needs_one_turn() -> Result<(), Contro
     let mut runner = runner.compose();
     let account = desk()?;
     let id = CallId::try_from("cached".to_owned())?;
-    let request = CallRequest {
-        from: "101".into(),
-        number: "102".into(),
-    };
+    let request = from_101("102");
     runner.app_call(
         &account,
         id.clone(),
@@ -376,10 +350,7 @@ async fn losing_the_request_queue_before_storage_preserves_the_call_id() -> Resu
     let (controller, runner, _effects) = crate::Controller::new(config, 2);
     let mut runner = runner.with_storage(port.clone())?.compose();
     let id = CallId::try_from("queue".to_owned())?;
-    let request = CallRequest {
-        from: "101".into(),
-        number: "102".into(),
-    };
+    let request = from_101("102");
     let call = controller.request_call(desk()?, id.clone(), CallCommand::Originate(request));
     tokio::pin!(call);
     assert!(call.as_mut().now_or_never().is_none());
