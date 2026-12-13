@@ -3,6 +3,13 @@ use crate::runner::{number_tests::OFFICE, CallCommand};
 use crate::{ControlError, Signal};
 use rusterisk_api::calls::{CallEvent, CallId, CallRequest, CallState};
 
+fn send_snapshots(runner: &mut Runner, count: usize, now: u64) {
+    for _ in 0..count {
+        let event = CallEvent::Snapshot { calls: Vec::new() };
+        assert!(runner.apps.send("reception", event, now));
+    }
+}
+
 fn full_stream_with_two_offers(
     runner: &mut Runner,
 ) -> Result<(tokio::sync::mpsc::Receiver<CallEvent>, CallId), ControlError> {
@@ -19,13 +26,7 @@ fn full_stream_with_two_offers(
     };
     offer("first", 0)?;
     let second = offer("second", 1_000)?;
-    for _ in 0..stream.max_capacity() {
-        assert!(runner.apps.send(
-            "reception",
-            CallEvent::Snapshot { calls: Vec::new() },
-            1_000
-        ));
-    }
+    send_snapshots(runner, stream.max_capacity(), 1_000);
     Ok((stream, second))
 }
 
@@ -257,13 +258,7 @@ fn a_no_answer_update_can_close_the_stream_after_the_app_deadline_check() -> Res
     let Ok(CallEvent::Incoming { call }) = stream.try_recv() else {
         return Err(ControlError::Invalid("Missing later offer"));
     };
-    for _ in 0..stream.max_capacity() {
-        assert!(runner.apps.send(
-            "reception",
-            CallEvent::Snapshot { calls: Vec::new() },
-            18_000
-        ));
-    }
+    send_snapshots(&mut runner, stream.max_capacity(), 18_000);
     runner.settle(20_000)?;
     assert!(stream.is_closed());
     assert_eq!(starts(&mut runner).len(), 1);
@@ -280,11 +275,7 @@ fn a_no_answer_update_can_close_the_stream_after_the_app_deadline_check() -> Res
 fn a_slow_app_cannot_block_an_ordinary_call_or_defer_the_fallback() -> Result<(), ControlError> {
     let mut runner = office()?;
     let mut stream = runner.open_app(&desk()?)?;
-    for _ in 0..stream.max_capacity() - 1 {
-        assert!(runner
-            .apps
-            .send("reception", CallEvent::Snapshot { calls: Vec::new() }, 0));
-    }
+    send_snapshots(&mut runner, stream.max_capacity() - 1, 0);
     let first = runner.incoming_call(call("gateway", "5550100")?, 0)??;
     let group = starts(&mut runner);
     assert_eq!(group.len(), 2);
