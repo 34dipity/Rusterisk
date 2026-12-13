@@ -229,6 +229,83 @@ fn outgoing_dialog() -> Result<(Engine, Request, String), SipError> {
     Ok((engine, request, body))
 }
 
+fn successful_response(request: &Request, body: &str) -> Result<String, SipError> {
+    let answer = format!("SIP/2.0 200 OK\r\nVia: {}\r\nFrom: {}\r\nTo: {};tag=peer\r\nCall-ID: {}\r\nCSeq: {}\r\nContact: <sip:phone@127.0.0.1:5061>\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{body}", request.top_via_header()?.value(), request.from_header()?.value(), request.to_header()?.value(), request.call_id_header()?.value(), request.cseq_header()?.value(), body.len());
+    Ok(answer)
+}
+
+fn methods(output: &Output) -> Result<Vec<rsipstack::sip::Method>, SipError> {
+    output
+        .datagrams
+        .iter()
+        .map(|packet| {
+            assert_eq!(packet.peer, "127.0.0.1:5061".parse()?);
+            match SipMessage::try_from(packet.bytes.as_slice())? {
+                SipMessage::Request(request) => Ok(request.method),
+                SipMessage::Response(_) => Err(SipError::InvalidPacket),
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn a_successful_remote_answer_must_respect_the_local_offer() -> Result<(), SipError> {
+    use rsipstack::sip::Method;
+
+    for (offer, answer, accepted) in DIRECTIONS {
+        let mut engine = Engine::new(config(true)?, [7; 32]);
+        let description =
+            WebRtcDescription::parse(&local_offer().replace("a=sendrecv", &format!("a={offer}")))?;
+        let output = engine.originate_with_sdp(outbound()?, &description, 0)?;
+        let packet = output.datagrams.first().ok_or(SipError::InvalidPacket)?;
+        let SipMessage::Request(request) = SipMessage::try_from(packet.bytes.as_slice())? else {
+            return Err(SipError::InvalidPacket);
+        };
+        let body = peer_offer()
+            .replace("a=setup:actpass", "a=setup:passive")
+            .replace("a=sendrecv", &format!("a={answer}"));
+        let reply = successful_response(&request, &body)?;
+        let result = engine.receive(reply.as_bytes(), packet.peer, 1)?;
+        let active = engine.active_session("browser-call", 7);
+        if accepted.is_some() {
+            assert_eq!(methods(&result)?, [Method::Ack]);
+            let [SipEvent::Answered { session, .. }] = result.events.as_slice() else {
+                return Err(SipError::InvalidPacket);
+            };
+            assert_eq!(active, Some(session));
+            assert_eq!(
+                session.direction,
+                match answer {
+                    "sendrecv" => Direction::SendRecv,
+                    "sendonly" => Direction::SendOnly,
+                    "recvonly" => Direction::RecvOnly,
+                    "inactive" => Direction::Inactive,
+                    _ => return Err(SipError::InvalidPacket),
+                }
+            );
+        } else {
+            assert_eq!(
+                methods(&result)?,
+                [Method::Ack, Method::Bye],
+                "{offer} / {answer}"
+            );
+            assert!(matches!(
+                result.events.as_slice(),
+                [SipEvent::Ended {
+                    generation: 7,
+                    cause: 21,
+                    ..
+                }]
+            ));
+            assert!(active.is_none());
+        }
+        let duplicate = engine.receive(reply.as_bytes(), packet.peer, 2)?;
+        assert_eq!(methods(&duplicate)?, [Method::Ack]);
+        assert!(duplicate.events.is_empty());
+    }
+    Ok(())
+}
+
 fn outgoing_with_answer(body: &str) -> Result<(Engine, Request), SipError> {
     let mut engine = Engine::new(config(true)?, [7; 32]);
     let description = WebRtcDescription::parse(&local_offer())?;
@@ -238,7 +315,7 @@ fn outgoing_with_answer(body: &str) -> Result<(Engine, Request), SipError> {
     else {
         return Err(SipError::InvalidPacket);
     };
-    let answer = format!("SIP/2.0 200 OK\r\nVia: {}\r\nFrom: {}\r\nTo: {};tag=peer\r\nCall-ID: {}\r\nCSeq: {}\r\nContact: <sip:phone@127.0.0.1:5061>\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{body}", request.top_via_header()?.value(), request.from_header()?.value(), request.to_header()?.value(), request.call_id_header()?.value(), request.cseq_header()?.value(), body.len());
+    let answer = successful_response(&request, body)?;
     let answered = engine.receive(answer.as_bytes(), packet.peer, 1)?;
     assert!(matches!(
         answered.events.as_slice(),
