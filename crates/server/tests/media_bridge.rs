@@ -43,6 +43,30 @@ async fn receives(peer: &SocketPair, expected: i32) -> Result<(), MediaError> {
 }
 
 #[tokio::test]
+async fn a_bridge_signal_in_another_format_does_not_count_as_phone_audio() -> Result<(), MediaError>
+{
+    let peer = SocketPair::bind(Ipv4Addr::LOCALHOST.into(), 0, 0).map_err(failure)?;
+    let target = peer.local_addr().map_err(failure)?;
+    for sequence in 0..100 {
+        let bytes = RtpPacket::new(
+            8,
+            sequence,
+            u32::from(sequence) * 160,
+            7,
+            &[rusterisk_media::mulaw_encode(-7000); 160],
+        )?
+        .encode()?;
+        peer.data().send_to(&bytes, target).await.map_err(failure)?;
+    }
+    let result = receives(&peer, -7000).await;
+    assert!(
+        matches!(result, Err(MediaError::InvalidFrame)),
+        "{result:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn initial_inactive_direction_prevents_audio_and_stale_updates_cannot_disable_resume(
 ) -> Result<(), MediaError> {
     let ip = IpAddr::V4(Ipv4Addr::LOCALHOST);
