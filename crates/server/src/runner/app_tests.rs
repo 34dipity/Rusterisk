@@ -9,6 +9,7 @@ use tokio::sync::mpsc;
 
 mod media_settings;
 mod recording_results;
+mod stream_loss;
 
 pub(super) fn desk() -> Result<Credentials, ControlError> {
     Credentials::new("reception".into(), "app-pass".into())

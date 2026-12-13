@@ -64,7 +64,7 @@ The stream can close after the first check.
 Any open choice then needs an immediate decision.
 The proof compares both orders of the two wake requests and checks the earliest deadline.
 A queued decision waits for [settings publication](adr/start-the-ring-timeout-when-the-fallback-becomes-due.md) without requesting another turn.
-The [stream test](../crates/server/src/runner/turn_capacity_tests.rs) fills the queue so that updating one call closes the stream for both.
+The [stream tests](../crates/server/src/runner/app_tests/stream_loss.rs) fill the queue so that updating one call closes the stream for both.
 
 The server can take the original fallback time once.
 The checks vary the time of the first disconnection, the app deadline, a reconnect, and cancellation.
