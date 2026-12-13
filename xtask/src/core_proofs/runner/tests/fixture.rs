@@ -55,19 +55,30 @@ fn native_result(suite: ProofSuite) -> io::Result<Vec<u8>> {
             .contracts
             .get(*name)
             .ok_or_else(|| io::Error::other("missing goals"))?;
-        let checks = &mut report["verification_results"]["results"][index]["checks"];
-        let assertion = contract
-            .assertions
-            .first()
-            .ok_or_else(|| io::Error::other("missing assertion"))?;
-        checks[0]["location"]["line"] = assertion.line.to_string().into();
-        checks[0]["location"]["column"] = assertion.column.to_string().into();
-        checks[0]["description"] = format!("assertion failed: {}", assertion.expression).into();
-        for (number, goal) in contract.covers.iter().enumerate() {
-            let check = &mut checks[number + 1];
+        let counts = &mut report["property_details"][index]["property_details"];
+        counts["passed"] = contract.assertions.len().into();
+        counts["total_properties"] = (contract.assertions.len() + contract.covers.len()).into();
+        let checks = report["verification_results"]["results"][index]["checks"]
+            .as_array_mut()
+            .ok_or_else(|| io::Error::other("missing checks"))?;
+        for (check, goal) in checks.iter_mut().skip(1).zip(&contract.covers) {
             check["location"]["line"] = goal.line.to_string().into();
             check["location"]["column"] = goal.column.to_string().into();
             check["description"] = format!("cover condition: {}", goal.expression).into();
+        }
+        let template = checks[0].clone();
+        checks.splice(
+            ..1,
+            contract.assertions.iter().map(|assertion| {
+                let mut check = template.clone();
+                check["location"]["line"] = assertion.line.to_string().into();
+                check["location"]["column"] = assertion.column.to_string().into();
+                check["description"] = format!("assertion failed: {}", assertion.expression).into();
+                check
+            }),
+        );
+        for (position, check) in checks.iter_mut().enumerate() {
+            check["id"] = (position + 1).into();
         }
     }
     serde_json::to_vec(&report).map_err(io::Error::other)
