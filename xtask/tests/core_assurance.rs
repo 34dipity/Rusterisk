@@ -264,6 +264,7 @@ fn mutants() -> Vec<serde_json::Value> {
             "src/destination_wait.rs",
             "DestinationWait::queue_fallback_if_due",
         ),
+        ("src/destination_wait.rs", "DestinationWait::take_fallback"),
     ];
     methods
         .into_iter()

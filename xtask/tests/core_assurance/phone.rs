@@ -120,6 +120,16 @@ fn a_caught_choice_mutation_cannot_replace_a_queued_fallback() -> Result<(), Ass
     )
 }
 #[test]
+fn queuing_a_fallback_cannot_replace_a_caught_dispatch_mutation() -> Result<(), AssuranceError> {
+    require_scope(
+        "src/destination_wait.rs",
+        "DestinationWait::take_fallback",
+        "fallback dispatch",
+        &["DestinationWait::(new|wake|queue_fallback_if_due|take_fallback|observe)"],
+    )
+}
+
+#[test]
 fn tone_admission_mutations_cannot_replace_scheduling_mutations() -> Result<(), AssuranceError> {
     require_scope(
         "src/digit_sequence.rs",
