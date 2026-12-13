@@ -6,6 +6,32 @@ use crate::runner::{
 use crate::ControlError;
 use rusterisk_api::calls::{CallId, CallRequest, CallState};
 
+#[tokio::test]
+async fn shutdown_cancels_all_prepared_calls_without_another_turn() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let account = desk()?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    let mut pending = Vec::new();
+    for label in ["first", "second", "first"] {
+        let id = CallId::try_from(label.to_owned())?;
+        let super::CallPreparation::Reserve(_, cancelled) =
+            runner.prepare_call(&account, id, &request)?
+        else {
+            return Err(ControlError::Invalid("Unexpected call result"));
+        };
+        assert!(!*cancelled.borrow());
+        pending.push(cancelled);
+    }
+    runner.close().await?;
+    assert!(pending.iter().all(|cancelled| *cancelled.borrow()));
+    assert!(runner.apps.preparing.is_empty());
+    assert!(starts(&mut runner).is_empty());
+    Ok(())
+}
+
 #[test]
 fn the_last_abandoned_attempt_releases_its_preparation_on_the_next_turn() -> Result<(), ControlError>
 {
