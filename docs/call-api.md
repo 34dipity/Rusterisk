@@ -148,6 +148,10 @@ Repeating a media request can repeat the action.
 Send digits to the destination phone with `{"operation":"send_digits","side":"destination","digits":"11"}`.
 For incoming tones, read `digit` events with `id`, `side`, `digit` and `duration_ms`.
 To play `sounds/welcome.wav` from the data directory to the source phone, send `{"operation":"play","side":"source","sound":"welcome"}`.
+The server queues sounds for each phone in the order it accepts the requests.
+Use `"side":"destination"` to play a sound to the other phone.
+The server can accept a request before it opens the sound file.
+If the file is missing, the server [tries the next sound](../crates/server/tests/sip_call/phone_media.rs).
 
 Send `{"operation":"record","name":"desk-test"}` to record both sides and `{"operation":"stop_recording","name":"desk-test"}` to finish.
 While the call is active, wait for `recording_finished` with the matching ID and name and check `stored` before starting another recording.
