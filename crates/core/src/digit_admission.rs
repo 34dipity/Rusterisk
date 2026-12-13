@@ -18,7 +18,6 @@ enum Admission {
     Ended,
 }
 
-#[cfg_attr(any(test, kani), derive(PartialEq, Eq))]
 pub struct DtmfOutbox {
     state: Admission,
     call: Option<CallHandle>,
@@ -99,22 +98,37 @@ impl DtmfOutbox {
     }
 }
 
-#[cfg(any(test, kani))]
 impl DtmfOutbox {
-    pub(crate) fn after_completions(
+    #[cfg(any(test, kani))]
+    pub(crate) const fn after_completions(
         call: Option<CallHandle>,
         events: u16,
         issued: u64,
     ) -> Result<Self, DtmfError> {
-        Ok(Self {
-            issued,
-            ..Self::with_call(call, events)?
-        })
+        match Self::with_call(call, events) {
+            Ok(empty) => Ok(Self { issued, ..empty }),
+            Err(error) => Err(error),
+        }
+    }
+
+    #[cfg(any(test, kani))]
+    pub(crate) const fn drained_state(&self) -> Option<(Option<CallHandle>, u16, u64)> {
+        let Admission::Ready(events) = self.state else {
+            return None;
+        };
+        let mut index = 0;
+        while index < self.sequences.len() {
+            if self.sequences[index].is_some() {
+                return None;
+            }
+            index += 1;
+        }
+        Some((self.call, events, self.issued))
     }
 }
 
-#[cfg(any(test, kani))]
 impl DtmfToken {
+    #[cfg(any(test, kani))]
     pub(crate) const fn parts(self) -> (Option<CallHandle>, u64) {
         (self.call, self.sequence)
     }

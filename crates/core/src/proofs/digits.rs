@@ -454,14 +454,14 @@ fn a_drained_outbox_issues_each_token_once_until_exhaustion() {
         Some(owner) => DtmfOutbox::for_call(owner, events),
         None => DtmfOutbox::new(events),
     };
-    assert!(fresh.is_ok());
-    assert!(fresh == DtmfOutbox::after_completions(call, events, 0));
+    assert!(fresh.is_ok_and(|empty| empty.drained_state() == Some((call, events, 0))));
 
     let completed: u64 = kani::any();
     let Ok(mut outbox) = DtmfOutbox::after_completions(call, events, completed) else {
         assert!(false, "a supported digit keeps the outbox available");
         return;
     };
+    assert!(outbox.drained_state() == Some((call, events, completed)));
     let Ok(timing) = DtmfTiming::new(0, 0, 1, 0) else {
         assert!(false, "a one millisecond tone is valid");
         return;
@@ -470,7 +470,7 @@ fn a_drained_outbox_issues_each_token_once_until_exhaustion() {
     let Some(next) = completed.checked_add(1) else {
         assert!(result == Err(DtmfError::Capacity));
         assert!(outbox.admit(&[digit], timing) == Err(DtmfError::Capacity));
-        assert!(Ok(outbox) == DtmfOutbox::after_completions(call, events, u64::MAX));
+        assert!(outbox.drained_state() == Some((call, events, u64::MAX)));
         kani::cover!(call.is_none() && digit == DtmfDigit::Star);
         kani::cover!(call == Some(CallHandle::new(u64::MAX)) && events == u16::MAX);
         return;
@@ -480,6 +480,7 @@ fn a_drained_outbox_issues_each_token_once_until_exhaustion() {
         return;
     };
     assert!(command.token.parts() == (call, next));
+    assert!(outbox.drained_state().is_none());
     if next == u64::MAX {
         assert!(outbox.admit(&[digit], timing) == Err(DtmfError::Capacity));
     }
@@ -488,7 +489,7 @@ fn a_drained_outbox_issues_each_token_once_until_exhaustion() {
     if next == u64::MAX {
         assert!(outbox.admit(&[digit], timing) == Err(DtmfError::Capacity));
     }
-    assert!(Ok(outbox) == DtmfOutbox::after_completions(call, events, next));
+    assert!(outbox.drained_state() == Some((call, events, next)));
     kani::cover!(completed == 0 && call.is_none());
     kani::cover!(completed == 0 && call == Some(CallHandle::new(0)));
     kani::cover!(next == u64::MAX && call.is_none());
