@@ -269,6 +269,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::transfer::failed_transfers_keep_audio_controls_through_resume",
         10,
     ),
+    (
+        "proofs::digits::rejected_commands_preserve_pending_tones_and_the_next_token",
+        8,
+    ),
 ];
 
 pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {

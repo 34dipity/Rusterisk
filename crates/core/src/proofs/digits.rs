@@ -321,3 +321,66 @@ fn every_key_position_obeys_the_send_deadline_and_final_pause() {
     kani::cover!(len == 1 && now < deadline && !actual.finished());
     kani::cover!(last && result == Err(DtmfError::Clock));
 }
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn rejected_commands_preserve_pending_tones_and_the_next_token() {
+    use crate::{CallHandle, DtmfError, DtmfOutbox, DtmfTiming};
+
+    let handle = CallHandle::new(kani::any());
+    let digit = kani::any::<DtmfDigit>();
+    let excluded = digit.event() ^ (1 + kani::any::<u8>() % 15);
+    let Some(unsupported) = DtmfDigit::from_event(excluded) else {
+        assert!(false, "a four-bit telephone event must have a key");
+        return;
+    };
+    let events = (kani::any::<u16>() | 1 << digit.event()) & !(1 << excluded);
+    let (Ok(mut actual), Ok(mut control), Ok(timing)) = (
+        DtmfOutbox::for_call(handle, events),
+        DtmfOutbox::for_call(handle, events),
+        DtmfTiming::new(0, 50, 100, 0),
+    ) else {
+        assert!(false, "one negotiated key and valid timing suffice");
+        return;
+    };
+    let valid = [digit];
+    let (Ok(pending), Ok(first)) = (actual.admit(&valid, timing), control.admit(&valid, timing))
+    else {
+        assert!(false, "the first command fits");
+        return;
+    };
+    assert!(pending.token == first.token);
+    let long = [digit; 33];
+    let mixed = [digit, unsupported];
+    let (keys, reason): (&[DtmfDigit], _) = match kani::any::<u8>() {
+        0 => (&[], DtmfError::Empty),
+        1 => (&long, DtmfError::Capacity),
+        _ => (&mixed, DtmfError::Unsupported),
+    };
+    assert!(actual.admit(keys, timing).err() == Some(reason));
+    let (Ok(retry), Ok(next)) = (actual.admit(&valid, timing), control.admit(&valid, timing))
+    else {
+        assert!(false, "rejection must leave room for the retry");
+        return;
+    };
+    assert!(retry.token == next.token && retry.token != pending.token);
+    assert!(retry.sequence.starts_with(&valid, timing));
+    let reverse: bool = kani::any();
+    let (a, b) = if reverse {
+        (retry.token, pending.token)
+    } else {
+        (pending.token, retry.token)
+    };
+    assert!(actual.finish(a));
+    assert!(!actual.finish(a));
+    assert!(actual.finish(b));
+    assert!(!actual.finish(b));
+    kani::cover!(reason == DtmfError::Empty && reverse);
+    kani::cover!(reason == DtmfError::Empty && !reverse);
+    kani::cover!(reason == DtmfError::Capacity && reverse);
+    kani::cover!(reason == DtmfError::Capacity && !reverse);
+    kani::cover!(reason == DtmfError::Unsupported && reverse && excluded == 15);
+    kani::cover!(reason == DtmfError::Unsupported && !reverse && excluded == 0);
+    kani::cover!(events == 1 && handle.generation() == u64::MAX);
+    kani::cover!(events == 0xfffe && digit == DtmfDigit::D);
+}
