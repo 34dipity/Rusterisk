@@ -478,15 +478,14 @@ impl Runner {
                     name,
                     stored,
                 } => {
-                    self.send_recording_result(recipient, name, stored);
+                    self.send_recording_result(recipient, name, stored, now);
                 }
                 crate::control::CallUpdate::Handoff { previous, current } => {
                     self.apps.handoff(&previous, &current);
                 }
             }
         }
-        self.apps.refresh(&self.control)?;
-        self.queue_disconnected_offers(now);
+        self.apps.refresh(&self.control, now)?;
         self.publish_observations()?;
         self.publish_history(outcome)?;
         for effect in outcome.effects.drain(..) {

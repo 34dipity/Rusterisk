@@ -49,7 +49,7 @@ impl Runner {
             duration_ms,
         } = &signal
         {
-            self.received_digit(key, *digit, *duration_ms);
+            self.received_digit(key, *digit, *duration_ms, now);
         }
         let completion = match &signal {
             Signal::RecordingAdmitted {

@@ -103,6 +103,7 @@ impl Runner {
         recipient: rusterisk_core::CallHandle,
         name: rusterisk_api::ChannelId,
         stored: bool,
+        now: u64,
     ) {
         let Some(((app, id), live)) = self
             .apps
@@ -119,7 +120,7 @@ impl Runner {
                 name,
                 stored,
             };
-            self.apps.send(&app, event);
+            self.apps.send(&app, event, now);
         }
     }
 
@@ -128,6 +129,7 @@ impl Runner {
         key: &CallKey,
         digit: DtmfDigit,
         duration_ms: u32,
+        now: u64,
     ) {
         let Some(bridge) = self.control.talking_bridge(key) else {
             return;
@@ -159,7 +161,7 @@ impl Runner {
             })
             .collect::<Vec<_>>();
         for (app, event) in recipients {
-            self.apps.send(&app, event);
+            self.apps.send(&app, event, now);
         }
     }
 }

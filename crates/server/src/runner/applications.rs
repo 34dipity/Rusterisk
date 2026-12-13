@@ -171,7 +171,11 @@ impl Applications {
         }
     }
 
-    pub(super) fn refresh(&mut self, control: &crate::Control) -> Result<(), ControlError> {
+    pub(super) fn refresh(
+        &mut self,
+        control: &crate::Control,
+        now: u64,
+    ) -> Result<(), ControlError> {
         let mut changed = Vec::new();
         for ((app, _), call) in &mut self.active {
             let Some((state, destination)) = control.call_progress(call.binding.current()) else {
@@ -186,7 +190,7 @@ impl Applications {
             }
         }
         for (app, call) in changed {
-            self.send(&app, CallEvent::Updated { call });
+            self.send(&app, CallEvent::Updated { call }, now);
         }
         let ended = self
             .active
@@ -214,6 +218,7 @@ impl Applications {
                     CallEvent::Updated {
                         call: call.snapshot,
                     },
+                    now,
                 );
             }
         }
@@ -225,7 +230,25 @@ impl Applications {
         self.streams.get(app)?.clone().try_reserve_owned().ok()
     }
 
-    pub(super) fn send(&mut self, app: &str, event: CallEvent) -> bool {
+    fn disconnect(&mut self, app: &str, now: u64) {
+        if self.streams.remove(app).is_none() {
+            return;
+        }
+        for ((name, _), call) in &mut self.active {
+            let AppRoute::Waiting(pending) = &mut call.route else {
+                continue;
+            };
+            if name == app
+                && !pending.wait.fallback_queued()
+                && pending.wait.queue_fallback_if_due(now, false)
+            {
+                call.snapshot.state = CallState::Routing;
+                call.snapshot.destination = Some(pending.fallback.clone());
+            }
+        }
+    }
+
+    pub(super) fn send(&mut self, app: &str, event: CallEvent, now: u64) -> bool {
         if self
             .streams
             .get(app)
@@ -233,7 +256,7 @@ impl Applications {
         {
             true
         } else {
-            self.streams.remove(app);
+            self.disconnect(app, now);
             false
         }
     }
@@ -529,7 +552,7 @@ impl Runner {
             .ok_or(ControlError::NotFound("Call not found"))?
             .snapshot
             .clone();
-        self.apps.send(&id.0, CallEvent::Updated { call });
+        self.apps.send(&id.0, CallEvent::Updated { call }, now);
         self.publish(&mut outcome, now)
     }
 
@@ -626,8 +649,7 @@ impl Runner {
             });
             Outcome::empty()
         } else {
-            self.apps.streams.remove(&application);
-            self.queue_disconnected_offers(now);
+            self.apps.disconnect(&application, now);
             self.control
                 .ring_number(key, route.destination.clone(), now, timestamp)?
         };
@@ -666,21 +688,6 @@ impl Runner {
             self.resolve_destination(&id, None, now)?;
         }
         Ok(())
-    }
-
-    pub(super) fn queue_disconnected_offers(&mut self, now: u64) {
-        for ((app, _), call) in &mut self.apps.active {
-            let AppRoute::Waiting(pending) = &mut call.route else {
-                continue;
-            };
-            if self.apps.streams.get(app).is_none_or(mpsc::Sender::is_closed)
-                && !pending.wait.fallback_queued()
-                && pending.wait.queue_fallback_if_due(now, false)
-            {
-                call.snapshot.state = CallState::Routing;
-                call.snapshot.destination = Some(pending.fallback.clone());
-            }
-        }
     }
 
     fn resolve_destination(
@@ -726,8 +733,7 @@ impl Runner {
                     call.snapshot.state = CallState::Routing;
                     call.snapshot.destination = Some(pending.fallback.clone());
                     let call = call.snapshot.clone();
-                    self.apps.send(&id.0, CallEvent::Updated { call });
-                    self.queue_disconnected_offers(now);
+                    self.apps.send(&id.0, CallEvent::Updated { call }, now);
                 }
                 return Ok(());
             }

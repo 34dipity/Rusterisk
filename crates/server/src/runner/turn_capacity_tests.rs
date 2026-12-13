@@ -382,9 +382,11 @@ fn full_stream_with_two_offers(
     offer("first", 0)?;
     let second = offer("second", 1_000)?;
     for _ in 0..stream.max_capacity() {
-        assert!(runner
-            .apps
-            .send("reception", CallEvent::Snapshot { calls: Vec::new() }));
+        assert!(runner.apps.send(
+            "reception",
+            CallEvent::Snapshot { calls: Vec::new() },
+            1_000
+        ));
     }
     Ok((stream, second))
 }
@@ -406,7 +408,8 @@ fn losing_a_full_event_stream_wakes_the_other_pending_call() -> Result<(), Contr
 }
 
 #[test]
-fn a_reconnect_cannot_reopen_an_offer_lost_while_building_the_snapshot() -> Result<(), ControlError> {
+fn a_reconnect_cannot_reopen_an_offer_lost_while_building_the_snapshot() -> Result<(), ControlError>
+{
     let mut runner = office()?;
     let (stream, second) = full_stream_with_two_offers(&mut runner)?;
     let mut replacement = runner.open_app_at(&desk()?, 5_000)?;
@@ -442,7 +445,10 @@ fn a_choice_cannot_win_after_another_offer_closes_the_stream() -> Result<(), Con
         5_000,
     );
     assert!(stream.is_closed());
-    assert!(matches!(result, Err(ControlError::Conflict(_))), "{result:?}");
+    assert!(
+        matches!(result, Err(ControlError::Conflict(_))),
+        "{result:?}"
+    );
     assert_eq!(starts(&mut runner).len(), 2);
     runner.settle(5_100)?;
     assert_eq!(starts(&mut runner).len(), 2);
@@ -476,12 +482,7 @@ fn both_groups_expire_from_the_turn_that_closed_the_stream() -> Result<(), Contr
 fn an_accepted_choice_starts_the_other_calls_timeout_on_stream_loss() -> Result<(), ControlError> {
     let mut runner = office()?;
     let (stream, second) = full_stream_with_two_offers(&mut runner)?;
-    let selected = runner.app_call(
-        &desk()?,
-        second,
-        CallCommand::Choose("102".into()),
-        2_000,
-    )?;
+    let selected = runner.app_call(&desk()?, second, CallCommand::Choose("102".into()), 2_000)?;
     assert_eq!(selected.destination.as_deref(), Some("102"));
     assert_eq!(starts(&mut runner).len(), 1);
     assert!(stream.is_closed());
@@ -602,7 +603,8 @@ destination = "101"
 }
 
 #[test]
-fn a_no_answer_update_can_close_the_stream_after_the_app_deadline_check() -> Result<(), ControlError> {
+fn a_no_answer_update_can_close_the_stream_after_the_app_deadline_check() -> Result<(), ControlError>
+{
     let mut runner = office()?;
     let mut stream = runner.open_app(&desk()?)?;
     assert!(matches!(stream.try_recv(), Ok(CallEvent::Snapshot { .. })));
@@ -618,9 +620,11 @@ fn a_no_answer_update_can_close_the_stream_after_the_app_deadline_check() -> Res
         return Err(ControlError::Invalid("Missing later offer"));
     };
     for _ in 0..stream.max_capacity() {
-        assert!(runner
-            .apps
-            .send("reception", CallEvent::Snapshot { calls: Vec::new() }));
+        assert!(runner.apps.send(
+            "reception",
+            CallEvent::Snapshot { calls: Vec::new() },
+            18_000
+        ));
     }
     runner.settle(20_000)?;
     assert!(stream.is_closed());
@@ -641,7 +645,7 @@ fn a_slow_app_cannot_block_an_ordinary_call_or_defer_the_fallback() -> Result<()
     for _ in 0..stream.max_capacity() - 1 {
         assert!(runner
             .apps
-            .send("reception", CallEvent::Snapshot { calls: Vec::new() }));
+            .send("reception", CallEvent::Snapshot { calls: Vec::new() }, 0));
     }
     let first = runner.incoming_call(call("gateway", "5550100")?, 0)??;
     let group = starts(&mut runner);
