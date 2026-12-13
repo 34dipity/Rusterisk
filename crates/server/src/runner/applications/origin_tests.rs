@@ -14,6 +14,42 @@ fn from_101(number: &str) -> CallRequest {
 }
 
 #[test]
+fn preparing_a_call_reuses_the_strings_received_by_the_control_turn() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let credentials = desk()?;
+    let id = CallId::try_from("one-request".to_owned())?;
+    let request = from_101("102");
+    let app = credentials.username.as_ptr();
+    let call = id.as_str().as_ptr();
+    let source = request.from.as_ptr();
+    let number = request.number.as_ptr();
+    let (reply, mut result) = tokio::sync::oneshot::channel();
+    runner.request(
+        crate::runner::Request::PrepareCall {
+            credentials,
+            id,
+            request,
+            reply,
+        },
+        0,
+    )?;
+    let _prepared = result
+        .try_recv()
+        .map_err(|_| ControlError::Invalid("Missing preparation"))??;
+    let [pending] = runner.apps.preparing.as_slice() else {
+        return Err(ControlError::Invalid("Expected one preparation"));
+    };
+    let super::OriginPermit::Prepared { key, request } = &pending.permit else {
+        return Err(ControlError::Invalid("Expected a live permit"));
+    };
+    assert_eq!(key.1.as_str().as_ptr(), call);
+    assert_eq!(request.from.as_ptr(), source);
+    assert_eq!(request.number.as_ptr(), number);
+    assert_eq!(key.0.as_ptr(), app);
+    Ok(())
+}
+
+#[test]
 fn a_competing_number_cannot_take_a_call_id_during_storage() -> Result<(), ControlError> {
     let mut runner = office()?;
     let account = desk()?;
