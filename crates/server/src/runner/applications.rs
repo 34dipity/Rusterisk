@@ -50,12 +50,11 @@ impl LiveCall {
         }
     }
 
-    fn snapshot_at(&self, now: u64) -> CallSnapshot {
+    fn snapshot_at(&self, now: u64, connected: bool) -> CallSnapshot {
         let mut snapshot = self.snapshot.clone();
         if let AppRoute::Waiting(pending) = &self.route {
-            if matches!(pending.wait.wake(), Wake::At(deadline) if now >= deadline) {
-                snapshot.state = CallState::Routing;
-                snapshot.destination = Some(pending.fallback.clone());
+            if pending.wait.fallback_time(now, connected).is_some() {
+                pending.report_fallback(&mut snapshot);
             }
         }
         snapshot
@@ -72,6 +71,13 @@ enum AppRoute {
 struct PendingChoice {
     wait: DestinationWait,
     fallback: String,
+}
+
+impl PendingChoice {
+    fn report_fallback(&self, snapshot: &mut CallSnapshot) {
+        snapshot.state = CallState::Routing;
+        snapshot.destination = Some(self.fallback.clone());
+    }
 }
 
 fn started(call: &CallSnapshot) -> OriginRecord<(&str, &str), &CallSnapshot> {
@@ -253,8 +259,7 @@ impl Applications {
                 .wait
                 .queue_for_closed_stream(now, name.as_str(), app)
             {
-                call.snapshot.state = CallState::Routing;
-                call.snapshot.destination = Some(pending.fallback.clone());
+                pending.report_fallback(&mut call.snapshot);
             }
         }
     }
@@ -469,7 +474,12 @@ impl Runner {
         };
         match command {
             CallCommand::Get => {
-                if self.apps.streams.get(&id.0).is_some_and(mpsc::Sender::is_closed) {
+                if self
+                    .apps
+                    .streams
+                    .get(&id.0)
+                    .is_some_and(mpsc::Sender::is_closed)
+                {
                     self.apps.disconnect(&id.0, now);
                 }
             }
@@ -487,7 +497,7 @@ impl Runner {
         self.apps
             .active
             .get(&id)
-            .map(|call| call.snapshot_at(now))
+            .map(|call| call.snapshot_at(now, self.apps.streams.contains_key(&id.0)))
             .ok_or(ControlError::NotFound("Call not found"))
     }
 
@@ -745,8 +755,7 @@ impl Runner {
             }
             None if paused => {
                 if call.snapshot.state != CallState::Routing {
-                    call.snapshot.state = CallState::Routing;
-                    call.snapshot.destination = Some(pending.fallback.clone());
+                    pending.report_fallback(&mut call.snapshot);
                     let call = call.snapshot.clone();
                     self.apps.send(&id.0, CallEvent::Updated { call }, now);
                 }
