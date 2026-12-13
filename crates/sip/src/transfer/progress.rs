@@ -11,7 +11,10 @@ use crate::{
     SipEvent,
 };
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Request};
-use rusterisk_core::{TransferNotice, TransferReply, TransferReport, TransferSchedule};
+use rusterisk_core::{
+    AdmissionStatus, TransferAdmission, TransferNotice, TransferReply, TransferReport,
+    TransferSchedule,
+};
 
 fn empty() -> Output {
     Output {
@@ -89,9 +92,8 @@ impl Engine {
             let bytes = response(&request, 501, "Not Implemented", "", "")?;
             return self.cache_reply(identity, request, route, now, bytes, Vec::new());
         }
-        let Some(deadline) = now
-            .checked_add(owners::ADMISSION)
-            .filter(|_| self.refers.len() < owners::CAPACITY)
+        let Some(admission) =
+            TransferAdmission::start(now).filter(|_| self.refers.len() < owners::CAPACITY)
         else {
             let bytes = response(&request, 503, "Service Unavailable", "", "")?;
             return self.cache_reply(identity, request, route, now, bytes, Vec::new());
@@ -139,8 +141,8 @@ impl Engine {
                 identity,
                 subscription,
                 sequence,
-                deadline,
-                reply: owners::PendingReply::Waiting { received: now },
+                admission,
+                trying: None,
             },
         );
         Ok(output)
@@ -152,27 +154,29 @@ impl Engine {
             .pending
             .get_mut(&key)
             .ok_or(SipError::InvalidPacket)?;
-        if now >= pending.deadline {
-            return self.refer_progress_inner(
+        match pending.admission.status(now) {
+            AdmissionStatus::Expired => self.refer_progress_inner(
                 key,
                 ReferProgress::Rejected(ReferFailure::Unavailable),
                 now,
-            );
+            ),
+            AdmissionStatus::Waiting => Ok(empty()),
+            AdmissionStatus::Trying { delay_ms } => Self::pending_trying(key, pending, delay_ms),
         }
-        Self::pending_trying(key, pending, now)
     }
 
-    fn pending_trying(key: ReferKey, pending: &mut Pending, now: u64) -> Result<Output, SipError> {
-        use owners::PendingReply;
-        let bytes = match &pending.reply {
-            PendingReply::Waiting { .. } if now < pending.wake() => return Ok(empty()),
-            PendingReply::Waiting { received } => {
-                let bytes =
-                    crate::trying_response(&pending.request, now.saturating_sub(*received))?;
-                pending.reply = PendingReply::Trying(bytes.clone());
+    fn pending_trying(
+        key: ReferKey,
+        pending: &mut Pending,
+        delay_ms: u64,
+    ) -> Result<Output, SipError> {
+        let bytes = match &pending.trying {
+            None => {
+                let bytes = crate::trying_response(&pending.request, delay_ms)?;
+                pending.trying = Some(bytes.clone());
                 bytes
             }
-            PendingReply::Trying(bytes) => bytes.clone(),
+            Some(bytes) => bytes.clone(),
         };
         let mut packet = Datagram::on_route(pending.dialog.route, bytes);
         packet.origin = DatagramOrigin::Refer(key);
@@ -225,17 +229,21 @@ impl Engine {
     ) -> Result<Output, SipError> {
         let mut output = empty();
         if let Some(mut pending) = self.refers.pending.remove(&key) {
-            let reply = if now >= pending.deadline {
+            let status = pending.admission.status(now);
+            let reply = if status == AdmissionStatus::Expired {
                 TransferReply::Refuse(ReferFailure::Unavailable)
             } else {
                 progress.reply(pending.subscription)
             };
             match reply {
                 TransferReply::Wait => {
-                    let reply = if pending.wake() <= now {
-                        Self::pending_trying(key, &mut pending, now)
-                    } else {
-                        Ok(output)
+                    let reply = match status {
+                        AdmissionStatus::Trying { delay_ms } if pending.trying.is_none() => {
+                            Self::pending_trying(key, &mut pending, delay_ms)
+                        }
+                        AdmissionStatus::Trying { .. }
+                        | AdmissionStatus::Waiting
+                        | AdmissionStatus::Expired => Ok(output),
                     };
                     self.refers.pending.insert(key, pending);
                     return reply;

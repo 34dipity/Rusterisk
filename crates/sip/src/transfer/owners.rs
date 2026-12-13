@@ -1,20 +1,12 @@
 use super::{dialog::Dialog, ReferKey, ReferSubscription};
 use crate::{Disconnection, RequestIdentity, SipEvent};
 use rsipstack::sip::Request;
-use rusterisk_core::TransferSchedule;
+use rusterisk_core::{TransferAdmission, TransferSchedule};
 use std::collections::BTreeMap;
 
 pub(crate) const CAPACITY: usize = 64;
 pub(crate) const LIFETIME_SECONDS: u32 = 600;
-const T1: u64 = 500;
-pub(crate) const TRANSACTION: u64 = 64 * T1;
-// Reserve one round trip for the final reply before the default Timer F.
-pub(crate) const ADMISSION: u64 = TRANSACTION - T1;
-
-pub(crate) enum PendingReply {
-    Waiting { received: u64 },
-    Trying(Vec<u8>),
-}
+pub(crate) const TRANSACTION: u64 = TransferAdmission::TRANSACTION_MS;
 
 pub(crate) struct Pending {
     pub dialog: Dialog,
@@ -22,17 +14,13 @@ pub(crate) struct Pending {
     pub identity: RequestIdentity,
     pub subscription: ReferSubscription,
     pub sequence: u32,
-    pub deadline: u64,
-    pub reply: PendingReply,
+    pub admission: TransferAdmission,
+    pub trying: Option<Vec<u8>>,
 }
 
 impl Pending {
     pub fn wake(&self) -> u64 {
-        match self.reply {
-            // Timer E reaches T2 after the first three retransmission intervals.
-            PendingReply::Waiting { received } => received.saturating_add((1 + 2 + 4) * T1),
-            PendingReply::Trying(_) => self.deadline,
-        }
+        self.admission.wake(self.trying.is_some())
     }
 }
 
