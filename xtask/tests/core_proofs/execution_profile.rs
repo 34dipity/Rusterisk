@@ -16,15 +16,19 @@ fn settings_references_and_candidates_stay_in_the_ownership_report() {
 }
 
 #[test]
-fn full_phone_commands_run_with_their_original_schedule_check() {
-    let ownership = super::ProofSuite::Ownership.harnesses();
-    for name in [
+fn full_tone_commands_run_alone_with_their_schedule_and_counter() -> Result<(), ProofError> {
+    let tones = super::ProofSuite::ALL
+        .into_iter()
+        .find(|suite| suite.directory() == "tones")
+        .ok_or(ProofError::Plan)?;
+    let expected = [
         "proofs::digit_sequences_change_only_at_their_wake",
         "proofs::digits::admission_requires_every_key_in_a_full_command",
         "proofs::digits::every_key_position_obeys_the_send_deadline_and_final_pause",
-    ] {
-        assert!(ownership.contains(&name), "{name}");
-    }
+        "proofs::digits::a_drained_outbox_issues_each_token_once_until_exhaustion",
+    ];
+    assert_eq!(tones.harnesses(), expected);
+    Ok(())
 }
 
 #[test]
@@ -73,7 +77,7 @@ fn the_proof_suites_share_the_time_budget_and_isolate_their_outputs() -> Result<
     use xtask::core_proofs::ProofSuite;
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     let mut selected = Vec::new();
-    let directories = ["ownership", "slots", "media", "phone"];
+    let directories = ["ownership", "tones", "slots", "media", "phone"];
     assert_eq!(
         ProofSuite::ALL.map(ProofSuite::directory).as_slice(),
         directories

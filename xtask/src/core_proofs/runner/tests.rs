@@ -213,7 +213,7 @@ fn proof_outcomes_bind_the_actual_source_image_and_all_harnesses_after_native_js
                     .key(),
                 expected
             );
-            assert_eq!(fixture.runs, 4);
+            assert_eq!(fixture.runs, 5);
             assert!(!fixture.working()?.exists());
             Ok(())
         })?;
@@ -223,7 +223,7 @@ fn proof_outcomes_bind_the_actual_source_image_and_all_harnesses_after_native_js
 
 #[test]
 fn later_suite_failures_never_complete_an_earlier_suite() -> io::Result<()> {
-    for completed in [1, 2, 3] {
+    for completed in 1..ProofSuite::ALL.len() {
         for fault in [
             Fault::Missing,
             Fault::WrongTool,

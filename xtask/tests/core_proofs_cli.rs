@@ -22,7 +22,7 @@ fn proof_dry_runs_require_an_immutable_image_and_never_contact_the_daemon(
         .lines()
         .filter(|line| line.contains("docker run "))
         .collect();
-    assert_eq!(runs.len(), 4);
+    assert_eq!(runs.len(), 5);
     for (run, suite) in runs.iter().zip(xtask::core_proofs::ProofSuite::ALL) {
         assert!(run.starts_with("maximum budget=510s "));
         let solver = if suite.directory() == "slots" {

@@ -106,11 +106,11 @@ fn release_source() -> io::Result<CapturedReleaseSource> {
 
 fn cleaned(fixture: &Fixture, observed: &Observed) -> io::Result<()> {
     require(
-        fixture.runs == 4 && fixture.cleanups == 0 && observed.finishes == 1,
-        "Proof model did not complete all four suites before finishing",
+        fixture.runs == 5 && fixture.cleanups == 0 && observed.finishes == 1,
+        "Proof model did not complete all five suites before finishing",
     )?;
     require(
-        observed.native.len() == 4,
+        observed.native.len() == 5,
         "A native proof suite is missing",
     )?;
     for (suite, bytes) in &observed.native {
@@ -171,6 +171,7 @@ fn modeled_retained_proofs_publish_after_finish_and_preserve_native_bytes() -> i
             workers.len() == observed.native.len()
                 && workers.get("ownership").and_then(toml::Value::as_integer) == Some(2)
                 && workers.get("phone").and_then(toml::Value::as_integer) == Some(2)
+                && workers.get("tones").and_then(toml::Value::as_integer) == Some(1)
                 && workers.get("slots").and_then(toml::Value::as_integer) == Some(1)
                 && workers.get("media").and_then(toml::Value::as_integer) == Some(1),
             "Retained proof worker counts differ from the verification plan",
@@ -272,7 +273,7 @@ fn reject_incompatible_profiles(
     check_rejection(&sequential)?;
     sequential["format"] = 5.into();
     check_rejection(&sequential)?;
-    for suite in ["ownership", "slots", "media", "phone"] {
+    for suite in ["ownership", "tones", "slots", "media", "phone"] {
         let mut rescheduled = metadata.clone();
         rescheduled["workers"][suite] = if matches!(suite, "ownership" | "phone") {
             1.into()
