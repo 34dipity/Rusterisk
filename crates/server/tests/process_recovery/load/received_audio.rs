@@ -2,12 +2,17 @@ use super::ControlError;
 use rusterisk_test_support::Wait;
 use std::time::Duration;
 
+struct PacketPosition {
+    source: u32,
+    sequence: u16,
+}
+
 #[derive(Default)]
 pub(super) struct ReceivedAudio {
     first: Option<Duration>,
     last: Duration,
     longest_gap: Duration,
-    sequence: Option<u16>,
+    position: Option<PacketPosition>,
 }
 
 impl ReceivedAudio {
@@ -17,13 +22,17 @@ impl ReceivedAudio {
         packet: &rusterisk_media::RtpPacket,
         expected: i32,
     ) -> Result<(), ControlError> {
-        if self
-            .sequence
-            .is_none_or(|last| matches!(packet.sequence().wrapping_sub(last), 1..=0x7fff))
-            && crate::pcmu::matches(packet, &[expected; 160], 300)
+        let current = PacketPosition {
+            source: packet.ssrc(),
+            sequence: packet.sequence(),
+        };
+        if self.position.as_ref().is_none_or(|last| {
+            current.source == last.source
+                && matches!(current.sequence.wrapping_sub(last.sequence), 1..=0x7fff)
+        }) && crate::pcmu::matches(packet, &[expected; 160], 300)
         {
             self.hear(at)?;
-            self.sequence = Some(packet.sequence());
+            self.position = Some(current);
         }
         Ok(())
     }
