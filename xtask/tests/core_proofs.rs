@@ -84,6 +84,11 @@ fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofErro
             "proofs::origination::reordered_reservations_cannot_place_the_same_call_twice",
             12,
         ),
+        (
+            ProofSuite::Slots,
+            "proofs::slots::a_media_release_preserves_a_live_call_in_any_other_slot",
+            9,
+        ),
     ];
     for (suite, name, covers) in sequences {
         requires(&[name])?;
