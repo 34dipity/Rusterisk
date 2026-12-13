@@ -480,11 +480,7 @@ async fn a_hangup_during_reservation_stops_both_pending_requests_and_their_retry
     assert!(hangup.as_mut().now_or_never().is_none());
     let running = tokio::spawn(runner.run());
     let ended = hangup.await?.status();
-    let placed = [
-        first.await?.status(),
-        second.await?.status(),
-        place().await?.status(),
-    ];
+    let placed = [first.await?, second.await?, place().await?];
     let state = get(&app, path, Some("desk:desk-pass")).await?.status();
     let repeated = end().await?.status();
     controller.shutdown();
@@ -496,7 +492,19 @@ async fn a_hangup_during_reservation_stops_both_pending_requests_and_their_retry
         .map_err(io::Error::other)?;
     worker.close().await.map_err(io::Error::other)?;
     assert_eq!([ended, repeated], [StatusCode::NO_CONTENT; 2]);
-    assert_eq!(placed, [StatusCode::CONFLICT; 3]);
+    for (response, reason) in placed.into_iter().zip([
+        "Call cancelled before dialing",
+        "Call cancelled before dialing",
+        "Call identifier already in use",
+    ]) {
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(response.headers()["content-type"], "application/json");
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .map_err(io::Error::other)?;
+        let error: rusterisk_api::ApiError = serde_json::from_slice(&body)?;
+        assert_eq!(error.message, reason);
+    }
     assert_eq!(state, StatusCode::NOT_FOUND);
     assert!(effects.try_recv().is_err());
     Ok(())
