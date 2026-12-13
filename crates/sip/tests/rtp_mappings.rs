@@ -6,6 +6,37 @@ fn audio(formats: &str, attributes: &str) -> String {
 }
 
 #[test]
+fn explicit_assignments_take_precedence_over_static_payload_defaults() -> Result<(), SipError> {
+    // RFC 3551 section 3 permits new bindings even for statically assigned numbers.
+    for (payload, original, other, encoding) in [
+        (0, Codec::Pcmu, Codec::Pcma, "PCMA/8000"),
+        (8, Codec::Pcma, Codec::Pcmu, "PCMU/8000"),
+    ] {
+        let formats = payload.to_string();
+        let bind = |name: &str| audio(&formats, &format!("a=rtpmap:{payload} {name}\r\n"));
+        assert_eq!(
+            Session::parse(&audio(&formats, ""), &[original])?.codec,
+            original
+        );
+        let changed = Session::parse(&bind(encoding), &[original, other])?;
+        assert_eq!(changed.codec, other);
+        assert_eq!(changed.payload_type, payload);
+        for replacement in ["L16/16000/2", "telephone-event/8000", "PCMU/9000"] {
+            assert!(matches!(
+                Session::parse(&bind(replacement), &[original]),
+                Err(SipError::Unsupported)
+            ));
+        }
+    }
+    let fallback = audio("0 8", "a=rtpmap:0 other/8000\r\n");
+    assert_eq!(
+        Session::parse(&fallback, &[Codec::Pcmu, Codec::Pcma])?.codec,
+        Codec::Pcma
+    );
+    Ok(())
+}
+
+#[test]
 fn a_payload_has_at_most_one_media_mapping() {
     // RFC 8866 section 6.6 binds each payload in an audio description at most once.
     let formats = [

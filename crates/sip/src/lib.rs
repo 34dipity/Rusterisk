@@ -218,7 +218,9 @@ impl Session {
                     "opus/48000/2" | "opus/48000/1" => {
                         mappings.insert(payload, Codec::Opus);
                     }
-                    _ => {}
+                    _ => {
+                        mappings.remove(&payload);
+                    }
                 }
             } else if let Some(direction) = Direction::parse_attribute(line)? {
                 let scope = if port.is_some() {
