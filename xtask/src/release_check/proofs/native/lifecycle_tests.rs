@@ -163,8 +163,20 @@ fn modeled_retained_proofs_publish_after_finish_and_preserve_native_bytes() -> i
             .get("solvers")
             .and_then(toml::Value::as_table)
             .ok_or_else(|| io::Error::other("Retained proof metadata omitted the suite solvers"))?;
+        let workers = metadata
+            .get("workers")
+            .and_then(toml::Value::as_table)
+            .ok_or_else(|| io::Error::other("Retained proof metadata omitted the worker counts"))?;
         require(
-            metadata.get("format").and_then(toml::Value::as_integer) == Some(4)
+            workers.len() == observed.native.len()
+                && workers.get("ownership").and_then(toml::Value::as_integer) == Some(2)
+                && workers.get("phone").and_then(toml::Value::as_integer) == Some(2)
+                && workers.get("slots").and_then(toml::Value::as_integer) == Some(1)
+                && workers.get("media").and_then(toml::Value::as_integer) == Some(1),
+            "Retained proof worker counts differ from the verification plan",
+        )?;
+        require(
+            metadata.get("format").and_then(toml::Value::as_integer) == Some(5)
                 && solvers.len() == observed.native.len()
                 && solvers.get("slots").and_then(toml::Value::as_str) == Some("minisat")
                 && metadata.get("scratch_mount").and_then(toml::Value::as_str)
