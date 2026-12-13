@@ -556,7 +556,9 @@ impl Runner {
             return Err(ControlError::Forbidden);
         }
         self.settle_destinations(now)?;
-        self.resolve_destination(id, Some(destination), now)
+        self.resolve_destination(id, Some(destination), now)?;
+        self.queue_disconnected_offers(now);
+        Ok(())
     }
 
     fn app_snapshot(&self, credentials: &Credentials) -> Result<CallEvent, ControlError> {
@@ -667,6 +669,11 @@ impl Runner {
         for id in expired {
             self.resolve_destination(&id, None, now)?;
         }
+        self.queue_disconnected_offers(now);
+        Ok(())
+    }
+
+    fn queue_disconnected_offers(&mut self, now: u64) {
         for ((app, _), call) in &mut self.apps.active {
             let AppRoute::Waiting(pending) = &mut call.route else {
                 continue;
@@ -679,7 +686,6 @@ impl Runner {
                 call.snapshot.destination = Some(pending.fallback.clone());
             }
         }
-        Ok(())
     }
 
     fn resolve_destination(
