@@ -322,6 +322,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         14,
     ),
     (
+        "proofs::transfer::a_refresh_preserves_known_progress_only_within_the_live_interval",
+        12,
+    ),
+    (
         "proofs::recording::only_nonempty_voice_resets_a_live_silence_interval",
         11,
     ),

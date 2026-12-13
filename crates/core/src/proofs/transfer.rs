@@ -360,3 +360,63 @@ fn transfer_admission_and_reports_distinguish_refusal_from_failure() {
     kani::cover!(subscribed && event == Event::Answered);
     kani::cover!(!subscribed && event == Event::Answered);
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn a_refresh_preserves_known_progress_only_within_the_live_interval() {
+    use crate::{TransferNotice, TransferProvisional, TransferReport, TransferSchedule, Wake};
+
+    let start: u64 = kani::any();
+    let seconds: u32 = kani::any();
+    let lifetime = u64::from(seconds) * 1000;
+    let schedule = TransferSchedule::start(start, seconds);
+    assert!(schedule.is_some() == (seconds != 0 && lifetime <= u64::MAX - start));
+    kani::cover!(seconds == 0 && schedule.is_none());
+    kani::cover!(seconds != 0 && schedule.is_none());
+    let Some(initial) = schedule else {
+        return;
+    };
+    let expires = start + lifetime;
+    assert!(initial.wake() == Wake::At(expires));
+    assert!(initial.current() == TransferProvisional::Trying);
+    let ringing: bool = kani::any();
+    let prior = if ringing {
+        let TransferNotice::Wait(queued) = initial.advance(start, TransferReport::<u16>::Ringing)
+        else {
+            assert!(false, "ringing must wait after the initial report");
+            return;
+        };
+        queued
+    } else {
+        initial
+    };
+    let now = kani::any::<u64>().max(start);
+    let requested: u32 = kani::any();
+    let delta = u64::from(requested) * 1000;
+    let renewed = prior.refresh(now, requested);
+    let live = now - start < lifetime;
+    assert!(prior.live(now) == live);
+    assert!(renewed.is_some() == (live && requested > 0 && delta <= u64::MAX - now));
+    kani::cover!(seconds == u32::MAX && live);
+    kani::cover!(expires == u64::MAX && now == expires);
+    kani::cover!(live && requested == 0);
+    kani::cover!(live && delta > u64::MAX - now);
+    kani::cover!(now == expires && requested > 0);
+    kani::cover!(now > expires && requested > 0);
+    let Some(next) = renewed else {
+        return;
+    };
+    assert!(next.current() == prior.current());
+    assert!((next.current() == TransferProvisional::Ringing) == ringing);
+    assert!(next.wake() == Wake::At(now + delta));
+    assert!(!next.live(now + delta));
+    assert!(next.live(now + delta - 1));
+    if ringing {
+        let duplicate = next.advance(now + delta - 1, TransferReport::<u16>::Ringing);
+        assert!(duplicate == TransferNotice::Wait(next));
+    }
+    kani::cover!(now == expires - 1 && ringing);
+    kani::cover!(now == start && !ringing);
+    kani::cover!(now + delta == u64::MAX);
+    kani::cover!(now + delta < expires);
+}
