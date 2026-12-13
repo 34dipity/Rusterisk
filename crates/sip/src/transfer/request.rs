@@ -377,79 +377,19 @@ fn generic_parameters(source: &str) -> Result<(), ReferError> {
     visit_parameters(source, purpose)
 }
 
-pub(super) fn visit_parameters<'a>(
-    source: &'a str,
-    mut visit: impl FnMut(&'a str, Option<&'a str>) -> Result<(), ReferError>,
-) -> Result<(), ReferError> {
-    if source.is_empty() {
-        return Ok(());
-    }
-    let mut quoted = false;
-    let mut escaped = false;
-    let mut start = 0;
-    let mut count = 0;
-    for (index, byte) in source.bytes().enumerate().chain([(source.len(), b';')]) {
-        if byte.is_ascii_control() && byte != b'\t' {
-            return Err(ReferError::Invalid);
-        }
-        if escaped {
-            escaped = false;
-        } else if quoted && byte == b'\\' {
-            escaped = true;
-        } else if byte == b'"' {
-            quoted = !quoted;
-        } else if !quoted && byte == b';' {
-            if count >= 32 {
-                return Err(ReferError::Capacity);
-            }
-            let entry = source[start..index].trim_matches([' ', '\t']);
-            let (name, value) = entry
-                .split_once('=')
-                .map_or((entry, None), |(name, value)| {
-                    (
-                        name.trim_matches([' ', '\t']),
-                        Some(value.trim_matches([' ', '\t'])),
-                    )
-                });
-            if name.is_empty() || !name.bytes().all(token) {
-                return Err(ReferError::Invalid);
-            }
-            visit(name, value)?;
-            if let Some(value) = value {
-                if value.starts_with('"') {
-                    let mut escaped = false;
-                    let mut end = None;
-                    for (index, byte) in value.bytes().enumerate().skip(1) {
-                        if escaped {
-                            escaped = false;
-                        } else if byte == b'\\' {
-                            escaped = true;
-                        } else if byte == b'"' {
-                            end = Some(index + 1);
-                            break;
-                        }
-                    }
-                    if end != Some(value.len()) {
-                        return Err(ReferError::Invalid);
-                    }
-                } else if value.is_empty()
-                    || !value
-                        .bytes()
-                        .all(|byte| token(byte) || b"[]:".contains(&byte))
-                {
-                    return Err(ReferError::Invalid);
-                }
-            }
-            count += 1;
-            start = index + 1;
+impl From<crate::header_parameters::ParameterError> for ReferError {
+    fn from(error: crate::header_parameters::ParameterError) -> Self {
+        use crate::header_parameters::ParameterError;
+        match error {
+            ParameterError::Capacity => Self::Capacity,
+            ParameterError::Invalid => Self::Invalid,
         }
     }
-    if quoted || escaped {
-        return Err(ReferError::Invalid);
-    }
-    Ok(())
 }
 
-fn token(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || b"-.!%*_+`'~".contains(&byte)
+pub(super) fn visit_parameters<'a>(
+    source: &'a str,
+    visit: impl FnMut(&'a str, Option<&'a str>) -> Result<(), ReferError>,
+) -> Result<(), ReferError> {
+    crate::header_parameters::visit(source, visit)
 }

@@ -11,6 +11,7 @@ mod contact;
 mod destination;
 mod dialog_target;
 mod digest;
+mod header_parameters;
 mod inbound_authentication;
 mod incoming;
 mod info;
