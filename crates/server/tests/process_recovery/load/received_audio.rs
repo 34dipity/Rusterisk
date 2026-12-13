@@ -64,3 +64,24 @@ fn backward_packet_or_shutdown_timestamps_reject_the_load_sample() -> Result<(),
     assert!(audio.hear(Duration::from_millis(1050)).is_err());
     Ok(())
 }
+
+#[test]
+fn fresh_audio_can_span_both_packet_counter_rollovers() -> Result<(), ControlError> {
+    let mut audio = ReceivedAudio::default();
+    let payload = [rusterisk_media::mulaw_encode(4000); 160];
+    for n in 1..=55_u16 {
+        let packet = rusterisk_media::RtpPacket::new(
+            0,
+            (u16::MAX - 30).wrapping_add(n),
+            (u32::MAX - 3200).wrapping_add(u32::from(n) * 160),
+            72,
+            &payload,
+        )?;
+        audio.observe(Duration::from_millis(u64::from(n) * 20), &packet, 4000)?;
+    }
+    assert_eq!(
+        audio.first_if_continuous(Duration::from_millis(1100)),
+        Some(Duration::from_millis(20))
+    );
+    Ok(())
+}
