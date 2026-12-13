@@ -377,7 +377,7 @@ impl Controller {
                 CallPreparation::Replay(call) => return Ok(call),
                 CallPreparation::Reserve(storage, permit) => (storage, permit),
             };
-            let _abandoned = self.closures.notice();
+            let abandoned = self.closures.notice();
             let (storage, permit) = prepared;
             let slot = reserve()?;
             let mut reservation = OriginReservation::New;
@@ -390,6 +390,7 @@ impl Controller {
                     reservation = OriginReservation::Existing;
                 }
             }
+            abandoned.dismiss();
             (
                 slot,
                 CallCommand::Reserved {
