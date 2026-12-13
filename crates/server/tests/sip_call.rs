@@ -324,6 +324,25 @@ async fn stable_audio(peer: &SocketPair, expected: i32) -> Result<(), ControlErr
 }
 
 #[tokio::test]
+async fn repeating_one_matching_rtp_packet_cannot_validate_two_way_audio(
+) -> Result<(), ControlError> {
+    let peer = SocketPair::bind(Ipv4Addr::LOCALHOST.into(), 0, 0).map_err(failure)?;
+    let target = peer.local_addr().map_err(failure)?;
+    let bytes = RtpPacket::new(0, 36, 160, 7, &[rusterisk_media::mulaw_encode(4000); 160])
+        .map_err(failure)?
+        .encode()
+        .map_err(failure)?;
+    for _ in 0..100 {
+        peer.data().send_to(&bytes, target).await.map_err(failure)?;
+    }
+    assert!(matches!(
+        stable_audio(&peer, 4000).await,
+        Err(ControlError::Invalid(_))
+    ));
+    Ok(())
+}
+
+#[tokio::test]
 async fn pcmu_audio_with_an_unnegotiated_payload_type_cannot_validate_a_call(
 ) -> Result<(), ControlError> {
     let ip = Ipv4Addr::LOCALHOST.into();
