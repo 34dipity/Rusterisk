@@ -25,6 +25,7 @@ const EXPECTED_FILTER: &str = concat!(
     "|DialFork::(answer|failed|tick|cancel)",
     "|InviteProgress::(update|is_cancelled)",
     "|PeerMediaDirection::(reciprocal|intersection|peer_limit_after_local_answer|allows_answer|can_send|can_receive|restrict)",
+    "|TransferAdmission::(start|wake|status)",
     "|TransferSchedule::(start|live|refresh|current|wake|advance)",
     "|Transfer::(begin|finish|recover|participant_ended)",
     "|AttendedTransfer::(begin|finish|participant_ended)",
@@ -350,6 +351,9 @@ fn mutants() -> Vec<serde_json::Value> {
         ("src/peer_media.rs", "PeerMediaDirection::can_send"),
         ("src/peer_media.rs", "PeerMediaDirection::can_receive"),
         ("src/peer_media.rs", "PeerMediaDirection::restrict"),
+        ("src/transfer_schedule.rs", "TransferAdmission::start"),
+        ("src/transfer_schedule.rs", "TransferAdmission::wake"),
+        ("src/transfer_schedule.rs", "TransferAdmission::status"),
         ("src/transfer_schedule.rs", "TransferSchedule::start"),
         ("src/transfer_schedule.rs", "TransferSchedule::live"),
         ("src/transfer_schedule.rs", "TransferSchedule::refresh"),
@@ -369,6 +373,25 @@ fn mutants() -> Vec<serde_json::Value> {
             })
         })
         .collect()
+}
+
+#[test]
+fn transfer_notifications_cannot_substitute_for_request_deadlines() -> Result<(), AssuranceError> {
+    let mut missing = mutants();
+    missing.retain(|mutant| {
+        !mutant["function"]["function_name"]
+            .as_str()
+            .is_some_and(|name| name.starts_with("TransferAdmission::"))
+    });
+    let error =
+        validate_mutation_inventory(&serde_json::to_vec(&missing).map_err(AssuranceError::Json)?)
+            .err()
+            .ok_or(AssuranceError::Inventory)?;
+    assert!(
+        error.to_string().contains("transfer request deadlines"),
+        "{error}"
+    );
+    Ok(())
 }
 
 #[test]

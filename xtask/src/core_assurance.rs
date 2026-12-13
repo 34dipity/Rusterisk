@@ -51,6 +51,7 @@ pub const MUTATION_FILTER: &str = concat!(
     "|DialFork::(answer|failed|tick|cancel)",
     "|InviteProgress::(update|is_cancelled)",
     "|PeerMediaDirection::(reciprocal|intersection|peer_limit_after_local_answer|allows_answer|can_send|can_receive|restrict)",
+    "|TransferAdmission::(start|wake|status)",
     "|TransferSchedule::(start|live|refresh|current|wake|advance)",
     "|Transfer::(begin|finish|recover|participant_ended)",
     "|AttendedTransfer::(begin|finish|participant_ended)",

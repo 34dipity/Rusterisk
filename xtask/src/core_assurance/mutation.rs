@@ -29,6 +29,7 @@ enum Invariant {
     Ringing,
     InviteDecisions,
     PeerPermissions,
+    TransferAdmission,
     TransferTiming,
     Transfer,
     AttendedTransfer,
@@ -38,7 +39,7 @@ enum Invariant {
 }
 
 impl Invariant {
-    const ALL: [Self; 31] = [
+    const ALL: [Self; 32] = [
         Self::Terminal,
         Self::Connection,
         Self::Destination,
@@ -64,6 +65,7 @@ impl Invariant {
         Self::Ringing,
         Self::InviteDecisions,
         Self::PeerPermissions,
+        Self::TransferAdmission,
         Self::TransferTiming,
         Self::Transfer,
         Self::AttendedTransfer,
@@ -180,6 +182,12 @@ impl Invariant {
             ) => Some(Self::PeerPermissions),
             (
                 "src/transfer_schedule.rs",
+                "TransferAdmission::start"
+                | "TransferAdmission::wake"
+                | "TransferAdmission::status",
+            ) => Some(Self::TransferAdmission),
+            (
+                "src/transfer_schedule.rs",
                 "TransferSchedule::start"
                 | "TransferSchedule::live"
                 | "TransferSchedule::refresh"
@@ -262,6 +270,7 @@ impl Invariant {
             Self::Ringing => "ringing branches",
             Self::InviteDecisions => "invitation progress",
             Self::PeerPermissions => "media direction",
+            Self::TransferAdmission => "transfer request deadlines",
             Self::TransferTiming => "transfer notification timing",
             Self::Transfer => "transfer ownership",
             Self::AttendedTransfer => "attended transfer ownership",
