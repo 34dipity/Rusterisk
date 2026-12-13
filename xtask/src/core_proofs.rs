@@ -55,22 +55,6 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         2,
     ),
     (
-        "proofs::settings::a_full_table_commits_only_into_the_slot_that_lost_its_last_reference",
-        4,
-    ),
-    (
-        "proofs::settings::unpublished_settings_never_replace_the_current_generation",
-        4,
-    ),
-    (
-        "proofs::settings::a_retained_generation_survives_publication_from_any_settings_slot",
-        4,
-    ),
-    (
-        "proofs::settings::lookup_matches_domain_slot_and_generation_at_full_capacity",
-        6,
-    ),
-    (
         "proofs::destination_waits_expire_at_their_reported_deadline",
         3,
     ),
@@ -94,6 +78,22 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     ),
     ("proofs::media_release_follows_every_teardown_step", 2),
     ("proofs::a_call_generation_releases_its_slot_once", 1),
+    (
+        "proofs::settings::a_full_table_commits_only_into_the_slot_that_lost_its_last_reference",
+        4,
+    ),
+    (
+        "proofs::settings::unpublished_settings_never_replace_the_current_generation",
+        4,
+    ),
+    (
+        "proofs::settings::a_retained_generation_survives_publication_from_any_settings_slot",
+        4,
+    ),
+    (
+        "proofs::settings::lookup_matches_domain_slot_and_generation_at_full_capacity",
+        6,
+    ),
     (
         "proofs::settings::cancelled_reloads_never_reuse_a_generation_at_the_counter_limit",
         9,
@@ -321,8 +321,8 @@ impl ProofSuite {
     pub const ALL: [Self; 4] = [Self::Ownership, Self::Slots, Self::Media, Self::Phone];
 
     pub const fn harnesses(self) -> &'static [&'static str] {
-        let (ownership, rest) = HARNESSES.split_at(32);
-        let (slots, rest) = rest.split_at(9);
+        let (ownership, rest) = HARNESSES.split_at(27);
+        let (slots, rest) = rest.split_at(14);
         let (media, phone) = rest.split_at(7);
         match self {
             Self::Ownership => ownership,

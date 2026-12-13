@@ -1,17 +1,13 @@
 use serde_json::{json, Value};
 
 pub fn report(scope: &[(&str, usize)]) -> Value {
+    let slot =
+        |name: &str| name.starts_with("proofs::slots::") || name.starts_with("proofs::settings::");
     let mut solvers = Vec::new();
-    if scope
-        .iter()
-        .any(|(name, _)| !name.starts_with("proofs::slots::"))
-    {
+    if scope.iter().any(|(name, _)| !slot(name)) {
         solvers.push(json!({"name": "kissat", "version": "4.0.1"}));
     }
-    if scope
-        .iter()
-        .any(|(name, _)| name.starts_with("proofs::slots::"))
-    {
+    if scope.iter().any(|(name, _)| slot(name)) {
         solvers.push(json!({"name": "minisat", "version": null}));
     }
     let mut cbmc = Vec::new();
@@ -19,11 +15,7 @@ pub fn report(scope: &[(&str, usize)]) -> Value {
     let mut error_details = Vec::new();
     let mut results = Vec::new();
     for &(name, goals) in scope {
-        let solver = if name.starts_with("proofs::slots::") {
-            "minisat"
-        } else {
-            "kissat"
-        };
+        let solver = if slot(name) { "minisat" } else { "kissat" };
         cbmc.push(json!({
             "harness_id": name,
             "cbmc_metadata": {"version": "6.11.0"},
