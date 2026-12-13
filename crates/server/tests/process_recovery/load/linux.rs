@@ -1,6 +1,6 @@
 use super::super::{failure, phones, ChildServer, ControlError, SocketPair};
 use super::received_audio::ReceivedAudio;
-use rusterisk_media::{mulaw_decode, AudioFormat, Frame, RtpPacket, RtpSender};
+use rusterisk_media::{AudioFormat, Frame, RtpPacket, RtpSender};
 use rusterisk_test_support::Wait;
 use std::{
     fs, io,
@@ -186,14 +186,7 @@ impl Leg {
                     let (length, arrived) = received?;
                     let received_at = arrived.duration_since(start).map_err(failure)?;
                     let packet = RtpPacket::parse(&buffer[..length]).map_err(failure)?;
-                    if packet.payload_type() == 0
-                        && packet.payload().len() == 160
-                        && packet.payload().iter().all(|sample| {
-                            (i32::from(mulaw_decode(*sample)) - expected).abs() < 300
-                        })
-                    {
-                        audio.hear(received_at)?;
-                    }
+                    audio.observe(received_at, &packet, expected)?;
                 }
             }
         }

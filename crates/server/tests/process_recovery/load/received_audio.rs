@@ -10,7 +10,19 @@ pub(super) struct ReceivedAudio {
 }
 
 impl ReceivedAudio {
-    pub(super) fn hear(&mut self, at: Duration) -> Result<(), ControlError> {
+    pub(super) fn observe(
+        &mut self,
+        at: Duration,
+        packet: &rusterisk_media::RtpPacket,
+        expected: i32,
+    ) -> Result<(), ControlError> {
+        if crate::pcmu::matches(packet, &[expected; 160], 300) {
+            self.hear(at)?;
+        }
+        Ok(())
+    }
+
+    fn hear(&mut self, at: Duration) -> Result<(), ControlError> {
         if self.first.is_some() {
             let gap = at
                 .checked_sub(self.last)

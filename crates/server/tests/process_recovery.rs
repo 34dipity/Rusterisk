@@ -7,6 +7,8 @@ use std::{net::SocketAddr, path::Path, time::Duration};
 
 #[path = "process_recovery/load.rs"]
 mod load;
+#[path = "rtp/pcmu.rs"]
+mod pcmu;
 #[path = "process_recovery/process.rs"]
 mod process;
 use process::{combine, failure, ChildServer};
