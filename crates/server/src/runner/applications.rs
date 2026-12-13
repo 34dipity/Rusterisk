@@ -107,12 +107,16 @@ impl SavedOrigin {
 }
 
 impl Applications {
+    pub(super) fn release_abandoned_preparations(&mut self) {
+        self.preparing.retain(|_, cancel| !cancel.is_closed());
+    }
+
     fn prepare_origin(
         &mut self,
         key: (String, CallId),
         limit: usize,
     ) -> Result<watch::Receiver<bool>, ControlError> {
-        self.preparing.retain(|_, cancel| !cancel.is_closed());
+        self.release_abandoned_preparations();
         if let Some(cancel) = self.preparing.get(&key) {
             return Ok(cancel.subscribe());
         }

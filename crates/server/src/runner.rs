@@ -805,6 +805,7 @@ impl Runner {
     }
 
     pub(crate) fn settle(&mut self, now: u64) -> Result<(), ControlError> {
+        self.apps.release_abandoned_preparations();
         self.tick_reload()?;
         let mut outcome = self.control.expire(now, &timestamp())?;
         self.publish(&mut outcome, now)?;
