@@ -277,6 +277,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::digits::the_first_tone_waits_for_its_deadline_without_wrapping",
         10,
     ),
+    (
+        "proofs::origination::reordered_reservations_cannot_place_the_same_call_twice",
+        12,
+    ),
 ];
 
 pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {
