@@ -242,6 +242,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         9,
     ),
     (
+        "proofs::origination::dispatch_requires_a_live_permit_for_the_same_app_call_and_request",
+        16,
+    ),
+    (
         "proofs::forwarding::forwarding_requires_slots_and_invitation_room_before_one_deadline",
         14,
     ),
