@@ -180,3 +180,22 @@ Rusterisk declines an address change during a call.
 Interactive Connectivity Establishment (ICE) has separate [rules for placeholders](https://www.rfc-editor.org/rfc/rfc8839.html#section-4.3).
 An offer can use `::` or `0.0.0.0` with port `9`.
 The browser transport can still use a candidate pair.
+
+### Speech and keypad events
+
+Each payload number can have at most one [`rtpmap`](https://www.rfc-editor.org/rfc/rfc8866.html#section-6.6) and one [`fmtp`](https://www.rfc-editor.org/rfc/rfc8866.html#section-6.15) in the media description.
+An explicit mapping takes precedence over a [default payload binding](https://www.rfc-editor.org/rfc/rfc3551.html#section-3).
+The [mapping tests](../crates/sip/tests/rtp_mappings.rs) include the [Opus rule](https://www.rfc-editor.org/rfc/rfc7587.html#section-7).
+Even mono speech uses `opus/48000/2` in SDP.
+
+A two-way answer can list formats outside the offer under [RFC 3264 section 6.1](https://www.rfc-editor.org/rfc/rfc3264.html#section-6.1).
+Rusterisk [chooses speech](../crates/sip/tests/webrtc_signaling/negotiation.rs) from the formats common to both descriptions.
+The transport uses one payload number per format in both directions.
+The protocol also permits different payload numbers by direction.
+An answer with only asymmetric mappings falls outside the supported profile.
+
+[RFC 4733 section 2.5.1.1](https://www.rfc-editor.org/rfc/rfc4733.html#section-2.5.1.1) limits a sender to the events its receiver lists.
+Rusterisk assumes support for events 0 through 15 when the list is absent.
+For bidirectional keypad input Rusterisk uses the intersection of both event sets at the same payload number and clock rate.
+The [browser transport tests](../crates/server/tests/webrtc_telephone.rs) cover sparse event sets and a change of payload number.
+Speech can proceed without a common keypad format.
