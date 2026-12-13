@@ -514,6 +514,19 @@ fn a_third_offer_releases_both_waiting_calls_when_the_stream_is_full() -> Result
 }
 
 #[test]
+fn an_ended_call_can_close_the_stream_for_a_waiting_offer() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let (stream, second) = full_stream_with_two_offers(&mut runner)?;
+    runner.end_app_call(&desk()?, second, 2_000)?;
+    assert!(stream.is_closed());
+    assert!(starts(&mut runner).is_empty());
+    runner.settle(2_300)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(17_000));
+    Ok(())
+}
+
+#[test]
 fn a_slow_app_cannot_block_an_ordinary_call_or_defer_the_fallback() -> Result<(), ControlError> {
     let mut runner = office()?;
     let mut stream = runner.open_app(&desk()?)?;
