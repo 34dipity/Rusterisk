@@ -291,7 +291,7 @@ impl Combined {
             control.signal(
                 Signal::PeerDirection {
                     key: answered_key.clone(),
-                    direction: crate::signaling::peer_direction(session.direction),
+                    direction: session.direction.into(),
                 },
                 STAMP,
             )?;
