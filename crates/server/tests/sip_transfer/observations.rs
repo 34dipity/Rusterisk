@@ -101,6 +101,28 @@ async fn refer_acceptance_preserves_the_wire_code_without_implying_a_transfer(
 }
 
 #[tokio::test]
+async fn progress_can_precede_the_final_refer_response() -> Result<(), ControlError> {
+    // RFC 3515 section 2.4.4 allows NOTIFY before the REFER transaction completes.
+    let observation = observed(&[
+        Notice::Reply("100 Trying"),
+        Notice::Trying,
+        Notice::Completed,
+        Notice::Reply("200 OK"),
+        Notice::Reply("200 OK"),
+    ])
+    .await?;
+    assert_eq!(observation.refer_response, Some(200));
+    assert!(observation.initial_notify && observation.final_notify);
+    assert!(!observation.server_bye);
+    assert!(
+        observed(&[Notice::Reply("200 OK"), Notice::Reply("403 Forbidden")])
+            .await
+            .is_err()
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn completed_notifications_do_not_imply_a_received_bye() -> Result<(), ControlError> {
     let observation = observed(&[
         Notice::Reply("202 Accepted"),
