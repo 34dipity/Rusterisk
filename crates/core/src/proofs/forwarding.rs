@@ -224,3 +224,74 @@ fn a_late_app_choice_cannot_replace_a_waiting_group_or_extend_its_deadline() {
         DestinationAction::Ignore
     );
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn fallback_dispatch_keeps_the_first_due_time_and_runs_at_most_once() {
+    use crate::{DestinationAction, DestinationEvent, DestinationWait};
+
+    let start: u64 = kani::any();
+    let seconds: u16 = kani::any();
+    let end = u128::from(start) + u128::from(seconds) * 1000;
+    let deadline = u64::try_from(end).unwrap_or(u64::MAX);
+    let mut wait = DestinationWait::new(start, seconds);
+    assert!(wait.take_fallback().is_none());
+    assert_eq!(wait.wake(), Wake::At(deadline));
+
+    let first = start.saturating_add(kani::any());
+    let online: bool = kani::any();
+    let due = wait.queue_fallback_if_due(first, online);
+    assert!(due == (!online || first >= deadline));
+
+    let retry = first.saturating_add(kani::any());
+    let connected: bool = kani::any();
+    let queued = wait.queue_fallback_if_due(retry, connected);
+    let expected = if !online && first < deadline {
+        Some(first)
+    } else if retry >= deadline {
+        Some(deadline)
+    } else if !connected {
+        Some(retry)
+    } else {
+        None
+    };
+    assert!(queued == expected.is_some());
+    assert_eq!(
+        wait.wake(),
+        if queued {
+            Wake::Now
+        } else {
+            Wake::At(deadline)
+        }
+    );
+
+    let cancelled: bool = kani::any();
+    if cancelled {
+        let action = wait.observe(retry, DestinationEvent::Cancelled);
+        assert!(action == DestinationAction::Ignore);
+    }
+    let dispatched = wait.take_fallback();
+    assert!(dispatched == if cancelled { None } else { expected });
+    assert!(wait.take_fallback().is_none());
+    assert!(!wait.fallback_queued());
+    let idle = cancelled || queued;
+    assert_eq!(
+        wait.wake(),
+        if idle { Wake::Idle } else { Wake::At(deadline) }
+    );
+    let choice = wait.observe(retry, DestinationEvent::Choice);
+    assert!((choice == DestinationAction::Accept) == !idle);
+    assert!((choice == DestinationAction::Ignore) == idle);
+    assert!(!wait.queue_fallback_if_due(u64::MAX, false));
+    assert!(wait.take_fallback().is_none());
+
+    kani::cover!(!online && first < retry && retry < deadline && connected && !cancelled);
+    kani::cover!(!online && first < deadline && retry > deadline && !connected && !cancelled);
+    kani::cover!(online && first < retry && retry < deadline && !connected && !cancelled);
+    kani::cover!(online && first > deadline && connected && dispatched == Some(deadline));
+    kani::cover!(online && first < deadline && retry == deadline && connected && !cancelled);
+    kani::cover!(end > u128::from(u64::MAX) && dispatched == Some(u64::MAX));
+    kani::cover!(choice == DestinationAction::Accept);
+    kani::cover!(!online && first < deadline && connected && cancelled && queued);
+    kani::cover!(online && !due && connected && cancelled && retry == deadline);
+}
