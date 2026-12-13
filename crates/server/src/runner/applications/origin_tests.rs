@@ -6,6 +6,50 @@ use crate::runner::{
 use crate::ControlError;
 use rusterisk_api::calls::{CallId, CallRequest, CallState};
 
+#[test]
+fn a_storage_reply_cannot_authorize_a_different_app_or_call_id() -> Result<(), ControlError> {
+    use crate::runner::number_tests::OFFICE;
+    let settings = format!(
+        r#"{OFFICE}
+[applications.support]
+password = "support-pass"
+destinations = ["102"]
+originate_from = ["101"]
+"#
+    );
+    let config =
+        rusterisk_config::Config::from_toml(&settings).map_err(ControlError::Configuration)?;
+    let mut runner = crate::Controller::new(config, 4).1.compose();
+    let desk = desk()?;
+    let support = crate::Credentials::new("support".into(), "support-pass".into())?;
+    let original = CallId::try_from("general".to_owned())?;
+    let other = CallId::try_from("other".to_owned())?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    for (app, id) in [(&desk, other), (&support, original.clone())] {
+        let super::CallPreparation::Reserve(_, cancelled) =
+            runner.prepare_call(&desk, original.clone(), &request)?
+        else {
+            return Err(ControlError::Invalid("Unexpected call result"));
+        };
+        let reserved = CallCommand::Reserved {
+            request: request.clone(),
+            reservation: super::OriginReservation::New,
+            cancelled,
+        };
+        let result = runner.app_call(app, id, reserved, 1);
+        assert!(
+            matches!(result, Err(ControlError::Conflict(_))),
+            "{result:?}"
+        );
+        assert!(starts(&mut runner).is_empty());
+        assert_eq!(runner.control.call_slots().active, 0);
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn shutdown_cancels_all_prepared_calls_without_another_turn() -> Result<(), ControlError> {
     let mut runner = office()?;
