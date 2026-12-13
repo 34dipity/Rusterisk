@@ -53,6 +53,53 @@ fn subscribed_progress_preserves_the_failure_and_the_handoff_policy() {
 }
 
 #[test]
+fn transfer_progress_waits_for_its_wake_and_never_extends_expiry() -> Result<(), String> {
+    use rusterisk_core::{
+        TransferNotice as Notice, TransferProvisional as Stage, TransferReport as Report,
+        TransferSchedule as Schedule, Wake,
+    };
+
+    assert!(Schedule::start(0, 0).is_none());
+    assert!(Schedule::start(u64::MAX - 999, 1).is_none());
+    let active = Schedule::start(10, 3).ok_or("missing transfer schedule")?;
+    assert_eq!(active.current(), Stage::Trying);
+    assert_eq!(active.wake(), Wake::At(3010));
+    let Notice::Wait(queued) = active.advance(11, Report::<u8>::Ringing) else {
+        return Err("early ringing escaped the rate limit".into());
+    };
+    assert_eq!(queued.current(), Stage::Ringing);
+    assert_eq!(queued.wake(), Wake::At(1010));
+    assert_eq!(
+        queued.advance(1009, Report::<u8>::Ringing),
+        Notice::Wait(queued)
+    );
+    assert_eq!(queued.advance(1010, Report::Failed(17)), Notice::Failed(17));
+    let Notice::Ringing { next, remaining_ms } = queued.advance(1010, Report::<u8>::Unchanged)
+    else {
+        return Err("ringing missed its deadline".into());
+    };
+    assert_eq!(remaining_ms, 2000);
+    assert_eq!(next.wake(), Wake::At(3010));
+    assert_eq!(
+        next.advance(2011, Report::<u8>::Ringing),
+        Notice::Wait(next)
+    );
+    assert_eq!(
+        next.advance(3009, Report::<u8>::Succeeded),
+        Notice::Succeeded
+    );
+    assert_eq!(
+        next.advance(3010, Report::<u8>::Succeeded),
+        Notice::Expired(Stage::Ringing)
+    );
+    assert_eq!(
+        active.advance(3010, Report::Failed(1)),
+        Notice::Expired(Stage::Trying)
+    );
+    Ok(())
+}
+
+#[test]
 fn transfer_detaches_only_the_current_answered_pair_and_preserves_call_media() -> Result<(), String>
 {
     let transferor = participant(11, 30)?.connect_media().call();

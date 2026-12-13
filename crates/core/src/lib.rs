@@ -28,6 +28,7 @@ mod recording_stop_keys;
 mod settings_lifetimes;
 mod transfer;
 mod transfer_progress;
+mod transfer_schedule;
 mod wake;
 pub use attended_transfer::{AttendedStart, AttendedTransfer};
 pub use dial_failure::DialFailure;
@@ -59,6 +60,7 @@ pub use transfer::{
 pub use transfer_progress::{
     TransferProgress, TransferReply, TransferReport, TransferSubscription, TransferTracking,
 };
+pub use transfer_schedule::{TransferNotice, TransferProvisional, TransferSchedule};
 pub use wake::Wake;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
