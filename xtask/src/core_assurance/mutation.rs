@@ -8,6 +8,7 @@ enum Invariant {
     Connection,
     Destination,
     Fallback,
+    FallbackTime,
     FallbackDispatch,
     StreamWake,
     StreamClosure,
@@ -33,11 +34,12 @@ enum Invariant {
 }
 
 impl Invariant {
-    const ALL: [Self; 26] = [
+    const ALL: [Self; 27] = [
         Self::Terminal,
         Self::Connection,
         Self::Destination,
         Self::Fallback,
+        Self::FallbackTime,
         Self::FallbackDispatch,
         Self::StreamWake,
         Self::StreamClosure,
@@ -68,6 +70,9 @@ impl Invariant {
             ("src/lib.rs", "Call::claim_connection") => Some(Self::Connection),
             ("src/destination_wait.rs", "DestinationWait::queue_fallback_if_due") => {
                 Some(Self::Fallback)
+            }
+            ("src/destination_wait.rs", "DestinationWait::fallback_time") => {
+                Some(Self::FallbackTime)
             }
             ("src/destination_wait.rs", "DestinationWait::take_fallback") => {
                 Some(Self::FallbackDispatch)
@@ -200,6 +205,7 @@ impl Invariant {
             Self::Connection => "connection claim",
             Self::Destination => "destination choice",
             Self::Fallback => "queued fallback",
+            Self::FallbackTime => "fallback time",
             Self::FallbackDispatch => "fallback dispatch",
             Self::StreamWake => "app stream wake",
             Self::StreamClosure => "app stream closure",
