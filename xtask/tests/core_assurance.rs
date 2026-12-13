@@ -7,7 +7,7 @@ use xtask::core_assurance::{
 const IMAGE: &str = "registry.example/core-assurance@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const EXPECTED_FILTER: &str = concat!(
     "(Call::(apply|claim_connection|join|leave|shares_connected_bridge)",
-    "|DestinationWait::(new|wake|wake_for_stream|queue_fallback_if_due|queue_for_closed_stream|take_fallback|observe)",
+    "|DestinationWait::(new|wake|wake_for_stream|fallback_time|queue_fallback_if_due|queue_for_closed_stream|take_fallback|observe)",
     "|MediaTasks::(reserve|index|cancel|finish)",
     "|MediaTasks::next_playback",
     "|MediaTasks::(start|pause|resume)",
@@ -273,6 +273,7 @@ fn mutants() -> Vec<serde_json::Value> {
             "src/destination_wait.rs",
             "DestinationWait::queue_for_closed_stream",
         ),
+        ("src/destination_wait.rs", "DestinationWait::fallback_time"),
     ];
     methods
         .into_iter()

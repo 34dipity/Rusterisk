@@ -110,7 +110,17 @@ fn recording_silence_needs_a_caught_mutation_in_its_own_scope() -> Result<(), As
         ],
     )
 }
-const OFFER_RULES: &str = "DestinationWait::(new|wake|wake_for_stream|queue_fallback_if_due|queue_for_closed_stream|take_fallback|observe)";
+const OFFER_RULES: &str = "DestinationWait::(new|wake|wake_for_stream|fallback_time|queue_fallback_if_due|queue_for_closed_stream|take_fallback|observe)";
+
+#[test]
+fn reading_a_fallback_time_needs_a_separate_caught_mutation() -> Result<(), AssuranceError> {
+    require_scope(
+        "src/destination_wait.rs",
+        "DestinationWait::fallback_time",
+        "fallback time",
+        &[OFFER_RULES],
+    )
+}
 
 #[test]
 fn a_caught_choice_mutation_cannot_replace_a_queued_fallback() -> Result<(), AssuranceError> {

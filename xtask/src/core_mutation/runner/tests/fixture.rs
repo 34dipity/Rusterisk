@@ -80,6 +80,7 @@ fn mutants() -> Vec<Mutant> {
             "src/destination_wait.rs",
             "DestinationWait::queue_for_closed_stream",
         ),
+        ("src/destination_wait.rs", "DestinationWait::fallback_time"),
         ("src/lib.rs", "Call::join"),
         ("src/lib.rs", "Call::shares_connected_bridge"),
         ("src/media_tasks.rs", "MediaTasks::cancel"),
