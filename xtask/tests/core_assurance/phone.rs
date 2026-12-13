@@ -116,7 +116,7 @@ fn a_caught_choice_mutation_cannot_replace_a_queued_fallback() -> Result<(), Ass
         "src/destination_wait.rs",
         "DestinationWait::queue_fallback_if_due",
         "queued fallback",
-        &["DestinationWait::(new|wake|queue_fallback_if_due|observe)"],
+        &["DestinationWait::(new|wake|queue_fallback_if_due|take_fallback|observe)"],
     )
 }
 #[test]

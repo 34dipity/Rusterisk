@@ -7,7 +7,7 @@ use xtask::core_assurance::{
 const IMAGE: &str = "registry.example/core-assurance@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const EXPECTED_FILTER: &str = concat!(
     "(Call::(apply|claim_connection|join|leave|shares_connected_bridge)",
-    "|DestinationWait::(new|wake|queue_fallback_if_due|observe)",
+    "|DestinationWait::(new|wake|queue_fallback_if_due|take_fallback|observe)",
     "|MediaTasks::(reserve|index|cancel|finish)",
     "|MediaTasks::next_playback",
     "|MediaTasks::(start|pause|resume)",
