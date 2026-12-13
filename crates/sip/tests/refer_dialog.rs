@@ -32,9 +32,10 @@ fn refer_waits_for_application_acceptance_and_keeps_authenticated_authority() ->
     assert!(replay.events.is_empty());
     assert!(replay.datagrams.is_empty());
     let accepted = fixture
+    // RFC 7647 section 5 replaces the response required by RFC 3515.
         .engine
         .refer_progress(request.key(), ReferProgress::Trying, 7)?;
-    assert!(status(&accepted, 202));
+    assert!(status(&accepted, 200));
     let notifications = notifies(&accepted)?;
     assert_eq!(notifications.len(), 1);
     let notification = &notifications[0];
@@ -81,7 +82,7 @@ fn refer_waits_for_application_acceptance_and_keeps_authenticated_authority() ->
         notification.body.len()
     );
     let replay = fixture.receive("REFER", 3, "Refer-To: <sip:200@target.invalid>\r\n", 8)?;
-    assert!(status(&replay, 202));
+    assert!(status(&replay, 200));
     assert!(replay.events.is_empty());
     assert!(notifies(&replay)?.is_empty());
     Ok(())
@@ -202,7 +203,7 @@ fn wire_suppression_and_handoff_completion_do_not_claim_a_target_answer() -> Res
     let accepted = immediate
         .engine
         .refer_progress(request.key(), ReferProgress::Trying, 6)?;
-    assert!(status(&accepted, 202));
+    assert!(status(&accepted, 200));
     let completed = immediate
         .engine
         .refer_progress(request.key(), ReferProgress::HandedOff, 7)?;

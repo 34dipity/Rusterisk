@@ -85,7 +85,7 @@ fn refer_origin_and_cached_acceptance_keep_their_independent_flow() -> Result<()
         let replayed = engine.receive_on_flow(wire.as_bytes(), PEER, original, 7)?;
         scoped(&replayed, original);
         assert_eq!(replayed.datagrams.len(), 1);
-        assert!(first(&replayed)?.bytes.starts_with(b"SIP/2.0 202 "));
+        assert!(first(&replayed)?.bytes.starts_with(b"SIP/2.0 200 "));
         assert_eq!(
             first(&replayed)?.origin(),
             DatagramOrigin::Refer(requested.key())

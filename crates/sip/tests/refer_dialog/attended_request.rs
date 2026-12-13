@@ -67,7 +67,7 @@ fn attended_requests_keep_the_source_authority_and_independent_subscription() ->
         .engine
         .refer_progress(requested.key(), ReferProgress::Trying, 7)
         .map_err(failure)?;
-    assert!(status(&accepted, 202));
+    assert!(status(&accepted, 200));
     let initial = notifies(&accepted)
         .map_err(failure)?
         .pop()

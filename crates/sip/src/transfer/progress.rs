@@ -233,8 +233,8 @@ impl Engine {
             };
             let bytes = response(
                 &pending.request,
-                202,
-                "Accepted",
+                200,
+                "OK",
                 &format!("Contact: {}\r\n", pending.dialog.contact),
                 "",
             )?;
