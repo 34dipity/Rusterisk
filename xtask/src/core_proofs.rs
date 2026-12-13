@@ -330,6 +330,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         14,
     ),
     (
+        "proofs::audio::answers_obey_the_unicast_direction_rules_and_local_mute",
+        16,
+    ),
+    (
         "proofs::recording::only_nonempty_voice_resets_a_live_silence_interval",
         11,
     ),

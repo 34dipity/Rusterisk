@@ -66,6 +66,11 @@ fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofErro
     let sequences = [
         (
             ProofSuite::Phone,
+            "proofs::audio::answers_obey_the_unicast_direction_rules_and_local_mute",
+            16,
+        ),
+        (
+            ProofSuite::Phone,
             "proofs::transfer::queued_ringing_yields_to_expiry_and_final_results",
             14,
         ),
