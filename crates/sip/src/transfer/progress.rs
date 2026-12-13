@@ -28,13 +28,13 @@ impl Engine {
         route: SignalingRoute,
         now: u64,
     ) -> Result<Output, SipError> {
-        if self
+        if let Some((&key, _)) = self
             .refers
             .pending
-            .values()
-            .any(|pending| pending.identity == identity)
+            .iter()
+            .find(|(_, pending)| pending.identity == identity)
         {
-            return Ok(empty());
+            return self.pending_refer_reply(key, now);
         }
         let context = match self.incoming_refer_dialog(&request, route) {
             Err(MatchError::Missing) => self.outgoing_refer_dialog(&request, route),
@@ -140,9 +140,41 @@ impl Engine {
                 subscription,
                 sequence,
                 deadline,
+                reply: owners::PendingReply::Waiting { received: now },
             },
         );
         Ok(output)
+    }
+
+    fn pending_refer_reply(&mut self, key: ReferKey, now: u64) -> Result<Output, SipError> {
+        use owners::PendingReply;
+        let pending = self
+            .refers
+            .pending
+            .get_mut(&key)
+            .ok_or(SipError::InvalidPacket)?;
+        if now >= pending.deadline {
+            return self.refer_progress_inner(
+                key,
+                ReferProgress::Rejected(ReferFailure::Unavailable),
+                now,
+            );
+        }
+        let bytes = match &pending.reply {
+            PendingReply::Waiting { .. } if now < pending.wake() => return Ok(empty()),
+            PendingReply::Waiting { .. } => {
+                let bytes = response(&pending.request, 100, "Trying", "", "")?;
+                pending.reply = PendingReply::Trying(bytes.clone());
+                bytes
+            }
+            PendingReply::Trying(bytes) => bytes.clone(),
+        };
+        let mut packet = Datagram::on_route(pending.dialog.route, bytes);
+        packet.origin = DatagramOrigin::Refer(key);
+        Ok(Output {
+            datagrams: [packet].into_iter().collect(),
+            events: Vec::new(),
+        })
     }
 
     pub fn refer_progress(
@@ -374,16 +406,12 @@ impl Engine {
             .refers
             .pending
             .iter()
-            .filter_map(|(key, owner)| (owner.deadline <= now).then_some(*key))
+            .filter_map(|(key, owner)| (owner.wake() <= now).then_some(*key))
             .collect();
         for key in pending {
-            let expired = self.refer_progress_inner(
-                key,
-                ReferProgress::Rejected(ReferFailure::Unavailable),
-                now,
-            )?;
-            output.datagrams.extend(expired.datagrams);
-            output.events.extend(expired.events);
+            let reply = self.pending_refer_reply(key, now)?;
+            output.datagrams.extend(reply.datagrams);
+            output.events.extend(reply.events);
         }
         let keys: Vec<_> = self.refers.subscriptions.keys().copied().collect();
         for key in keys {

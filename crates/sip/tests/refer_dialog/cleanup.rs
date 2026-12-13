@@ -203,6 +203,52 @@ fn subscription_refresh_outlives_bye_and_announces_the_current_status() -> Resul
 }
 
 #[test]
+fn delayed_refer_replays_trying_until_a_final_reply_replaces_it() -> Result<(), SipError> {
+    // RFC 4320 section 4.1 uses the point where Timer E reaches T2.
+    let mut fixture = Fixture::new(true, true)?;
+    let target = "Refer-To: <sip:200@target.invalid>\r\n";
+    let request = refer(fixture.receive("REFER", 3, target, 5)?)?;
+    let key = request.key();
+    let identity = fixture
+        .engine
+        .refer_identity(key)
+        .ok_or(SipError::InvalidPacket)?;
+    assert!(!status(&fixture.engine.tick(3504)?, 100));
+    assert!(fixture
+        .receive("REFER", 3, target, 3504)?
+        .datagrams
+        .is_empty());
+    let due = fixture.engine.tick(3505)?;
+    assert!(status(&due, 100));
+    let packet = due
+        .datagrams
+        .iter()
+        .find(|packet| packet.bytes.starts_with(b"SIP/2.0 100 Trying\r\n"))
+        .ok_or(SipError::InvalidPacket)?;
+    assert!(identity.matches(packet)?);
+    assert!(notifies(&due)?.is_empty());
+    assert_eq!(fixture.engine.refer_reply_deadline(&identity)?, None);
+    assert!(!status(&fixture.engine.tick(3506)?, 100));
+    let retry = fixture.receive("REFER", 3, target, 3507)?;
+    assert!(retry.events.is_empty());
+    let [replayed] = retry.datagrams.as_slice() else {
+        return Err(SipError::InvalidPacket);
+    };
+    assert_eq!(replayed.bytes, packet.bytes);
+    assert!(identity.matches(replayed)?);
+    let accepted = fixture
+        .engine
+        .refer_progress(key, ReferProgress::Trying, 3600)?;
+    assert!(status(&accepted, 200));
+    assert_eq!(notifies(&accepted)?.len(), 1);
+    let replay = fixture.receive("REFER", 3, target, 3601)?;
+    assert!(status(&replay, 200));
+    assert!(!status(&replay, 100));
+    assert!(notifies(&replay)?.is_empty());
+    Ok(())
+}
+
+#[test]
 fn pending_deadline_and_peer_close_have_explicit_cleanup() -> Result<(), SipError> {
     let mut fixture = Fixture::new(true, true)?;
     let pending =

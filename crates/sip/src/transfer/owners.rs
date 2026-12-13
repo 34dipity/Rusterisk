@@ -8,6 +8,11 @@ pub(crate) const CAPACITY: usize = 64;
 pub(crate) const LIFETIME_SECONDS: u32 = 600;
 pub(crate) const TRANSACTION: u64 = 32_000;
 
+pub(crate) enum PendingReply {
+    Waiting { received: u64 },
+    Trying(Vec<u8>),
+}
+
 pub(crate) struct Pending {
     pub dialog: Dialog,
     pub request: Request,
@@ -15,6 +20,17 @@ pub(crate) struct Pending {
     pub subscription: ReferSubscription,
     pub sequence: u32,
     pub deadline: u64,
+    pub reply: PendingReply,
+}
+
+impl Pending {
+    pub fn wake(&self) -> u64 {
+        match self.reply {
+            // Timer E reaches T2 after the first three retransmission intervals.
+            PendingReply::Waiting { received } => received.saturating_add(500 + 1000 + 2000),
+            PendingReply::Trying(_) => self.deadline,
+        }
+    }
 }
 
 pub(crate) struct Subscription {
@@ -42,7 +58,7 @@ impl Owners {
     pub fn wake(&self) -> rusterisk_core::Wake {
         use rusterisk_core::Wake;
         let pending = self.pending.values().fold(Wake::Idle, |wake, owner| {
-            wake.earliest(Wake::At(owner.deadline))
+            wake.earliest(Wake::At(owner.wake()))
         });
         self.subscriptions.values().fold(pending, |wake, owner| {
             wake.earliest(match owner.state {
