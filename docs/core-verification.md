@@ -66,8 +66,16 @@ The proof compares both orders of the two wake requests and checks the earliest 
 A queued decision waits for [settings publication](adr/start-the-ring-timeout-when-the-fallback-becomes-due.md) without requesting another turn.
 The [stream tests](../crates/server/src/runner/app_tests/stream_loss.rs) fill the queue so that updating one call closes the stream for both.
 
-The server can take the original fallback time once.
+The [stream closure rule](../crates/core/src/destination_wait.rs) compares the app on an offer with the app that lost its stream.
+Only equality matters, so the proof represents the names with independent 64-bit values.
+The proof checks two closures followed by a reconnect.
+Only the first matching closure can queue a pending offer.
+The server tests use separate streams and app names.
+
+Reading the fallback time leaves the offer intact.
+The server can take the original time once.
 The checks vary the time of the first disconnection, the app deadline, a reconnect, and cancellation.
+The [call tests](../crates/server/src/runner/app_tests.rs) read the destination before, at, and after the deadline.
 The [server tests](../crates/server/src/runner/reload/source_tests.rs) check updates and snapshots during publication.
 
 The [forwarding checks](../crates/core/src/proofs/forwarding.rs) keep the original ring deadline through two attempts.
