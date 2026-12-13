@@ -161,7 +161,7 @@ async fn retry_transfer(
     let remote = RemoteTarget::new(dialog.uri.clone()).map_err(failure)?;
     let mut signals = TransferSignals::in_dialog(dialog, remote, RequestRoute::Direct(target))?;
     super::failed_transfer::send_transfer(desk, target, dialog, number, 3).await?;
-    signals.accepted(&desk.signal, target).await?;
+    assert_eq!(signals.accepted(&desk.signal, target).await?, 200);
     signals.awaiting_answer(&desk.signal, target).await?;
     let (media, answered, ack) = answer_dialog_at(
         &phone.signal,
@@ -314,7 +314,7 @@ async fn exercise(
         .map_err(failure)?;
     let [source_requests, consultation_requests] = requests;
     let mut source = TransferSignals::new(&initial.answer, source_requests)?;
-    source
+    let reply = source
         .accepted(&first.signal, target)
         .await
         .map_err(|error| failure(format!("attended REFER acceptance: {error}")))?;
@@ -387,7 +387,10 @@ async fn exercise(
     if let Some((controller, id)) = &tracked {
         assert_eq!(&current_call(controller, "200").await?, id);
     }
-    println!("Observed attended transfer event={:?}", source.event()?);
+    println!(
+        "Observed attended transfer reply={reply} event={:?}",
+        source.event()?
+    );
     match operation {
         Exercise::Consultation | Exercise::Transfer => Ok(()),
         Exercise::RetireSource

@@ -68,7 +68,8 @@ async fn observed(notices: &[Notice]) -> Result<Observation, ControlError> {
             assert_eq!(response.cseq_header().map_err(failure)?.value(), format!("{sequence} {method}"));
             assert_eq!(response.call_id_header().map_err(failure)?.value(), "private-dialog");
         }
-        signals.accepted(&client, target).await?;
+        let response = signals.accepted(&client, target).await?;
+        assert_eq!(signals.observed().refer_response, Some(response));
         Ok(signals.observed())
     }).await.map_err(failure).and_then(|result| result);
     drop(client);

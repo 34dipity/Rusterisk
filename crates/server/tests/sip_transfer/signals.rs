@@ -309,11 +309,11 @@ impl TransferSignals {
         &mut self,
         socket: &UdpSocket,
         target: SocketAddr,
-    ) -> Result<(), ControlError> {
+    ) -> Result<u16, ControlError> {
         self.until(socket, target, |state| state.response.is_some())
             .await?;
         match self.response {
-            Some(200..=299) => Ok(()),
+            Some(code @ 200..=299) => Ok(code),
             Some(code) => Err(failure(format!("REFER failed with SIP {code}"))),
             None => Err(ControlError::Invalid("Missing REFER response")),
         }
