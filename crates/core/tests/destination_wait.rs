@@ -67,6 +67,23 @@ fn a_disconnected_offer_waits_for_admission_and_only_rings_once() {
 }
 
 #[test]
+fn a_lost_stream_needs_one_turn_even_when_dispatch_must_wait() {
+    for paused in [false, true] {
+        let mut wait = DestinationWait::new(7, 5);
+        assert_eq!(wait.wake_for_stream(true, paused), Wake::At(5_007));
+        assert_eq!(wait.wake_for_stream(false, paused), Wake::Now);
+        assert!(wait.queue_fallback_if_due(8, false));
+        for connected in [false, true] {
+            assert_eq!(wait.wake_for_stream(connected, true), Wake::Idle);
+            assert_eq!(wait.wake_for_stream(connected, false), Wake::Now);
+        }
+        assert_eq!(wait.take_fallback(), Some(8));
+        assert_eq!(wait.wake_for_stream(false, paused), Wake::Idle);
+        assert_eq!(wait.wake_for_stream(true, paused), Wake::Idle);
+    }
+}
+
+#[test]
 fn dispatch_takes_the_first_disconnect_time_once() {
     let mut wait = DestinationWait::new(23, 5);
     assert_eq!(wait.take_fallback(), None);
