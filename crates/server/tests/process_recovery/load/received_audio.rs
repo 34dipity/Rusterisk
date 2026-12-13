@@ -112,3 +112,14 @@ fn fresh_audio_can_span_both_packet_counter_rollovers() -> Result<(), ControlErr
     assert_eq!(first, Some(Duration::from_millis(20)));
     Ok(())
 }
+
+#[test]
+fn only_forward_sequence_numbers_extend_a_load_sample() -> Result<(), ControlError> {
+    let backward = sample_audio(|n| (u16::MAX - n, u32::from(n) * 160, 72))?;
+    assert_eq!(backward, None);
+    let ambiguous = sample_audio(|n| (n.wrapping_mul(1 << 15), u32::from(n) * 160, 72))?;
+    assert_eq!(ambiguous, None);
+    let missing = sample_audio(|n| (n * 2, u32::from(n) * 320, 72))?;
+    assert_eq!(missing, Some(Duration::from_millis(20)));
+    Ok(())
+}
