@@ -99,3 +99,17 @@ async fn real_datagrams_carry_known_audio_in_both_directions_and_release_ports(
     assert_eq!(replacement.local_addr().map_err(failure)?, local);
     Ok(())
 }
+
+#[test]
+fn a_matching_prefix_alone_cannot_confirm_a_complete_audio_frame() -> Result<(), MediaError> {
+    let samples = [rusterisk_media::mulaw_encode(4000); 161];
+    for length in [159, 160, 161] {
+        let packet = RtpPacket::new(0, 1, 0, 17, &samples[..length])?;
+        assert_eq!(
+            pcmu::matches(&packet, &[4000; 160], 250),
+            length == 160,
+            "length {length}"
+        );
+    }
+    Ok(())
+}
