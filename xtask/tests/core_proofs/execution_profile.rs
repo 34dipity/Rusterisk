@@ -158,26 +158,35 @@ fn disk_scratch_profile_preserves_the_bounded_complete_proof_run() -> Result<(),
     Ok(())
 }
 
+fn reverse_proof_order(source: &str) -> Result<Vec<String>, ProofError> {
+    let parsed = syn::parse_file(source).map_err(ProofError::Syntax)?;
+    Ok(parsed
+        .items
+        .iter()
+        .rev()
+        .filter_map(|item| {
+            let syn::Item::Fn(function) = item else {
+                return None;
+            };
+            function
+                .attrs
+                .iter()
+                .any(|attribute| {
+                    attribute.path().segments.len() == 2
+                        && attribute.path().segments[0].ident == "kani"
+                        && attribute.path().segments[1].ident == "proof"
+                })
+                .then(|| function.sig.ident.to_string())
+        })
+        .collect())
+}
+
 #[test]
 fn the_memory_intensive_terminal_harness_is_defined_last_for_kani() -> Result<(), ProofError> {
     let source = include_str!("../../../crates/core/src/proofs.rs");
-    let parsed = syn::parse_file(source).map_err(ProofError::Syntax)?;
-    let last = parsed.items.iter().rev().find_map(|item| {
-        let syn::Item::Fn(function) = item else {
-            return None;
-        };
-        function
-            .attrs
-            .iter()
-            .any(|attribute| {
-                attribute.path().segments.len() == 2
-                    && attribute.path().segments[0].ident == "kani"
-                    && attribute.path().segments[1].ident == "proof"
-            })
-            .then_some(&function.sig.ident)
-    });
+    let order = reverse_proof_order(source)?;
     assert_eq!(
-        last.map(ToString::to_string).as_deref(),
+        order.first().map(String::as_str),
         Some("terminal_release_is_absorbing")
     );
     Ok(())
