@@ -91,7 +91,12 @@ The snapshot reports current calls and excludes past events.
 
 A [fallback](adr/start-the-ring-timeout-when-the-fallback-becomes-due.md) can wait for a settings change to finish before the phones ring.
 The ring timeout starts when the app deadline passes or the server detects the disconnect, whichever happens first.
-If a slow reader loses the stream, the server selects the configured destination for each call awaiting a choice.
+If a slow reader loses the stream, the server selects the configured destination for each call awaiting a choice from that app.
+Calls for other apps keep their own deadlines.
+The server keeps any destination the app already chose.
+
+At the deadline, `GET /calls/{id}` can report `routing` with the configured destination before the phones ring.
+Reading the call leaves dialing and the ring timeout unchanged.
 
 A forward or fallback can also wait for media from an earlier call to release enough slots.
 Both waits count toward the ring timeout.
