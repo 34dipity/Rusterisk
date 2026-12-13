@@ -104,7 +104,10 @@ impl CallOperation {
         if let Some((schema, conflict)) = body {
             operation["requestBody"] =
                 json!({"required":true, "content":{"application/json":{"schema":schema}}});
-            operation["responses"]["409"] = json!({"description":conflict});
+            operation["responses"]["409"] = json!({
+                "description": conflict,
+                "content":{"application/json":{"schema": generator.subschema_for::<crate::ApiError>()}}
+            });
             operation["responses"]["413"] = json!({"description":"Request too large"});
             operation["responses"]["415"] = json!({"description":"Expected JSON"});
             operation["responses"]["422"] = json!({"description":"Invalid request fields"});
