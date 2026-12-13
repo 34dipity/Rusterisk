@@ -37,6 +37,34 @@ fn explicit_assignments_take_precedence_over_static_payload_defaults() -> Result
 }
 
 #[test]
+fn opus_uses_the_required_rtp_clock_and_channel_count_even_for_mono_audio() -> Result<(), SipError>
+{
+    // RFC 7587 section 7 specifies the mapping independently of the encoded audio.
+    for name in ["opus/48000/1", "opus/48000", "opus/16000/2", "OPUS/8000/1"] {
+        let attributes = format!("a=rtpmap:111 {name}\r\n");
+        assert!(
+            matches!(
+                Session::parse(&audio("111", &attributes), &[Codec::Opus]),
+                Err(SipError::Unsupported)
+            ),
+            "{name}"
+        );
+        let other = Session::parse(&audio("111 0", &attributes), &[Codec::Opus, Codec::Pcmu])?;
+        assert_eq!(other.codec, Codec::Pcmu);
+    }
+    let mono = audio(
+        "111",
+        "a=rtpmap:111 OpUs/48000/2\r\na=fmtp:111 stereo=0\r\n",
+    );
+    let session = Session::parse(&mono, &[Codec::Opus])?;
+    assert_eq!(session.codec, Codec::Opus);
+    assert!(session
+        .answer("127.0.0.1:10004".parse()?, 7)?
+        .contains("a=rtpmap:111 opus/48000/2\r\n"));
+    Ok(())
+}
+
+#[test]
 fn a_payload_has_at_most_one_media_mapping() {
     // RFC 8866 section 6.6 binds each payload in an audio description at most once.
     let formats = [

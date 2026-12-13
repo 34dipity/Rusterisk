@@ -215,7 +215,7 @@ impl Session {
                     "pcma/8000" | "pcma/8000/1" => {
                         mappings.insert(payload, Codec::Pcma);
                     }
-                    "opus/48000/2" | "opus/48000/1" => {
+                    "opus/48000/2" => {
                         mappings.insert(payload, Codec::Opus);
                     }
                     _ => {
