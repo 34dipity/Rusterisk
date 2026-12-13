@@ -473,6 +473,30 @@ fn both_groups_expire_from_the_turn_that_closed_the_stream() -> Result<(), Contr
 }
 
 #[test]
+fn an_accepted_choice_starts_the_other_calls_timeout_on_stream_loss() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let (stream, second) = full_stream_with_two_offers(&mut runner)?;
+    let selected = runner.app_call(
+        &desk()?,
+        second,
+        CallCommand::Choose("102".into()),
+        2_000,
+    )?;
+    assert_eq!(selected.destination.as_deref(), Some("102"));
+    assert_eq!(starts(&mut runner).len(), 1);
+    assert!(stream.is_closed());
+    runner.settle(2_300)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    runner.settle(16_999)?;
+    assert!(starts(&mut runner).is_empty());
+    runner.settle(17_000)?;
+    let calls = starts(&mut runner);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].1, "103");
+    Ok(())
+}
+
+#[test]
 fn a_slow_app_cannot_block_an_ordinary_call_or_defer_the_fallback() -> Result<(), ControlError> {
     let mut runner = office()?;
     let mut stream = runner.open_app(&desk()?)?;
