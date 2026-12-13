@@ -99,6 +99,26 @@ fn a_stream_closure_selects_only_the_matching_apps_pending_offer() {
 }
 
 #[test]
+fn a_second_closure_never_announces_or_retimes_an_existing_fallback() {
+    let mut wait = DestinationWait::new(12, 5);
+    assert!(wait.queue_for_closed_stream(35, 17, 17));
+    assert!(!wait.queue_for_closed_stream(36, 17, 17));
+    assert!(!wait.queue_for_closed_stream(37, 17, 18));
+    assert_eq!(wait.take_fallback(), Some(35));
+    let mut expired = DestinationWait::new(12, 5);
+    assert!(expired.queue_fallback_if_due(5_013, true));
+    assert!(!expired.queue_for_closed_stream(5_014, 17, 17));
+    assert_eq!(expired.take_fallback(), Some(5_012));
+    let mut cancelled = DestinationWait::new(12, 5);
+    assert_eq!(
+        cancelled.observe(34, DestinationEvent::Cancelled),
+        DestinationAction::Ignore
+    );
+    assert!(!cancelled.queue_for_closed_stream(35, 17, 17));
+    assert_eq!(cancelled.take_fallback(), None);
+}
+
+#[test]
 fn dispatch_takes_the_first_disconnect_time_once() {
     let mut wait = DestinationWait::new(23, 5);
     assert_eq!(wait.take_fallback(), None);
