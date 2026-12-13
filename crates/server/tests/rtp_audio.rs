@@ -113,3 +113,18 @@ fn a_matching_prefix_alone_cannot_confirm_a_complete_audio_frame() -> Result<(),
     }
     Ok(())
 }
+
+#[test]
+fn matching_samples_from_another_payload_type_do_not_confirm_the_negotiated_audio(
+) -> Result<(), MediaError> {
+    let samples = [rusterisk_media::mulaw_encode(4000); 160];
+    for kind in [0, 8, 101] {
+        let packet = RtpPacket::new(kind, 1, 0, 17, &samples)?;
+        assert_eq!(
+            pcmu::matches(&packet, &[4000; 160], 250),
+            kind == 0,
+            "payload type {kind}"
+        );
+    }
+    Ok(())
+}
