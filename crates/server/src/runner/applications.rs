@@ -701,7 +701,11 @@ impl Runner {
                 }
                 number.clone()
             }
-            None if paused => return Ok(()),
+            None if paused => {
+                call.snapshot.state = CallState::Routing;
+                call.snapshot.destination = Some(pending.fallback.clone());
+                return Ok(());
+            }
             None => {
                 if pending.wait.observe(now, DestinationEvent::Tick) != DestinationAction::Fallback
                 {
