@@ -265,6 +265,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::forwarding::only_a_matching_stream_closure_can_queue_a_pending_offer_once",
         11,
     ),
+    (
+        "proofs::transfer::failed_transfers_keep_audio_controls_through_resume",
+        10,
+    ),
 ];
 
 pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {

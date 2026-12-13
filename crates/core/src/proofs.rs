@@ -19,6 +19,7 @@ mod progress;
 mod recording;
 mod settings;
 mod slots;
+mod transfer;
 mod wake;
 
 #[derive(Clone, Copy, kani::Arbitrary)]
