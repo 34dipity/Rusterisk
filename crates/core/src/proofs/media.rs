@@ -324,6 +324,7 @@ fn only_a_started_task_can_be_paused_or_resumed() {
     } else {
         tasks.resume(token)
     };
+    assert!(tasks.open_generation() == Some(owner));
     let next = if pause { Paused } else { Active };
     let expected = match found {
         None => Err(Unknown),
