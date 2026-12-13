@@ -133,13 +133,20 @@ Send `DELETE /calls/{id}` to end the call.
 A repeat deletion returns `204 No Content`.
 Closing the event stream leaves connected calls running.
 
-Reusing an ID with a different request returns `409 Conflict`.
+Reusing an ID with a different source or number returns [`409 Conflict`](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.10).
+The check starts when the server prepares the first request, before it writes the reservation.
 A matching retry can return `ended` for a recently completed call.
 The server reserves the ID in its data directory before calling a phone.
 If another call takes the last free slot during storage, the server returns [`503 Service Unavailable`](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.6.4).
 Retry with the same ID, source, and number.
 The server checks the app's current permissions before dialing.
-Send `DELETE /calls/{id}` to cancel a pending reservation.
+
+Send `DELETE /calls/{id}` to [cancel a pending call](adr/cancel-prepared-calls-before-dialing.md).
+The server cancels all requests it has already prepared for the same app and ID before it returns [`204 No Content`](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.5).
+If storage finishes later, the cancelled requests return `409 Conflict` without ringing a phone.
+Read the `message` field in the JSON response for the reason.
+A hangup keeps any reservation the server wrote to storage.
+Deleting an unknown ID leaves it available for future requests.
 
 The server keeps up to 1,024 pending reservations and completed results in memory.
 After a restart or after the server drops a cached entry, a retry of a reserved ID returns `409 Conflict` and causes no new call.
