@@ -67,6 +67,23 @@ fn a_burst_or_an_audio_gap_cannot_validate_a_second_of_load() -> Result<(), Cont
 }
 
 #[test]
+fn a_repeated_packet_cannot_extend_the_measured_audio_interval() -> Result<(), ControlError> {
+    let mut audio = ReceivedAudio::default();
+    let packet = rusterisk_media::RtpPacket::new(
+        0,
+        3,
+        160,
+        11,
+        &[rusterisk_media::mulaw_encode(4000); 160],
+    )?;
+    for n in 1..=55 {
+        audio.observe(Duration::from_millis(n * 20), &packet, 4000)?;
+    }
+    assert_eq!(audio.first_if_continuous(Duration::from_millis(1100)), None);
+    Ok(())
+}
+
+#[test]
 fn backward_packet_or_shutdown_timestamps_reject_the_load_sample() -> Result<(), ControlError> {
     let mut audio = ReceivedAudio::default();
     for n in 1..=55 {
