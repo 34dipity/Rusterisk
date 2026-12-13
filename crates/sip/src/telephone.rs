@@ -41,29 +41,34 @@ impl DtmfFormat {
             } else if let Some(value) = line.strip_prefix("a=rtpmap:") {
                 let (payload, encoding) = value.split_once(' ').ok_or(SipError::InvalidPacket)?;
                 let payload = payload.parse::<u8>().map_err(|_| SipError::InvalidPacket)?;
-                if payload > 127 {
+                if payloads.is_none()
+                    || payload > 127
+                    || mappings.insert(payload, encoding).is_some()
+                {
                     return Err(SipError::InvalidPacket);
                 }
-                let rate = match encoding.to_ascii_lowercase().as_str() {
-                    "telephone-event/8000" => 8000,
-                    "telephone-event/48000" => 48000,
-                    _ => continue,
-                };
-                mappings.insert(payload, rate);
             } else if let Some(value) = line.strip_prefix("a=fmtp:") {
                 let (payload, value) = value.split_once(' ').ok_or(SipError::InvalidPacket)?;
                 let payload = payload.parse::<u8>().map_err(|_| SipError::InvalidPacket)?;
-                if payload > 127 || parameters.insert(payload, value).is_some() {
+                if payloads.is_none()
+                    || payload > 127
+                    || parameters.insert(payload, value).is_some()
+                {
                     return Err(SipError::InvalidPacket);
                 }
             }
         }
         let payloads = payloads.ok_or(SipError::InvalidPacket)?;
         let mut formats = Vec::with_capacity(16);
-        for (payload, rate) in mappings {
+        for (payload, encoding) in mappings {
             if !payloads.contains(&payload) {
                 continue;
             }
+            let rate = match encoding.to_ascii_lowercase().as_str() {
+                "telephone-event/8000" => 8000,
+                "telephone-event/48000" => 48000,
+                _ => continue,
+            };
             let mut format = Self::new(payload, rate)?;
             if let Some(value) = parameters.get(&payload) {
                 format = format.with_parameters(value)?;
