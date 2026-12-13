@@ -22,7 +22,7 @@ use std::{
 };
 
 const METADATA: &str = "native-check.toml";
-const FORMAT: u32 = 4;
+const FORMAT: u32 = 5;
 
 #[cfg(test)]
 mod capture_tests;
@@ -56,6 +56,7 @@ struct Metadata {
     kind: String,
     image: String,
     solvers: BTreeMap<String, core_proofs::Solver>,
+    workers: BTreeMap<String, u8>,
     scratch_mount: String,
     source_root: PathBuf,
     results_root: PathBuf,
@@ -128,6 +129,13 @@ fn suite_solvers() -> BTreeMap<String, core_proofs::Solver> {
     ProofSuite::ALL
         .into_iter()
         .map(|suite| (suite.directory().to_owned(), suite.solver()))
+        .collect()
+}
+
+fn suite_workers() -> BTreeMap<String, u8> {
+    ProofSuite::ALL
+        .into_iter()
+        .map(|suite| (suite.directory().to_owned(), suite.workers()))
         .collect()
 }
 
@@ -359,6 +367,7 @@ fn execute_with(
             kind: "core-proofs".to_owned(),
             image: image.to_owned(),
             solvers: suite_solvers(),
+            workers: suite_workers(),
             scratch_mount: core_proofs::SCRATCH_MOUNT.to_owned(),
             source_root: proof.source_root().to_owned(),
             results_root: proof.results_root().to_owned(),
