@@ -12,7 +12,7 @@ pub use runner::{execute, plan, CoreProofOutcome, Execution};
 pub(crate) use runner::{read_retained, verify_retained, CommandMode};
 
 pub const HARNESS_COVERS: &[(&str, usize)] = &[
-    ("proofs::terminal_release_is_absorbing", 7),
+    ("proofs::terminal_release_is_absorbing", 10),
     ("proofs::connection_claims_are_exclusive", 2),
     (
         "proofs::failed_transfers_restore_only_the_original_live_pair",

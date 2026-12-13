@@ -148,17 +148,6 @@ fn input(call: Call, operation: Input) -> Call {
     }
 }
 
-fn assert_terminal_release(call: Call, generation: u64) {
-    assert_eq!(call.generation(), generation);
-    assert_eq!(call.state(), CallState::Ended);
-    assert_eq!(call.media(), MediaState::Released);
-    assert_eq!(call.media_connection(), MediaConnection::Released);
-    assert_eq!(call.connection_claim(), ConnectionClaim::Released);
-    assert_eq!(call.audio_gate(), AudioGate::Closed);
-    assert_eq!(call.generated_audio_gate(), AudioGate::Closed);
-    assert_eq!(call.bridge(), None);
-}
-
 #[kani::proof]
 #[kani::unwind(12)]
 fn connection_claims_are_exclusive() {
@@ -1892,17 +1881,16 @@ fn branch_failures_have_an_order_independent_outcome() {
 fn terminal_release_is_absorbing() {
     let generation: u64 = kani::any();
     let transition_mode: bool = kani::any();
+    let event = kani::any::<Terminal>().event();
+    let direction = kani::any::<SymbolicPeerDirection>().value();
     let initial = if transition_mode {
         Call::outgoing(generation)
     } else {
-        let direction = kani::any::<SymbolicPeerDirection>().value();
         let Ok(call) = Call::outgoing(generation).with_peer_direction(direction) else {
             assert!(false, "symbolic peer direction failed");
             return;
         };
-        let ended = call.apply(kani::any::<Terminal>().event()).call();
-        assert_terminal_release(ended, generation);
-        ended
+        call.apply(event).call()
     };
     let mut call = initial;
     for operation in kani::any::<[Input; 4]>() {
@@ -1911,27 +1899,49 @@ fn terminal_release_is_absorbing() {
             assert!(call == initial);
         }
     }
-    if transition_mode {
+    let (released, prior_direction) = if transition_mode {
         let before = call.state();
         let media_before = call.media();
-        let terminal: Terminal = kani::any();
-        call = call.apply(terminal.event()).call();
-        assert_terminal_release(call, generation);
-        let Ok(canonical) = Call::outgoing(generation).with_peer_direction(call.peer_direction())
-        else {
-            assert!(false, "canonical peer direction failed");
-            return;
-        };
-        let canonical = canonical.apply(terminal.event()).call();
-        assert!(call == canonical);
         kani::cover!(before == CallState::Down);
         kani::cover!(before == CallState::Ringing);
         kani::cover!(before == CallState::Up);
         kani::cover!(before == CallState::Ended);
         kani::cover!(media_before == MediaState::Early);
+        kani::cover!(
+            call.bridge().is_some()
+                && media_before == MediaState::Held
+                && call.peer_direction() == PeerMediaDirection::Inactive
+        );
+        kani::cover!(
+            call.bridge().is_some()
+                && call.connection_claim() == ConnectionClaim::Claimed
+                && call.media_connection() == MediaConnection::Connected
+        );
+        (call.apply(event).call(), call.peer_direction())
     } else {
-        assert_eq!(call.connect_media().transition(), Transition::Ignore);
-    }
+        assert!(call.connect_media().transition() == Transition::Ignore);
+        kani::cover!(
+            direction == PeerMediaDirection::SendOnly
+                && event == CallEvent::Timeout
+                && generation == u64::MAX
+        );
+        (initial, direction)
+    };
+    assert!(released.generation() == generation);
+    assert!(released.state() == CallState::Ended);
+    assert!(released.media() == MediaState::Released);
+    assert!(released.media_connection() == MediaConnection::Released);
+    assert!(released.connection_claim() == ConnectionClaim::Released);
+    assert!(released.mute == AudioGate::Closed);
+    assert!(released.audio_gate() == AudioGate::Closed);
+    assert!(released.generated_audio_gate() == AudioGate::Closed);
+    assert!(released.bridge().is_none());
+    assert!(released.peer_direction() == prior_direction);
+    let Ok(canonical) = Call::outgoing(generation).with_peer_direction(prior_direction) else {
+        assert!(false, "canonical peer direction failed");
+        return;
+    };
+    assert!(released == canonical.apply(event).call());
     kani::cover!(transition_mode);
     kani::cover!(!transition_mode);
 }
