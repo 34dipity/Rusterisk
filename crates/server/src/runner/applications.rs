@@ -629,6 +629,7 @@ impl Runner {
             Outcome::empty()
         } else {
             self.apps.streams.remove(&application);
+            self.queue_disconnected_offers(now);
             self.control
                 .ring_number(key, route.destination.clone(), now, timestamp)?
         };
