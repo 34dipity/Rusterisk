@@ -454,6 +454,55 @@ async fn restarting_with_the_same_store_never_redials_an_existing_request() -> i
 }
 
 #[tokio::test]
+async fn a_hangup_during_reservation_stops_both_pending_requests_and_their_retry() -> io::Result<()>
+{
+    use futures_util::FutureExt;
+    let directory = tempfile::tempdir()?;
+    let (port, worker) =
+        rusterisk_server::storage::StorageWorker::start(directory.path().to_owned())
+            .await
+            .map_err(io::Error::other)?;
+    let config = Config::from_toml(SETTINGS).map_err(io::Error::other)?;
+    let (controller, runner, mut effects) = Controller::new(config, 4);
+    let runner = runner.with_storage(port).map_err(io::Error::other)?;
+    let app = router(controller.clone());
+    let path = "/calls/queued";
+    let place = || request(&app, "PUT", path, "desk:desk-pass", DIAL);
+    let end = || request(&app, "DELETE", path, "desk:desk-pass", "");
+    let first = place();
+    let second = place();
+    let hangup = end();
+    tokio::pin!(first, second, hangup);
+
+    // Queue both preparations and the hangup before control can deliver a storage result.
+    assert!(first.as_mut().now_or_never().is_none());
+    assert!(second.as_mut().now_or_never().is_none());
+    assert!(hangup.as_mut().now_or_never().is_none());
+    let running = tokio::spawn(runner.run());
+    let ended = hangup.await?.status();
+    let placed = [
+        first.await?.status(),
+        second.await?.status(),
+        place().await?.status(),
+    ];
+    let state = get(&app, path, Some("desk:desk-pass")).await?.status();
+    let repeated = end().await?.status();
+    controller.shutdown();
+    Wait::Shutdown
+        .bounded(running)
+        .await
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)?
+        .map_err(io::Error::other)?;
+    worker.close().await.map_err(io::Error::other)?;
+    assert_eq!([ended, repeated], [StatusCode::NO_CONTENT; 2]);
+    assert_eq!(placed, [StatusCode::CONFLICT; 3]);
+    assert_eq!(state, StatusCode::NOT_FOUND);
+    assert!(effects.try_recv().is_err());
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_delayed_retry_after_hangup_never_rings_the_origin_again() -> io::Result<()> {
     let config = Config::from_toml(SETTINGS).map_err(io::Error::other)?;
     let (controller, runner, mut effects) = Controller::new(config, 8);
