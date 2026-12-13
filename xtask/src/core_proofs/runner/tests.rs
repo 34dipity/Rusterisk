@@ -253,16 +253,11 @@ fn successful_commands_require_a_bounded_regular_complete_current_native_result(
     Ok(())
 }
 
-#[test]
-fn a_changed_goal_cannot_reuse_a_report_with_the_same_locations() -> io::Result<()> {
+fn reject_earlier_report(before: &str, after: &str) -> io::Result<()> {
     using_fixture(|fixture| {
         let path = fixture.root.join("crates/core/src/proofs.rs");
         let source = std::fs::read_to_string(&path)?;
-        let changed = source.replacen(
-            "kani::cover!(!answered);",
-            "kani::cover!(generation == 0);",
-            1,
-        );
+        let changed = source.replacen(before, after, 1);
         assert_ne!(changed, source);
         std::fs::write(&path, changed)?;
         let capture = CapturedCoreProofs::read(&fixture.root).map_err(io::Error::other)?;
@@ -274,6 +269,19 @@ fn a_changed_goal_cannot_reuse_a_report_with_the_same_locations() -> io::Result<
         assert!(!fixture.working()?.exists());
         Ok(())
     })
+}
+
+#[test]
+fn a_changed_goal_cannot_reuse_a_report_with_the_same_locations() -> io::Result<()> {
+    reject_earlier_report("kani::cover!(!answered);", "kani::cover!(generation == 0);")
+}
+
+#[test]
+fn exchanging_the_positions_of_two_cover_goals_invalidates_the_report() -> io::Result<()> {
+    reject_earlier_report(
+        "kani::cover!(answered);\n    kani::cover!(!answered);",
+        "kani::cover!(!answered);\n    kani::cover!(answered);",
+    )
 }
 
 #[test]
