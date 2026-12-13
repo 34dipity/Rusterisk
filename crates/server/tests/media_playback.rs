@@ -1,6 +1,6 @@
 use rusterisk_api::ChannelId;
 use rusterisk_core::{MediaTaskKind, MediaTasks};
-use rusterisk_media::{mulaw_decode, AudioFormat, AudioTarget, Frame, MediaError, RtpPacket};
+use rusterisk_media::{AudioFormat, AudioTarget, Frame, MediaError, RtpPacket};
 use rusterisk_server::media::{MediaHub, RecordingEnd, RecordingTarget};
 use rusterisk_server::rtp::{RtpSession, SocketPair};
 use rusterisk_server::storage::{PlaybackMedia, StorageWorker};
@@ -16,32 +16,16 @@ fn id(value: &str) -> Result<ChannelId, MediaError> {
     ChannelId::try_from(value.to_owned()).map_err(failure)
 }
 
+#[path = "rtp/received_pcmu.rs"]
+mod received_pcmu;
+
 async fn received(peer: &SocketPair) -> Result<(), MediaError> {
-    Wait::Ready
-        .bounded(async {
-            let mut bytes = [0; 1501];
-            let mut consecutive = 0;
-            for _ in 0..100 {
-                let (size, _) = peer.data().recv_from(&mut bytes).await.map_err(failure)?;
-                let packet = RtpPacket::parse(&bytes[..size])?;
-                if packet.payload_type() == 0
-                    && packet
-                        .payload()
-                        .iter()
-                        .all(|sample| (i32::from(mulaw_decode(*sample)) - 4000).abs() < 300)
-                {
-                    consecutive += 1;
-                    if consecutive == 6 {
-                        return Ok(());
-                    }
-                } else {
-                    consecutive = 0;
-                }
-            }
-            Err(MediaError::InvalidFrame)
-        })
+    received_pcmu::receive_six_frames(peer, 4000, 100)
         .await
-        .map_err(failure)?
+        .map_err(|error| match error {
+            rusterisk_server::ControlError::Invalid(_) => MediaError::InvalidFrame,
+            other => failure(other),
+        })
 }
 
 #[tokio::test]
