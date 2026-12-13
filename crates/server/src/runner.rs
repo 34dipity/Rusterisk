@@ -806,8 +806,10 @@ impl Runner {
         self.tick_reload()?;
         let mut outcome = self.control.expire(now, &timestamp())?;
         self.publish(&mut outcome)?;
-        if self.effects_flowing() && !self.admissions_paused() {
+        if self.effects_flowing() {
             self.settle_destinations(now)?;
+        }
+        if self.effects_flowing() && !self.admissions_paused() {
             let mut outcome = self
                 .control
                 .tick_numbers(now, &timestamp(), self.effect_room())?;
