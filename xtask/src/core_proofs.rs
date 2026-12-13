@@ -83,6 +83,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         14,
     ),
     (
+        "proofs::digits::a_drained_outbox_issues_each_token_once_until_exhaustion",
+        9,
+    ),
+    (
         "proofs::settings::a_full_table_commits_only_into_the_slot_that_lost_its_last_reference",
         4,
     ),
@@ -341,7 +345,7 @@ impl ProofSuite {
     pub const ALL: [Self; 4] = [Self::Ownership, Self::Slots, Self::Media, Self::Phone];
 
     pub const fn harnesses(self) -> &'static [&'static str] {
-        let (ownership, rest) = HARNESSES.split_at(28);
+        let (ownership, rest) = HARNESSES.split_at(29);
         let (slots, rest) = rest.split_at(14);
         let (media, phone) = rest.split_at(7);
         match self {

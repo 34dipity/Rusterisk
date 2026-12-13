@@ -442,3 +442,58 @@ fn the_first_tone_waits_for_its_deadline_without_wrapping() {
         now == 0 && before == 5000 && between == 5000 && duration == 5000 && after == 5000
     );
 }
+
+#[kani::proof]
+#[kani::unwind(10)]
+fn a_drained_outbox_issues_each_token_once_until_exhaustion() {
+    use crate::{CallHandle, DtmfError, DtmfOutbox, DtmfTiming};
+    let call = kani::any::<Option<u64>>().map(CallHandle::new);
+    let digit: DtmfDigit = kani::any();
+    let events = kani::any::<u16>() | (1 << digit.event());
+    let fresh = match call {
+        Some(owner) => DtmfOutbox::for_call(owner, events),
+        None => DtmfOutbox::new(events),
+    };
+    assert!(fresh.is_ok());
+    assert!(fresh == DtmfOutbox::after_completions(call, events, 0));
+
+    let completed: u64 = kani::any();
+    let Ok(mut outbox) = DtmfOutbox::after_completions(call, events, completed) else {
+        assert!(false, "a supported digit keeps the outbox available");
+        return;
+    };
+    let Ok(timing) = DtmfTiming::new(0, 0, 1, 0) else {
+        assert!(false, "a one millisecond tone is valid");
+        return;
+    };
+    let result = outbox.admit(&[digit], timing);
+    let Some(next) = completed.checked_add(1) else {
+        assert!(result == Err(DtmfError::Capacity));
+        assert!(outbox.admit(&[digit], timing) == Err(DtmfError::Capacity));
+        assert!(Ok(outbox) == DtmfOutbox::after_completions(call, events, u64::MAX));
+        kani::cover!(call.is_none() && digit == DtmfDigit::Star);
+        kani::cover!(call == Some(CallHandle::new(u64::MAX)) && events == u16::MAX);
+        return;
+    };
+    let Ok(command) = result else {
+        assert!(false, "a supported command has room and a fresh number");
+        return;
+    };
+    assert!(command.token.parts() == (call, next));
+    if next == u64::MAX {
+        assert!(outbox.admit(&[digit], timing) == Err(DtmfError::Capacity));
+    }
+    assert!(outbox.finish(command.token));
+    assert!(!outbox.finish(command.token));
+    if next == u64::MAX {
+        assert!(outbox.admit(&[digit], timing) == Err(DtmfError::Capacity));
+    }
+    assert!(Ok(outbox) == DtmfOutbox::after_completions(call, events, next));
+    kani::cover!(completed == 0 && call.is_none());
+    kani::cover!(completed == 0 && call == Some(CallHandle::new(0)));
+    kani::cover!(next == u64::MAX && call.is_none());
+    kani::cover!(next == u64::MAX && call == Some(CallHandle::new(1)));
+    kani::cover!(next == u64::MAX && events == 1 << 15);
+    kani::cover!(completed == u64::from(u32::MAX) && call.is_some());
+    kani::cover!(next == 1_u64 << 63 && digit == DtmfDigit::Hash);
+}
