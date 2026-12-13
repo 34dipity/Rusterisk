@@ -365,22 +365,34 @@ fn terminal_effects_do_not_reopen_an_expired_app_choice() -> Result<(), ControlE
     Ok(())
 }
 
-#[test]
-fn losing_a_full_event_stream_wakes_the_other_pending_call() -> Result<(), ControlError> {
-    let mut runner = office()?;
+fn full_stream_with_two_offers(
+    runner: &mut Runner,
+) -> Result<(tokio::sync::mpsc::Receiver<CallEvent>, CallId), ControlError> {
     let mut stream = runner.open_app(&desk()?)?;
     assert!(matches!(stream.try_recv(), Ok(CallEvent::Snapshot { .. })));
-    for (id, now) in [("first", 0), ("second", 1_000)] {
+    let mut offer = |id: &str, now| {
         let mut incoming = call("gateway", "5550100")?;
         incoming.id = id.to_owned().try_into()?;
         runner.incoming_call(incoming, now)??;
-        assert!(matches!(stream.try_recv(), Ok(CallEvent::Incoming { .. })));
-    }
+        let Ok(CallEvent::Incoming { call }) = stream.try_recv() else {
+            return Err(ControlError::Invalid("Missing incoming call"));
+        };
+        Ok(call.id)
+    };
+    offer("first", 0)?;
+    let second = offer("second", 1_000)?;
     for _ in 0..stream.max_capacity() {
         assert!(runner
             .apps
             .send("reception", CallEvent::Snapshot { calls: Vec::new() }));
     }
+    Ok((stream, second))
+}
+
+#[test]
+fn losing_a_full_event_stream_wakes_the_other_pending_call() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let (stream, _) = full_stream_with_two_offers(&mut runner)?;
     runner.settle(5_000)?;
     assert_eq!(starts(&mut runner).len(), 2);
     assert!(stream.is_closed());
