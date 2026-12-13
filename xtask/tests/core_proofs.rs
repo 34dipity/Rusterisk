@@ -74,6 +74,11 @@ fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofErro
             "proofs::digits::rejected_commands_preserve_pending_tones_and_the_next_token",
             8,
         ),
+        (
+            ProofSuite::Phone,
+            "proofs::digits::the_first_tone_waits_for_its_deadline_without_wrapping",
+            10,
+        ),
     ];
     for (suite, name, covers) in sequences {
         requires(&[name])?;
