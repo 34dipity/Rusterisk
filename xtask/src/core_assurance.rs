@@ -224,26 +224,38 @@ impl CoreAssurancePlan {
             &format!("type=bind,source={},target=/project,readonly", self.source),
             "--mount",
             &format!("type=bind,source={},target=/state", self.state),
-            "--workdir=/project",
-            "--env=CARGO_HOME=/state/cargo",
-            "--env=CARGO_BUILD_JOBS=1",
-            "--env=CARGO_TARGET_DIR=/state/target",
-            "--env=XDG_CACHE_HOME=/state/cache",
-            "--env=TMPDIR=/state/tmp",
-            offline,
-            "--env=MIRI_SYSROOT=/state/miri",
-            "--env=MIRIFLAGS=-Zmiri-seed=1",
-            "--entrypoint=/usr/bin/timeout",
-            self.image.as_str(),
-            "--signal=TERM",
-            "--kill-after=10s",
-            &format!("{}s", budget - 20),
-            "cargo",
-            &format!("+{NIGHTLY}"),
         ]
         .into_iter()
         .map(str::to_owned)
         .collect();
+        let (target, temporary) = if phase == Phase::Mutations {
+            arguments
+                .extend(["--mount", "type=volume,target=/build,volume-nocopy"].map(str::to_owned));
+            ("/build/target", "/build")
+        } else {
+            ("/state/target", "/state/tmp")
+        };
+        arguments.extend(
+            [
+                "--workdir=/project",
+                "--env=CARGO_HOME=/state/cargo",
+                "--env=CARGO_BUILD_JOBS=1",
+                &format!("--env=CARGO_TARGET_DIR={target}"),
+                "--env=XDG_CACHE_HOME=/state/cache",
+                &format!("--env=TMPDIR={temporary}"),
+                offline,
+                "--env=MIRI_SYSROOT=/state/miri",
+                "--env=MIRIFLAGS=-Zmiri-seed=1",
+                "--entrypoint=/usr/bin/timeout",
+                self.image.as_str(),
+                "--signal=TERM",
+                "--kill-after=10s",
+                &format!("{}s", budget - 20),
+                "cargo",
+                &format!("+{NIGHTLY}"),
+            ]
+            .map(str::to_owned),
+        );
         match phase {
             Phase::FieldBuild(_) => arguments.extend(
                 ["test", "--locked", "--offline", "--tests", "--no-run"].map(str::to_owned),
