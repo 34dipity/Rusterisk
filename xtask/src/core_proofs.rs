@@ -365,6 +365,13 @@ impl ProofSuite {
         }
     }
 
+    pub(crate) const fn workers(self) -> u8 {
+        match self {
+            Self::Ownership | Self::Phone => 2,
+            Self::Slots | Self::Media => 1,
+        }
+    }
+
     pub(crate) const fn solver(self) -> Solver {
         match self {
             Self::Ownership | Self::Media | Self::Phone => Solver::Kissat,
@@ -636,7 +643,7 @@ impl CoreProofPlan {
             "--target-dir=/tmp/target",
             "-Z",
             "unstable-options",
-            "--jobs=1",
+            &format!("--jobs={}", suite.workers()),
             "--harness-timeout=120s",
             suite.solver().argument(),
             "--output-format=terse",
