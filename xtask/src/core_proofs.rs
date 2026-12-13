@@ -253,6 +253,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::forwarding::fallback_dispatch_keeps_the_first_due_time_and_runs_at_most_once",
         9,
     ),
+    (
+        "proofs::forwarding::a_closed_stream_wakes_all_pending_offers_without_repeating_dispatch",
+        10,
+    ),
 ];
 
 pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {
