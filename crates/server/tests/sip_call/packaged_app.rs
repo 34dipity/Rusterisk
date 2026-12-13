@@ -141,6 +141,7 @@ async fn originate(
     }
     if trial == AppTrial::Playback {
         media::play(client, &id, caller.socket, peer.socket).await?;
+        exchange(&mut caller, &mut peer, (-2000, 8000)).await?;
     }
     if trial == AppTrial::Digits {
         media::digits(client, &id, &mut caller, peer.socket, peer.target).await?;
