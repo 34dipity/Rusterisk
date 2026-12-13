@@ -124,6 +124,11 @@ fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofErro
             "proofs::recording::only_nonempty_voice_resets_a_live_silence_interval",
             11,
         ),
+        (
+            ProofSuite::Ownership,
+            "proofs::calls::every_call_operation_preserves_the_lifecycle_invariant",
+            14,
+        ),
     ];
     for (suite, name, covers) in sequences {
         requires(&[name])?;
