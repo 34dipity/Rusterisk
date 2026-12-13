@@ -305,6 +305,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::transfer::retired_legs_cannot_end_an_attended_handoff",
         10,
     ),
+    (
+        "proofs::forwarding::two_failed_phones_advance_once_unless_the_caller_hangs_up",
+        11,
+    ),
 ];
 
 pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {

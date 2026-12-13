@@ -564,3 +564,94 @@ fn crossed_answers_keep_the_first_winner_until_hangup() {
     kani::cover!(timeout == u32::MAX && connected && later == u64::MAX);
     kani::cover!(connected && earlier + 1 == expires && later == expires && first != second);
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn two_failed_phones_advance_once_unless_the_caller_hangs_up() {
+    use crate::{DialFork, DialForkOutcome as Outcome, DialForkState as State, DialToken};
+    let caller: u64 = kani::any();
+    let attempt: u64 = kani::any();
+    let token = DialToken::new(caller, attempt);
+    let timeout = kani::any::<u32>().max(1);
+    let start = kani::any::<u64>().min(u64::MAX - u64::from(timeout));
+    let end = start + u64::from(timeout);
+    let first = kani::any::<u8>() & 1;
+    let second = 1 - first;
+    let busy = kani::any::<u64>().clamp(start, end - 1);
+    let late = busy.max(kani::any());
+    let last = late.max(kani::any());
+    let hangup: bool = kani::any();
+    let Ok(mut fork) = DialFork::new(token, 2, start, Some(timeout)) else {
+        assert!(false, "the ring deadline fits");
+        return;
+    };
+    let Ok(rejected) = fork.failed(token, first, busy) else {
+        assert!(false, "the first phone belongs to the group");
+        return;
+    };
+    assert!(rejected.release == 1 << first && rejected.outcome == Outcome::Pending);
+    let remaining = 1 << second;
+    assert!(fork.state() == State::Dialing { pending: remaining } && fork.wake() == Wake::At(end));
+    if hangup {
+        let cancel = fork.cancel();
+        assert!(cancel.release == remaining && cancel.outcome == Outcome::End);
+    }
+    let Ok(reply) = fork.answer(token, first, late) else {
+        assert!(false, "the old reply identifies the first phone");
+        return;
+    };
+    let expired = !hangup && late >= end;
+    assert!(reply.release == if expired { 3 } else { 1 << first });
+    assert!(
+        reply.outcome
+            == if expired {
+                Outcome::Continue
+            } else {
+                Outcome::Pending
+            }
+    );
+    let Ok(failure) = fork.failed(token, second, last) else {
+        assert!(false, "the failure identifies the second phone");
+        return;
+    };
+    assert!(failure.release == remaining);
+    assert!(
+        failure.outcome
+            == if hangup || expired {
+                Outcome::Pending
+            } else {
+                Outcome::Continue
+            }
+    );
+    let advances = u8::from(reply.outcome == Outcome::Continue)
+        + u8::from(failure.outcome == Outcome::Continue);
+    assert!(advances == u8::from(!hangup));
+    assert!(fork.state() == State::Ended && fork.wake() == Wake::Idle);
+    assert!(fork.tick(last).outcome == Outcome::Pending && fork.cancel().release == 0);
+    if !hangup {
+        let next = DialToken::new(caller, attempt ^ kani::any::<u64>().max(1));
+        let Ok(mut fallback) = DialFork::new(next, 1, last, None) else {
+            assert!(false, "one phone needs no further deadline");
+            return;
+        };
+        let before = fallback;
+        assert!(fallback.answer(token, first, last) == Err(DialForkError::Stale));
+        assert!(fallback.failed(token, second, last) == Err(DialForkError::Stale));
+        assert!(fallback == before);
+        let connected = fallback.answer(next, 0, last);
+        assert!(connected.is_ok_and(
+            |answer| answer.outcome == Outcome::Connect { winner: 0 } && answer.release == 0
+        ));
+        kani::cover!(first == 0 && last < end && late == busy);
+        kani::cover!(first == 1 && last < end && busy < late);
+        kani::cover!(late < end && last == end);
+        kani::cover!(late < end && last > end);
+        kani::cover!(late == end && last == end);
+        kani::cover!(late > end && last == u64::MAX);
+        kani::cover!(attempt == u64::MAX && end == u64::MAX && late < end);
+        kani::cover!(attempt == 0 && timeout == u32::MAX && expired);
+    }
+    kani::cover!(hangup && last < end);
+    kani::cover!(hangup && late == end);
+    kani::cover!(hangup && late < end && last > end);
+}
