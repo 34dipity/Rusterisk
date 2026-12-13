@@ -61,10 +61,10 @@ fn only_the_mutation_loop_builds_in_a_private_volume() -> Result<(), AssuranceEr
             .filter(|pair| pair[0] == "--mount")
             .map(|pair| pair[1].as_str())
             .collect();
-        let mut expected = vec![
+        let mut expected = Vec::from([
             "type=bind,source=/core,target=/project,readonly",
             "type=bind,source=/state,target=/state",
-        ];
+        ]);
         let dirs = if phase == Phase::Mutations {
             expected.push("type=volume,target=/build,volume-nocopy");
             assert!(step

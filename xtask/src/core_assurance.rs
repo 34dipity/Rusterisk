@@ -364,7 +364,7 @@ impl CoreAssurancePlan {
     }
 
     pub fn cleanup(&self, phase: Phase) -> Step {
-        let mut arguments = vec!["rm".to_owned(), "--force".to_owned()];
+        let mut arguments = Vec::from(["rm", "--force"].map(str::to_owned));
         if phase == Phase::Mutations {
             arguments.push("--volumes".to_owned());
         }
