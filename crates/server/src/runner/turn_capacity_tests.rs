@@ -366,6 +366,34 @@ fn terminal_effects_do_not_reopen_an_expired_app_choice() -> Result<(), ControlE
 }
 
 #[test]
+fn losing_a_full_event_stream_wakes_the_other_pending_call() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let mut stream = runner.open_app(&desk()?)?;
+    assert!(matches!(stream.try_recv(), Ok(CallEvent::Snapshot { .. })));
+    for (id, now) in [("first", 0), ("second", 1_000)] {
+        let mut incoming = call("gateway", "5550100")?;
+        incoming.id = id.to_owned().try_into()?;
+        runner.incoming_call(incoming, now)??;
+        assert!(matches!(stream.try_recv(), Ok(CallEvent::Incoming { .. })));
+    }
+    for _ in 0..stream.max_capacity() {
+        assert!(runner
+            .apps
+            .send("reception", CallEvent::Snapshot { calls: Vec::new() }));
+    }
+    runner.settle(5_000)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    assert!(stream.is_closed());
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::Now);
+    runner.settle(5_000)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(20_000));
+    runner.settle(6_000)?;
+    assert!(starts(&mut runner).is_empty());
+    Ok(())
+}
+
+#[test]
 fn a_slow_app_cannot_block_an_ordinary_call_or_defer_the_fallback() -> Result<(), ControlError> {
     let mut runner = office()?;
     let mut stream = runner.open_app(&desk()?)?;
