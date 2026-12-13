@@ -28,10 +28,10 @@ Running playback last exhausted the 2 GiB memory allowance.
 The pinned verifier reads the [harnesses](../crates/core/src/proofs/media.rs) in reverse definition order.
 Check the order again when changing Kani.
 
-The [slot checks](adr/check-call-slots-with-the-bundled-cadical-solver.md) use CaDiCaL in C Bounded Model Checker (CBMC) 6.11.0.
+The [call and settings slot checks](adr/check-call-and-settings-slots-with-minisat.md) use MiniSat in C Bounded Model Checker (CBMC) 6.11.0.
 The other three runs use Kissat 4.0.1.
 The runner checks the compiler revision and the solver for each group.
-Kani reports a null solver version for CaDiCaL because the solver runs inside CBMC.
+Kani reports a null solver version for MiniSat because the solver runs inside CBMC.
 A missing version field invalidates the report.
 Repeat a saved check if it lacks a report or a solver assignment.
 
