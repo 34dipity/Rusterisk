@@ -389,6 +389,9 @@ async fn losing_the_request_queue_before_storage_preserves_the_call_id() -> Resu
         .map_err(ControlError::queue)?;
     let refused = call.await;
     drop(slots);
+    let woke = runner.closed.try_recv();
+    runner.settle(1)?;
+    let released = runner.apps.preparing.is_empty();
     let available = port.reserve_call("reception".to_owned(), id).await;
     runner.close().await?;
     worker
@@ -396,6 +399,8 @@ async fn losing_the_request_queue_before_storage_preserves_the_call_id() -> Resu
         .await
         .map_err(|error| ControlError::Adapter(error.to_string()))?;
     assert!(matches!(refused, Err(ControlError::Capacity)));
+    assert!(woke.is_ok(), "No wake for the abandoned preparation");
+    assert!(released);
     assert!(
         available.map_err(|error| ControlError::Adapter(error.to_string()))?,
         "An undeliverable request consumed the call ID"
