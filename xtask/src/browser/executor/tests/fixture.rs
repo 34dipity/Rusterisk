@@ -93,25 +93,21 @@ fn project(root: &Path) -> io::Result<()> {
         "style.css",
         "src/main.ts",
         "tests/call.spec.ts",
-        "config/http.conf",
-        "config/ari.conf",
-        "config/pjsip.conf",
-        "config/rtp.conf",
-        "config/extensions.conf",
+        "config/rusterisk.toml",
     ] {
         write(root, &format!("examples/browser/{path}"), b"fixture")?;
     }
     for file in ["package.json", "index.mjs", "index.ts"] {
         write(
             root,
-            &format!("tests/interop/node-ari-client/project-service-only/{file}"),
+            &format!("tests/interop/node-calls/project-service-only/{file}"),
             b"fixture",
         )?;
     }
     for file in ["eslint.config.mjs", "tsconfig.json"] {
         write(
             root,
-            &format!("tests/interop/node-ari-client/{file}"),
+            &format!("tests/interop/node-calls/{file}"),
             b"fixture",
         )?;
     }
@@ -236,8 +232,8 @@ impl Fixture {
             Phase::RustVersion | Phase::CargoVersion => {
                 "release: 1.100.0\nhost: aarch64-unknown-linux-gnu\n"
             }
-            Phase::NodeVersion => "v26.13.1\n",
-            Phase::NpmVersion => "11.20.0\n",
+            Phase::NodeVersion => "v26.15.0\n",
+            Phase::NpmVersion => "11.21.3\n",
             Phase::BrowserVersion => "Version 1.65.1\n",
             Phase::Fetch
             | Phase::Install

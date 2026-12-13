@@ -11,6 +11,7 @@ pub struct ChannelDiagnosis {
     pub held: bool,
     pub hold_source: Option<HoldSource>,
     pub endpoint: String,
+    pub bridge_id: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -30,6 +31,15 @@ pub enum Registration {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EndpointDiagnosis {
+    pub resource: String,
+    pub available: bool,
+    pub registration: Registration,
+    pub static_contact: bool,
+    pub channel_ids: Vec<ChannelId>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Destination {
     pub endpoint: Option<String>,
     pub static_contact: Option<bool>,
@@ -41,28 +51,13 @@ pub struct Destination {
 #[serde(rename_all = "snake_case")]
 pub enum Disposition {
     Missing,
-    End,
     Dial,
-    Stasis,
-    Hangup,
-    Dynamic,
-    Loop,
-    Limit,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct RouteStep {
-    pub context: String,
-    pub pattern: String,
-    pub priority: u16,
-    pub operation: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RouteDiagnosis {
-    pub context: String,
-    pub extension: String,
-    pub steps: Vec<RouteStep>,
+    pub from: String,
+    pub number: String,
     pub disposition: Disposition,
     pub application: Option<String>,
     pub destinations: Vec<Destination>,
@@ -105,8 +100,10 @@ pub struct StorageObservation {
     pub last_failure: Option<RecordingFailure>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 pub struct RuntimeObservation {
+    pub version: String,
+    pub startup_time: String,
     pub call_slots: Option<CallSlots>,
     pub control: LoopActivity,
     pub signaling: LoopActivity,

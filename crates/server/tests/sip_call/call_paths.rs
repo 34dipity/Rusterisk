@@ -1,6 +1,6 @@
 use super::{
     failure,
-    loopback_extensions::{call, native},
+    loopback_extensions::{call, call_after, native},
     process::combine,
     registration::register,
     transfer_peer::Peer,
@@ -19,8 +19,17 @@ use rusterisk_server::ControlError;
 mod crossed_answers;
 #[path = "number_cutover.rs"]
 mod number_cutover;
+#[path = "office.rs"]
+mod office;
+#[path = "packaged_app.rs"]
+mod packaged_app;
+pub(super) use packaged_app::AppTrial;
+#[path = "packaged_transfer.rs"]
+mod packaged_transfer;
+pub(super) use office::recovery::Recovery;
+pub(super) use packaged_transfer::TransferTrial;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum CallPath {
     RegisteredExtensions,
     IncomingTrunk,
@@ -98,24 +107,22 @@ impl Phones {
         })
     }
 
+    pub(super) fn office_settings(&self, source: &std::path::Path) -> Result<String, ControlError> {
+        let office = std::fs::read_to_string(source.join("rusterisk.toml")).map_err(failure)?;
+        Ok(office.replace("127.0.0.1:5070", &self.gateway.contact()?.to_string()))
+    }
+
     pub(super) fn settings(
         &self,
         directory: &std::path::Path,
     ) -> Result<(String, String), ControlError> {
-        let combined = |name: &str| -> Result<String, ControlError> {
-            let mut source = std::fs::read_to_string(directory.join(name)).map_err(failure)?;
-            source.push_str(
-                &std::fs::read_to_string(directory.join(format!("test-line-{name}")))
-                    .map_err(failure)?,
-            );
-            Ok(source)
-        };
+        let reference = |name: &str| std::fs::read_to_string(directory.join(name)).map_err(failure);
         let gateway = self.gateway.contact()?;
-        let sip = combined("pjsip.conf")?.replace(
+        let sip = reference("pjsip.conf")?.replace(
             "sip:gateway@127.0.0.1:5070",
             &format!("sip:gateway@{gateway}"),
         );
-        Ok((sip, combined("extensions.conf")?))
+        Ok((sip, reference("extensions.conf")?))
     }
 
     async fn incoming_line(
@@ -153,6 +160,40 @@ impl Phones {
                     }
                 )
             )?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn unanswered(
+        &self,
+        config: &Config,
+        target: SocketAddr,
+    ) -> Result<(), ControlError> {
+        let ip = Ipv4Addr::LOCALHOST.into();
+        let third = Peer::bind(ip, ip).await?;
+        let desks = [
+            (&self.alice, "alice"),
+            (&self.bob, "bob"),
+            (&third, "charlie"),
+        ];
+        for (phone, username) in desks {
+            contact(phone, account(config, username)?, target, 300).await?;
+        }
+        let (_, _, ()) = tokio::try_join!(
+            super::test_line::ring_for(&self.alice, "alice", Wait::Forwarding),
+            super::test_line::ring_for(&self.bob, "bob", Wait::Forwarding),
+            call_after(
+                target,
+                &self.gateway,
+                account(config, "gateway")?,
+                "5550100",
+                (&third, "charlie"),
+                15,
+                async |_| Ok(())
+            )
+        )?;
+        for (phone, username) in desks {
+            contact(phone, account(config, username)?, target, 0).await?;
         }
         Ok(())
     }
@@ -251,16 +292,9 @@ async fn compare(path: CallPath) -> Result<(), ControlError> {
         return Err(ControlError::Invalid("Invalid reference peer address"));
     }
     let phones = Phones::bind(Ipv4Addr::UNSPECIFIED.into(), callback.into()).await?;
-    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config");
-    let (sip, extensions) = phones.settings(&source)?;
-    let config = Config::parse(
-        include_str!("../../../../config/http.conf"),
-        include_str!("../../../../config/ari.conf"),
-        &sip,
-        include_str!("../../../../config/rtp.conf"),
-        &extensions,
-    )
-    .map_err(failure)?;
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let (sip, extensions) = phones.settings(&source.join("tests/interop/asterisk-office"))?;
+    let config = Config::load(&source.join("examples/office")).map_err(failure)?;
     let sip = format!(
         "[global]\ntype=global\nendpoint_identifier_order=auth_username,username,ip\n{}",
         sip.replace("127.0.0.1:5060", "0.0.0.0:5060")
@@ -287,4 +321,26 @@ async fn compare(path: CallPath) -> Result<(), ControlError> {
     .await;
     let result = combine(result, reference.end_channels(&previous).await);
     combine(result, reference.restore().await)
+}
+
+#[tokio::test]
+async fn the_reference_phones_share_the_office_accounts_and_use_their_own_files(
+) -> Result<(), ControlError> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let config = Config::load(&root.join("examples/office")).map_err(failure)?;
+    let ip = Ipv4Addr::LOCALHOST.into();
+    let phones = Phones::bind(ip, ip).await?;
+    let (sip, routes) = phones.settings(&root.join("tests/interop/asterisk-office"))?;
+    for login in ["alice", "bob", "charlie", "gateway"] {
+        let auth = account(&config, login)?;
+        assert!(sip.contains(&format!(
+            "username={login}\npassword={}\n",
+            auth.password.expose()
+        )));
+    }
+    assert!(sip.contains(&format!("sip:gateway@{}", phones.gateway.contact()?)));
+    for number in ["101", "102", "103", "5550100", "5550101", "901"] {
+        assert!(routes.contains(&format!("exten => {number},1,")));
+    }
+    Ok(())
 }

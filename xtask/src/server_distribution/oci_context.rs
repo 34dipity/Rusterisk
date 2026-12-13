@@ -5,7 +5,7 @@ use std::{
 };
 
 #[cfg(unix)]
-const PAYLOAD_DIRECTORIES: [&str; 3] = ["bin", "config", "data"];
+const PAYLOAD_DIRECTORIES: [&str; 4] = ["bin", "config", "office", "data"];
 
 pub struct ServerOciContext<'a> {
     root: Option<PathBuf>,
@@ -131,6 +131,7 @@ impl<'a> ServerOciContext<'a> {
             &[
                 ("bin", true),
                 ("config", true),
+                ("office", true),
                 ("data", true),
                 ("README.md", false),
                 ("LICENSE-MIT", false),
@@ -141,18 +142,9 @@ impl<'a> ServerOciContext<'a> {
             &payload.join("bin"),
             &[("rusterisk", false), ("rusterisk-cli", false)],
         )?;
-        directory(
-            &payload.join("config"),
-            &[
-                ("http.conf", false),
-                ("ari.conf", false),
-                ("pjsip.conf", false),
-                ("rtp.conf", false),
-                ("extensions.conf", false),
-                ("test-line-pjsip.conf", false),
-                ("test-line-extensions.conf", false),
-            ],
-        )?;
+        for sample in ["config", "office"] {
+            directory(&payload.join(sample), &[("rusterisk.toml", false)])?;
+        }
         directory(&payload.join("data"), &[])?;
         #[cfg(unix)]
         for directory in PAYLOAD_DIRECTORIES {

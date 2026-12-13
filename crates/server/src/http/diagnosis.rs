@@ -8,13 +8,28 @@ use axum::{
     Json, Router,
 };
 use rusterisk_api::ManagementOperation;
-use std::collections::BTreeMap;
 
 pub(super) fn router(controller: Controller) -> Router {
     Router::new()
         .route(
+            ManagementOperation::Capabilities.metadata().path,
+            get(capabilities),
+        )
+        .route(
             ManagementOperation::DiagnoseExtension.metadata().path,
-            get(extension),
+            get(number),
+        )
+        .route(
+            ManagementOperation::ListEndpoints.metadata().path,
+            get(endpoints),
+        )
+        .route(
+            ManagementOperation::DiagnoseEndpoint.metadata().path,
+            get(endpoint),
+        )
+        .route(
+            ManagementOperation::ListChannels.metadata().path,
+            get(channels),
         )
         .route(
             ManagementOperation::DiagnoseChannel.metadata().path,
@@ -27,23 +42,48 @@ pub(super) fn router(controller: Controller) -> Router {
         .with_state(controller)
 }
 
+async fn capabilities(State(controller): State<Controller>, headers: HeaderMap) -> Response {
+    read(controller, &headers, Ok(DiagnosisTarget::Capabilities)).await
+}
+
 async fn runtime(State(controller): State<Controller>, headers: HeaderMap) -> Response {
     read(controller, &headers, Ok(DiagnosisTarget::Runtime)).await
 }
 
-async fn extension(
+async fn number(
     State(controller): State<Controller>,
-    Path((context, extension)): Path<(String, String)>,
+    Path((from, number)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Response {
-    let target = if [&context, &extension].iter().any(|s| {
+    let target = if [&from, &number].iter().any(|s| {
         s.is_empty() || s.len() > 256 || s.contains('/') || s.chars().any(char::is_control)
     }) {
-        Err(ControlError::Invalid("Invalid dialplan location"))
+        Err(ControlError::Invalid("Invalid source or number"))
     } else {
-        Ok(DiagnosisTarget::Extension { context, extension })
+        Ok(DiagnosisTarget::Extension { from, number })
     };
     read(controller, &headers, target).await
+}
+
+async fn endpoints(State(controller): State<Controller>, headers: HeaderMap) -> Response {
+    read(controller, &headers, Ok(DiagnosisTarget::Endpoints)).await
+}
+
+async fn endpoint(
+    State(controller): State<Controller>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    read(
+        controller,
+        &headers,
+        id(&name).map(DiagnosisTarget::Endpoint),
+    )
+    .await
+}
+
+async fn channels(State(controller): State<Controller>, headers: HeaderMap) -> Response {
+    read(controller, &headers, Ok(DiagnosisTarget::Channels)).await
 }
 
 async fn channel(
@@ -65,7 +105,7 @@ async fn read(
     target: Result<DiagnosisTarget, ControlError>,
 ) -> Response {
     let result = async {
-        let auth = credentials(headers, &BTreeMap::new())?;
+        let auth = credentials(headers)?;
         let origin = headers
             .get(header::ORIGIN)
             .map(|value| value.to_str().map(str::to_owned))
@@ -80,14 +120,16 @@ async fn read(
                 .stored_recording(auth, origin, crate::StoredRecordingOperation::Storage)
                 .await
             {
-                Ok(crate::StoredRecordingResponse::Json(outcome)) => {
-                    report["storage"] = outcome
-                        .body
-                        .ok_or(ControlError::Encoding("Missing storage observation".into()))?
+                Ok(crate::StoredRecordingResponse::Storage(storage)) => {
+                    report["storage"] = serde_json::to_value(storage)?;
                 }
                 Err(ControlError::Unsupported) => {}
                 Err(error) => return Err(error),
-                Ok(_) => return Err(ControlError::Encoding("Invalid storage observation".into())),
+                Ok(
+                    crate::StoredRecordingResponse::History(_)
+                    | crate::StoredRecordingResponse::Released
+                    | crate::StoredRecordingResponse::File(_),
+                ) => return Err(ControlError::Encoding("Invalid storage observation".into())),
             }
             Ok(report)
         } else {

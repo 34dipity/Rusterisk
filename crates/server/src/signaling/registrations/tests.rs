@@ -19,18 +19,55 @@ mod stream_lifetime;
 mod tls;
 
 pub(super) fn config(peers: &[&str], delay: u32) -> Result<Config, ControlError> {
-    let mut pjsip = "[native]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n[account]\ntype=auth\nusername=account\npassword=sample\n".to_owned();
-    for (index, peer) in peers.iter().enumerate() {
-        pjsip.push_str(&format!("[provider-{index}]\ntype=registration\ntransport=native\noutbound_auth=account\nserver_uri=sip:{peer}\nclient_uri=sip:account{index}@provider.example\nmax_random_initial_delay={delay}\n"));
-    }
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        &pjsip,
-        "",
-        "",
+    use rusterisk_config::{Protocol, RegistrarUri, Registration, RegistrationAddress};
+    let mut config = Config::from_toml(
+        "sip = '127.0.0.1:0'\n[extensions.101]\nusername = 'account'\npassword = 'sample'",
     )
-    .map_err(super::failure)
+    .map_err(super::failure)?;
+    config.auth[0].realm.clear();
+    for (index, peer) in peers.iter().enumerate() {
+        config.registrations.push(Registration {
+            name: format!("provider-{index}"),
+            transport: config.transports[0].name.clone(),
+            outbound_auth: config.auth[0].name.clone(),
+            server_uri: RegistrarUri::parse(Protocol::Udp, &format!("sip:{peer}"))
+                .map_err(super::failure)?,
+            client_uri: RegistrationAddress::parse(&format!("sip:account{index}@provider.example"))
+                .map_err(super::failure)?,
+            expiration: 3600,
+            contact_user: "s".into(),
+            retry_interval: 60,
+            forbidden_retry_interval: 0,
+            fatal_retry_interval: 0,
+            max_retries: 10,
+            max_random_initial_delay: delay,
+            auth_rejection_permanent: true,
+        });
+    }
+    Ok(config)
+}
+
+pub(in crate::signaling) fn stream_registration(
+    protocol: rusterisk_config::Protocol,
+    uri: &str,
+) -> Result<Config, ControlError> {
+    use rusterisk_config::{Protocol, RegistrarUri, RegistrationAddress};
+    let mut config = config(&["127.0.0.1:5070"], 0)?;
+    config.auth[0].realm = "rusterisk".into();
+    config.transports[0].protocol = protocol;
+    let registration = &mut config.registrations[0];
+    registration.name = "provider".into();
+    registration.server_uri = RegistrarUri::parse(protocol, uri).map_err(super::failure)?;
+    let scheme = if protocol == Protocol::Tls {
+        "sips"
+    } else {
+        "sip"
+    };
+    registration.client_uri =
+        RegistrationAddress::parse(&format!("{scheme}:account@provider.test"))
+            .map_err(super::failure)?;
+    registration.contact_user = "line".into();
+    Ok(config)
 }
 
 #[test]

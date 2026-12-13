@@ -5,7 +5,6 @@ const IMAGE: &str = "rusterisk-asterisk-reference:22.9.0";
 
 #[derive(Clone, Copy)]
 pub enum ReferenceCase {
-    Ari,
     Transfer(SipTransferCase),
     RegisteredExtensions,
     IncomingTrunk,
@@ -13,8 +12,7 @@ pub enum ReferenceCase {
 }
 
 impl ReferenceCase {
-    pub const ALL: [Self; 6] = [
-        Self::Ari,
+    pub const ALL: [Self; 5] = [
         Self::Transfer(SipTransferCase::Blind),
         Self::Transfer(SipTransferCase::Attended),
         Self::RegisteredExtensions,
@@ -24,7 +22,6 @@ impl ReferenceCase {
 
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Ari => "resource_queries_and_app_subscriptions_match_the_reference",
             Self::Transfer(case) => case.name(),
             Self::RegisteredExtensions => "call_paths::reference_registered_extensions",
             Self::IncomingTrunk => "call_paths::reference_incoming_trunk",
@@ -33,20 +30,13 @@ impl ReferenceCase {
     }
 
     pub const fn cargo_arguments(self) -> [&'static str; 11] {
-        let (package, target) = match self {
-            Self::Ari => ("rusterisk-client", "reference"),
-            Self::Transfer(_)
-            | Self::RegisteredExtensions
-            | Self::IncomingTrunk
-            | Self::OutgoingTrunk => ("rusterisk-server", "sip_call"),
-        };
         [
             "test",
             "--locked",
             "--package",
-            package,
+            "rusterisk-server",
             "--test",
-            target,
+            "sip_call",
             self.name(),
             "--",
             "--ignored",
@@ -56,18 +46,12 @@ impl ReferenceCase {
     }
 
     pub const fn budget(self) -> Duration {
-        Duration::from_secs(match self {
-            Self::Ari => 300,
-            Self::Transfer(_)
-            | Self::RegisteredExtensions
-            | Self::IncomingTrunk
-            | Self::OutgoingTrunk => 180,
-        })
+        Duration::from_secs(180)
     }
 
     pub fn validate_execution(self, output: &str) -> Result<(), ReferenceError> {
         match self {
-            Self::Ari | Self::RegisteredExtensions | Self::IncomingTrunk | Self::OutgoingTrunk => {
+            Self::RegisteredExtensions | Self::IncomingTrunk | Self::OutgoingTrunk => {
                 validate_case(self.name(), output)
             }
             Self::Transfer(case) => case.validate_execution(output),

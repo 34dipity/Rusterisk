@@ -28,36 +28,32 @@ fn fixture(
     }
     let body = match uri.path() {
         "/rusterisk/diagnostics/runtime" if !empty => {
-            r#"{"control":{"turns":3,"late_turns":1,"drops":0},"signaling":{"turns":5,"late_turns":0,"drops":1},"media":{"turns":21,"late_turns":2,"drops":4}}"#
+            r#"{"version":"0.2.0","startup_time":"2026-11-21T04:25:00Z","control":{"turns":3,"late_turns":1,"drops":0},"signaling":{"turns":5,"late_turns":0,"drops":1},"media":{"turns":21,"late_turns":2,"drops":4}}"#
         }
         "/rusterisk/diagnostics/runtime" => {
-            r#"{"control":{"turns":3,"late_turns":1,"drops":0},"signaling":{"turns":5,"late_turns":0,"drops":1},"media":{"turns":21,"late_turns":2,"drops":4},"call_slots":{"active":11,"awaiting_release":3,"limit":64,"capacity_refusals":7},"storage":{"active_recordings":0,"recording_limit":16,"available_recordings":16,"failed_recordings":1,"last_failure":"disk_full"}}"#
+            r#"{"version":"0.2.0","startup_time":"2026-11-21T04:25:00Z","control":{"turns":3,"late_turns":1,"drops":0},"signaling":{"turns":5,"late_turns":0,"drops":1},"media":{"turns":21,"late_turns":2,"drops":4},"call_slots":{"active":11,"awaiting_release":3,"limit":64,"capacity_refusals":7},"storage":{"active_recordings":0,"recording_limit":16,"available_recordings":16,"failed_recordings":1,"last_failure":"disk_full"}}"#
         }
         "/rusterisk/diagnostics/channels/leg-a" => {
-            r#"{"id":"leg-a","generation":8,"creationtime":"t1","endpoint":"desk","state":"Up","held":true}"#
+            r#"{"id":"leg-a","generation":8,"creationtime":"t1","endpoint":"desk","state":"Up","held":true,"bridge_id":"mix"}"#
         }
-        "/rusterisk/diagnostics/extensions/home/201" => {
-            r#"{"context":"home","extension":"201","steps":[{"context":"home","pattern":"201","priority":1,"operation":"Stasis"}],"disposition":"stasis","application":"phone","destinations":[],"channels":["leg-a","leg-b"]}"#
+        "/rusterisk/diagnostics/extensions/101/201" => {
+            r#"{"from":"101","number":"201","disposition":"dial","application":"phone","destinations":[],"channels":["leg-a","leg-b"]}"#
         }
-        "/ari/asterisk/info" => {
-            r#"{"system":{"version":"22.9.0"},"status":{"startup_time":"2026-11-21T04:25:00Z"}}"#
-        }
-        "/ari/bridges" if !empty => r#"[{"id":"mix","channels":["leg-a","leg-b"]}]"#,
-        "/ari/channels" if !empty => {
+        "/rusterisk/diagnostics/channels" if !empty => {
             r#"[
-            {"id":"leg-a","name":"PJSIP/a","state":"Up","creationtime":"t1","channelvars":{"PRIVATE":"omit-me"}},
-            {"id":"leg-b","name":"PJSIP/b","state":"Ringing","creationtime":"t2"}
+            {"id":"leg-a","endpoint":"desk","state":"Up","creationtime":"t1","bridge_id":"mix","private":"omit-me"},
+            {"id":"leg-b","endpoint":"102","state":"Up","creationtime":"t2","bridge_id":"mix"}
         ]"#
         }
-        "/ari/channels/leg-a" if !empty => {
-            r#"{"id":"leg-a","name":"PJSIP/a","state":"Up","creationtime":"t1"}"#
+        "/rusterisk/diagnostics/channels" | "/rusterisk/diagnostics/endpoints" => "[]",
+        "/rusterisk/diagnostics/endpoints/static" => {
+            r#"{"resource":"static","available":true,"registration":"absent","static_contact":true,"channel_ids":["leg-a"]}"#
         }
-        "/ari/channels" | "/ari/bridges" | "/ari/endpoints" => "[]",
-        "/ari/endpoints/PJSIP/static" => {
-            r#"{"technology":"PJSIP","resource":"static","state":"online","channel_ids":["leg-a"]}"#
+        "/rusterisk/diagnostics/endpoints/expired" => {
+            r#"{"resource":"expired","available":false,"registration":"absent","static_contact":false,"channel_ids":[]}"#
         }
-        "/ari/endpoints/PJSIP/expired" => {
-            r#"{"technology":"PJSIP","resource":"expired","state":"offline","channel_ids":[]}"#
+        "/rusterisk/diagnostics/endpoints/101" => {
+            r#"{"resource":"101","available":true,"registration":"present","static_contact":false,"channel_ids":[]}"#
         }
         _ => return (StatusCode::NOT_FOUND, r#"{"message":"Endpoint not found"}"#),
     };
@@ -113,19 +109,23 @@ async fn document(arguments: &[&str], empty: bool) -> io::Result<Value> {
 #[tokio::test]
 async fn inspection_reports_routing_without_inferring_registration() -> io::Result<()> {
     let status = document(&["status", "--json"], true).await?;
-    assert_eq!(status["version"], "22.9.0");
+    assert_eq!(status["version"], "0.2.0");
     assert_eq!(status["startup_time"], "2026-11-21T04:25:00Z");
     for command in ["endpoints", "channels"] {
         assert_eq!(document(&[command, "--json"], true).await?, json!([]));
     }
-    for (endpoint, state) in [("static", "online"), ("expired", "offline")] {
-        let target = format!("PJSIP/{endpoint}");
-        let value = document(&["endpoint", &target, "--json"], false).await?;
-        assert_eq!(value["routing_state"], state);
-        assert_eq!(value["registration"], "unknown");
+    for (endpoint, available, registered, fixed) in [
+        ("static", true, "absent", true),
+        ("expired", false, "absent", false),
+        ("101", true, "present", false),
+    ] {
+        let value = document(&["endpoint", endpoint, "--json"], false).await?;
         assert_eq!(value["resource"], endpoint);
+        assert_eq!(value["registration"], registered);
+        assert_eq!(value["static_contact"], fixed);
+        assert_eq!(value["available"], available);
     }
-    let missing = inspect(&["endpoint", "PJSIP/missing", "--json"], false).await?;
+    let missing = inspect(&["endpoint", "missing", "--json"], false).await?;
     assert!(!missing.status.success());
     assert!(missing.stdout.is_empty());
     assert!(String::from_utf8_lossy(&missing.stderr).contains("404"));
@@ -140,6 +140,7 @@ async fn inspection_counts_legs_and_correlates_bridge_membership() -> io::Result
         assert_eq!(legs[index]["id"], id);
         assert_eq!(legs[index]["bridge_ids"], serde_json::to_value(["mix"])?);
     }
+    assert_eq!(legs[0]["endpoint"], "desk");
     assert!(!legs.to_string().contains("omit-me"));
     assert_eq!(
         document(&["channel", "leg-a", "--json"], false).await?,
@@ -160,11 +161,20 @@ async fn doctor_keeps_signaling_when_media_measurements_are_unavailable() -> io:
     assert_eq!(value["state"], "Up");
     assert_eq!(value["held"], true);
     assert_eq!(value["traffic"]["observation"], "unavailable");
-    assert!(value["next_check"].as_str().is_some_and(|s| !s.is_empty()));
-    let route = document(&["doctor", "extension", "home", "201", "--json"], false).await?;
+    assert_eq!(
+        value["next_check"],
+        "Resume the call on the phone and check both directions."
+    );
+    let route = document(&["doctor", "extension", "101", "201", "--json"], false).await?;
+    assert_eq!(route["from"], "101");
+    assert_eq!(route["number"], "201");
+    assert!(route.get("steps").is_none());
+    assert!(route["next_check"]
+        .as_str()
+        .is_some_and(|s| s.contains("event")));
     assert_eq!(route["application"], "phone");
     assert_eq!(route["channels"].as_array().map(Vec::len), Some(2));
-    let terminal = inspect(&["doctor", "extension", "home", "201"], false).await?;
+    let terminal = inspect(&["doctor", "extension", "101", "201"], false).await?;
     assert!(terminal.status.success());
     let output = String::from_utf8_lossy(&terminal.stdout);
     assert!(output.contains("phone") && output.contains("leg-b"));

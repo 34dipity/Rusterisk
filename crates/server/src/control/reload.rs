@@ -1,12 +1,11 @@
 use super::{CallSettings, Control, ControlError, Endpoints};
-use rusterisk_config::{Config, WebSocketConfig};
+use rusterisk_config::Config;
 use rusterisk_core::SettingsCandidate;
 
 pub(super) struct PreparedConfiguration {
     key: SettingsCandidate,
     config: Config,
     endpoints: Endpoints,
-    websocket: WebSocketConfig,
 }
 
 impl Control {
@@ -22,13 +21,11 @@ impl Control {
             .validate_runtime()
             .map_err(|error| ControlError::Adapter(error.to_string()))?;
         let endpoints = self.endpoints.prepare_configuration(&replacement)?;
-        let websocket = replacement.websocket.clone();
         let key = self.settings.prepare(settings)?;
         self.pending_configuration = Some(PreparedConfiguration {
             key,
             config: replacement,
             endpoints,
-            websocket,
         });
         Ok(key)
     }
@@ -68,20 +65,14 @@ impl Control {
         let PreparedConfiguration {
             config,
             mut endpoints,
-            websocket,
             key: _,
         } = prepared;
         endpoints.preserve_contacts(&self.endpoints);
         self.endpoints = endpoints;
-        self.websocket = websocket;
         Ok(config)
     }
 
     pub(crate) fn configuration_generation(&self) -> rusterisk_core::SettingsGeneration {
         self.settings.current()
-    }
-
-    pub(crate) fn configuration_published(&mut self, timestamp: String) {
-        self.info.configuration_published(timestamp);
     }
 }

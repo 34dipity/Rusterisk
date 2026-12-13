@@ -5,6 +5,7 @@ use super::{
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Method, Response};
 use rusterisk_config::Auth;
 use rusterisk_server::ControlError;
+use rusterisk_test_support::Wait;
 use std::net::SocketAddr;
 
 enum InviteFollowup {
@@ -86,12 +87,16 @@ pub(super) async fn decline(desk: &Peer, expected: &str) -> Result<(), ControlEr
 }
 
 pub(super) async fn ring_until_cancelled(desk: &Peer, expected: &str) -> Result<(), ControlError> {
+    ring_for(desk, expected, Wait::Ready).await
+}
+
+pub(super) async fn ring_for(desk: &Peer, expected: &str, limit: Wait) -> Result<(), ControlError> {
     let (invite, target) = late_answer::receive(&desk.signal, Method::Invite).await?;
     assert_eq!(
         invite.uri.auth.as_ref().map(|auth| auth.user.as_str()),
         Some(expected)
     );
-    late_answer::ringing(desk, &invite, target).await
+    late_answer::ringing(desk, &invite, target, limit).await
 }
 
 pub(super) async fn rejected_invitation(
@@ -176,8 +181,8 @@ pub(super) async fn cancel(
         Ok(())
     };
     tokio::try_join!(
-        late_answer::ringing(desks[0], &alice, left),
-        late_answer::ringing(desks[1], &bob, right),
+        late_answer::ringing(desks[0], &alice, left, Wait::Ready),
+        late_answer::ringing(desks[1], &bob, right, Wait::Ready),
         caller
     )?;
     Ok(())

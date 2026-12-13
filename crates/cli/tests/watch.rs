@@ -11,10 +11,27 @@ use tokio::{net::TcpListener, process::Command};
 mod support;
 
 async fn run(body: &'static str, json: bool) -> io::Result<Output> {
+    request(
+        body,
+        json,
+        "channel",
+        "test",
+        "/rusterisk/observe/channels/test",
+    )
+    .await
+}
+
+async fn request(
+    body: &'static str,
+    json: bool,
+    target: &str,
+    name: &str,
+    path: &str,
+) -> io::Result<Output> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let origin = format!("http://{}", listener.local_addr()?);
     let app = Router::new().route(
-        "/rusterisk/observe/channels/test",
+        path,
         get(move |headers: HeaderMap| async move {
             assert_eq!(
                 headers
@@ -31,8 +48,8 @@ async fn run(body: &'static str, json: bool) -> io::Result<Output> {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rusterisk-cli"));
     command.args([
         "watch",
-        "channel",
-        "test",
+        target,
+        name,
         "--server",
         &origin,
         "--username",
@@ -55,8 +72,8 @@ async fn run(body: &'static str, json: bool) -> io::Result<Output> {
 }
 
 const RECORDS:&str=concat!(
-    "{\"type\":\"snapshot\",\"timestamp\":\"2026-11-21T06:00:00Z\",\"channels\":[{\"id\":\"test\",\"generation\":2,\"state\":\"Up\",\"endpoint\":\"desk\",\"unexpected\":\"secret\"}],\"endpoint\":null}\n",
-    "{\"type\":\"event\",\"timestamp\":\"2026-11-21T06:00:01Z\",\"event\":\"ChannelDestroyed\",\"channel\":{\"id\":\"test\",\"generation\":2,\"state\":\"Down\",\"endpoint\":\"desk\"},\"bridge_id\":null,\"endpoint\":null,\"channelvars\":{\"PRIVATE\":\"secret\"}}\n"
+    "{\"type\":\"snapshot\",\"timestamp\":\"2026-11-21T06:00:00Z\",\"channels\":[{\"id\":\"test\",\"generation\":2,\"state\":\"Up\",\"endpoint\":\"desk\",\"bridge_id\":\"media-1\",\"unexpected\":\"secret\"}],\"endpoint\":null}\n",
+    "{\"type\":\"event\",\"timestamp\":\"2026-11-21T06:00:01Z\",\"event\":\"ended\",\"channel\":{\"id\":\"test\",\"generation\":2,\"state\":\"Down\",\"endpoint\":\"desk\"},\"bridge_id\":null,\"endpoint\":null,\"channelvars\":{\"PRIVATE\":\"secret\"}}\n"
 );
 #[tokio::test]
 async fn a_complete_watch_flushes_safe_records_and_an_interrupted_stream_reports_a_gap(
@@ -74,7 +91,8 @@ async fn a_complete_watch_flushes_safe_records_and_an_interrupted_stream_reports
         .collect::<Result<Vec<_>, _>>()?;
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0]["type"], "snapshot");
-    assert_eq!(rows[1]["event"], "ChannelDestroyed");
+    assert_eq!(rows[0]["channels"][0]["bridge_id"], "media-1");
+    assert_eq!(rows[1]["event"], "ended");
     assert!(!bytes.contains("secret") && !bytes.contains("PRIVATE"));
     let partial=run("{\"type\":\"snapshot\",\"timestamp\":\"2026-11-21T06:00:00Z\",\"channels\":[{\"id\":\"test\",\"generation\":2,\"state\":\"Up\",\"endpoint\":\"desk\"}],\"endpoint\":null}\n",true).await?;
     assert!(!partial.status.success());
@@ -87,6 +105,34 @@ async fn a_complete_watch_flushes_safe_records_and_an_interrupted_stream_reports
     assert_eq!(gap["type"], "gap");
     let terminal = run(RECORDS, false).await?;
     assert!(terminal.status.success());
-    assert!(String::from_utf8_lossy(&terminal.stdout).contains("ChannelDestroyed"));
+    assert!(String::from_utf8_lossy(&terminal.stdout).contains("ended"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn watch_identifies_an_endpoint_by_name_and_reports_registration() -> io::Result<()> {
+    let lines = concat!(
+        r#"{"type":"snapshot","timestamp":"2026-11-21T06:00:00Z","channels":[],"endpoint":{"resource":"101","available":false,"registration":"absent"}}"#,
+        "\n",
+        r#"{"type":"event","timestamp":"2026-11-21T06:00:01Z","event":"contact","endpoint":{"resource":"101","available":true,"registration":"present"}}"#,
+        "\n",
+        r#"{"type":"gap","timestamp":"2026-11-21T06:00:02Z","reason":"reader_lagged","skipped":1}"#,
+        "\n"
+    );
+    let result = request(
+        lines,
+        false,
+        "endpoint",
+        "101",
+        "/rusterisk/observe/endpoints/101",
+    )
+    .await?;
+    assert!(!result.status.success());
+    let text = String::from_utf8(result.stdout).map_err(io::Error::other)?;
+    assert!(
+        text.contains("101") && text.contains("absent") && text.contains("present"),
+        "{text}"
+    );
+    assert!(text.contains("reader_lagged"));
     Ok(())
 }

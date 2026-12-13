@@ -35,11 +35,14 @@ struct Log {
 struct Fields {
     message: String,
     http: Option<SocketAddr>,
+    phone: Option<SocketAddr>,
 }
 
 pub struct ChildServer {
     pub(super) child: Child,
     address: SocketAddr,
+    pub phone: Option<SocketAddr>,
+    pub scenario_limit: Wait,
 }
 
 fn terminate(child: &mut Child) -> Result<ExitStatus, ControlError> {
@@ -55,7 +58,10 @@ fn terminate(child: &mut Child) -> Result<ExitStatus, ControlError> {
     rusterisk_test_support::child_exit(child, Wait::Ready).map_err(failure)
 }
 
-fn ready_line(path: &Path) -> Result<Option<SocketAddr>, ControlError> {
+fn ready_line(
+    path: &Path,
+    phone_only: bool,
+) -> Result<Option<(SocketAddr, Option<SocketAddr>)>, ControlError> {
     let mut bytes = Vec::new();
     File::open(path)
         .map_err(failure)?
@@ -71,11 +77,22 @@ fn ready_line(path: &Path) -> Result<Option<SocketAddr>, ControlError> {
         }
         let log: Log = serde_json::from_slice(line)?;
         if log.fields.message == "server ready" {
-            let address = log.fields.http.ok_or(ControlError::Capacity)?;
+            let address = if phone_only {
+                if log.fields.http.is_some() {
+                    return Err(ControlError::Invalid("Unexpected HTTP listener"));
+                }
+                log.fields
+                    .phone
+                    .ok_or(ControlError::Invalid("Missing phone listener"))?
+            } else {
+                log.fields
+                    .http
+                    .ok_or(ControlError::Invalid("Missing HTTP listener"))?
+            };
             if !address.ip().is_loopback() || address.port() == 0 {
                 return Err(ControlError::Adapter("invalid process listener".into()));
             }
-            return Ok(Some(address));
+            return Ok(Some((address, log.fields.phone)));
         }
     }
     Ok(None)
@@ -86,7 +103,8 @@ impl ChildServer {
         &mut self,
         scenario: impl std::future::Future<Output = Result<T, ControlError>>,
     ) -> Result<T, ControlError> {
-        let outcome = Wait::Scenario
+        let outcome = self
+            .scenario_limit
             .bounded(std::panic::AssertUnwindSafe(scenario).catch_unwind())
             .await
             .map_err(failure)
@@ -120,45 +138,18 @@ impl ChildServer {
         data: &Path,
         log: PathBuf,
     ) -> Result<Self, ControlError> {
-        let mut last = None;
-        for attempt in 0..4 {
-            let reservation = std::net::TcpListener::bind("127.0.0.1:0").map_err(failure)?;
-            let address = reservation.local_addr().map_err(failure)?;
-            std::fs::write(
-                settings.join("http.conf"),
-                format!(
-                    "[general]\nbindaddr=127.0.0.1\nbindport={}\n",
-                    address.port()
-                ),
-            )
-            .map_err(failure)?;
-            drop(reservation);
-            match Self::spawn(
-                binary,
-                settings,
-                data,
-                address,
-                log.with_extension(format!("{attempt}.log")),
-            )
-            .await
-            {
-                Ok(server) => return Ok(server),
-                Err(primary) => {
-                    let occupied = match std::net::TcpListener::bind(address) {
-                        Ok(listener) => {
-                            drop(listener);
-                            false
-                        }
-                        Err(error) => error.kind() == std::io::ErrorKind::AddrInUse,
-                    };
-                    if !occupied {
-                        return Err(primary);
-                    }
-                    last = Some(primary);
-                }
-            }
-        }
-        Err(last.unwrap_or(ControlError::Capacity))
+        let config =
+            rusterisk_config::Config::load(settings).map_err(ControlError::Configuration)?;
+        let address = if config.http_enabled() {
+            config.http.bind
+        } else {
+            config
+                .transports
+                .first()
+                .ok_or(ControlError::Invalid("Missing phone transport"))?
+                .bind
+        };
+        Self::spawn(binary, settings, data, address, log, !config.http_enabled()).await
     }
 
     async fn spawn(
@@ -167,6 +158,7 @@ impl ChildServer {
         data: &Path,
         address: SocketAddr,
         log: PathBuf,
+        phone_only: bool,
     ) -> Result<Self, ControlError> {
         let output = File::create_new(&log).map_err(failure)?;
         let errors = File::create_new(log.with_extension("stderr")).map_err(failure)?;
@@ -181,7 +173,12 @@ impl ChildServer {
             .stderr(Stdio::from(errors))
             .spawn()
             .map_err(failure)?;
-        let mut server = Self { child, address };
+        let mut server = Self {
+            child,
+            address,
+            phone: None,
+            scenario_limit: Wait::Scenario,
+        };
         #[cfg(windows)]
         let mut recheck = tokio::time::interval(Wait::Quiet.duration());
         let ready = Wait::Ready
@@ -190,10 +187,14 @@ impl ChildServer {
                     if let Some(status) = server.child.try_wait().map_err(failure)? {
                         return Err(failure(format!("server exited before readiness: {status}")));
                     }
-                    if let Some(reported) = ready_line(&log)? {
-                        if reported != address {
+                    if let Some((reported, phone)) = ready_line(&log, phone_only)? {
+                        if reported.ip() != address.ip()
+                            || (address.port() != 0 && reported != address)
+                        {
                             return Err(ControlError::Invalid("Unexpected server listener"));
                         }
+                        server.address = reported;
+                        server.phone = phone;
                         return Ok(());
                     }
                     #[cfg(windows)]

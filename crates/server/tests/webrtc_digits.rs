@@ -1,5 +1,8 @@
-use rusterisk_api::{Channel, ChannelId, ChannelState, EventKind};
-use rusterisk_core::{DtmfDigit, DtmfTiming, DtmfTone};
+use rusterisk_client::{CallEvent, CallId, CallSide, CallState, Client, MediaRequest};
+use rusterisk_config::{Codec, Dtmf};
+use rusterisk_core::{DtmfDigit, DtmfTone};
+#[path = "call_api/phones.rs"]
+pub mod phones;
 use rusterisk_media::MediaError;
 use rusterisk_test_support::Wait;
 #[path = "webrtc_leg/driver.rs"]
@@ -7,11 +10,8 @@ mod webrtc_driver;
 
 use rusterisk_media::MAX_PACKET;
 use rusterisk_server::{
-    media::MediaHub,
     media_link::{Channels, DigitCommand},
-    signaling::Signaling,
     webrtc::{WebRtcLeg, WebRtcSession, WebRtcStats},
-    Action, Controller, Credentials,
 };
 use tokio::net::UdpSocket;
 #[path = "webrtc_digits/peer.rs"]
@@ -19,64 +19,25 @@ mod peer;
 use peer::{failure, Clock};
 
 struct Observed {
-    states: Vec<ChannelState>,
-    before_audio: Vec<serde_json::Value>,
-    after_audio: Vec<serde_json::Value>,
-    received: Vec<(ChannelId, String, u32)>,
+    before_audio: CallState,
+    after_audio: CallState,
+    received: Vec<(CallSide, char, u32)>,
     sent: Vec<DtmfTone>,
     duplicates: [Option<DtmfTone>; 2],
     stats: Vec<WebRtcStats>,
 }
 
-async fn send(
-    controller: &Controller,
-    credentials: &Credentials,
-    channel: &ChannelId,
-    digits: &str,
-) -> Result<(), MediaError> {
-    let accepted = controller
-        .execute(
-            credentials.clone(),
-            None,
-            Action::SendDtmf {
-                channel: channel.clone(),
+async fn send(client: &Client, id: &CallId, digits: &str) -> Result<(), MediaError> {
+    client
+        .call_media(
+            id,
+            &MediaRequest::SendDigits {
+                side: CallSide::Source,
                 digits: digits.into(),
-                timing: DtmfTiming::new(0, 0, 1, 0)
-                    .map_err(|error| failure(format!("{error:?}")))?,
             },
         )
         .await
-        .map_err(failure)?;
-    match accepted.body {
-        None => Ok(()),
-        Some(body) => Err(failure(format!("Unexpected DTMF control response: {body}"))),
-    }
-}
-
-async fn connected(
-    controller: &Controller,
-    credentials: &Credentials,
-    ids: &[ChannelId],
-) -> Result<Vec<serde_json::Value>, MediaError> {
-    let mut values = Vec::with_capacity(2);
-    for id in ids {
-        values.push(
-            controller
-                .execute(
-                    credentials.clone(),
-                    None,
-                    Action::GetVariable {
-                        channel: id.clone(),
-                        variable: "RUSTERISK_MEDIA_CONNECTED".into(),
-                    },
-                )
-                .await
-                .map_err(failure)?
-                .body
-                .ok_or(MediaError::InvalidRoute)?,
-        );
-    }
-    Ok(values)
+        .map_err(failure)
 }
 
 async fn exchange(clock: Clock) -> Result<Observed, MediaError> {
@@ -84,91 +45,40 @@ async fn exchange(clock: Clock) -> Result<Observed, MediaError> {
         UdpSocket::bind("127.0.0.1:0").await.map_err(failure)?,
         UdpSocket::bind("127.0.0.1:0").await.map_err(failure)?,
     ];
-    let config = peer::configuration(&peers, clock)?;
-    let (controller, runner, _effects) = Controller::new(config.clone(), 4);
-    let (media, hub, notices) = MediaHub::new(4);
-    let signaling = Signaling::bind(config, controller.clone(), runner, media, notices)
-        .await
-        .map_err(failure)?;
-    let hub = tokio::spawn(hub.run(controller.shutdown_signal()));
-    let signaling = tokio::spawn(signaling.run(controller.shutdown_signal()));
+    let codecs: &[Codec] = match clock {
+        Clock::Matching => &[Codec::Pcmu],
+        Clock::Independent => &[Codec::Opus, Codec::Pcmu],
+    };
+    let phones = phones::Phones::start(
+        &peers,
+        std::net::Ipv4Addr::LOCALHOST,
+        true,
+        Dtmf::Rfc4733,
+        codecs,
+    )
+    .await
+    .map_err(failure)?;
     let mut applications = Vec::with_capacity(2);
     let mut jobs = Vec::with_capacity(2);
     let mut phase = "SIP admission";
     let result = Wait::Shutdown
         .bounded(async {
-            let credentials =
-                Credentials::new("app".into(), "test-password".into()).map_err(failure)?;
-            let mut events = controller
-                .subscribe(credentials.clone(), None, "calls".into())
-                .await
-                .map_err(failure)?;
-            let mut ids = Vec::with_capacity(2);
-            let mut states = Vec::with_capacity(4);
-            for (name, peer) in ["left", "right"].into_iter().zip(&peers) {
-                let id = ChannelId::try_from(name.to_owned()).map_err(failure)?;
-                let response = controller
-                    .execute(
-                        credentials.clone(),
-                        None,
-                        Action::Originate {
-                            id: id.clone(),
-                            endpoint: format!("PJSIP/{name}"),
-                            app: "calls".into(),
-                            args: Vec::new(),
-                            caller: "100".into(),
-                            timeout: 3,
-                        },
-                    )
-                    .await
-                    .map_err(failure)?;
-                let channel: Channel =
-                    serde_json::from_value(response.body.ok_or(MediaError::InvalidRoute)?)
-                        .map_err(failure)?;
-                states.push(channel.state);
+            let mut events = phones.client.events().await.map_err(failure)?;
+            assert!(matches!(events.next().await.map_err(failure)?,Some(CallEvent::Snapshot{calls}) if calls.is_empty()));
+            let id=phones.dial().await.map_err(failure)?;
+            for peer in &peers {
                 let session = peer::answer(peer, clock).await?;
                 let (channels, application) = peer::channels();
                 jobs.push(tokio::spawn(webrtc_driver::run(session, channels)));
                 applications.push(application);
-                loop {
-                    if let EventKind::StasisStart { channel, .. } = events
-                        .events
-                        .recv()
-                        .await
-                        .ok_or(MediaError::UnknownStream)?
-                        .kind
-                    {
-                        if channel.id == id {
-                            states.push(channel.state);
-                            break;
-                        }
-                    }
-                }
-                ids.push(id);
             }
-            let bridge = ChannelId::try_from("digits-bridge".to_owned()).map_err(failure)?;
-            controller
-                .execute(
-                    credentials.clone(),
-                    None,
-                    Action::CreateBridge {
-                        id: bridge.clone(),
-                        name: "WebRTC digits".into(),
-                    },
-                )
-                .await
-                .map_err(failure)?;
-            controller
-                .execute(
-                    credentials.clone(),
-                    None,
-                    Action::AddChannels {
-                        bridge: bridge.clone(),
-                        channels: ids.clone(),
-                    },
-                )
-                .await
-                .map_err(failure)?;
+            loop {
+                if let CallEvent::Updated{call}=events.next().await.map_err(failure)?.ok_or(MediaError::UnknownStream)? {
+                    assert_eq!(call.id,id);
+                    if call.state==CallState::Answered {break;}
+                    assert_ne!(call.state,CallState::Connected);
+                }
+            }
             let [left, right] = applications.as_mut_slice() else {
                 return Err(MediaError::InvalidRoute);
             };
@@ -181,34 +91,25 @@ async fn exchange(clock: Clock) -> Result<Observed, MediaError> {
                 .map_err(failure)?;
             let mut received = Vec::with_capacity(16);
             loop {
-                if let EventKind::ChannelDtmfReceived {
-                    digit,
-                    duration_ms,
-                    channel,
-                } = events
-                    .events
-                    .recv()
-                    .await
-                    .ok_or(MediaError::UnknownStream)?
-                    .kind
-                {
-                    received.push((channel.id, digit, duration_ms));
+                if let CallEvent::Digit {id:call,side,digit,duration_ms} = events.next().await.map_err(failure)?.ok_or(MediaError::UnknownStream)? {
+                    assert_eq!(call,id);
+                    received.push((side,digit,duration_ms));
                     break;
                 }
             }
-            let before_audio = connected(&controller, &credentials, &ids).await?;
+            let before_audio = phones.client.call(&id).await.map_err(failure)?.state;
             phase = "known duplex audio before digit controls";
             peer::audio(left, right).await?;
-            let after_audio = connected(&controller, &credentials, &ids).await?;
+            let after_audio = phones.client.call(&id).await.map_err(failure)?.state;
             phase = "Controller digit sequence delivery";
-            send(&controller, &credentials, &ids[0], "#1D").await?;
+            send(&phones.client,&id, "#1D").await?;
             let mut sent = Vec::with_capacity(16);
             for _ in 0..3 {
                 sent.push(left.digits.recv().await.ok_or(MediaError::UnknownStream)?);
             }
             phase = "digit completion admission reuse";
             for digit in ["0", "1", "2", "3", "4", "5", "6", "7", "8"] {
-                send(&controller, &credentials, &ids[0], digit).await?;
+                send(&phones.client,&id, digit).await?;
                 sent.push(left.digits.recv().await.ok_or(MediaError::UnknownStream)?);
             }
             phase = "known duplex audio after digit controls";
@@ -225,31 +126,20 @@ async fn exchange(clock: Clock) -> Result<Observed, MediaError> {
                     return Err(MediaError::UnknownStream);
                 }
             };
-            while let Ok(event) = events.events.try_recv() {
-                if let EventKind::ChannelDtmfReceived {
-                    digit,
-                    duration_ms,
-                    channel,
-                } = event.kind
-                {
-                    if received.len() >= 16 {
-                        return Err(MediaError::Capacity);
+            phones.client.end_call(&id).await.map_err(failure)?;
+            loop {
+                match events.next().await.map_err(failure)?.ok_or(MediaError::UnknownStream)? {
+                    CallEvent::Digit {id:call,side,digit,duration_ms} => {
+                        assert_eq!(call,id);
+                        if received.len()>=16{return Err(MediaError::Capacity);}
+                        received.push((side,digit,duration_ms));
                     }
-                    received.push((channel.id, digit, duration_ms));
+                    CallEvent::Updated{call} if call.id==id && call.state==CallState::Ended =>break,
+                    CallEvent::Updated{..}=>{},
+                    CallEvent::Incoming{..}|CallEvent::Snapshot{..}|CallEvent::RecordingFinished{..}=>return Err(MediaError::InvalidRoute),
                 }
             }
-            for id in ids {
-                controller
-                    .execute(credentials.clone(), None, Action::Hangup(id))
-                    .await
-                    .map_err(failure)?;
-            }
-            controller
-                .execute(credentials, None, Action::DestroyBridge(bridge))
-                .await
-                .map_err(failure)?;
             Ok::<_, MediaError>(Observed {
-                states,
                 before_audio,
                 after_audio,
                 received,
@@ -272,9 +162,7 @@ async fn exchange(clock: Clock) -> Result<Observed, MediaError> {
             Err(error) => cleanup = peer::combine(cleanup, Err(error)),
         }
     }
-    controller.shutdown();
-    cleanup = peer::combine(cleanup, peer::finish(signaling).await);
-    cleanup = peer::combine(cleanup, peer::finish(hub).await);
+    cleanup = peer::combine(cleanup, phones.stop().await.map_err(failure));
     match (result, cleanup) {
         (Ok(mut observed), Ok(())) => {
             observed.stats = stats;
@@ -289,37 +177,9 @@ async fn exchange(clock: Clock) -> Result<Observed, MediaError> {
 
 async fn verify(clock: Clock) -> Result<(), MediaError> {
     let observed = exchange(clock).await?;
-    assert_eq!(
-        observed.states,
-        [
-            ChannelState::Down,
-            ChannelState::Up,
-            ChannelState::Down,
-            ChannelState::Up
-        ]
-    );
-    assert_eq!(
-        observed.before_audio,
-        [
-            serde_json::json!({"value":"0"}),
-            serde_json::json!({"value":"0"})
-        ]
-    );
-    assert_eq!(
-        observed.after_audio,
-        [
-            serde_json::json!({"value":"1"}),
-            serde_json::json!({"value":"1"})
-        ]
-    );
-    assert_eq!(
-        observed.received,
-        [(
-            ChannelId::try_from("left".to_owned()).map_err(failure)?,
-            "#".to_owned(),
-            80
-        )]
-    );
+    assert_eq!(observed.before_audio, CallState::Answered);
+    assert_eq!(observed.after_audio, CallState::Connected);
+    assert_eq!(observed.received, [(CallSide::Source, '#', 80)]);
     let expected: Vec<_> = [
         DtmfDigit::Hash,
         DtmfDigit::One,
@@ -337,7 +197,7 @@ async fn verify(clock: Clock) -> Result<(), MediaError> {
     .into_iter()
     .map(|digit| DtmfTone {
         digit,
-        duration_ms: 1,
+        duration_ms: 100,
     })
     .collect();
     assert_eq!(observed.sent, expected);

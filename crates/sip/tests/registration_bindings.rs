@@ -21,9 +21,27 @@ struct Registrar {
     serial: u32,
 }
 
+pub mod profiles;
+
+fn registration(limit: u16, replace: bool) -> Result<Config, SipError> {
+    let mut config = profiles::phone("phone", "credential", "phone", "device", "sample")?;
+    let address = &mut config.aors[0];
+    address.minimum_expiration = 1;
+    address.maximum_expiration = 60;
+    address.default_expiration = 30;
+    address.max_contacts = limit;
+    address.remove_existing = replace;
+    Ok(config)
+}
+
 impl Registrar {
-    fn new(static_contact: &str) -> Result<Self, SipError> {
-        let config = Config::parse("[general]\nbindaddr=127.0.0.1\n", "[application]\ntype=user\npassword=sample\n", &format!("[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n[credential]\ntype=auth\nusername=device\npassword=sample\n[phone]\ntype=aor\nmax_contacts=2\nminimum_expiration=1\nmaximum_expiration=60\ndefault_expiration=30\n{static_contact}[backup]\ntype=aor\nmax_contacts=2\nminimum_expiration=1\nmaximum_expiration=60\ndefault_expiration=30\n[phone]\ntype=endpoint\ntransport=udp\nauth=credential\naors=phone,backup\n"), "", "")?;
+    fn new(replace: bool) -> Result<Self, SipError> {
+        let mut config = registration(2, replace)?;
+        let mut backup = config.aors[0].clone();
+        backup.name = "backup".into();
+        backup.remove_existing = false;
+        config.endpoints[0].aors.push(backup.name.clone());
+        config.aors.push(backup);
         Ok(Self::from_config(config))
     }
 
@@ -38,11 +56,16 @@ impl Registrar {
         let addresses = (0..9)
             .map(|index| format!("address{index}"))
             .collect::<Vec<_>>();
-        let sections = addresses
+        let mut config = profiles::phone("phone", "credential", "phone", "device", "sample")?;
+        config.aors = addresses
             .iter()
-            .map(|address| format!("[{address}]\ntype=aor\nmax_contacts=16\n"))
-            .collect::<String>();
-        let config = Config::parse("[general]\nbindaddr=127.0.0.1\n", "[application]\ntype=user\npassword=sample\n", &format!("[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n[credential]\ntype=auth\nusername=device\npassword=sample\n{sections}[phone]\ntype=endpoint\ntransport=udp\nauth=credential\naors={}\n", addresses.join(",")), "", "")?;
+            .map(|name| rusterisk_config::Aor {
+                name: name.clone(),
+                max_contacts: 16,
+                ..config.aors[0].clone()
+            })
+            .collect();
+        config.endpoints[0].aors = addresses;
         Ok(Self::from_config(config))
     }
 
@@ -164,7 +187,7 @@ fn presence(output: &Output, expected: ContactPresence) {
 fn repeated_headers_and_lists_return_every_binding_and_prefer_the_highest_quality(
 ) -> Result<(), SipError> {
     let peer = "127.0.0.1:5061".parse()?;
-    let mut registrar = Registrar::new("")?;
+    let mut registrar = Registrar::new(false)?;
     let output = registrar.request(peer, "phone", "Contact: <sip:first@one.invalid>;expires=10;q=0.25\r\nContact: <sip:second@two.invalid>;expires=20;q=1.0\r\n", Some(30), 0)?;
     presence(&output, ContactPresence::Present);
     assert_eq!(contacts(&output)?.len(), 2);
@@ -194,7 +217,7 @@ fn repeated_headers_and_lists_return_every_binding_and_prefer_the_highest_qualit
 fn capacity_failures_leave_the_binding_set_unchanged_and_mixed_updates_are_atomic(
 ) -> Result<(), SipError> {
     let peer = "127.0.0.1:5061".parse()?;
-    let mut registrar = Registrar::new("")?;
+    let mut registrar = Registrar::new(false)?;
     registrar.request(
         peer,
         "phone",
@@ -242,7 +265,7 @@ fn individual_expiry_removal_and_disconnect_preserve_other_owned_bindings() -> R
 {
     let first = "127.0.0.1:5061".parse()?;
     let second = "127.0.0.1:5062".parse()?;
-    let mut registrar = Registrar::new("")?;
+    let mut registrar = Registrar::new(false)?;
     registrar.request(
         first,
         "phone",
@@ -298,7 +321,7 @@ fn wildcard_and_targeted_removal_observe_endpoint_presence_across_addresses() ->
 {
     let first = "127.0.0.1:5061".parse()?;
     let second = "127.0.0.1:5062".parse()?;
-    let mut registrar = Registrar::new("")?;
+    let mut registrar = Registrar::new(false)?;
     registrar.request(
         first,
         "phone",
@@ -334,7 +357,7 @@ fn wildcard_and_targeted_removal_observe_endpoint_presence_across_addresses() ->
 #[test]
 fn expiration_selection_uses_contact_then_header_then_the_address_policy() -> Result<(), SipError> {
     let peer = "127.0.0.1:5061".parse()?;
-    let mut registrar = Registrar::new("")?;
+    let mut registrar = Registrar::new(false)?;
     let output = registrar.request(
         peer,
         "phone",
@@ -366,7 +389,7 @@ fn expiration_selection_uses_contact_then_header_then_the_address_policy() -> Re
 fn stale_sequences_reject_refreshes_and_wildcard_removal_without_partial_changes(
 ) -> Result<(), SipError> {
     let peer = "127.0.0.1:5061".parse()?;
-    let mut registrar = Registrar::new("")?;
+    let mut registrar = Registrar::new(false)?;
     registrar.request_identity(
         peer,
         "phone",
@@ -408,7 +431,7 @@ fn stale_sequences_reject_refreshes_and_wildcard_removal_without_partial_changes
 fn ambiguous_identity_duplicates_and_insecure_contacts_leave_existing_bindings_unchanged(
 ) -> Result<(), SipError> {
     let peer = "127.0.0.1:5061".parse()?;
-    let mut registrar = Registrar::new("")?;
+    let mut registrar = Registrar::new(false)?;
     registrar.request(
         peer,
         "phone",

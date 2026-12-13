@@ -9,8 +9,7 @@ mod history;
 mod music;
 mod playback;
 pub use history::HistoryReceipt;
-pub use music::MusicSelection;
-pub(crate) use music::{MusicCursor, MusicPreparationError, PreparedMusic};
+pub use music::{MusicCursor, MusicPreparationError, MusicSelection, PreparedMusic};
 mod catalog;
 mod copy;
 mod file;
@@ -27,13 +26,6 @@ pub(crate) use recording::RecordingBatch;
 pub use recording::RecordingSink;
 use recording::{RecordingKey, RecordingMessage, RecordingSet, MESSAGE_CAPACITY};
 use stored::StoredCommand;
-
-pub(crate) fn check_music(
-    root: &std::path::Path,
-    classes: rusterisk_config::MusicOnHold,
-) -> Result<(), MusicPreparationError> {
-    music::prepare(root, classes, || Ok(())).map(drop)
-}
 
 #[derive(Debug)]
 pub enum WorkerError {
@@ -70,6 +62,11 @@ impl From<std::io::Error> for WorkerError {
 }
 
 enum Command {
+    ReserveCall {
+        app: String,
+        id: rusterisk_api::calls::CallId,
+        reply: oneshot::Sender<Result<bool, StorageError>>,
+    },
     Observation {
         reply: oneshot::Sender<Result<rusterisk_api::diagnosis::StorageObservation, StorageError>>,
     },
@@ -116,6 +113,7 @@ enum Command {
 
 #[derive(Clone)]
 pub struct StoragePort {
+    phone_realm_id: [u8; 16],
     recording: mpsc::Sender<RecordingMessage>,
     commands: mpsc::Sender<Command>,
     stored: mpsc::Sender<StoredCommand>,
@@ -131,6 +129,10 @@ fn notify(wake: &mpsc::Sender<()>) {
 }
 
 impl StoragePort {
+    pub fn phone_realm_id(&self) -> [u8; 16] {
+        self.phone_realm_id
+    }
+
     fn wake(&self) {
         notify(&self.wake);
     }
@@ -147,6 +149,16 @@ impl StoragePort {
             })?;
         self.wake();
         Ok(())
+    }
+
+    pub(crate) async fn reserve_call(
+        &self,
+        app: String,
+        id: rusterisk_api::calls::CallId,
+    ) -> Result<bool, WorkerError> {
+        let (reply, response) = oneshot::channel();
+        self.send(Command::ReserveCall { app, id, reply })?;
+        receive(response).await
     }
 
     pub async fn start_call(&self, id: ChannelId, timestamp: &str) -> Result<(), WorkerError> {
@@ -262,6 +274,11 @@ fn command(
     command: Command,
 ) {
     match command {
+        Command::ReserveCall { app, id, reply } => {
+            if !reply.is_closed() {
+                respond(reply, store.reserve_call(&app, &id));
+            }
+        }
         Command::Observation { reply } => respond(reply, Ok(recordings.observation())),
         Command::History { changes, reply } => {
             if !reply.is_closed() {
@@ -478,21 +495,16 @@ impl StorageWorker {
         let (ready, startup) = oneshot::channel();
         let (completed, completion) = oneshot::channel();
         let (recording, messages) = mpsc::channel(MESSAGE_CAPACITY);
-        let port = StoragePort {
-            recording,
-            commands: commands.clone(),
-            stored,
-            stop: stopped.clone(),
-            wake: wake.clone(),
-        };
         let runtime = tokio::runtime::Handle::current();
         let thread = std::thread::Builder::new()
             .name("rusterisk-storage".into())
             .spawn(move || {
                 let _runtime = runtime.enter();
-                match Store::open(&root) {
-                    Ok(store) => {
-                        if ready.send(Ok(())).is_ok() {
+                let opened =
+                    Store::open(&root).and_then(|store| Ok((store.phone_realm_id()?, store)));
+                match opened {
+                    Ok((identifier, store)) => {
+                        if ready.send(Ok(identifier)).is_ok() {
                             serve(
                                 store,
                                 root,
@@ -525,7 +537,17 @@ impl StorageWorker {
             .map_err(|_| WorkerError::Closed)
             .and_then(|result| result.map_err(WorkerError::Storage));
         match initialized {
-            Ok(()) => Ok((port, worker)),
+            Ok(phone_realm_id) => {
+                let port = StoragePort {
+                    phone_realm_id,
+                    recording,
+                    commands,
+                    stored,
+                    stop: worker.stop.subscribe(),
+                    wake: worker.wake.clone(),
+                };
+                Ok((port, worker))
+            }
             Err(primary) => {
                 if let Err(cleanup) = worker.close().await {
                     tracing::warn!(%cleanup, "storage startup cleanup failed");
@@ -650,6 +672,7 @@ mod tests {
         let (_stop, stopped) = watch::channel(false);
         let (wake, _notifications) = mpsc::channel(1);
         let port = StoragePort {
+            phone_realm_id: [0; 16],
             recording: mpsc::channel(1).0,
             commands: commands.clone(),
             stored,
@@ -688,6 +711,7 @@ mod tests {
         let (_stop, stopped) = watch::channel(false);
         let (wake, notifications) = mpsc::channel(1);
         let port = StoragePort {
+            phone_realm_id: [0; 16],
             recording: mpsc::channel(1).0,
             commands,
             stored,
@@ -717,6 +741,7 @@ mod tests {
         let (stop, stopped) = watch::channel(false);
         let (wake, _notifications) = mpsc::channel(1);
         let port = StoragePort {
+            phone_realm_id: [0; 16],
             recording: mpsc::channel(1).0,
             commands: commands.clone(),
             stored,
@@ -745,6 +770,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_missing_phone_realm_rejects_startup_and_releases_the_store(
+    ) -> Result<(), WorkerError> {
+        let directory = tempfile::tempdir()?;
+        drop(Store::open(directory.path())?);
+        let db = rusqlite::Connection::open(directory.path().join("calls.sqlite3"))
+            .map_err(rusterisk_storage::StorageError::from)?;
+        db.execute("DELETE FROM phone_realm", [])
+            .map_err(rusterisk_storage::StorageError::from)?;
+        drop(db);
+        match StorageWorker::start(directory.path().to_owned()).await {
+            Err(WorkerError::Storage(_)) => {}
+            Err(error) => return Err(error),
+            Ok((_, worker)) => {
+                worker.close().await?;
+                return Err(WorkerError::Invalid);
+            }
+        }
+        drop(Store::open(directory.path())?);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn dropping_the_worker_releases_the_store_while_clients_remain_alive(
     ) -> Result<(), WorkerError> {
         let directory = tempfile::tempdir()?;
@@ -758,6 +805,7 @@ mod tests {
             .map_err(|_| WorkerError::Timeout)?
             .map_err(|_| WorkerError::Thread)?;
         let reopened = Store::open(directory.path())?;
+        assert_eq!(port.phone_realm_id(), reopened.phone_realm_id()?);
         assert!(reopened.recordings()?.is_empty());
         Ok(())
     }

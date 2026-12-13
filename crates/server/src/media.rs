@@ -684,7 +684,6 @@ enum Io {
 }
 
 struct Port {
-    connection_lease: Option<crate::MediaConnectionLease>,
     answers: Option<mpsc::Receiver<()>>,
     io: Io,
     digit_support: DigitSupport,
@@ -1389,14 +1388,6 @@ impl MediaHub {
             let Io::Task(io) = &mut port.io else {
                 continue;
             };
-            if port
-                .connection_lease
-                .as_ref()
-                .is_some_and(crate::MediaConnectionLease::is_released)
-            {
-                io.stop.send_replace(true);
-                continue;
-            }
             if let Some(answers) = &mut port.answers {
                 for _ in 0..8 {
                     if answers.is_empty() {

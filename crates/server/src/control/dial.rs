@@ -1,32 +1,32 @@
-use super::{CallKey, ChannelEntry, Control, ControlError, Effect, Outcome};
-use rusterisk_api::{Channel, ChannelId, ChannelState};
+use super::{CallKey, ChannelEntry, ChannelSnapshot, Control, ControlError, Effect, Outcome};
+use rusterisk_api::{ChannelId, ChannelState};
+use rusterisk_config::{Destination, PhoneRoutes};
 use rusterisk_core::{
     Call, CallState, DialFailure, DialFork, DialForkError, DialForkOutcome, DialForkState,
-    DialplanToken,
+    DialToken, Wake,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 pub(super) struct DialBranches {
-    pub token: DialplanToken,
+    pub token: DialToken,
     pub fork: DialFork,
     children: Vec<CallKey>,
     failure: DialFailure,
-    parent: CallKey,
+    destination: Destination,
+    pub(super) parent: CallKey,
     bridge: Option<u64>,
 }
 
 pub(super) struct DialBranch {
     parent: CallKey,
     index: u8,
-    token: DialplanToken,
+    token: DialToken,
 }
 
-pub(super) struct TransferPair {
-    pub parent: CallKey,
-    pub peer: CallKey,
-    pub bridge: u64,
-    pub token: DialplanToken,
-}
+mod forwarding;
+pub(super) use forwarding::PendingDial;
+mod transfer_pair;
+pub(super) use transfer_pair::DetachedPair;
 
 fn failure(cause: u16) -> DialFailure {
     match cause {
@@ -34,15 +34,6 @@ fn failure(cause: u16) -> DialFailure {
         17 => DialFailure::Busy,
         34 => DialFailure::Congestion,
         _ => DialFailure::Unavailable,
-    }
-}
-
-fn failure_status(failure: DialFailure) -> &'static str {
-    match failure {
-        DialFailure::Unavailable => "CHANUNAVAIL",
-        DialFailure::Congestion => "CONGESTION",
-        DialFailure::Busy => "BUSY",
-        DialFailure::NoAnswer => "NOANSWER",
     }
 }
 
@@ -57,81 +48,55 @@ fn fork_error(error: DialForkError) -> ControlError {
 }
 
 impl Control {
-    pub(super) fn transfer_dial_pair(
-        &self,
-        source: &CallKey,
-    ) -> Result<TransferPair, ControlError> {
-        let entry = self
-            .channels
-            .by_handle(source.handle())
-            .ok_or(ControlError::NotFound("Transfer source not found"))?;
-        let parent = if entry
-            .dialplan
-            .as_ref()
-            .and_then(|frame| frame.dial.as_ref())
-            .is_some()
-        {
-            source.clone()
-        } else {
-            self.dial_branch(source)
-                .ok_or(ControlError::Unsupported)?
-                .parent
-        };
-        let dial = self
-            .channels
-            .by_handle(parent.handle())
-            .and_then(|entry| entry.dialplan.as_ref())
-            .and_then(|frame| frame.dial.as_ref())
-            .ok_or(ControlError::Unsupported)?;
-        let DialForkState::Bridged { winner } = dial.fork.state() else {
-            return Err(ControlError::Unsupported);
-        };
-        let peer = dial
-            .children
-            .get(usize::from(winner))
-            .ok_or(ControlError::Unsupported)?
-            .clone();
-        if source != &parent && source != &peer {
-            return Err(ControlError::Unsupported);
-        }
-        let bridge = dial.bridge.ok_or(ControlError::Unsupported)?;
-        let mut members = 0;
-        for (id, entry) in self.channels.iter() {
-            if entry.call.state() != CallState::Ended && entry.call.bridge() == Some(bridge) {
-                if !((id == &parent.id && entry.call.generation() == parent.generation)
-                    || (id == &peer.id && entry.call.generation() == peer.generation))
-                {
-                    return Err(ControlError::Unsupported);
-                }
-                members += 1;
-            }
-        }
-        if members != 2 {
-            return Err(ControlError::Unsupported);
-        }
-        Ok(TransferPair {
-            parent,
-            peer,
-            bridge,
-            token: dial.token,
-        })
+    pub(crate) fn talking_bridge(&self, key: &CallKey) -> Option<u64> {
+        let call = self.channels.by_key(key)?.call;
+        (call.state() == CallState::Up)
+            .then(|| call.bridge())
+            .flatten()
     }
 
-    pub(super) fn detach_transfer_dial(&mut self, pair: &TransferPair) -> Result<(), ControlError> {
-        let frame = self
-            .channels
-            .by_handle_mut(pair.parent.handle())
-            .and_then(|entry| entry.dialplan.as_mut())
-            .ok_or(ControlError::Conflict("Transfer parent changed"))?;
-        if !frame
-            .dial
-            .as_ref()
-            .is_some_and(|dial| dial.token == pair.token && dial.bridge == Some(pair.bridge))
-        {
-            return Err(ControlError::Conflict("Transfer Dial changed"));
+    pub(crate) fn call_progress(
+        &self,
+        root: &CallKey,
+    ) -> Option<(rusterisk_api::calls::CallState, String)> {
+        use rusterisk_api::calls::CallState as State;
+        let entry = self.channels.by_key(root)?;
+        let public_number = |destination: &Destination| match destination {
+            Destination::Local(number) | Destination::Trunk { dialed: number, .. } => {
+                number.clone()
+            }
+        };
+        if let Some(PendingDial::Forward { destination, .. }) = &entry.pending_dial {
+            return Some((State::Routing, public_number(destination)));
         }
-        frame.dial = None;
-        Ok(())
+        let after_answer = |peer, bridge: Option<u64>| {
+            if bridge.is_some_and(|id| entry.call.shares_connected_bridge(peer, id)) {
+                State::Connected
+            } else {
+                State::Answered
+            }
+        };
+        if let Some((bridge, peer)) = self.paired_connection(root) {
+            let target = self.channels.by_key(peer)?;
+            let state = after_answer(target.call, Some(bridge));
+            let number = target
+                .dialed_trunk_number
+                .as_ref()
+                .unwrap_or(&target.endpoint);
+            return Some((state, number.clone()));
+        }
+        let dial = entry.dial.as_ref()?;
+        let state = match dial.fork.state() {
+            DialForkState::Dialing { .. } => State::Ringing,
+            DialForkState::Bridged { winner } => {
+                let peer = self
+                    .channels
+                    .by_key(dial.children.get(usize::from(winner))?)?;
+                after_answer(peer.call, dial.bridge)
+            }
+            DialForkState::Ended => return None,
+        };
+        Some((state, public_number(&dial.destination)))
     }
 
     pub(super) fn ring_dial_branch(&mut self, child: &CallKey) -> Result<Outcome, ControlError> {
@@ -144,14 +109,9 @@ impl Control {
             .channels
             .by_handle_mut(branch.parent.handle())
             .ok_or(ControlError::NotFound("Channel not found"))?;
-        let dialing = entry
-            .dialplan
-            .as_ref()
-            .and_then(|frame| frame.dial.as_ref())
-            .is_some_and(|dial| {
-                dial.token == branch.token
-                    && matches!(dial.fork.state(), DialForkState::Dialing { .. })
-            });
+        let dialing = entry.dial.as_ref().is_some_and(|dial| {
+            dial.token == branch.token && matches!(dial.fork.state(), DialForkState::Dialing { .. })
+        });
         if dialing
             && matches!(
                 entry.snapshot.state,
@@ -165,7 +125,7 @@ impl Control {
         Ok(outcome)
     }
 
-    pub(super) fn termination_budget(&self, id: &ChannelId) -> usize {
+    pub(crate) fn termination_budget(&self, id: &ChannelId) -> usize {
         let Ok(key) = self.key(id) else {
             return 2;
         };
@@ -178,11 +138,9 @@ impl Control {
             let Some(entry) = self.channels.by_handle(key.handle()) else {
                 continue;
             };
-            let managed_bridge = entry
-                .call
-                .bridge()
-                .is_some_and(|token| self.bridges.values().any(|bridge| bridge.token == token));
-            effects += 1 + usize::from(managed_bridge) + self.transfer_terminal_effects(&key);
+            effects += 1
+                + self.transfer_terminal_effects(&key)
+                + usize::from(self.has_pending_recording(&key));
             if let Some(peer) = self.paired_peer(&key) {
                 effects += 1;
                 if self.key(&peer.id).is_ok_and(|current| current == peer)
@@ -191,11 +149,7 @@ impl Control {
                     pending.push(peer);
                 }
             }
-            if let Some(dial) = entry
-                .dialplan
-                .as_ref()
-                .and_then(|frame| frame.dial.as_ref())
-            {
+            if let Some(dial) = entry.dial.as_ref() {
                 effects += usize::from(dial.bridge.is_some());
                 for child in &dial.children {
                     if self.key(&child.id).is_ok_and(|current| current == *child)
@@ -207,8 +161,7 @@ impl Control {
             }
             if let Some(branch) = self.dial_branch(&key) {
                 let winner = self.channels.by_handle(branch.parent.handle())
-                    .and_then(|entry| entry.dialplan.as_ref())
-                    .and_then(|frame| frame.dial.as_ref())
+                    .and_then(|entry| entry.dial.as_ref())
                     .is_some_and(|dial| matches!(dial.fork.state(), DialForkState::Bridged { winner } if winner == branch.index));
                 if winner && discovered.insert(branch.parent.clone()) {
                     pending.push(branch.parent);
@@ -220,7 +173,7 @@ impl Control {
 
     pub(super) fn dial_branch(&self, child: &CallKey) -> Option<DialBranch> {
         self.channels.iter().find_map(|(id, entry)| {
-            let dial = entry.dialplan.as_ref()?.dial.as_ref()?;
+            let dial = entry.dial.as_ref()?;
             let index = dial.children.iter().position(|key| key == child)?;
             Some(DialBranch {
                 parent: CallKey {
@@ -239,18 +192,18 @@ impl Control {
         cause: u16,
         now: u64,
         timestamp: &str,
+        room: usize,
     ) -> Result<Outcome, ControlError> {
         let dial = self
             .channels
             .by_handle_mut(branch.parent.handle())
-            .and_then(|entry| entry.dialplan.as_mut())
-            .and_then(|frame| {
-                if frame
+            .and_then(|entry| {
+                if entry
                     .dial
                     .as_ref()
                     .is_some_and(|dial| dial.token == branch.token)
                 {
-                    frame.dial.take()
+                    entry.dial.take()
                 } else {
                     None
                 }
@@ -274,40 +227,37 @@ impl Control {
                 .map(|outcome| (decision.outcome, outcome)),
             Err(error) => Err(error),
         };
-        let frame = self
+        let entry = self
             .channels
             .by_handle_mut(branch.parent.handle())
-            .and_then(|entry| entry.dialplan.as_mut())
             .ok_or(ControlError::Conflict("Dial parent disappeared"))?;
         match result {
             Ok((DialForkOutcome::Continue, mut outcome)) => {
-                if let Err(error) = frame.complete_dial(dial.token) {
-                    frame.dial = Some(dial);
-                    return Err(error);
-                }
-                self.channels
-                    .by_handle_mut(branch.parent.handle())
-                    .ok_or(ControlError::NotFound("Channel not found"))?
-                    .variables
-                    .insert("DIALSTATUS".into(), failure_status(dial.failure).into());
-                outcome.append(self.transfer_dial_failed(&branch.parent, dial.token, dial.failure));
+                outcome.append(self.number_failed(
+                    &branch.parent,
+                    dial.destination,
+                    dial.failure,
+                    now,
+                    timestamp,
+                    room.saturating_sub(outcome.effects.len()),
+                )?);
                 Ok(outcome)
             }
             Ok((DialForkOutcome::Pending, outcome)) => {
-                frame.dial = Some(dial);
+                entry.dial = Some(dial);
                 Ok(outcome)
             }
             Ok((DialForkOutcome::End, mut outcome)) => {
-                frame.dial = Some(dial);
+                entry.dial = Some(dial);
                 outcome.append(self.end_at(&branch.parent.id, timestamp, 16, now)?);
                 Ok(outcome)
             }
             Ok((DialForkOutcome::Connect { .. }, _)) => {
-                frame.dial = Some(dial);
+                entry.dial = Some(dial);
                 Err(ControlError::Conflict("Failed branch cannot answer"))
             }
             Err(error) => {
-                frame.dial = Some(dial);
+                entry.dial = Some(dial);
                 Err(error)
             }
         }
@@ -318,18 +268,18 @@ impl Control {
         branch: DialBranch,
         now: u64,
         timestamp: &str,
+        room: usize,
     ) -> Result<Outcome, ControlError> {
         let dial = self
             .channels
             .by_handle_mut(branch.parent.handle())
-            .and_then(|entry| entry.dialplan.as_mut())
-            .and_then(|frame| {
-                if frame
+            .and_then(|entry| {
+                if entry
                     .dial
                     .as_ref()
                     .is_some_and(|dial| dial.token == branch.token)
                 {
-                    frame.dial.take()
+                    entry.dial.take()
                 } else {
                     None
                 }
@@ -345,60 +295,55 @@ impl Control {
                 self.release_dial(&dial, decision.release, timestamp)
                     .map(|outcome| (decision.outcome, outcome))
             });
-        let frame = self
+        let entry = self
             .channels
             .by_handle_mut(branch.parent.handle())
-            .and_then(|entry| entry.dialplan.as_mut())
             .ok_or(ControlError::Conflict("Dial parent disappeared"))?;
         match result {
             Ok((DialForkOutcome::Pending, outcome)) => {
-                frame.dial = Some(dial);
+                entry.dial = Some(dial);
                 Ok(outcome)
             }
             Ok((DialForkOutcome::Connect { .. }, mut outcome)) => {
-                frame.dial = Some(dial);
-                self.channels
-                    .by_handle_mut(branch.parent.handle())
-                    .ok_or(ControlError::NotFound("Channel not found"))?
-                    .variables
-                    .insert("DIALSTATUS".into(), "ANSWER".into());
-                outcome.append(self.connect_dial(&branch.parent)?);
+                entry.dial = Some(dial);
+
+                outcome.append(self.connect_dial(&branch.parent, now, timestamp)?);
                 Ok(outcome)
             }
-            Ok((DialForkOutcome::Continue, outcome)) => {
-                if let Err(error) = frame.complete_dial(dial.token) {
-                    frame.dial = Some(dial);
-                    return Err(error);
-                }
-                self.channels
-                    .by_handle_mut(branch.parent.handle())
-                    .ok_or(ControlError::NotFound("Channel not found"))?
-                    .variables
-                    .insert("DIALSTATUS".into(), "NOANSWER".into());
+            Ok((DialForkOutcome::Continue, mut outcome)) => {
+                outcome.append(self.number_failed(
+                    &branch.parent,
+                    dial.destination,
+                    DialFailure::NoAnswer,
+                    now,
+                    timestamp,
+                    room.saturating_sub(outcome.effects.len()),
+                )?);
                 Ok(outcome)
             }
             Ok((DialForkOutcome::End, _)) => {
-                frame.dial = Some(dial);
+                entry.dial = Some(dial);
                 Err(ControlError::Conflict(
                     "Answer cannot end its dial operation",
                 ))
             }
             Err(error) => {
-                frame.dial = Some(dial);
+                entry.dial = Some(dial);
                 Err(error)
             }
         }
     }
 
-    pub(super) fn connect_dial(&mut self, parent: &CallKey) -> Result<Outcome, ControlError> {
+    pub(super) fn connect_dial(
+        &mut self,
+        parent: &CallKey,
+        now: u64,
+        timestamp: &str,
+    ) -> Result<Outcome, ControlError> {
         let Some(entry) = self.channels.by_handle(parent.handle()) else {
             return Ok(Outcome::empty());
         };
-        let Some(dial) = entry
-            .dialplan
-            .as_ref()
-            .and_then(|frame| frame.dial.as_ref())
-        else {
+        let Some(dial) = entry.dial.as_ref() else {
             return Ok(Outcome::empty());
         };
         if dial.bridge.is_some() {
@@ -422,13 +367,11 @@ impl Control {
             return Ok(outcome);
         }
         let parent_call = entry.call;
-        let parent_caller = entry.snapshot.caller.clone();
         let peer_entry = self
             .channels
             .by_handle(peer.handle())
             .ok_or(ControlError::Conflict("Dial peer disappeared"))?;
         let peer_call = peer_entry.call;
-        let peer_caller = peer_entry.snapshot.caller.clone();
         let token = self.generation()?;
         let parent_call = parent_call.join(token)?;
         let peer_call = peer_call.join(token)?;
@@ -437,11 +380,9 @@ impl Control {
             .by_handle_mut(parent.handle())
             .ok_or(ControlError::NotFound("Channel not found"))?;
         parent_entry.call = parent_call;
-        parent_entry.snapshot.connected = peer_caller;
         parent_entry
-            .dialplan
+            .dial
             .as_mut()
-            .and_then(|frame| frame.dial.as_mut())
             .ok_or(ControlError::Conflict("Dial operation disappeared"))?
             .bridge = Some(token);
         let peer_entry = self
@@ -449,31 +390,170 @@ impl Control {
             .by_handle_mut(peer.handle())
             .ok_or(ControlError::NotFound("Channel not found"))?;
         peer_entry.call = peer_call;
-        peer_entry.snapshot.connected = parent_caller;
         outcome.effects.push(Effect::DialBridge {
             parent: parent.clone(),
             generation: token,
             peer: Some(peer),
         });
-        outcome.append(self.transfer_dial_answered(parent, dial_token));
+        outcome.append(self.transfer_dial_answered(parent, dial_token, now, timestamp)?);
         Ok(outcome)
     }
 
-    pub(super) fn begin_dial(
+    pub(crate) fn phone_routes(&self, parent: &CallKey) -> Result<&PhoneRoutes, ControlError> {
+        self.channel_settings(&parent.id)?
+            .native_profiles
+            .as_ref()
+            .map(crate::call_profiles::NativeProfileCatalog::phone_routes)
+            .ok_or(ControlError::NotFound("Phone routes not found"))
+    }
+
+    pub(crate) fn ring_number(
         &mut self,
         parent: &CallKey,
-        token: DialplanToken,
-        destinations: &str,
+        destination: Destination,
+        now: u64,
+        timestamp: &str,
+    ) -> Result<Outcome, ControlError> {
+        let (destinations, timeout) = match &destination {
+            Destination::Local(number) => {
+                let ring = self
+                    .phone_routes(parent)?
+                    .ring(number)
+                    .ok_or(ControlError::NotFound("Number not found"))?;
+                (ring.members.clone(), Some(ring.timeout))
+            }
+            Destination::Trunk { trunk, send, .. } => {
+                (Vec::from([format!("{send}@{trunk}")]), None)
+            }
+        };
+        let (dial, outcome) =
+            self.begin_dial(parent, &destinations, destination, timeout, now, timestamp)?;
+        self.channels.require_key_mut(parent)?.dial = Some(dial);
+        Ok(outcome)
+    }
+
+    pub(crate) fn dial_wake(&self) -> Wake {
+        self.channels.by_slot().fold(Wake::Idle, |wake, entry| {
+            let next = match (&entry.dial, &entry.pending_dial) {
+                (Some(dial), _) => dial.fork.wake(),
+                (None, Some(pending)) => self.forward_wake(pending),
+                (None, None) => Wake::Idle,
+            };
+            wake.earliest(next)
+        })
+    }
+
+    pub(crate) fn tick_numbers(
+        &mut self,
+        now: u64,
+        timestamp: &str,
+        room: usize,
+    ) -> Result<Outcome, ControlError> {
+        let expired = self
+            .channels
+            .by_slot()
+            .filter_map(|entry| {
+                let dial = entry.dial.as_ref()?;
+                let mut fork = dial.fork;
+                let decision = fork.tick(now);
+                (decision.outcome == DialForkOutcome::Continue)
+                    .then(|| (dial.parent.clone(), dial.token, decision.release))
+            })
+            .collect::<Vec<_>>();
+        let mut outcome = self.resume_forwards(now, timestamp, room)?;
+        for (parent, token, release) in expired {
+            let Some(dial) = self
+                .channels
+                .by_key_mut(&parent)
+                .and_then(|entry| entry.dial.take_if(|dial| dial.token == token))
+            else {
+                continue;
+            };
+            outcome.append(self.release_dial(&dial, release, timestamp)?);
+            outcome.append(self.number_failed(
+                &dial.parent,
+                dial.destination,
+                DialFailure::NoAnswer,
+                now,
+                timestamp,
+                room.saturating_sub(outcome.effects.len()),
+            )?);
+        }
+        Ok(outcome)
+    }
+
+    fn forward_number(
+        &self,
+        parent: &CallKey,
+        destination: &Destination,
+        failure: DialFailure,
+    ) -> Result<Option<&str>, ControlError> {
+        let Destination::Local(number) = destination else {
+            return Ok(None);
+        };
+        let ring = self
+            .phone_routes(parent)?
+            .ring(number)
+            .ok_or(ControlError::NotFound("Number not found"))?;
+        Ok(match failure {
+            DialFailure::Busy => ring.busy.as_deref(),
+            DialFailure::NoAnswer => ring.no_answer.as_deref(),
+            DialFailure::Unavailable | DialFailure::Congestion => None,
+        })
+    }
+
+    fn number_failed(
+        &mut self,
+        parent: &CallKey,
+        destination: Destination,
+        failure: DialFailure,
+        now: u64,
+        timestamp: &str,
+        room: usize,
+    ) -> Result<Outcome, ControlError> {
+        let next = self
+            .forward_number(parent, &destination, failure)?
+            .map(str::to_owned);
+        if let Some(number) = next {
+            return self.forward(parent, Destination::Local(number), now, timestamp, room);
+        }
+        self.finish_failed_number(parent, failure, now, timestamp)
+    }
+
+    fn finish_failed_number(
+        &mut self,
+        parent: &CallKey,
+        failure: DialFailure,
+        now: u64,
+        timestamp: &str,
+    ) -> Result<Outcome, ControlError> {
+        if let Some(reconnected) = self.recover_transfer(parent, failure, now, timestamp)? {
+            return Ok(reconnected);
+        }
+        let cause = match failure {
+            DialFailure::Busy => 17,
+            DialFailure::NoAnswer => 19,
+            DialFailure::Congestion => 34,
+            DialFailure::Unavailable => 20,
+        };
+        self.end_at(&parent.id, timestamp, cause, now)
+    }
+
+    fn begin_dial(
+        &mut self,
+        parent: &CallKey,
+        destinations: &[String],
+        destination: Destination,
         timeout: Option<u16>,
         now: u64,
         timestamp: &str,
     ) -> Result<(DialBranches, Outcome), ControlError> {
-        let destinations = destinations.split('&').collect::<Vec<_>>();
+        let token = DialToken::new(parent.generation, self.generation()?);
         if destinations.is_empty() || destinations.len() > 16 {
             return Err(ControlError::Capacity);
         }
         self.require_call_slots(destinations.len())?;
-        for destination in &destinations {
+        for destination in destinations {
             let endpoint = super::endpoint_resource(destination)?;
             ChannelId::try_from(endpoint.to_owned())?;
         }
@@ -493,22 +573,13 @@ impl Control {
             .by_handle(parent.handle())
             .ok_or(ControlError::NotFound("Channel not found"))?;
         let snapshot = parent_entry.snapshot.clone();
-        let settings_generation = self.settings.current();
+        let settings_generation = parent_entry.settings.generation();
         let mut children = Vec::with_capacity(destinations.len());
         let mut planned = Vec::with_capacity(destinations.len());
         let mut reserved = 0;
         for endpoint in destinations {
-            let mut selected = None;
-            for _ in 0..=self.capacity {
-                let generation = self.call_generation(reserved)?;
-                let id = ChannelId::try_from(format!("dial-{generation:016x}"))?;
-                if !self.channels.contains_key(&id) {
-                    selected = Some(CallKey { id, generation });
-                    break;
-                }
-            }
+            let key = self.fresh_call_key("dial", reserved)?;
             let resource = super::endpoint_resource(endpoint)?.to_owned();
-            let key = selected.ok_or(ControlError::Capacity)?;
             reserved |= 1 << key.handle().slot();
             let capsule = self.native_capsule(&key, settings_generation, endpoint)?;
             planned.push((key, endpoint, resource, capsule));
@@ -529,49 +600,38 @@ impl Control {
         for ((key, endpoint, resource, capsule), settings) in retained {
             let id = key.id.clone();
             let generation = key.generation;
-            let child = Channel {
+            let child = ChannelSnapshot {
                 id: id.clone(),
-                name: format!("{endpoint}-{generation:08x}"),
                 state: ChannelState::Down,
-                accountcode: snapshot.accountcode.clone(),
+                from: snapshot.from.clone(),
                 caller: snapshot.caller.clone(),
-                connected: snapshot.connected.clone(),
-                dialplan: rusterisk_api::Dialplan {
-                    context: snapshot.dialplan.context.clone(),
-                    exten: snapshot.dialplan.exten.clone(),
-                    priority: 1,
-                    app_name: String::new(),
-                    app_data: String::new(),
-                },
+                number: snapshot.number.clone(),
                 creationtime: timestamp.into(),
-                language: snapshot.language.clone(),
-                channelvars: None,
             };
             self.channels.insert(
                 id,
                 ChannelEntry {
-                    kind: super::ChannelKind::Sip,
                     call: Call::outgoing(generation),
                     endpoint: resource,
+                    dialed_trunk_number: match &destination {
+                        Destination::Local(_) => None,
+                        Destination::Trunk { dialed, .. } => Some(dialed.clone()),
+                    },
                     snapshot: child,
-                    arguments: Vec::new(),
                     deadline: None,
-                    variables: BTreeMap::new(),
                     dtmf: None,
-                    dialplan: Some(super::dialplan::DialplanFrame::dormant()),
+                    dial: None,
+                    pending_dial: None,
                     media_tasks: rusterisk_core::MediaTasks::new(generation),
-                    music: None,
                     settings,
-                    route_override: None,
                     pending_native: Some(capsule),
-                    pending_websocket: None,
                 },
             )?;
             outcome.effects.push(Effect::Start {
                 key: key.clone(),
                 settings: settings_generation,
-                endpoint: endpoint.into(),
-                caller: snapshot.caller.number.clone(),
+                endpoint: endpoint.clone(),
+                caller: snapshot.caller.clone(),
             });
             outcome.history.push(super::CallHistoryEvent::Started {
                 key: key.clone(),
@@ -586,6 +646,7 @@ impl Control {
                 fork,
                 children,
                 failure: DialFailure::Unavailable,
+                destination,
                 parent: parent.clone(),
                 bridge: None,
             },

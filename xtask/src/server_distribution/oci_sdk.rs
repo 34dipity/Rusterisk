@@ -172,8 +172,8 @@ pub fn verify_server_oci_sdk_with(
                 let identifier = format!("sdk-{identity}");
                 let target = SdkHttpTarget::new(
                     address,
-                    "api",
-                    "change-at-install",
+                    "trial",
+                    "trial-password",
                     contents.version(),
                     &identifier,
                 )
@@ -307,8 +307,8 @@ where
                 let identifier = format!("sdk-{}", scope.identity);
                 let target = SdkHttpTarget::new(
                     address,
-                    "api",
-                    "change-at-install",
+                    "trial",
+                    "trial-password",
                     contents.version(),
                     &identifier,
                 )

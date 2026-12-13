@@ -1,17 +1,14 @@
 use super::{failure, recording, resources, runtime_inputs};
-use rusterisk_client::{
-    api::{ChannelId, EventFilter, EventFilterRequest, EventKind, RecordingState},
-    Client, Session,
-};
+use futures_util::StreamExt;
 use rusterisk_server::ControlError;
+use rusterisk_test_support::Wait;
 use std::{
-    io::{self, Write},
+    io::Write,
     net::{Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
-    pin::Pin,
-    task::{Context, Poll},
 };
-use tokio::io::AsyncWrite;
+use tokio_tungstenite::{tungstenite::client::IntoClientRequest, MaybeTlsStream, WebSocketStream};
+type Events = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
 const MAX_RECORDING_BYTES: usize = 1024 * 1024;
 const RECORDING_NAME: &str = "browser-known";
@@ -60,30 +57,21 @@ impl BrowserBackend {
     }
 }
 
-struct AudioBuffer(Vec<u8>);
-
-impl AsyncWrite for AudioBuffer {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        _context: &mut Context<'_>,
-        bytes: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        if bytes.len() > MAX_RECORDING_BYTES - self.0.len() {
-            return Poll::Ready(Err(io::Error::other(
-                "browser recording exceeds one mebibyte",
-            )));
-        }
-        self.0.extend_from_slice(bytes);
-        Poll::Ready(Ok(bytes.len()))
-    }
-
-    fn poll_flush(self: Pin<&mut Self>, _context: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn poll_shutdown(self: Pin<&mut Self>, _context: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
-    }
+async fn reference_events(address: SocketAddr) -> Result<Events, ControlError> {
+    let mut request = format!("ws://{address}/ari/events?app=calls")
+        .into_client_request()
+        .map_err(failure)?;
+    request.headers_mut().insert(
+        "Authorization",
+        "Basic YXBwOnRlc3QtcGFzc3dvcmQ=".parse().map_err(failure)?,
+    );
+    request
+        .headers_mut()
+        .insert("Sec-WebSocket-Protocol", "ari".parse().map_err(failure)?);
+    let (socket, _) = tokio_tungstenite::connect_async(request)
+        .await
+        .map_err(failure)?;
+    Ok(socket)
 }
 
 pub(super) fn combine(
@@ -100,19 +88,50 @@ pub(super) fn combine(
 }
 
 pub(super) async fn download_recording(
-    client: &Client,
+    backend: BrowserBackend,
+    address: SocketAddr,
     destination: &Path,
 ) -> Result<(), ControlError> {
-    let mut audio = AudioBuffer(Vec::new());
-    let name =
-        rusterisk_client::RecordingName::try_from(RECORDING_NAME.to_owned()).map_err(failure)?;
-    rusterisk_test_support::Wait::Scenario
-        .bounded(client.download_stored_recording(&name, &mut audio))
+    let (path, user, password) = match backend {
+        BrowserBackend::Rusterisk | BrowserBackend::PackagedRusterisk => (
+            format!("/rusterisk/recordings/{RECORDING_NAME}/archive"),
+            "archive",
+            "archive-pass",
+        ),
+        BrowserBackend::Asterisk | BrowserBackend::PackagedAsterisk => (
+            format!("/ari/recordings/stored/{RECORDING_NAME}/file"),
+            "app",
+            "test-password",
+        ),
+    };
+    let mut response = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Wait::Scenario.duration())
+        .build()
+        .map_err(failure)?
+        .get(format!("http://{address}{path}"))
+        .basic_auth(user, Some(password))
+        .send()
         .await
         .map_err(failure)?
+        .error_for_status()
         .map_err(failure)?;
+    let mut audio = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(failure)? {
+        if chunk.len() > MAX_RECORDING_BYTES - audio.len() {
+            return Err(ControlError::Capacity);
+        }
+        audio.extend_from_slice(&chunk);
+    }
+    std::fs::create_dir_all(
+        destination
+            .parent()
+            .ok_or(ControlError::Invalid("Missing recording directory"))?,
+    )
+    .map_err(failure)?;
     let mut file = std::fs::File::create_new(destination).map_err(failure)?;
-    let written = file.write_all(&audio.0).and_then(|()| file.flush());
+    let written = file.write_all(&audio).and_then(|()| file.flush());
     drop(file);
     let checked = written
         .map_err(failure)
@@ -126,23 +145,40 @@ pub(super) async fn download_recording(
     }
 }
 
-pub(super) fn recording_complete(event: &EventKind) -> Result<bool, ControlError> {
-    if let EventKind::RecordingFinished { recording } = event {
-        return if recording.name.as_str() != RECORDING_NAME {
-            Ok(false)
-        } else if recording.state == RecordingState::Done && recording.format == "wav" {
+pub(super) fn recording_complete(event: &serde_json::Value) -> Result<bool, ControlError> {
+    let recording = &event["recording"];
+    if recording["name"] != RECORDING_NAME {
+        return Ok(false);
+    }
+    match event["type"].as_str() {
+        Some("RecordingFinished")
+            if recording["state"] == "done" && recording["format"] == "wav" =>
+        {
             Ok(true)
-        } else {
-            Err(failure(
-                "browser recording ended without a stored WAVE file",
-            ))
-        };
+        }
+        Some("RecordingFailed" | "RecordingFinished") => {
+            Err(failure("reference recording did not finish"))
+        }
+        _ => Ok(false),
     }
-    if matches!(event, EventKind::RecordingFailed { recording } if recording.name.as_str() == RECORDING_NAME)
-    {
-        return Err(failure("browser recording failed before download"));
+}
+
+async fn reference_message(events: &mut Option<Events>) -> Result<bool, ControlError> {
+    let Some(socket) = events else {
+        return std::future::pending().await;
+    };
+    let message = socket
+        .next()
+        .await
+        .ok_or(ControlError::ServiceClosed)?
+        .map_err(failure)?;
+    if message.is_close() {
+        return Err(ControlError::ServiceClosed);
     }
-    Ok(false)
+    if !message.is_text() {
+        return Ok(false);
+    }
+    recording_complete(&serde_json::from_slice(&message.into_data())?)
 }
 
 pub(super) struct BrowserRun<'a> {
@@ -157,37 +193,31 @@ pub(super) struct BrowserRun<'a> {
 
 impl BrowserRun<'_> {
     pub async fn run(self) -> Result<(), ControlError> {
-        let client = Client::new(&format!("http://{}", self.server), "app", "test-password")
-            .map_err(failure)?;
-        let application = ChannelId::try_from("calls".to_owned()).map_err(failure)?;
-        let mut subscription = client.subscribe(&application).await.map_err(failure)?;
-        let operation = async {
-            let filter = EventFilterRequest {
-                allowed: Some(
-                    ["StasisStart", "RecordingFinished", "RecordingFailed"]
-                        .into_iter()
-                        .map(|name| EventFilter {
-                            event_type: name.into(),
-                        })
-                        .collect(),
-                ),
-                disallowed: None,
-            };
-            client
-                .filter_application(application.as_str(), &filter)
-                .await
-                .map_err(failure)?;
-            self.run_subscribed(&client, &mut subscription).await
+        let mut subscription = match self.backend {
+            BrowserBackend::Rusterisk | BrowserBackend::PackagedRusterisk => None,
+            BrowserBackend::Asterisk | BrowserBackend::PackagedAsterisk => Some(
+                Wait::Ready
+                    .bounded(reference_events(self.server))
+                    .await
+                    .map_err(failure)??,
+            ),
+        };
+        let operation = self.run_subscribed(&mut subscription).await;
+        match subscription {
+            Some(mut socket) => combine(
+                operation,
+                Wait::Shutdown
+                    .bounded(socket.close(None))
+                    .await
+                    .map_err(failure)
+                    .and_then(|result| result.map_err(failure)),
+            ),
+            None => operation,
         }
-        .await;
-        combine(operation, subscription.shutdown().await.map_err(failure))
     }
 
-    async fn run_subscribed(
-        &self,
-        client: &Client,
-        subscription: &mut Session,
-    ) -> Result<(), ControlError> {
+    async fn run_subscribed(&self, subscription: &mut Option<Events>) -> Result<(), ControlError> {
+        let api = if subscription.is_some() { "ari/" } else { "" };
         let mut child = tokio::process::Command::new("node")
             .current_dir(self.directory)
             .args([
@@ -199,7 +229,7 @@ impl BrowserRun<'_> {
             .env("RUSTERISK_BROWSER_SERVER", self.backend.name())
             .env(
                 "RUSTERISK_BROWSER_API",
-                format!("http://{}/ari/", self.server),
+                format!("http://{}/{api}", self.server),
             )
             .env(
                 "RUSTERISK_BROWSER_SIGNALING",
@@ -215,7 +245,7 @@ impl BrowserRun<'_> {
             .bounded(async {
                 let mut events = 0;
                 let mut browser_done = false;
-                let mut recording_done = false;
+                let mut recording_done = subscription.is_none();
                 while !(browser_done && recording_done) {
                     tokio::select! {
                         status = child.wait(), if !browser_done => {
@@ -225,8 +255,8 @@ impl BrowserRun<'_> {
                             }
                             browser_done = true;
                         }
-                        event = subscription.next_event() => {
-                            recording_done |= recording_complete(&event.map_err(failure)?.kind)?;
+                        event = reference_message(subscription), if !recording_done => {
+                            recording_done = event?;
                             events += 1;
                             if events > 512 {
                                 return Err(ControlError::Capacity);
@@ -253,7 +283,7 @@ impl BrowserRun<'_> {
             }
             return Err(primary);
         }
-        download_recording(client, self.recording).await?;
+        download_recording(self.backend, self.server, self.recording).await?;
         if let Some(artifacts) = std::env::var_os("RUSTERISK_BROWSER_ARTIFACTS") {
             runtime_inputs::RuntimeInputs::new(
                 self.ui,

@@ -1,35 +1,28 @@
 use rusterisk_config::{Config, ConfigError, Protocol};
 
 fn configuration(protocol: Protocol, contact: &str) -> Result<Config, ConfigError> {
-    let contact = contact.replace(';', "\\;");
-    let (name, bind, files) = match protocol {
-        Protocol::Udp => ("udp", "127.0.0.1:5060", ""),
-        Protocol::Tcp => ("tcp", "127.0.0.1:5060", ""),
-        Protocol::Tls => (
-            "tls",
-            "127.0.0.1:5061",
-            "cert_file=certificate.pem\npriv_key_file=private.pem\n",
-        ),
-        Protocol::Ws => ("ws", "0.0.0.0", ""),
-        Protocol::Wss => ("wss", "0.0.0.0", ""),
+    let mut config = Config::from_toml("[extensions.101]\npassword='sample'")?;
+    config.transports[0].protocol = protocol;
+    let files = rusterisk_config::TlsFiles {
+        certificate: "cert.pem".into(),
+        private_key: "key.pem".into(),
     };
-    let http = if protocol == Protocol::Wss {
-        "[general]\nbindaddr=127.0.0.1\ntlsenable=yes\ntlsbindaddr=127.0.0.1:8089\ntlscertfile=certificate.pem\ntlsprivatekey=private.pem\n"
-    } else {
-        "[general]\nbindaddr=127.0.0.1\n"
-    };
-    Config::parse(
-        http,
-        "[app]\ntype=user\npassword=sample\n",
-        &format!("[target]\ntype=aor\ncontact={contact}\n[native]\ntype=transport\nprotocol={name}\nbind={bind}\n{files}[credential]\ntype=auth\nusername=phone\npassword=sample\n[phone]\ntype=endpoint\ntransport=native\nauth=credential\naors=target\n"),
-        "",
-        "",
-    )
+    match protocol {
+        Protocol::Ws | Protocol::Wss => {
+            config.transports[0].bind = config.http.bind;
+            config.http.tls = (protocol == Protocol::Wss).then_some(files);
+        }
+        Protocol::Tls => config.transports[0].tls = Some(files),
+        Protocol::Udp | Protocol::Tcp => {}
+    }
+    config.aors[0].contact = Some(contact.into());
+    config.validate_runtime()?;
+    Ok(config)
 }
 
 fn rejected_at_contact(protocol: Protocol, contact: &str) {
     assert!(
-        matches!(configuration(protocol, contact), Err(error) if error.file == "pjsip.conf" && error.line == 3 && error.reason.contains("Contact")),
+        matches!(configuration(protocol, contact), Err(error) if error.file == "rusterisk.toml" && error.reason.contains("Contact")),
         "{protocol:?}: {contact}"
     );
 }
@@ -50,7 +43,7 @@ fn configured_contacts_preserve_supported_target_octets() -> Result<(), ConfigEr
         let config = configuration(protocol, contact)?;
         let Some(aor) = config.aors.first() else {
             return Err(ConfigError {
-                file: "pjsip.conf".into(),
+                file: "rusterisk.toml".into(),
                 line: 1,
                 reason: "missing address of record".into(),
             });
@@ -101,29 +94,33 @@ fn contact_roles_are_checked_after_transport_references_are_resolved() {
 }
 
 #[test]
-fn unused_contacts_still_receive_profile_validation() {
-    let source = "[unused]\ntype=aor\ncontact=sip:phone@provider.example\\;transport=tls\n";
-    let result = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=sample\n",
-        source,
-        "",
-        "",
-    );
+fn unused_contacts_still_receive_profile_validation() -> Result<(), ConfigError> {
+    let mut config = Config::from_toml("[extensions.101]\npassword='sample'")?;
+    let mut unused = config.aors[0].clone();
+    unused.name = "unused".into();
+    unused.contact = Some("sip:phone@provider.example;transport=tls".into());
+    config.aors.push(unused);
+    let result = config.validate_runtime();
     assert!(
-        matches!(result, Err(error) if error.file == "pjsip.conf" && error.line == 3 && error.reason.contains("Contact"))
+        matches!(result, Err(error) if error.file == "rusterisk.toml" && error.reason.contains("Contact"))
     );
+    Ok(())
 }
 
 #[test]
 fn contact_capacity_is_checked_at_the_original_option() -> Result<(), ConfigError> {
     let mut contact = String::from("sip:phone@provider.example;opaque=");
     contact.push_str(&"a".repeat(2048 - contact.len()));
-    let config = configuration(Protocol::Udp, &contact)?;
-    assert_eq!(config.aors[0].contact.as_deref(), Some(contact.as_str()));
+    let settings = |target: &str| {
+        Config::from_toml(&format!("[extensions.101]\npassword='sample'\n[trunks.provider]\nusername='account'\npassword='sample'\ncontact='{target}'"))
+    };
+    let config = settings(&contact)?;
+    assert_eq!(config.aors[1].contact.as_deref(), Some(contact.as_str()));
     contact.push('a');
+    let error = settings(&contact);
     assert!(
-        matches!(configuration(Protocol::Udp, &contact), Err(error) if error.file == "pjsip.conf" && error.line == 3 && error.reason.contains("2048"))
+        matches!(error, Err(ref error) if error.file == "rusterisk.toml" && error.line == 6 && error.reason.contains("2048")),
+        "{error:?}"
     );
     Ok(())
 }

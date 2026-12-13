@@ -1,29 +1,19 @@
+pub mod profiles;
 use rusterisk_config::{Config, Protocol};
 use rusterisk_sip::{Engine, Outbound, SipError, SipEvent};
 
-fn configuration(protocol: &str) -> Result<Config, SipError> {
-    let files = if protocol == "tls" {
-        "cert_file=certificate.pem\npriv_key_file=private-key.pem\n"
-    } else {
-        ""
-    };
-    Ok(Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        &format!(
-            "[stream]\ntype=transport\nprotocol={protocol}\nbind=127.0.0.1:5060\n{files}[auth]\ntype=auth\nusername=phone\npassword=password\n[dynamic]\ntype=aor\ncontact=sip:phone@127.0.0.1:5061\n[phone]\ntype=endpoint\ntransport=stream\nauth=auth\naors=dynamic\nallow=ulaw\n"
-        ),
-        "",
-        "",
-    )?)
+fn configuration(protocol: Protocol) -> Result<Config, SipError> {
+    let mut config = profiles::phone("phone", "auth", "dynamic", "phone", "password")?;
+    profiles::transport(&mut config, "stream", protocol);
+    config.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
+    Ok(config)
 }
 
 #[test]
 fn reliable_invites_advertise_the_transport_and_timeout_without_retransmission(
 ) -> Result<(), SipError> {
     for (protocol, token) in [(Protocol::Tcp, "TCP"), (Protocol::Tls, "TLS")] {
-        let mut engine = Engine::new(configuration(&token.to_ascii_lowercase())?, [7; 32])
-            .with_transport(protocol);
+        let mut engine = Engine::new(configuration(protocol)?, [7; 32]).with_transport(protocol);
         let output = engine.originate(
             Outbound {
                 id: "stream-call".into(),
@@ -52,7 +42,8 @@ fn reliable_invites_advertise_the_transport_and_timeout_without_retransmission(
 
 #[test]
 fn reliable_failed_invites_wait_for_ack_without_timer_g() -> Result<(), SipError> {
-    let mut engine = Engine::new(configuration("tcp")?, [7; 32]).with_transport(Protocol::Tcp);
+    let mut engine =
+        Engine::new(configuration(Protocol::Tcp)?, [7; 32]).with_transport(Protocol::Tcp);
     let wire = "INVITE sip:100@localhost SIP/2.0\r\nVia: SIP/2.0/TCP 127.0.0.1:5061;branch=z9hG4bK-stream\r\nFrom: <sip:phone@localhost>;tag=phone\r\nTo: <sip:100@localhost>\r\nCall-ID: incoming-stream\r\nCSeq: 1 INVITE\r\nContact: <sip:phone@127.0.0.1:5061;transport=tcp>\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n";
     let first = engine.receive(wire.as_bytes(), "127.0.0.1:5061".parse()?, 0)?;
     assert!(first.datagrams[0].bytes.starts_with(b"SIP/2.0 401"));
@@ -68,7 +59,7 @@ fn reliable_failed_invites_wait_for_ack_without_timer_g() -> Result<(), SipError
 mod twins;
 
 fn stream() -> Result<Engine, SipError> {
-    Ok(Engine::new(configuration("tcp")?, [7; 32]).with_transport(Protocol::Tcp))
+    Ok(Engine::new(configuration(Protocol::Tcp)?, [7; 32]).with_transport(Protocol::Tcp))
 }
 
 #[test]

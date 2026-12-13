@@ -5,10 +5,7 @@ use std::io::Write;
 
 pub enum Watch {
     Channel(String),
-    Endpoint {
-        technology: String,
-        resource: String,
-    },
+    Endpoint(String),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -17,15 +14,14 @@ struct Leg {
     generation: u64,
     state: String,
     endpoint: String,
-    #[serde(default)]
-    bridge_ids: Vec<String>,
+    bridge_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
 struct Endpoint {
-    technology: String,
     resource: String,
-    state: Option<String>,
+    available: bool,
+    registration: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -46,7 +42,6 @@ enum Entry {
         event: String,
         channel: Option<Leg>,
         endpoint: Option<Endpoint>,
-        bridge_id: Option<String>,
     },
     Gap {
         reason: String,
@@ -65,18 +60,7 @@ impl Record {
                 Entry::Snapshot { channels, endpoint } => {
                     write!(out, "Snapshot").map_err(Error::Runtime)?;
                     if let Some(endpoint) = endpoint {
-                        write!(
-                            out,
-                            "  {}/{} {}",
-                            endpoint.technology.escape_debug(),
-                            endpoint.resource.escape_debug(),
-                            endpoint
-                                .state
-                                .as_deref()
-                                .unwrap_or("unknown")
-                                .escape_debug()
-                        )
-                        .map_err(Error::Runtime)?;
+                        write_endpoint(out, endpoint)?;
                     }
                     for leg in channels {
                         write_leg(out, leg)?;
@@ -86,29 +70,13 @@ impl Record {
                     event,
                     channel,
                     endpoint,
-                    bridge_id,
                 } => {
                     write!(out, "{}", event.escape_debug()).map_err(Error::Runtime)?;
                     if let Some(leg) = channel {
                         write_leg(out, leg)?;
                     }
                     if let Some(endpoint) = endpoint {
-                        write!(
-                            out,
-                            "  {}/{} {}",
-                            endpoint.technology.escape_debug(),
-                            endpoint.resource.escape_debug(),
-                            endpoint
-                                .state
-                                .as_deref()
-                                .unwrap_or("unknown")
-                                .escape_debug()
-                        )
-                        .map_err(Error::Runtime)?;
-                    }
-                    if let Some(bridge) = bridge_id {
-                        write!(out, "  bridge {}", bridge.escape_debug())
-                            .map_err(Error::Runtime)?;
+                        write_endpoint(out, endpoint)?;
                     }
                 }
                 Entry::Gap { reason, skipped } => {
@@ -125,6 +93,17 @@ impl Record {
     }
 }
 
+fn write_endpoint(out: &mut impl Write, endpoint: &Endpoint) -> Result<(), Error> {
+    write!(
+        out,
+        "  {} available {} registration {}",
+        endpoint.resource.escape_debug(),
+        endpoint.available,
+        endpoint.registration.escape_debug()
+    )
+    .map_err(Error::Runtime)
+}
+
 fn write_leg(out: &mut impl Write, leg: &Leg) -> Result<(), Error> {
     write!(
         out,
@@ -133,7 +112,7 @@ fn write_leg(out: &mut impl Write, leg: &Leg) -> Result<(), Error> {
         leg.generation,
         leg.state.escape_debug(),
         leg.endpoint.escape_debug(),
-        leg.bridge_ids.join(", ").escape_debug()
+        leg.bridge_id.as_deref().unwrap_or_default().escape_debug()
     )
     .map_err(Error::Runtime)
 }
@@ -184,16 +163,12 @@ impl Watch {
             }
             (
                 Phase::Opening,
-                Self::Endpoint {
-                    technology,
-                    resource,
-                },
+                Self::Endpoint(resource),
                 Entry::Snapshot {
                     channels,
                     endpoint: Some(endpoint),
                 },
-            ) if endpoint.technology.eq_ignore_ascii_case(technology)
-                && &endpoint.resource == resource
+            ) if &endpoint.resource == resource
                 && channels.iter().all(|leg| &leg.endpoint == resource) =>
             {
                 *phase = Phase::Endpoint;
@@ -208,27 +183,20 @@ impl Watch {
                     endpoint: None,
                     ..
                 },
-            ) if &leg.id == id && &leg.generation == generation => {
-                Some(if event == "ChannelDestroyed" {
-                    Progress::Terminal
-                } else {
-                    Progress::Continue
-                })
-            }
+            ) if &leg.id == id && &leg.generation == generation => Some(if event == "ended" {
+                Progress::Terminal
+            } else {
+                Progress::Continue
+            }),
             (
                 Phase::Endpoint,
-                Self::Endpoint {
-                    technology,
-                    resource,
-                },
+                Self::Endpoint(resource),
                 Entry::Event {
                     channel, endpoint, ..
                 },
             ) if (channel.is_some() || endpoint.is_some())
                 && channel.as_ref().is_none_or(|leg| &leg.endpoint == resource)
-                && endpoint.as_ref().is_none_or(|e| {
-                    e.technology.eq_ignore_ascii_case(technology) && &e.resource == resource
-                }) =>
+                && endpoint.as_ref().is_none_or(|e| &e.resource == resource) =>
             {
                 Some(Progress::Continue)
             }
@@ -248,12 +216,9 @@ impl Watch {
                     .stream(&["rusterisk", "observe", "channels", id])
                     .await?
             }
-            Self::Endpoint {
-                technology,
-                resource,
-            } => {
+            Self::Endpoint(resource) => {
                 remote
-                    .stream(&["rusterisk", "observe", "endpoints", technology, resource])
+                    .stream(&["rusterisk", "observe", "endpoints", resource])
                     .await?
             }
         };

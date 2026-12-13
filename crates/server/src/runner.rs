@@ -1,16 +1,20 @@
 mod calls;
 use crate::clock::Clock;
 use crate::storage::{StoragePort, WorkerError};
-use crate::{Action, CallKey, Control, ControlError, Effect, IncomingCall, Outcome, Signal};
-use rusterisk_api::{Event, EventKind};
-use rusterisk_config::Config;
+use crate::{CallKey, Control, ControlError, Effect, IncomingCall, Outcome, Signal};
+use rusterisk_config::{Config, Destination};
 use rusterisk_core::Wake;
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 use subtle::ConstantTimeEq;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
-mod answer;
+#[cfg(test)]
+mod app_tests;
+mod applications;
+#[cfg(test)]
+pub(crate) use applications::AppStream;
+pub(crate) use applications::CallCommand;
 mod call_lifetime;
 #[cfg(test)]
 mod clock_tests;
@@ -24,17 +28,21 @@ mod diagnosis;
 mod endpoint_queries;
 #[cfg(test)]
 mod endpoint_queries_tests;
-mod external_admission;
+#[cfg(test)]
+mod forwarding_tests;
 mod history;
 mod input;
 #[cfg(test)]
 mod turn_capacity_tests;
 pub(crate) use input::Flow;
-mod media_connections;
 mod observation;
 pub(crate) use observation::{Filter as WatchFilter, Target as WatchTarget};
 mod native_start;
+#[cfg(test)]
+mod number_tests;
 mod observed_channel;
+mod probe;
+pub(crate) use probe::{ProbeLease, ProbeState};
 
 pub(crate) use diagnosis::Target as DiagnosisTarget;
 mod recording_admission;
@@ -42,15 +50,11 @@ mod reload;
 mod stored_recordings;
 #[cfg(test)]
 mod transfer_tests;
-mod websocket_profiles;
 pub(crate) use call_lifetime::CallLease;
 use history::HistoryRecorder;
-pub use media_connections::{ClaimedMediaConnection, MediaConnectionLease};
 pub(crate) use stored_recordings::failure as stored_recording_error;
 pub(crate) use stored_recordings::Operation as StoredRecordingOperation;
 pub(crate) use stored_recordings::Response as StoredRecordingResponse;
-mod sounds;
-pub(crate) use sounds::Query as SoundQuery;
 
 struct StorageServices {
     port: StoragePort,
@@ -68,14 +72,6 @@ enum Outlet {
     Turn,
 }
 pub(crate) const OVERDUE_RETRY_MS: u64 = 100;
-
-enum Admission {
-    Recording {
-        owner: crate::MediaOwner,
-        token: rusterisk_core::MediaTaskToken,
-    },
-    ExternalMedia(CallKey),
-}
 
 #[derive(Clone)]
 pub struct Credentials {
@@ -97,6 +93,41 @@ impl Credentials {
 }
 
 enum Request {
+    Probe {
+        credentials: Credentials,
+        origin: Option<String>,
+        number: String,
+        seconds: u16,
+        reply: oneshot::Sender<Result<(CallKey, watch::Receiver<ProbeState>), ControlError>>,
+    },
+    AppMedia {
+        credentials: Credentials,
+        id: rusterisk_api::calls::CallId,
+        request: rusterisk_api::calls::MediaRequest,
+        reply: oneshot::Sender<Result<Outcome, ControlError>>,
+    },
+    PrepareCall {
+        credentials: Credentials,
+        id: rusterisk_api::calls::CallId,
+        request: rusterisk_api::calls::CallRequest,
+        reply: oneshot::Sender<Result<applications::CallPreparation, ControlError>>,
+    },
+    EndCall {
+        credentials: Credentials,
+        id: rusterisk_api::calls::CallId,
+        reply: oneshot::Sender<Result<(), ControlError>>,
+    },
+    AppCall {
+        credentials: Credentials,
+        id: rusterisk_api::calls::CallId,
+        command: CallCommand,
+        reply: oneshot::Sender<Result<rusterisk_api::calls::CallSnapshot, ControlError>>,
+    },
+    AppEvents {
+        credentials: Credentials,
+        reply:
+            oneshot::Sender<Result<mpsc::Receiver<rusterisk_api::calls::CallEvent>, ControlError>>,
+    },
     ObserveCalls {
         credentials: Credentials,
         origin: Option<String>,
@@ -115,34 +146,10 @@ enum Request {
         channel: rusterisk_api::ChannelId,
         reply: oneshot::Sender<Result<(CallKey, String), ControlError>>,
     },
-    Answer {
-        credentials: Credentials,
-        origin: Option<String>,
-        channel: rusterisk_api::ChannelId,
-        reply: oneshot::Sender<Result<Outcome, ControlError>>,
-    },
-    Info {
-        only: Option<String>,
-        reply: oneshot::Sender<Result<rusterisk_api::AsteriskInfo, ControlError>>,
-    },
-    Sounds {
-        credentials: Credentials,
-        origin: Option<String>,
-        query: SoundQuery,
-        reply: oneshot::Sender<Result<Outcome, ControlError>>,
-    },
     CallLifetime {
         key: CallKey,
         lifetime: mpsc::Receiver<()>,
         reply: oneshot::Sender<Result<(), ControlError>>,
-    },
-    ClaimMediaConnection {
-        connection_id: rusterisk_api::ChannelId,
-        origin: Option<String>,
-        lifetime: mpsc::Receiver<()>,
-        reply: oneshot::Sender<
-            Result<(CallKey, crate::media_websocket::MediaLinkOptions), ControlError>,
-        >,
     },
     StoredRecording {
         credentials: Credentials,
@@ -160,40 +167,11 @@ enum Request {
         read_only: bool,
         reply: oneshot::Sender<Result<(), ControlError>>,
     },
-    Apply {
-        credentials: Credentials,
-        origin: Option<String>,
-        action: Action,
-        variables: BTreeMap<String, String>,
-        reply: oneshot::Sender<Result<Outcome, ControlError>>,
-    },
-    Subscribe {
-        credentials: Credentials,
-        origin: Option<String>,
-        application: String,
-        events: mpsc::Sender<Event>,
-        lifetime: mpsc::Receiver<()>,
-        kind: SubscriptionKind,
-        reply: oneshot::Sender<Result<u64, ControlError>>,
-    },
-}
-
-struct Subscriber {
-    events: mpsc::Sender<Event>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SubscriptionKind {
-    Direct,
-    Socket,
-}
-struct Session {
-    lifetime: mpsc::Receiver<()>,
-    kind: SubscriptionKind,
 }
 
 #[derive(Clone)]
 pub struct Controller {
+    idle: watch::Receiver<bool>,
     pub(crate) activity: crate::activity::Meters,
     clock: Clock,
     closures: ClosureLatch,
@@ -205,11 +183,14 @@ pub struct Controller {
 }
 
 pub struct Runner {
+    startup_time: String,
+    idle: watch::Sender<bool>,
     pub(crate) activity: crate::activity::Meters,
     records: crate::call_records::CallRecords<calls::Resources>,
     clock: Clock,
     closed: mpsc::Receiver<()>,
     closures_open: bool,
+    last_observed: crate::control::Observations,
     observations: tokio::sync::broadcast::Sender<rusterisk_api::observation::WatchRecord>,
     control: Control,
     config: Config,
@@ -220,22 +201,11 @@ pub struct Runner {
     shutdown: watch::Receiver<bool>,
     stop: watch::Sender<bool>,
     reload: reload::ReloadCoordinator,
-    subscribers: BTreeMap<String, Subscriber>,
-    sessions: BTreeMap<u64, Session>,
-    subscription_generation: u64,
+    apps: applications::Applications,
     storage: Option<StorageServices>,
     history_jobs: JoinSet<Result<(), WorkerError>>,
     stored_jobs: JoinSet<()>,
     recording_admissions: BTreeMap<rusterisk_core::MediaTaskToken, recording_admission::Pending>,
-}
-
-pub struct Subscription {
-    pub application: String,
-    pub token: u64,
-    pub events: mpsc::Receiver<Event>,
-    _controller: Controller,
-    _lifetime: mpsc::Sender<()>,
-    _closure: ClosureNotice,
 }
 
 impl Controller {
@@ -263,6 +233,7 @@ impl Controller {
         let (signals, signal_receiver) = mpsc::channel(128);
         let (effects, effect_receiver) = mpsc::channel(128);
         let (shutdown, shutdown_receiver) = watch::channel(false);
+        let (idle, idle_receiver) = watch::channel(true);
         let (reload_requests, reload_receiver) = mpsc::channel(1);
         let (directory_reload_requests, directory_reload_receiver) = mpsc::channel(1);
         let control = Control::with_configuration(capacity, &config);
@@ -272,6 +243,7 @@ impl Controller {
         (
             Self {
                 activity: activity.clone(),
+                idle: idle_receiver,
                 clock,
                 closures,
                 requests,
@@ -281,6 +253,8 @@ impl Controller {
                 directory_reload_requests,
             },
             Runner {
+                startup_time: timestamp(),
+                idle,
                 activity,
                 clock,
                 closed,
@@ -294,10 +268,9 @@ impl Controller {
                 shutdown: shutdown_receiver,
                 stop: shutdown,
                 reload: reload::ReloadCoordinator::new(reload_receiver, directory_reload_receiver),
-                subscribers: BTreeMap::new(),
+                apps: applications::Applications::default(),
+                last_observed: crate::control::Observations::default(),
                 observations: tokio::sync::broadcast::channel(128).0,
-                sessions: BTreeMap::new(),
-                subscription_generation: 0,
                 storage: None,
                 history_jobs: JoinSet::new(),
                 stored_jobs: JoinSet::new(),
@@ -312,22 +285,17 @@ impl Controller {
         self.clock
     }
 
-    pub fn shutdown(&self) {
-        self.shutdown.send_replace(true);
+    pub async fn wait_until_idle(&self) -> Result<(), ControlError> {
+        self.idle
+            .clone()
+            .wait_for(|idle| *idle)
+            .await
+            .map(drop)
+            .map_err(|_| ControlError::ServiceClosed)
     }
 
-    pub(crate) async fn server_info(
-        &self,
-        only: Option<&str>,
-    ) -> Result<rusterisk_api::AsteriskInfo, ControlError> {
-        let (reply, receiver) = oneshot::channel();
-        self.requests
-            .try_send(Request::Info {
-                only: only.map(str::to_owned),
-                reply,
-            })
-            .map_err(ControlError::queue)?;
-        self.receive(receiver).await
+    pub fn shutdown(&self) {
+        self.shutdown.send_replace(true);
     }
 
     pub fn shutdown_signal(&self) -> watch::Receiver<bool> {
@@ -359,89 +327,6 @@ impl Controller {
             .map_err(ControlError::queue)?;
         self.receive(receiver).await
     }
-
-    pub async fn execute(
-        &self,
-        credentials: Credentials,
-        origin: Option<String>,
-        action: Action,
-    ) -> Result<Outcome, ControlError> {
-        self.execute_with_variables(credentials, origin, action, BTreeMap::new())
-            .await
-    }
-
-    pub(crate) async fn execute_with_variables(
-        &self,
-        credentials: Credentials,
-        origin: Option<String>,
-        action: Action,
-        variables: BTreeMap<String, String>,
-    ) -> Result<Outcome, ControlError> {
-        let (reply, receiver) = oneshot::channel();
-        self.requests
-            .try_send(Request::Apply {
-                credentials,
-                origin,
-                action,
-                variables,
-                reply,
-            })
-            .map_err(ControlError::queue)?;
-        self.receive(receiver).await
-    }
-
-    pub async fn subscribe(
-        &self,
-        credentials: Credentials,
-        origin: Option<String>,
-        application: String,
-    ) -> Result<Subscription, ControlError> {
-        self.subscribe_kind(credentials, origin, application, SubscriptionKind::Direct)
-            .await
-    }
-
-    pub(crate) async fn subscribe_socket(
-        &self,
-        credentials: Credentials,
-        origin: Option<String>,
-        application: String,
-    ) -> Result<Subscription, ControlError> {
-        self.subscribe_kind(credentials, origin, application, SubscriptionKind::Socket)
-            .await
-    }
-
-    async fn subscribe_kind(
-        &self,
-        credentials: Credentials,
-        origin: Option<String>,
-        application: String,
-        kind: SubscriptionKind,
-    ) -> Result<Subscription, ControlError> {
-        let closure = self.closures.notice();
-        let (events, receiver) = mpsc::channel(64);
-        let (lifetime, lifetime_receiver) = mpsc::channel(1);
-        let (reply, response) = oneshot::channel();
-        self.requests
-            .try_send(Request::Subscribe {
-                credentials,
-                origin,
-                application: application.clone(),
-                events,
-                lifetime: lifetime_receiver,
-                kind,
-                reply,
-            })
-            .map_err(ControlError::queue)?;
-        let token = self.receive(response).await?;
-        Ok(Subscription {
-            application,
-            token,
-            events: receiver,
-            _controller: self.clone(),
-            _lifetime: lifetime,
-            _closure: closure,
-        })
-    }
 }
 
 fn timestamp() -> String {
@@ -454,14 +339,6 @@ impl Runner {
         profiles: crate::call_profiles::BoundNativeProfiles,
     ) -> Result<Self, ControlError> {
         self.control.bind_native_profiles(profiles)?;
-        Ok(self)
-    }
-
-    pub(crate) fn with_music(
-        mut self,
-        music: crate::storage::PreparedMusic,
-    ) -> Result<Self, ControlError> {
-        self.control = self.control.with_music(music)?;
         Ok(self)
     }
 
@@ -593,37 +470,40 @@ impl Runner {
         Ok(())
     }
 
-    fn publish(&mut self, outcome: &mut Outcome) -> Result<(), ControlError> {
-        self.publish_observations(outcome);
-        self.control.route_resource_events(outcome);
-        self.publish_history(outcome)?;
-        for effect in outcome.effects.drain(..) {
-            self.emit_effect(effect)?;
-        }
-        let mut disconnected = Vec::new();
-        for event in outcome.events.drain(..) {
-            if !self.control.event_permitted(&event) {
-                continue;
-            }
-            if let Some(subscriber) = self.subscribers.get(&event.application) {
-                let application = event.application.clone();
-                if subscriber.events.try_send(event).is_err() {
-                    self.activity.control.dropped();
-                    if !disconnected.contains(&application) {
-                        disconnected.push(application);
-                    }
+    fn publish(&mut self, outcome: &mut Outcome, now: u64) -> Result<(), ControlError> {
+        for update in outcome.updates.drain(..) {
+            match update {
+                crate::control::CallUpdate::RecordingFinished {
+                    recipient,
+                    name,
+                    stored,
+                } => {
+                    self.send_recording_result(recipient, name, stored, now);
+                }
+                crate::control::CallUpdate::Handoff { previous, current } => {
+                    self.apps.handoff(&previous, &current);
                 }
             }
         }
-        for application in disconnected {
-            self.subscribers.remove(&application);
-            let mut cleanup = self.control.unsubscribe(&application, &timestamp())?;
-            self.publish_observations(&cleanup);
-            self.publish_history(&mut cleanup)?;
-            for effect in cleanup.effects.drain(..) {
-                self.emit_effect(effect)?;
+        self.apps.refresh(&self.control, now)?;
+        self.publish_observations()?;
+        self.publish_history(outcome)?;
+        for effect in outcome.effects.drain(..) {
+            if let Effect::ReleaseBridge { generation }
+            | Effect::DialBridge {
+                generation,
+                peer: None,
+                ..
+            } = &effect
+            {
+                self.reject_detached_recordings(*generation)?;
             }
+            self.emit_effect(effect)?;
         }
+        let slots = self.control.call_slots();
+        let idle = slots.active == 0 && slots.awaiting_release == 0;
+        self.idle
+            .send_if_modified(|previous| std::mem::replace(previous, idle) != idle);
         Ok(())
     }
 
@@ -639,15 +519,138 @@ impl Runner {
         }
         match self.admit_incoming(call, now_ms) {
             Ok((key, mut outcome)) => {
-                self.publish(&mut outcome)?;
+                self.publish(&mut outcome, now_ms)?;
                 Ok(Ok(key))
             }
             Err(error) => Ok(Err(error)),
         }
     }
 
+    fn reply_after_admission(
+        &mut self,
+        result: Result<Outcome, ControlError>,
+        reply: oneshot::Sender<Result<Outcome, ControlError>>,
+        now_ms: u64,
+    ) -> Result<(), ControlError> {
+        let result = match result {
+            Ok(mut outcome) => {
+                let admission = outcome.effects.iter().find_map(|effect| match effect {
+                    Effect::RecordMedia { owner, token, .. } => Some((owner.clone(), *token)),
+                    Effect::RejectRefer { .. }
+                    | Effect::ReferProgress { .. }
+                    | Effect::ControlRecording { .. }
+                    | Effect::EndRecording { .. }
+                    | Effect::PlayMedia { .. }
+                    | Effect::StartMusic { .. }
+                    | Effect::PrepareEarlyMedia { .. }
+                    | Effect::ControlPlayback { .. }
+                    | Effect::Dtmf { .. }
+                    | Effect::Gate { .. }
+                    | Effect::PeerDirection { .. }
+                    | Effect::Answer { .. }
+                    | Effect::Ring { .. }
+                    | Effect::Start { .. }
+                    | Effect::Release { .. }
+                    | Effect::ReleaseBridge { .. }
+                    | Effect::DialBridge { .. } => None,
+                });
+                if let Err(error) = self.publish(&mut outcome, now_ms) {
+                    if reply.send(Err(error.clone())).is_err() {
+                        tracing::debug!("control requester disconnected during overload");
+                    }
+                    return Err(error);
+                }
+                if let Some((owner, token)) = admission {
+                    let deadline = now_ms.checked_add(5000).ok_or(ControlError::Capacity)?;
+                    self.recording_admissions.insert(
+                        token,
+                        recording_admission::Pending::new(owner, reply, outcome, deadline),
+                    );
+                    return Ok(());
+                }
+                Ok(outcome)
+            }
+            Err(error) => Err(error),
+        };
+        if reply.send(result).is_err() {
+            tracing::debug!("control requester disconnected");
+        }
+        Ok(())
+    }
+
     fn request(&mut self, request: Request, now_ms: u64) -> Result<(), ControlError> {
         match request {
+            Request::Probe {
+                credentials,
+                origin,
+                number,
+                seconds,
+                reply,
+            } => {
+                if !reply.is_closed() {
+                    let result = self
+                        .authorize(&credentials, origin.as_deref(), false)
+                        .and_then(|()| self.probe(&number, seconds, now_ms));
+                    if reply.send(result).is_err() {
+                        tracing::debug!("Test call requester disconnected");
+                    }
+                }
+            }
+            Request::EndCall {
+                credentials,
+                id,
+                reply,
+            } => {
+                if reply
+                    .send(self.end_app_call(&credentials, id, now_ms))
+                    .is_err()
+                {
+                    tracing::debug!("Hangup requester disconnected");
+                }
+            }
+            Request::PrepareCall {
+                credentials,
+                id,
+                request,
+                reply,
+            } => {
+                if reply
+                    .send(self.prepare_call(credentials, id, request))
+                    .is_err()
+                {
+                    tracing::debug!("Call requester disconnected");
+                }
+            }
+            Request::AppMedia {
+                credentials,
+                id,
+                request,
+                reply,
+            } => {
+                if !reply.is_closed() {
+                    let result = self.app_media(&credentials, id, request, now_ms);
+                    self.reply_after_admission(result, reply, now_ms)?;
+                }
+            }
+            Request::AppCall {
+                command,
+                credentials,
+                id,
+                reply,
+            } => {
+                if reply
+                    .send(self.app_call(&credentials, id, command, now_ms))
+                    .is_err()
+                {
+                    tracing::debug!("Call state requester disconnected");
+                }
+            }
+            Request::AppEvents { credentials, reply } => {
+                if !reply.is_closed() {
+                    self.settle_destinations(now_ms)?;
+                    self.subscribe_app(credentials, reply);
+                }
+            }
             Request::ObserveCalls {
                 credentials,
                 origin,
@@ -692,39 +695,11 @@ impl Runner {
                     tracing::debug!("Channel observer disconnected");
                 }
             }
-            Request::Answer {
-                credentials,
-                origin,
-                channel,
-                reply,
-            } => {
-                self.request_answer(credentials, origin, channel, reply, now_ms);
-            }
-            Request::Info { only, reply } => {
-                let selected = self.control.server_info().selected(only.as_deref());
-                if reply.send(Ok(selected)).is_err() {
-                    tracing::debug!("Server info requester disconnected");
-                }
-            }
-            Request::Sounds {
-                credentials,
-                origin,
-                query,
-                reply,
-            } => {
-                self.sound_request(credentials, origin, query, reply);
-            }
             Request::CallLifetime {
                 key,
                 lifetime,
                 reply,
             } => self.claim_call_lifetime(key, lifetime, reply),
-            Request::ClaimMediaConnection {
-                connection_id,
-                origin,
-                lifetime,
-                reply,
-            } => self.claim_media_request(connection_id, origin, lifetime, reply),
             Request::StoredRecording {
                 credentials,
                 origin,
@@ -749,16 +724,8 @@ impl Runner {
                     }
                 };
                 if let Err(Ok(key)) = reply.send(result) {
-                    if self
-                        .control
-                        .key(&key.id)
-                        .is_ok_and(|current| current == key)
-                    {
-                        let mut cleanup =
-                            self.control
-                                .apply(Action::Hangup(key.id), &timestamp(), now_ms)?;
-                        self.publish(&mut cleanup)?;
-                    }
+                    let mut cleanup = self.control.hangup(&key, &timestamp(), now_ms)?;
+                    self.publish(&mut cleanup, now_ms)?;
                 }
             }
             Request::Authorize {
@@ -774,171 +741,6 @@ impl Runner {
                     tracing::debug!("authorization requester disconnected");
                 }
             }
-            Request::Apply {
-                credentials,
-                origin,
-                action,
-                variables,
-                reply,
-            } => {
-                if reply.is_closed() {
-                    return Ok(());
-                }
-                let recording = matches!(
-                    &action,
-                    Action::RecordChannel { .. } | Action::RecordBridge { .. }
-                );
-                let external = matches!(
-                    &action,
-                    Action::ExternalRtp { .. }
-                        | Action::ExternalAudioSocket { .. }
-                        | Action::ExternalWebSocketClient { .. }
-                );
-                let result = self
-                    .authorize(&credentials, origin.as_deref(), action.read_only())
-                    .and_then(|()| {
-                        if (!self.effects_flowing() && !action.read_only())
-                            || (self.admissions_paused() && reload::new_settings(&action))
-                            || self.effect_room() < self.control.effect_budget(&action)
-                            || (recording
-                                && (self.recording_admissions.len() >= 64
-                                    || now_ms.checked_add(5000).is_none()))
-                            || (external
-                                && (self.records.iter(calls::ADMISSION).count() >= 64
-                                    || now_ms.checked_add(5000).is_none()))
-                        {
-                            return Err(ControlError::Capacity);
-                        }
-                        self.control
-                            .apply_with_variables(action, variables, &timestamp(), now_ms)
-                    });
-                let result = match result {
-                    Ok(mut outcome) => {
-                        let admission = outcome.effects.iter().find_map(|effect| match effect {
-                            Effect::RecordMedia { owner, token, .. } => {
-                                Some(Admission::Recording {
-                                    owner: owner.clone(),
-                                    token: *token,
-                                })
-                            }
-                            Effect::RejectRefer { .. }
-                            | Effect::ReferProgress { .. }
-                            | Effect::ControlRecording { .. }
-                            | Effect::ReserveWebSocket { .. }
-                            | Effect::EndRecording { .. }
-                            | Effect::PlayMedia { .. }
-                            | Effect::StartMusic { .. }
-                            | Effect::PrepareEarlyMusic { .. }
-                            | Effect::MusicClassUnavailable { .. }
-                            | Effect::ControlPlayback { .. }
-                            | Effect::Playback { .. }
-                            | Effect::Dtmf { .. }
-                            | Effect::Gate { .. }
-                            | Effect::PeerDirection { .. }
-                            | Effect::Answer { .. }
-                            | Effect::Ring { .. }
-                            | Effect::Start { .. }
-                            | Effect::Release { .. }
-                            | Effect::Bridge { .. }
-                            | Effect::ReleaseBridge { .. }
-                            | Effect::DialBridge { .. } => None,
-                            Effect::ConnectExternalRtp { key, .. }
-                            | Effect::ConnectWebSocket { key, .. }
-                            | Effect::ConnectAudioSocket { key, .. } => {
-                                Some(Admission::ExternalMedia(key.clone()))
-                            }
-                        });
-                        if let Err(error) = self.publish(&mut outcome) {
-                            if reply.send(Err(error.clone())).is_err() {
-                                tracing::debug!("control requester disconnected during overload");
-                            }
-                            return Err(error);
-                        }
-                        if let Some(admission) = admission {
-                            let deadline =
-                                now_ms.checked_add(5000).ok_or(ControlError::Capacity)?;
-                            match admission {
-                                Admission::Recording { owner, token } => {
-                                    self.recording_admissions.insert(
-                                        token,
-                                        recording_admission::Pending::new(
-                                            owner, reply, outcome, deadline,
-                                        ),
-                                    );
-                                }
-                                Admission::ExternalMedia(key) => {
-                                    self.records.insert(
-                                        calls::ADMISSION,
-                                        key,
-                                        external_admission::Pending::new(reply, deadline),
-                                    )?;
-                                }
-                            }
-                            return Ok(());
-                        }
-                        Ok(outcome)
-                    }
-                    Err(error) => Err(error),
-                };
-                if reply.send(result).is_err() {
-                    tracing::debug!("control requester disconnected");
-                }
-            }
-            Request::Subscribe {
-                credentials,
-                origin,
-                application,
-                events,
-                lifetime,
-                kind,
-                reply,
-            } => {
-                if reply.is_closed() {
-                    return Ok(());
-                }
-                if self.admissions_paused() {
-                    if reply.send(Err(ControlError::Capacity)).is_err() {
-                        tracing::debug!("Event subscriber disconnected during publication");
-                    }
-                    return Ok(());
-                }
-                let result = self
-                    .authorize(&credentials, origin.as_deref(), true)
-                    .and_then(|()| {
-                        self.sessions
-                            .retain(|_, session| !session.lifetime.is_closed());
-                        if self.sessions.len() >= 64 {
-                            return Err(ControlError::Capacity);
-                        }
-                        self.control.subscribe(&application)?;
-                        self.subscription_generation = self
-                            .subscription_generation
-                            .checked_add(1)
-                            .ok_or(ControlError::Capacity)?;
-                        let token = self.subscription_generation;
-                        self.sessions.insert(token, Session { lifetime, kind });
-                        if let Some(previous) = self
-                            .subscribers
-                            .insert(application.clone(), Subscriber { events })
-                        {
-                            if previous
-                                .events
-                                .try_send(Event {
-                                    timestamp: timestamp(),
-                                    application,
-                                    kind: EventKind::ApplicationReplaced {},
-                                })
-                                .is_err()
-                            {
-                                tracing::debug!("replaced application receiver disconnected");
-                            }
-                        }
-                        Ok(token)
-                    });
-                if reply.send(result).is_err() {
-                    tracing::debug!("event subscriber disconnected");
-                }
-            }
         }
         Ok(())
     }
@@ -948,28 +750,39 @@ impl Runner {
         call: IncomingCall,
         now_ms: u64,
     ) -> Result<(CallKey, Outcome), ControlError> {
-        let dialplan = matches!(&call.target, crate::IncomingTarget::Dialplan);
-        if dialplan
-            && self
-                .control
-                .published_routes()?
-                .position(&call.context, &call.extension, 1)
-                .is_none()
-        {
-            return Err(ControlError::NotFound("Extension not found"));
+        let route = self
+            .config
+            .phone_routes()
+            .lookup(&call.endpoint, &call.extension)
+            .ok_or(ControlError::NotFound("Number not found"))?;
+        let offer = self.apps.reserve_offer(&route);
+        let invitations = match &route.destination {
+            Destination::Local(_) if offer.is_some() => 0,
+            Destination::Local(number) => self
+                .config
+                .phone_routes()
+                .ring(number)
+                .ok_or(ControlError::NotFound("Number not found"))?
+                .members
+                .len(),
+            Destination::Trunk { .. } => 1,
+        };
+        if self.effect_room() < invitations {
+            return Err(ControlError::Capacity);
         }
         let id = call.id.clone();
+        let source = call.endpoint.clone();
         let timestamp = timestamp();
-        let mut outcome = self.control.incoming(call, &timestamp)?;
+        let mut outcome = self
+            .control
+            .incoming_with_invitations(call, invitations, &timestamp)?;
         let key = self.control.key(&id)?;
-        if dialplan {
-            match self.control.start_bound_dialplan(&key, now_ms, &timestamp) {
-                Ok(executed) => outcome.append(executed),
-                Err(error) => {
-                    outcome.append(self.control.apply(Action::Hangup(id), &timestamp, now_ms)?);
-                    self.publish(&mut outcome)?;
-                    return Err(error);
-                }
+        match self.route_call(&key, source, route, offer, now_ms, &timestamp) {
+            Ok(executed) => outcome.append(executed),
+            Err(error) => {
+                outcome.append(self.control.hangup(&key, &timestamp, now_ms)?);
+                self.publish(&mut outcome, now_ms)?;
+                return Err(error);
             }
         }
         Ok((key, outcome))
@@ -977,55 +790,36 @@ impl Runner {
 
     pub(crate) fn wake(&self) -> Result<Wake, ControlError> {
         let mut wake = self.control.expiry_wake();
-        if self.effects_flowing() && !self.admissions_paused() {
-            wake = wake.earliest(self.control.dialplan_wake());
+        if self.effects_flowing() {
+            let paused = self.admissions_paused();
+            wake = wake.earliest(self.apps.wake(paused));
+            if !paused {
+                wake = wake.earliest(self.control.dial_wake());
+            }
         }
         wake = wake.earliest(self.reload_wake()?);
         for pending in self.recording_admissions.values() {
             wake = wake.earliest(Wake::At(pending.deadline()));
         }
-        for (key, pending) in self.records.iter(calls::ADMISSION) {
-            wake = wake.earliest(if self.control.has_channel(key) {
-                Wake::At(pending.deadline())
-            } else {
-                crate::overdue::DUE
-            });
-        }
-        for (key, pending) in self.records.iter(calls::ANSWER) {
-            wake = wake.earliest(if self.answer_waits(key) {
-                pending.wake()
-            } else {
-                crate::overdue::DUE
-            });
-        }
         Ok(wake)
     }
 
     pub(crate) fn settle(&mut self, now: u64) -> Result<(), ControlError> {
+        self.apps.release_abandoned_preparations();
         self.tick_reload()?;
-        self.sessions
-            .retain(|_, session| !session.lifetime.is_closed());
         let mut outcome = self.control.expire(now, &timestamp())?;
-        self.publish(&mut outcome)?;
-        if self.effects_flowing() && !self.admissions_paused() {
-            let mut outcome = self.control.tick_dialplans(now, &timestamp())?;
-            self.publish(&mut outcome)?;
+        self.publish(&mut outcome, now)?;
+        if self.effects_flowing() {
+            self.settle_destinations(now)?;
         }
-        let disconnected = self
-            .subscribers
-            .iter()
-            .filter(|(_, subscriber)| subscriber.events.is_closed())
-            .map(|(application, _)| application.clone())
-            .collect::<Vec<_>>();
-        for application in disconnected {
-            self.subscribers.remove(&application);
-            let mut outcome = self.control.unsubscribe(&application, &timestamp())?;
-            self.publish(&mut outcome)?;
+        if self.effects_flowing() && !self.admissions_paused() {
+            let mut outcome = self
+                .control
+                .tick_numbers(now, &timestamp(), self.effect_room())?;
+            self.publish(&mut outcome, now)?;
         }
         self.expire_recording_admissions(now)?;
-        self.finish_answers(now);
-        self.expire_external_admissions(now)?;
-        self.expire_media_connections(now)?;
+        self.release_probes(now)?;
         Ok(())
     }
 
@@ -1117,16 +911,13 @@ impl Runner {
     }
 
     pub(crate) async fn close(&mut self) -> Result<(), ControlError> {
-        self.records.retain(calls::CONNECTION, |_, _| false);
+        self.apps.cancel_preparations();
         self.records.retain(calls::LIFETIME, |_, _| false);
         self.close_recording_admissions();
-        self.close_external_admissions();
-        self.records.retain(calls::ANSWER, |_, _| false);
         let result = self
             .control
             .shutdown(&timestamp())
-            .and_then(|mut outcome| self.publish(&mut outcome));
-        self.subscribers.clear();
+            .and_then(|mut outcome| self.publish(&mut outcome, self.clock.now_ms()?));
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         let mut cleanup = self.close_reload(deadline).await;
         if let Err(error) = self.drain_effects(deadline).await {
@@ -1136,24 +927,6 @@ impl Runner {
                     "{primary}; effect cleanup failed: {error}"
                 ))),
             };
-        }
-        for (_, mut session) in std::mem::take(&mut self.sessions) {
-            if session.kind == SubscriptionKind::Socket {
-                let result = match tokio::time::timeout_at(deadline, session.lifetime.recv()).await
-                {
-                    Ok(None) => Ok(()),
-                    Ok(Some(())) => Err(ControlError::Adapter(
-                        "Unexpected connection lifetime signal".into(),
-                    )),
-                    Err(error) => Err(ControlError::Adapter(error.to_string())),
-                };
-                if let Err(error) = result {
-                    tracing::warn!(%error, "event connection cleanup failed");
-                    if cleanup.is_ok() {
-                        cleanup = Err(error);
-                    }
-                }
-            }
         }
         if let Err(error) = self.close_stored_queries(deadline).await {
             if cleanup.is_ok() {

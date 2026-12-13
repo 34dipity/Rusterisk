@@ -21,10 +21,14 @@ impl ActivePair {
 }
 
 impl Control {
-    pub(super) fn paired_peer(&self, key: &CallKey) -> Option<CallKey> {
+    pub(super) fn paired_connection(&self, key: &CallKey) -> Option<(u64, &CallKey)> {
         self.call_pairs
-            .values()
-            .find_map(|pair| pair.peer(key).cloned())
+            .iter()
+            .find_map(|(&bridge, pair)| pair.peer(key).map(|peer| (bridge, peer)))
+    }
+
+    pub(super) fn paired_peer(&self, key: &CallKey) -> Option<CallKey> {
+        self.paired_connection(key).map(|(_, peer)| peer.clone())
     }
 
     pub(super) fn end_paired_call(
@@ -34,13 +38,10 @@ impl Control {
         timestamp: &str,
         now: u64,
     ) -> Result<Outcome, ControlError> {
-        let Some((bridge, peer)) = self
-            .call_pairs
-            .iter()
-            .find_map(|(bridge, pair)| pair.peer(key).map(|peer| (*bridge, peer.clone())))
-        else {
+        let Some((bridge, peer)) = self.paired_connection(key) else {
             return Ok(Outcome::empty());
         };
+        let peer = peer.clone();
         let current_peer = self
             .channels
             .by_handle(peer.handle())

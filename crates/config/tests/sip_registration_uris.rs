@@ -2,33 +2,14 @@ use rusterisk_config::{
     Config, ConfigError, Protocol, RegistrarUri, RegistrationAddress, RegistrationUriError,
 };
 
-const AUTH: &str = "[credential]\ntype=auth\nusername=account\npassword=sample\n";
-
-fn source(protocol: &str, server: &str, client: &str) -> String {
-    let server = server.replace(';', "\\;");
-    let client = client.replace(';', "\\;");
-    let tls = if protocol == "tls" {
-        "cert_file=certificate.pem\npriv_key_file=private.pem\n"
-    } else {
-        ""
-    };
-    format!("[provider]\ntype=registration\ntransport=stream\noutbound_auth=credential\nserver_uri={server}\nclient_uri={client}\n[stream]\ntype=transport\nprotocol={protocol}\nbind=127.0.0.1:5060\n{tls}{AUTH}")
-}
-
-fn parse(source: &str) -> Result<Config, ConfigError> {
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=sample\n",
-        source,
-        "",
-        "",
-    )
+fn source(server: &str, client: &str) -> String {
+    format!("extensions.101={{password='sample'}}\n[trunks.provider]\nusername='account'\npassword='sample'\nregistrar={server:?}\naddress={client:?}\ncontact='sip:line@127.0.0.1:5070'\n")
 }
 
 fn refused(server: &str, client: &str, line: usize) {
-    let result = parse(&source("udp", server, client));
+    let result = Config::from_toml(&source(server, client));
     assert!(
-        matches!(result, Err(error) if error.file == "pjsip.conf" && error.line == line),
+        matches!(result, Err(error) if error.file == "rusterisk.toml" && error.line == line),
         "server={server:?}, client={client:?}"
     );
 }
@@ -113,27 +94,6 @@ fn unsupported_uri_effects_fail_before_network_setup() {
         "sips:account@provider.example",
     ] {
         refused("sip:provider.example", client, 6);
-    }
-}
-
-#[test]
-fn unresolved_references_identify_the_named_option_after_complete_parsing() {
-    let original = source(
-        "udp",
-        "sip:provider.example",
-        "sip:account@provider.example",
-    );
-    for (key, line) in [("transport", 3), ("outbound_auth", 4)] {
-        let previous = if key == "transport" {
-            "stream"
-        } else {
-            "credential"
-        };
-        let changed = original.replacen(&format!("{key}={previous}"), &format!("{key}=missing"), 1);
-        assert!(
-            matches!(parse(&changed), Err(error) if error.file == "pjsip.conf" && error.line == line),
-            "{key}"
-        );
     }
 }
 
@@ -257,27 +217,11 @@ fn escaped_reserved_parameter_names_remain_distinct_from_literal_names(
 }
 
 #[test]
-fn forward_references_and_secure_registration_keep_checked_uri_values() -> Result<(), ConfigError> {
-    for (protocol, server, client) in [
-        (
-            "udp",
-            "sip:provider.example",
-            "sip:account@provider.example",
-        ),
-        (
-            "tcp",
-            "sip:provider.example;transport=tcp",
-            "sip:%61ccount@provider.example",
-        ),
-        (
-            "tls",
-            "sips:Provider.Example;transport=tcp",
-            "sips:account@provider.example;user=phone",
-        ),
-    ] {
-        let config = parse(&source(protocol, server, client))?;
-        assert_eq!(config.registrations[0].server_uri.as_str(), server);
-        assert_eq!(config.registrations[0].client_uri.as_str(), client);
-    }
+fn a_trunk_preserves_checked_registration_uri_octets() -> Result<(), ConfigError> {
+    let server = "sip:Provider.Example;transport=udp";
+    let client = "sip:%61ccount@provider.example;user=phone";
+    let config = Config::from_toml(&source(server, client))?;
+    assert_eq!(config.registrations[0].server_uri.as_str(), server);
+    assert_eq!(config.registrations[0].client_uri.as_str(), client);
     Ok(())
 }

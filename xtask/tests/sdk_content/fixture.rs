@@ -31,7 +31,7 @@ impl Fixture {
         if package == SdkPackage::Client {
             original.push_str("exclude=['tests/**','examples/**']\n");
             published.push_str("exclude=['tests/**','examples/**']\n");
-            original.push_str("[dependencies]\nrusterisk-api={version='0.1.0',path='../api'}\nrusterisk-core={version='0.1.0',path='../core'}\n[dev-dependencies]\nrusterisk-server={path='../server'}\nrusterisk-config={path='../config'}\nrusterisk-media={path='../media'}\n");
+            original.push_str("[dependencies]\nrusterisk-api={version='0.1.0',path='../api'}\nrusterisk-core={version='0.1.0',path='../core'}\n[dev-dependencies]\nrusterisk-server={path='../server'}\nrusterisk-config={path='../config'}\n");
         }
         original.push_str("[lints]\nworkspace=true\n");
         published.push_str(&format!(

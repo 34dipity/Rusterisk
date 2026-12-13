@@ -97,7 +97,7 @@ fn removal_and_unrelated_responses_never_become_registration_corrections() -> Re
             .is_none());
     }
     let pending = RegistrationTransaction::new(
-        &settings("udp", "expiration=0\n")?,
+        &settings("udp", 0)?,
         "127.0.0.1:5068".parse()?,
         "127.0.0.2:5070".parse()?,
         RegistrationIdentity::new(0x1234, 7, 0x5678)?,

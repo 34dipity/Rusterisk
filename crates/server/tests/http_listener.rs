@@ -7,12 +7,14 @@ fn failure(error: impl std::fmt::Display) -> ControlError {
     ControlError::Adapter(error.to_string())
 }
 fn config() -> Result<Config, ControlError> {
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test-password\n",
-        "",
-        "",
-        "",
+    Config::from_toml(
+        r#"
+[management]
+username = "app"
+password = "test-password"
+[extensions.101]
+password = "phone"
+"#,
     )
     .map_err(failure)
 }
@@ -32,7 +34,7 @@ async fn connection_admission_resumes_when_an_existing_socket_is_released(
         let mut occupied = Vec::with_capacity(64);
         for _ in 0..64 { occupied.push(tokio::net::TcpStream::connect(address).await.map_err(failure)?); }
         let mut waiting = tokio::net::TcpStream::connect(address).await.map_err(failure)?;
-        waiting.write_all(b"GET /ari/asterisk/ping HTTP/1.1\r\nHost: localhost\r\nAuthorization: Basic YXBwOnRlc3QtcGFzc3dvcmQ=\r\nConnection: close\r\n\r\n").await.map_err(failure)?;
+        waiting.write_all(b"GET /rusterisk/diagnostics/runtime HTTP/1.1\r\nHost: localhost\r\nAuthorization: Basic YXBwOnRlc3QtcGFzc3dvcmQ=\r\nConnection: close\r\n\r\n").await.map_err(failure)?;
         let mut status = [0; 12];
         assert!(Wait::Quiet.bounded(waiting.read_exact(&mut status)).await.is_err());
         drop(occupied.pop());
@@ -63,7 +65,7 @@ async fn silent_connections_expire_before_protocol_detection_can_hold_a_slot_for
             .map_err(failure)?;
         let client = reqwest::Client::builder().no_proxy().build().map_err(failure)?;
         let response = Wait::Ready
-            .bounded(client.get(format!("http://{address}/ari/asterisk/ping")).send())
+            .bounded(client.get(format!("http://{address}/rusterisk/diagnostics/runtime")).send())
             .await
             .map_err(failure)?
             .map_err(failure)?;
@@ -118,7 +120,10 @@ async fn encrypted_requests_use_a_trusted_certificate_and_shutdown_releases_the_
             ])
             .build()
             .map_err(failure)?;
-        let url = format!("https://localhost:{}/ari/asterisk/ping", address.port());
+        let url = format!(
+            "https://localhost:{}/rusterisk/diagnostics/runtime",
+            address.port()
+        );
         assert!(reqwest::Client::builder()
             .no_proxy()
             .timeout(Wait::Io.duration())
@@ -138,25 +143,17 @@ async fn encrypted_requests_use_a_trusted_certificate_and_shutdown_releases_the_
             .map_err(failure)?;
         assert_eq!(response.status(), reqwest::StatusCode::OK);
         assert_eq!(response.version(), reqwest::Version::HTTP_2);
-        let ping: rusterisk_api::AsteriskPing = response.json().await.map_err(failure)?;
-        assert_eq!(ping.ping, "pong");
-        for path in ["resources", "channels"] {
-            let response = client
-                .get(format!(
-                    "https://localhost:{}/ari/api-docs/{path}.json",
-                    address.port()
-                ))
-                .basic_auth("app", Some("test-password"))
-                .send()
-                .await
-                .map_err(failure)?;
-            assert_eq!(response.status(), reqwest::StatusCode::OK);
-            let document: serde_json::Value = response.json().await.map_err(failure)?;
-            assert_eq!(
-                document["basePath"],
-                format!("https://localhost:{}/ari", address.port())
-            );
-        }
+        let _runtime: rusterisk_api::diagnosis::RuntimeObservation =
+            response.json().await.map_err(failure)?;
+        let document: serde_json::Value = client
+            .get(format!("https://localhost:{}/openapi.json", address.port()))
+            .send()
+            .await
+            .map_err(failure)?
+            .json()
+            .await
+            .map_err(failure)?;
+        assert_eq!(document, rusterisk_api::calls::openapi());
         Ok(())
     }
     .await;

@@ -1,7 +1,8 @@
 use crate::media::MediaHub;
 use crate::signaling::calls;
+use crate::signaling::test_phone::{self, credentials};
 use crate::signaling::{resolver::DestinationResolver, Signaling};
-use crate::{Action, ControlError, Controller, Credentials, Effect};
+use crate::{ControlError, Controller, Effect};
 use hickory_resolver::{
     config::{LookupIpStrategy, NameServerConfig, ResolveHosts, ResolverConfig, ResolverOpts},
     proto::{
@@ -9,7 +10,6 @@ use hickory_resolver::{
         rr::{rdata::A, RData, Record},
     },
 };
-use rusterisk_api::ChannelId;
 use rusterisk_config::{Config, Protocol};
 use rusterisk_sip::StaticTarget;
 use rusterisk_test_support::Wait;
@@ -35,7 +35,7 @@ async fn cancelled_resolution_cannot_connect_before_the_release_effect_is_consum
         "sip:phone@peer.test:{}",
         peer.local_addr().map_err(failure)?.port()
     );
-    let config = Config::parse("[general]\nbindaddr=127.0.0.1\n", "[app]\ntype=user\npassword=test\n", &format!("[stream]\ntype=transport\nprotocol=tcp\nbind=127.0.0.1:0\n[auth]\ntype=auth\nusername=phone\npassword=password\n[static]\ntype=aor\ncontact={target}\n[phone]\ntype=endpoint\ntransport=stream\nauth=auth\naors=static\nallow=ulaw\n"), "", "").map_err(failure)?;
+    let config = test_phone::configuration(Protocol::Tcp, Some(&target))?;
     let (controller, runner, _effects) = Controller::new(config.clone(), 64);
     let (media, _hub, notices) = MediaHub::new(64);
     let mut signaling = Signaling::bind(config, controller.clone(), runner, media, notices).await?;
@@ -53,17 +53,14 @@ async fn cancelled_resolution_cannot_connect_before_the_release_effect_is_consum
         options,
     );
     let result: Result<(), ControlError> = async {
-        let credentials = || Credentials::new("app".into(), "test".into());
-        let subscription = signaling.control_until(controller.subscribe(credentials()?, None, "app".into())).await??;
-        let id = ChannelId::try_from("cancelled-resolution".to_owned())?;
-        signaling.control_until(controller.execute(credentials()?, None, Action::Originate { id: id.clone(), endpoint: "PJSIP/phone".into(), app: "app".into(), args: Vec::new(), caller: "100".into(), timeout: 30 })).await??;
+        let id = signaling.control_until(test_phone::originate(&controller, "cancelled-resolution")).await??;
         let effect = signaling.next_effect_for_test().await?;
         let Effect::Start { key, .. } = &effect else { return Err(ControlError::Invalid("Expected call start")); };
         let key = key.clone();
         signaling.effect(effect, 0).await?;
         let mut bytes = [0; 2048];
         let (size, address) = signaling.control_until(Wait::Ready.bounded(dns.recv_from(&mut bytes))).await?.map_err(failure)?.map_err(failure)?;
-        signaling.control_until(controller.execute(credentials()?, None, Action::Hangup(id))).await??;
+        signaling.control_until(controller.end_call(credentials()?, id)).await??;
         assert!(signaling.records.get(calls::NATIVE, &key).is_some());
         let request = Message::from_vec(&bytes[..size]).map_err(failure)?;
         let query = request.queries.first().ok_or(ControlError::Capacity)?.clone();
@@ -83,7 +80,6 @@ async fn cancelled_resolution_cannot_connect_before_the_release_effect_is_consum
         assert!(signaling.resolution_cache.get(&StaticTarget::from_uri(Protocol::Tcp, &target).map_err(failure)?, Instant::now()).is_none());
         assert!(Wait::Quiet.bounded(peer.accept()).await.is_err());
         assert!(matches!(signaling.queued_effect_for_test(), Some(Effect::Release { key: released }) if released == key));
-        drop(subscription);
         Ok(())
     }.await;
     controller.shutdown();

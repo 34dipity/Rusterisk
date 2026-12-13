@@ -1,4 +1,4 @@
-use super::{registrations, transport, websocket, Signaling};
+use super::{registrations, transport, Signaling};
 use crate::reload::{
     PreparedHandoff, PublicationCommand, PublicationPhase, PublicationReceiver, PublicationState,
     PUBLICATION_BUDGET,
@@ -26,7 +26,6 @@ pub(crate) struct NativePreparedSignaling {
     config: Config,
     bindings: BoundNativeProfiles,
     catalog: NativeProfileCatalog,
-    clients: websocket::PreparedClients,
     engines: Vec<PreparedEngineConfiguration>,
     network: transport::PreparedNetworkSettings,
     registrations: registrations::PreparedRegistrations,
@@ -68,7 +67,6 @@ impl NativePreparation {
             .replacing_contexts(&config.transports, contexts)?;
         let mut catalog = NativeProfileCatalog::new(config);
         catalog.bind(bindings.clone())?;
-        let clients = websocket::PreparedClients::new(&config.websocket.clients)?;
         let registrations = registrations::PreparedRegistrations::prepare(&projected)?;
         let engines = projected
             .transports
@@ -85,7 +83,6 @@ impl NativePreparation {
             config: projected,
             bindings,
             catalog,
-            clients,
             engines,
             network,
             registrations,
@@ -96,10 +93,6 @@ impl NativePreparation {
 impl NativePreparedSignaling {
     pub(crate) fn call_catalog(&self) -> NativeProfileCatalog {
         self.catalog.clone()
-    }
-
-    pub(crate) fn websocket_catalog(&self) -> websocket::PreparedClients {
-        self.clients.clone()
     }
 }
 
@@ -194,7 +187,6 @@ impl Signaling {
                 }
                 self.config = prepared.config;
                 self.native_profiles = prepared.bindings;
-                self.websocket_clients = prepared.clients;
                 Ok(())
             }
             PublicationPhase::Resume(generation) => {

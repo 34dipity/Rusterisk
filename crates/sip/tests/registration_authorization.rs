@@ -6,11 +6,11 @@ use rsipstack::sip::{
     services::DigestGenerator,
     HeadersExt, Method, SipMessage, Uri,
 };
-use rusterisk_config::Config;
+pub mod profiles;
 use rusterisk_sip::{Engine, Output, SipError};
 
 fn register(target: &str, limit: u16, configured: bool) -> Result<(Engine, Output), SipError> {
-    let mut config = Config::parse("[general]\nbindaddr=127.0.0.1\n", "[application]\ntype=user\npassword=sample\n", "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n[credential]\ntype=auth\nusername=device\npassword=sample\n[permitted]\ntype=aor\nmax_contacts=1\n[phone]\ntype=endpoint\ntransport=udp\nauth=credential\naors=permitted\n", "", "")?;
+    let mut config = profiles::phone("phone", "credential", "permitted", "device", "sample")?;
     config.aors[0].max_contacts = limit;
     if !configured {
         config.endpoints[0].aors.clear();

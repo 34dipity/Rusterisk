@@ -11,7 +11,7 @@ use tokio::sync::oneshot;
 
 mod loop_reader;
 
-pub(crate) use loop_reader::MusicCursor;
+pub use loop_reader::MusicCursor;
 pub(super) use loop_reader::{MusicBuffer, MusicReader};
 
 const MAX_CLASS_TRACKS: usize = 64;
@@ -21,7 +21,7 @@ const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
-pub(crate) struct PreparedMusic {
+pub struct PreparedMusic {
     catalog: MusicCatalog,
 }
 
@@ -32,7 +32,7 @@ pub struct MusicSelection {
 }
 
 impl PreparedMusic {
-    pub(crate) fn select(&self, name: &str) -> Option<MusicSelection> {
+    pub fn select(&self, name: &str) -> Option<MusicSelection> {
         let MusicCatalog::Files(inventory) = &self.catalog else {
             return None;
         };
@@ -186,7 +186,7 @@ struct Budget {
 }
 
 #[derive(Debug)]
-pub(crate) enum MusicPreparationError {
+pub enum MusicPreparationError {
     Worker(WorkerError),
     Configuration(ConfigError),
 }
@@ -213,7 +213,7 @@ enum PreparationCheckpoint {
 }
 
 impl StoragePort {
-    pub(crate) async fn prepare_music(
+    pub async fn prepare_music(
         &self,
         classes: MusicOnHold,
     ) -> Result<PreparedMusic, MusicPreparationError> {
@@ -229,7 +229,7 @@ impl StoragePort {
 
 fn position(definition: &MusicFilesClass, reason: impl std::fmt::Display) -> MusicPreparationError {
     MusicPreparationError::Configuration(ConfigError {
-        file: "musiconhold.conf".into(),
+        file: "music".into(),
         line: definition.directory_line(),
         reason: format!("music class {}: {reason}", definition.name().as_str()),
     })

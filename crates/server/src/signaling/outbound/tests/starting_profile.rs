@@ -4,15 +4,15 @@ use super::{
     ResolverConfig, ResolverOpts, Signaling, A,
 };
 use crate::signaling::calls;
+use crate::signaling::test_phone;
 use crate::{
     signaling::{cleanup, transport::Input},
-    Action, CallKey, Credentials,
+    CallKey,
 };
 use rsipstack::sip::{
     headers::{auth::AuthQop, typed::Authorization},
     HeadersExt, Method, Request, SipMessage,
 };
-use rusterisk_api::ChannelId;
 use rusterisk_config::Codec;
 use rusterisk_sip::{Engine, Session, SipStreamDecoder, StreamItem};
 use rusterisk_test_support::Wait;
@@ -33,26 +33,14 @@ fn require(condition: bool, message: &'static str) -> Result<(), ControlError> {
 }
 
 fn configuration(protocol: Protocol, uri: &str, replaced: bool) -> Result<Config, ControlError> {
-    let token = match protocol {
-        Protocol::Udp => "udp",
-        Protocol::Tcp => "tcp",
-        Protocol::Tls | Protocol::Ws | Protocol::Wss => return Err(ControlError::Unsupported),
-    };
     let (username, password, codec) = if replaced {
-        ("replacement-user", "replacement-password", "alaw")
+        ("replacement-user", "replacement-password", Codec::Pcma)
     } else {
-        ("captured-user", "captured-password", "ulaw")
+        ("captured-user", "captured-password", Codec::Pcmu)
     };
-    let contact = uri.replace(';', "\\;");
-    let mut config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        &format!("[transport]\ntype=transport\nprotocol={token}\nbind=127.0.0.1:0\n[incoming]\ntype=auth\nusername=incoming\npassword=sample\n[remote]\ntype=auth\nusername={username}\npassword={password}\nrealm=profile.test\n[phone]\ntype=aor\ncontact={contact}\n[phone]\ntype=endpoint\ntransport=transport\nauth=incoming\noutbound_auth=remote\naors=phone\nallow={codec}\n"),
-        "",
-        "",
-    ).map_err(failure)?;
-    config.rtp.start = 0;
-    config.rtp.end = 0;
+    let mut config = test_phone::configuration(protocol, Some(uri))?;
+    test_phone::outbound(&mut config, username, password, "profile.test")?;
+    config.endpoints[0].codecs = Vec::from([codec]);
     require(
         config.aors.first().and_then(|aor| aor.contact.as_deref()) == Some(uri),
         "Starting profile fixture lost its configured contact URI",
@@ -204,7 +192,7 @@ impl Peer {
 struct Fixture {
     signaling: Signaling,
     hub: MediaHub,
-    subscription: Option<crate::Subscription>,
+
     protocol: Protocol,
     local: SocketAddr,
     rtp: Option<SocketAddr>,
@@ -219,7 +207,7 @@ impl Fixture {
         Ok(Self {
             signaling,
             hub,
-            subscription: None,
+
             protocol,
             local,
             rtp: None,
@@ -228,28 +216,8 @@ impl Fixture {
 
     async fn accepted(&mut self) -> Result<(Effect, CallKey), ControlError> {
         let controller = self.signaling.controller.clone();
-        self.subscription = Some(
-            self.signaling
-                .control_until(controller.subscribe(
-                    Credentials::new("app".into(), "test".into())?,
-                    None,
-                    "app".into(),
-                ))
-                .await??,
-        );
         self.signaling
-            .control_until(controller.execute(
-                Credentials::new("app".into(), "test".into())?,
-                None,
-                Action::Originate {
-                    id: ChannelId::try_from("starting-profile".to_owned())?,
-                    endpoint: "PJSIP/phone".into(),
-                    app: "app".into(),
-                    args: Vec::new(),
-                    caller: "displayed-caller".into(),
-                    timeout: 30,
-                },
-            ))
+            .control_until(test_phone::originate(&controller, "starting-profile"))
             .await??;
         let effect = Wait::Ready
             .bounded(self.signaling.next_effect_for_test())
@@ -332,7 +300,6 @@ impl Fixture {
             primary,
             joined(tokio::spawn(self.signaling.run(stop))).await,
         );
-        drop(self.subscription);
         drop(self.hub);
         let rebound = match self.protocol {
             Protocol::Udp => UdpSocket::bind(self.local).await.map(drop).map_err(failure),
@@ -411,7 +378,7 @@ fn original(fixture: &mut Fixture, packet: &Packet, uri: &str) -> Result<(), Con
             .from_header()
             .map_err(failure)?
             .value()
-            .contains("displayed-caller"),
+            .contains("sip:102@"),
         "Displayed caller was not preserved separately from authentication",
     )
 }

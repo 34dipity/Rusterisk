@@ -22,8 +22,8 @@ fn project(root: &Path) -> Result<(), std::io::Error> {
         "xtask/tests/contract.rs",
         "xtask/fuzz/Cargo.toml",
         "xtask/fuzz/Cargo.lock",
-        "tests/interop/node-ari-client/eslint.config.mjs",
-        "tests/interop/node-ari-client/tsconfig.json",
+        "tests/interop/node-calls/eslint.config.mjs",
+        "tests/interop/node-calls/tsconfig.json",
     ] {
         write(root, path, b"fixture")?;
     }
@@ -38,18 +38,14 @@ fn project(root: &Path) -> Result<(), std::io::Error> {
         "style.css",
         "src/main.ts",
         "tests/call.spec.ts",
-        "config/http.conf",
-        "config/ari.conf",
-        "config/pjsip.conf",
-        "config/rtp.conf",
-        "config/extensions.conf",
+        "config/rusterisk.toml",
     ] {
         write(root, &format!("examples/browser/{path}"), b"fixture")?;
     }
     for file in ["package.json", "index.mjs", "index.ts"] {
         write(
             root,
-            &format!("tests/interop/node-ari-client/project-service-only/{file}"),
+            &format!("tests/interop/node-calls/project-service-only/{file}"),
             b"fixture",
         )?;
     }
@@ -61,13 +57,8 @@ fn project(root: &Path) -> Result<(), std::io::Error> {
         ".cargo/config.toml",
         "crates/core/assurance/Cargo.toml",
         "crates/core/proofs/Cargo.toml",
-        "config/http.conf",
-        "config/ari.conf",
-        "config/pjsip.conf",
-        "config/rtp.conf",
-        "config/extensions.conf",
-        "config/test-line-pjsip.conf",
-        "config/test-line-extensions.conf",
+        "config/rusterisk.toml",
+        "examples/office/rusterisk.toml",
     ] {
         write(root, path, b"fixture")?;
     }

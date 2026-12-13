@@ -27,13 +27,13 @@ async fn endpoint(
 async fn probe(outcome: &str, answered: bool, verified: bool) -> io::Result<Output> {
     let result = json!({"channel_id":"probe-test","accepted":true,"answered":answered,"signal_verified":verified,"outcome":outcome});
     let app = Router::new()
-        .route("/rusterisk/test-calls/PJSIP/echo", post(endpoint))
+        .route("/rusterisk/test-calls/101", post(endpoint))
         .with_state(result);
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let child = Command::new(env!("CARGO_BIN_EXE_rusterisk-cli"))
         .args([
             "test-call",
-            "PJSIP/echo",
+            "101",
             "--deadline",
             "3",
             "--json",

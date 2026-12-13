@@ -1,4 +1,4 @@
-use super::{call_pairs::ActivePair, CallKey, ChannelKind, Control, ControlError, Effect, Outcome};
+use super::{call_pairs::ActivePair, CallKey, Control, ControlError, Effect, Outcome};
 use rusterisk_core::{AttendedTransfer, TransferDecision, TransferOutcome, TransferToken};
 use rusterisk_sip::{AttendedReferSource, ReferFailure, ReferProgress, ReplacementDialog};
 
@@ -25,9 +25,7 @@ impl Control {
         let Some(source_entry) = self.channels.by_key(&source) else {
             return Ok(rejected(source, reference, ReferFailure::NotFound));
         };
-        if !matches!(source_entry.kind, ChannelKind::Sip)
-            || source_entry.endpoint != refer.authority().endpoint()
-        {
+        if source_entry.endpoint != refer.authority().endpoint() {
             return Ok(rejected(source, reference, ReferFailure::Forbidden));
         }
         let Some((consultation_id, consultation_entry)) =
@@ -42,9 +40,7 @@ impl Control {
             id: consultation_id.clone(),
             generation: consultation.generation(),
         };
-        if !matches!(consultation_entry.kind, ChannelKind::Sip)
-            || consultation_entry.endpoint != consultation.authority().endpoint()
-        {
+        if consultation_entry.endpoint != consultation.authority().endpoint() {
             return Ok(rejected(source, reference, ReferFailure::Forbidden));
         }
         if let Err(failure) = refer
@@ -53,14 +49,14 @@ impl Control {
         {
             return Ok(rejected(source, reference, failure));
         }
-        let source_pair = match self.transfer_dial_pair(&source) {
+        let source_pair = match self.transfer_pair(&source) {
             Ok(pair) => pair,
             Err(ControlError::Unsupported) => {
                 return Ok(rejected(source, reference, ReferFailure::Unsupported))
             }
             Err(error) => return Err(error),
         };
-        let consultation_pair = match self.transfer_dial_pair(&consultation_key) {
+        let consultation_pair = match self.transfer_pair(&consultation_key) {
             Ok(pair) => pair,
             Err(ControlError::Unsupported) => {
                 return Ok(rejected(source, reference, ReferFailure::Unsupported))
@@ -105,8 +101,8 @@ impl Control {
             Ok(decision) => decision,
             Err(_) => return Ok(rejected(source, reference, ReferFailure::Declined)),
         };
-        self.detach_transfer_dial(&source_pair)?;
-        self.detach_transfer_dial(&consultation_pair)?;
+        self.detach_transfer_pair(&source_pair)?;
+        self.detach_transfer_pair(&consultation_pair)?;
         self.generation = bridge;
         for (key, call) in [
             (&source, decision.transferor),
@@ -127,6 +123,9 @@ impl Control {
             },
         );
         let mut outcome = Outcome::empty();
+        if source_pair.parent != transferee {
+            outcome.handoff(&source_pair.parent, &transferee);
+        }
         outcome.effects.push(Effect::ReferProgress {
             source: source.clone(),
             refer: reference,

@@ -20,8 +20,24 @@ mod required_options;
 #[path = "identity/required_options_capacity.rs"]
 mod required_options_capacity;
 
+pub mod profiles;
+
 fn config() -> Result<Config, SipError> {
-    Ok(Config::parse("[general]\nbindaddr=127.0.0.1\n", "[app]\ntype=user\npassword=test\n", "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n[a]\ntype=auth\nusername=phone\npassword=password\n[aor]\ntype=aor\n[phone]\ntype=endpoint\ntransport=udp\nauth=a\naors=aor\ncontext=internal\nallow=ulaw,alaw,opus\n", "", "")?)
+    let mut config = profiles::phone("phone", "a", "aor", "phone", "password")?;
+    config.endpoints[0].context = "internal".into();
+    config.endpoints[0]
+        .codecs
+        .extend([rusterisk_config::Codec::Pcma, rusterisk_config::Codec::Opus]);
+    Ok(config)
+}
+
+#[test]
+fn phone_profiles_authenticate_without_a_management_account() -> Result<(), SipError> {
+    let settings = config()?;
+    assert!(!settings.http_enabled());
+    assert!(settings.users.is_empty());
+    settings.validate_runtime()?;
+    Ok(())
 }
 
 fn invite(authorization: &str, sequence: u32) -> String {

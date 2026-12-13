@@ -1,12 +1,12 @@
-use super::{configuration, failure};
+use super::{configuration, failure, state};
 use crate::{
     control::CallSettings,
     media::MediaHub,
     reload::PublicationPort,
     signaling::{NativePreparedSignaling, Signaling},
-    Action, ControlError, Controller, Runner, Signal,
+    ControlError, Controller, Runner, Signal,
 };
-use rusterisk_api::{Endpoint, EndpointState};
+use rusterisk_api::diagnosis::Registration;
 use rusterisk_config::Config;
 use rusterisk_core::ContactPresence;
 use rusterisk_sip::{Output, SipEvent};
@@ -34,21 +34,6 @@ fn combine(
             "{primary}; endpoint publication fixture cleanup failed: {cleanup}"
         ))),
     }
-}
-
-fn state(runner: &mut Runner) -> Result<EndpointState, ControlError> {
-    let outcome = runner.control.apply(
-        Action::GetEndpoint {
-            technology: "PJSIP".into(),
-            resource: "phone".into(),
-        },
-        "endpoint publication observation",
-        0,
-    )?;
-    let endpoint: Endpoint = serde_json::from_value(outcome.body.ok_or(ControlError::Capacity)?)?;
-    endpoint
-        .state
-        .ok_or(ControlError::Invalid("Endpoint state missing"))
 }
 
 struct Fixture {
@@ -93,7 +78,7 @@ impl Fixture {
 
     // The composed task applies the observation inside the same call.
     async fn output(&mut self, presence: ContactPresence) -> Result<(), ControlError> {
-        let key = self.runner().control.endpoint_key("phone")?;
+        let key = self.runner().control.endpoint_key("101")?;
         let output = Output {
             datagrams: Vec::new(),
             events: [SipEvent::EndpointContact {
@@ -155,7 +140,7 @@ async fn exercise(observation: Observation, presence: ContactPresence) -> Result
                 ContactPresence::Present => ContactPresence::Absent,
                 ContactPresence::Absent => ContactPresence::Present,
             };
-            let key = fixture.runner().control.endpoint_key("phone")?;
+            let key = fixture.runner().control.endpoint_key("101")?;
             fixture.runner().apply_signal(
                 Signal::EndpointContact {
                     key,
@@ -172,8 +157,8 @@ async fn exercise(observation: Observation, presence: ContactPresence) -> Result
             fixture.output(presence).await?;
             fixture.runner().control.commit_configuration(candidate)?;
             let expected = match presence {
-                ContactPresence::Present => EndpointState::Online,
-                ContactPresence::Absent => EndpointState::Offline,
+                ContactPresence::Present => Registration::Present,
+                ContactPresence::Absent => Registration::Absent,
             };
             require(
                 state(fixture.runner())? == expected,

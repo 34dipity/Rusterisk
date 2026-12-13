@@ -10,7 +10,7 @@ use std::{
 };
 
 pub const IMAGE: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-pub const ASSURANCE_TEST_COUNT: usize = 83;
+pub const ASSURANCE_TEST_COUNT: usize = 111;
 pub const PHASES: [Phase; 6] = [
     Phase::MutationInventory,
     Phase::Mutations,
@@ -66,18 +66,41 @@ fn mutants() -> Vec<Mutant> {
     [
         ("src/lib.rs", "Call::apply"),
         ("src/lib.rs", "Call::claim_connection"),
-        ("src/stasis.rs", "Call::enter_stasis"),
-        ("src/lib.rs", "Call::join"),
-        ("src/media_tasks.rs", "MediaTasks::cancel"),
+        ("src/destination_wait.rs", "DestinationWait::observe"),
         (
-            "src/resource_subscriptions.rs",
-            "ResourceSubscriptions<N>::subscribe",
+            "src/destination_wait.rs",
+            "DestinationWait::queue_fallback_if_due",
         ),
+        ("src/destination_wait.rs", "DestinationWait::take_fallback"),
+        (
+            "src/destination_wait.rs",
+            "DestinationWait::wake_for_stream",
+        ),
+        (
+            "src/destination_wait.rs",
+            "DestinationWait::queue_for_closed_stream",
+        ),
+        ("src/destination_wait.rs", "DestinationWait::fallback_time"),
+        ("src/lib.rs", "Call::join"),
+        ("src/lib.rs", "Call::shares_connected_bridge"),
+        ("src/media_tasks.rs", "MediaTasks::cancel"),
+        ("src/media_tasks.rs", "MediaTasks::next_playback"),
+        ("src/media_tasks.rs", "MediaTasks::start"),
+        ("src/recording_session.rs", "RecordingSession::end"),
+        ("src/recording_silence.rs", "RecordingTail::observe"),
+        ("src/digit_admission.rs", "DtmfOutbox::finish"),
+        ("src/digit_sequence.rs", "DtmfSequence::advance"),
+        ("src/origin_admission.rs", "OriginRecord<R, S>::decide"),
+        ("src/origin_admission.rs", "OriginPermit<K, R>::resolve"),
+        ("src/forward_wait.rs", "ForwardWait::decide"),
+        ("src/dial_fork.rs", "DialFork::answer"),
         ("src/transfer.rs", "Transfer::begin"),
         ("src/attended_transfer.rs", "AttendedTransfer::begin"),
         ("src/owned_call_pair.rs", "OwnedCallPair::new"),
         ("src/call_table.rs", "CallTable<N>::admit"),
         ("src/settings_lifetimes.rs", "SettingsLifetimes::slot"),
+        ("src/call_binding.rs", "CallBinding<K>::handoff"),
+        ("src/call_binding.rs", "CallBinding<K>::media_permitted"),
     ]
     .into_iter()
     .enumerate()

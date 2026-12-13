@@ -109,12 +109,50 @@ impl ShutdownSignal {
 }
 
 async fn start(directory: PathBuf, data_directory: PathBuf) -> Result<(), AppError> {
-    let mut shutdown = ShutdownSignal::register().map_err(AppError::Runtime)?;
+    let shutdown = ShutdownSignal::register().map_err(AppError::Runtime)?;
     let server = Server::bind_from_directory(directory, 64, data_directory)
         .await
         .map_err(AppError::Control)?;
+    let sip = server.sip_listeners().map_err(AppError::Control)?;
+    match server.local_addr() {
+        Ok(http) => match sip.first() {
+            Some((_, phone)) => tracing::info!(%http, %phone, ?sip, "server ready"),
+            None => tracing::info!(%http, ?sip, "server ready"),
+        },
+        Err(ControlError::Unsupported) => {
+            let (_, phone) = sip.first().ok_or(AppError::Control(ControlError::Invalid(
+                "Missing SIP listener",
+            )))?;
+            tracing::info!(%phone, ?sip, "server ready");
+        }
+        Err(error) => return Err(AppError::Control(error)),
+    }
+    serve(server, shutdown).await
+}
+
+async fn demo() -> Result<(), AppError> {
+    let shutdown = ShutdownSignal::register().map_err(AppError::Runtime)?;
+    let data = tempfile::tempdir().map_err(AppError::Runtime)?;
+    let result = async {
+        let server = Server::demo(data.path().to_owned())
+            .await
+            .map_err(AppError::Control)?;
+        let address = server.local_addr().map_err(AppError::Control)?;
+        println!("Open http://{address}/ and follow the link to phone 102.");
+        serve(server, shutdown).await
+    }
+    .await;
+    match (result, data.close()) {
+        (result, Ok(())) => result,
+        (Ok(()), Err(error)) => Err(AppError::Runtime(error)),
+        (Err(primary), Err(cleanup)) => Err(AppError::Runtime(io::Error::other(format!(
+            "{primary}. Demo cleanup failed: {cleanup}"
+        )))),
+    }
+}
+
+async fn serve(server: Server, mut shutdown: ShutdownSignal) -> Result<(), AppError> {
     let controller = server.controller();
-    tracing::info!(http = %server.local_addr().map_err(AppError::Control)?, sip = ?server.sip_listeners().map_err(AppError::Control)?, "server ready");
     let serving = server.run();
     tokio::pin!(serving);
     tokio::select! {
@@ -138,6 +176,7 @@ fn execute(command: Command) -> Result<(), AppError> {
             print!("{}", rusterisk_server::cli::HELP);
             Ok(())
         }
+        Command::Demo => runtime()?.block_on(demo()),
         Command::Version => {
             println!("rusterisk {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -150,28 +189,17 @@ fn execute(command: Command) -> Result<(), AppError> {
             Ok(())
         }
         Command::Check {
-            explain,
-            directory,
-            data_directory,
+            explain, directory, ..
         } => {
-            let config = if explain {
-                let (validated, report) = Config::load_for_migration(&directory);
-                rusterisk_server::explain_migration(report, io::stdout().lock())
-                    .map_err(AppError::Runtime)?;
-                validated
-            } else {
-                Config::load(&directory)
-            }
-            .map_err(AppError::Config)?;
+            let config = Config::load(&directory).map_err(AppError::Config)?;
             runtime()?
-                .block_on(Server::validate_with_data_directory(
-                    &config,
-                    &data_directory,
-                ))
+                .block_on(Server::validate(&config))
                 .map_err(AppError::Control)?;
             println!("Configuration valid.");
             if explain {
-                rusterisk_server::explain_dialplan(config.dialplan, io::stdout().lock())
+                config
+                    .phone_routes()
+                    .explain(io::stdout().lock())
                     .map_err(AppError::Runtime)?;
             }
             Ok(())

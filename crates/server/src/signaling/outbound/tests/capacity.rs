@@ -1,5 +1,6 @@
-use super::{failure, Config, ControlError, Controller, MediaHub, Signaling};
+use super::{failure, ControlError, Controller, MediaHub, Signaling};
 use crate::signaling::calls;
+use crate::signaling::test_phone;
 use crate::CallKey;
 use rsipstack::sip::{
     headers::{
@@ -10,6 +11,7 @@ use rsipstack::sip::{
     Method, SipMessage, Uri,
 };
 use rusterisk_api::ChannelId;
+use rusterisk_config::Protocol;
 use std::num::NonZeroU64;
 
 struct Fixture {
@@ -19,7 +21,7 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Result<Self, ControlError> {
-        let config = Config::parse("[general]\nbindaddr=127.0.0.1\n", "[app]\ntype=user\npassword=test\n", "[stream]\ntype=transport\nprotocol=tcp\nbind=127.0.0.1:0\n[auth]\ntype=auth\nusername=phone\npassword=password\n[static]\ntype=aor\ncontact=sip:phone@127.0.0.1:5070\n[phone]\ntype=endpoint\ntransport=stream\nauth=auth\naors=static\nallow=ulaw\n", "", "").map_err(failure)?;
+        let config = test_phone::configuration(Protocol::Tcp, Some("sip:phone@127.0.0.1:5070"))?;
         let (controller, runner, _effects) = Controller::new(config.clone(), 64);
         let (media, hub, notices) = MediaHub::new(64);
         let signaling = Signaling::bind(config, controller, runner, media, notices).await?;
@@ -52,7 +54,7 @@ async fn native_shutdown_drains_every_failed_job_and_recovers_known_setup_slots(
         for generation in 1..=16 {
             fixture.signaling.queue_native(
                 key(&format!("aborted-{generation}"), generation)?,
-                "PJSIP/phone".into(),
+                "101".into(),
                 "100".into(),
                 0,
             )?;
@@ -86,7 +88,7 @@ async fn native_shutdown_drains_every_failed_job_and_recovers_known_setup_slots(
 }
 
 async fn registered_fixture() -> Result<Fixture, ControlError> {
-    let config = Config::parse("[general]\nbindaddr=127.0.0.1\n", "[app]\ntype=user\npassword=test\n", "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n[auth]\ntype=auth\nusername=phone\npassword=password\n[registered]\ntype=aor\nmax_contacts=1\n[phone]\ntype=endpoint\ntransport=udp\nauth=auth\naors=registered\nallow=ulaw\n", "", "").map_err(failure)?;
+    let config = test_phone::configuration(Protocol::Udp, None)?;
     let (controller, runner, _effects) = Controller::new(config.clone(), 64);
     let (media, hub, notices) = MediaHub::new(64);
     let mut signaling = Signaling::bind(config, controller, runner, media, notices).await?;
@@ -94,7 +96,7 @@ async fn registered_fixture() -> Result<Fixture, ControlError> {
     let peer = "127.0.0.2:5070".parse().map_err(failure)?;
     let uri = Uri::try_from(format!("sip:{local}")).map_err(failure)?;
     let register = |sequence, authorization| {
-        format!("REGISTER {uri} SIP/2.0\r\nVia: SIP/2.0/UDP {peer};branch=z9hG4bK-capacity-register-{sequence};rport\r\nFrom: <sip:phone@localhost>;tag=phone\r\nTo: <sip:registered@localhost>\r\nCall-ID: registered-capacity\r\nCSeq: {sequence} REGISTER\r\nContact: <sip:phone@{peer};transport=udp>\r\nExpires: 120\r\nMax-Forwards: 70\r\n{authorization}Content-Length: 0\r\n\r\n")
+        format!("REGISTER {uri} SIP/2.0\r\nVia: SIP/2.0/UDP {peer};branch=z9hG4bK-capacity-register-{sequence};rport\r\nFrom: <sip:phone@localhost>;tag=phone\r\nTo: <sip:phone@localhost>\r\nCall-ID: registered-capacity\r\nCSeq: {sequence} REGISTER\r\nContact: <sip:phone@{peer};transport=udp>\r\nExpires: 120\r\nMax-Forwards: 70\r\n{authorization}Content-Length: 0\r\n\r\n")
     };
     let output = signaling.listeners[0]
         .engine
@@ -164,7 +166,7 @@ async fn cancelled_registered_calls_keep_the_shared_setup_slots_until_their_jobs
         for generation in 1..=16 {
             fixture.signaling.queue_native(
                 key(&format!("registered-{generation}"), generation)?,
-                "PJSIP/phone".into(),
+                "101".into(),
                 "100".into(),
                 0,
             )?;
@@ -214,7 +216,7 @@ async fn cancelling_jobs_keep_admission_capacity_until_their_completion_is_joine
     for generation in 1..=16 {
         fixture.signaling.queue_native(
             key(&format!("pending-{generation}"), generation)?,
-            "PJSIP/phone".into(),
+            "101".into(),
             "100".into(),
             0,
         )?;
@@ -231,12 +233,9 @@ async fn cancelling_jobs_keep_admission_capacity_until_their_completion_is_joine
         .next()
         .is_none());
     assert!(matches!(
-        fixture.signaling.queue_native(
-            key("replacement", 17)?,
-            "PJSIP/phone".into(),
-            "100".into(),
-            0
-        ),
+        fixture
+            .signaling
+            .queue_native(key("replacement", 17)?, "101".into(), "100".into(), 0),
         Err(ControlError::Capacity)
     ));
     while let Some(completed) = fixture.signaling.native_jobs.join_next().await {
@@ -245,12 +244,9 @@ async fn cancelling_jobs_keep_admission_capacity_until_their_completion_is_joine
             .native_completed(completed.map_err(failure)?, 1)
             .await?;
     }
-    fixture.signaling.queue_native(
-        key("replacement", 17)?,
-        "PJSIP/phone".into(),
-        "100".into(),
-        1,
-    )?;
+    fixture
+        .signaling
+        .queue_native(key("replacement", 17)?, "101".into(), "100".into(), 1)?;
     assert_eq!(fixture.signaling.records.iter(calls::NATIVE).count(), 1);
     fixture.finish().await
 }
@@ -263,7 +259,7 @@ async fn delayed_resolution_completions_cannot_touch_a_reused_call_identifier(
     let current = key("reused", 2)?;
     fixture
         .signaling
-        .queue_native(previous.clone(), "PJSIP/phone".into(), "100".into(), 0)?;
+        .queue_native(previous.clone(), "101".into(), "100".into(), 0)?;
     fixture.signaling.cancel_native(&previous);
     let completed = fixture
         .signaling
@@ -274,7 +270,7 @@ async fn delayed_resolution_completions_cannot_touch_a_reused_call_identifier(
         .map_err(failure)?;
     fixture
         .signaling
-        .queue_native(current.clone(), "PJSIP/phone".into(), "100".into(), 1)?;
+        .queue_native(current.clone(), "101".into(), "100".into(), 1)?;
     fixture.signaling.native_completed(completed, 1).await?;
     assert!(!fixture
         .signaling

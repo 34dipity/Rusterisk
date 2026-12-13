@@ -2,10 +2,7 @@ use axum::{body::Body, http::Request, Router};
 use http_body_util::BodyExt;
 use rusterisk_api::ChannelId;
 use rusterisk_config::Config;
-use rusterisk_server::{
-    http::router, Action, ControlError, Controller, Credentials, IncomingCall, IncomingTarget,
-    Milestone, Signal,
-};
+use rusterisk_server::{http::router, ControlError, Controller, IncomingCall, Signal};
 use rusterisk_test_support::Wait;
 use serde_json::Value;
 use tower::ServiceExt;
@@ -56,65 +53,39 @@ async fn read_after_signal(
 }
 
 #[tokio::test]
-async fn diagnosis_follows_dialplan_and_live_call_identity_with_read_only_credentials(
+async fn read_only_diagnosis_matches_the_authenticated_source_and_the_live_call(
 ) -> Result<(), ControlError> {
-    let config=Config::parse("[general]\nbindaddr=127.0.0.1\n","[app]\ntype=user\npassword=write\n[reader]\ntype=user\nread_only=yes\npassword=password\n",
-      "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n[auth]\ntype=auth\nusername=phone\npassword=local\n[a]\ntype=aor\ncontact=sip:p@127.0.0.1:5061\n[b]\ntype=aor\n[desk]\ntype=endpoint\ntransport=udp\nauth=auth\naors=a\nallow=ulaw\n[mobile]\ntype=endpoint\ntransport=udp\nauth=auth\naors=b\nallow=ulaw\n",
-      "","[home]\nexten => _2XX,1,Goto(route,300,1)\nexten => 201,1,Stasis(phone)\n[route]\nexten => 300,1,Dial(PJSIP/desk&PJSIP/mobile)\n").map_err(fail)?;
+    let config = Config::from_toml(
+        r#"
+[management]
+username = "reader"
+password = "password"
+read_only = true
+[extensions.101]
+password = "phone-pass"
+[extensions.102]
+password = "local-pass"
+[groups.600]
+members = ["101", "102"]
+[trunks.line]
+username = "line"
+password = "trunk-pass"
+contact = "sip:gateway@127.0.0.1:5080"
+[applications.reception]
+password = "app-pass"
+destinations = ["101", "102"]
+[[routes]]
+from = ["line"]
+number = "5550100"
+application = "reception"
+destination = "600"
+"#,
+    )
+    .map_err(fail)?;
     let (controller, runner, _effects) = Controller::new(config, 8);
     let task = tokio::spawn(runner.run());
     let result = async {
         let app = router(controller.clone());
-        let capabilities = read(&app, "/rusterisk/capabilities").await?;
-        assert_eq!(capabilities["reference"], rusterisk_api::REFERENCE_VERSION);
-        let verified = capabilities["verified_call_paths"]
-            .as_array()
-            .ok_or(ControlError::Invalid("Missing call paths"))?;
-        for (name, route) in [
-            (
-                "webrtc_application",
-                "Two registered endpoints in a Stasis mixing bridge",
-            ),
-            (
-                "webrtc_registered_extensions",
-                "Direct calls to extensions 101 and 102",
-            ),
-        ] {
-            let browser = verified
-                .iter()
-                .find(|profile| profile["path"] == name)
-                .ok_or(ControlError::Invalid("Missing verified browser call path"))?;
-            assert_eq!(browser["codec"], "PCMU");
-            assert_eq!(browser["media"], "DTLS-SRTP");
-            assert_eq!(browser["signaling"], "SIP over WebSocket");
-            assert!(browser["conditions"]
-                .as_array()
-                .is_some_and(|items| items.iter().any(|value| value == route)));
-        }
-        for name in [
-            "registered_extensions",
-            "incoming_sip_trunk",
-            "outgoing_sip_trunk",
-        ] {
-            let profile = verified
-                .iter()
-                .find(|profile| profile["path"] == name)
-                .ok_or(ControlError::Invalid("Missing verified SIP call path"))?;
-            assert_eq!(profile["signaling"], "SIP over UDP");
-            assert_eq!(profile["media"], "RTP");
-            assert_eq!(profile["codec"], "PCMU");
-            assert!(profile["conditions"]
-                .as_array()
-                .is_some_and(|conditions| !conditions.is_empty()));
-        }
-        let operations = capabilities["operations"]
-            .as_array()
-            .ok_or(ControlError::Invalid("Missing operation capabilities"))?;
-        assert_eq!(operations.len(), rusterisk_api::OPERATIONS.len());
-        for (published, declared) in operations.iter().zip(rusterisk_api::OPERATIONS) {
-            assert_eq!(published["operation"], declared.id);
-            assert!(published["call_verified"].is_boolean());
-        }
         let path = "/rusterisk/diagnostics/runtime";
         let request = Request::builder()
             .uri(path)
@@ -138,91 +109,26 @@ async fn diagnosis_follows_dialplan_and_live_call_identity_with_read_only_creden
                 assert!(second[name][counter].is_u64());
             }
         }
-        let owner = Credentials::new("app".into(), "write".into())?;
-        let _phone = controller
-            .subscribe(owner.clone(), None, "phone".into())
+        let key = controller
+            .incoming(IncomingCall {
+                id: ChannelId::try_from("first-leg".to_owned())?,
+                endpoint: "line".into(),
+                caller: "101".into(),
+                extension: "5550100".into(),
+            })
             .await?;
-        for name in ["first-leg", "second-leg"] {
-            let key = controller
-                .incoming(IncomingCall {
-                    id: ChannelId::try_from(name.to_owned())?,
-                    endpoint: "desk".into(),
-                    caller: "432".into(),
-                    context: "home".into(),
-                    extension: "201".into(),
-                    target: IncomingTarget::Stasis {
-                        application: "phone".into(),
-                        arguments: Vec::new(),
-                    },
-                })
-                .await?;
-            controller
-                .signal(Signal::Milestone {
-                    key: key.clone(),
-                    milestone: Milestone::Answered,
-                })
-                .await?;
-            read_after_signal(
-                &app,
-                &format!("/rusterisk/diagnostics/channels/{name}"),
-                |channel| channel["state"] == "Up",
-            )
-            .await?;
-            if name == "first-leg" {
-                controller
-                    .execute(owner.clone(), None, Action::Hold(key.id))
-                    .await?;
-            }
-        }
-        let key = rusterisk_server::EndpointKey {
-            resource: "mobile".into(),
-            generation: 1,
-        };
-        for (presence, expected) in [
-            (rusterisk_core::ContactPresence::Present, "present"),
-            (rusterisk_core::ContactPresence::Absent, "absent"),
-        ] {
-            controller
-                .signal(Signal::EndpointContact {
-                    key: key.clone(),
-                    presence,
-                })
-                .await?;
-            read_after_signal(
-                &app,
-                "/rusterisk/diagnostics/extensions/home/234",
-                |route| route["destinations"][1]["registration"] == expected,
-            )
-            .await?;
-        }
-        assert_eq!(
-            read(&app, "/rusterisk/diagnostics/extensions/home/999").await?["disposition"],
-            "missing"
-        );
-        let route = read(&app, "/rusterisk/diagnostics/extensions/home/234").await?;
-        assert_eq!(route["steps"][0]["pattern"], "_2XX");
+        let route = read(&app, "/rusterisk/diagnostics/extensions/line/5550100").await?;
+        assert_eq!(route["from"], "line");
+        assert_eq!(route["number"], "5550100");
+        assert_eq!(route["application"], "reception");
         assert_eq!(route["disposition"], "dial");
-        assert_eq!(route["destinations"][0]["endpoint"], "desk");
-        assert_eq!(route["destinations"][0]["static_contact"], true);
-        assert_eq!(route["destinations"][1]["registration"], "absent");
-        assert_eq!(route["destinations"][1]["available"], false);
-        let handoff = read(&app, "/rusterisk/diagnostics/extensions/home/201").await?;
-        assert_eq!(handoff["application"], "phone");
-        assert_eq!(handoff["channels"].as_array().map(Vec::len), Some(2));
-        for (name, held) in [("first-leg", true), ("second-leg", false)] {
-            let state = read(&app, &format!("/rusterisk/diagnostics/channels/{name}")).await?;
-            assert_eq!(state["held"], held);
-            assert_eq!(state["state"], "Up");
-            assert_eq!(state["endpoint"], "desk");
-            assert_eq!(state["id"], name);
-        }
-        let initial = read(&app, "/rusterisk/diagnostics/channels/second-leg").await?;
-        let key = rusterisk_server::CallKey {
-            id: ChannelId::try_from("second-leg".to_owned())?,
-            generation: initial["generation"]
-                .as_u64()
-                .ok_or(ControlError::Capacity)?,
-        };
+        assert_eq!(route["destinations"][0]["endpoint"], "101");
+        assert_eq!(route["destinations"][1]["endpoint"], "102");
+        assert_eq!(route["channels"].as_array().map(Vec::len), Some(3));
+        assert!(route.get("steps").is_none());
+        let other = read(&app, "/rusterisk/diagnostics/extensions/101/5550100").await?;
+        assert_eq!(other["disposition"], "missing");
+        assert_eq!(other["channels"], serde_json::json!([]));
         controller
             .signal(Signal::PeerDirection {
                 key,
@@ -231,7 +137,7 @@ async fn diagnosis_follows_dialplan_and_live_call_identity_with_read_only_creden
             .await?;
         let remote_hold = read_after_signal(
             &app,
-            "/rusterisk/diagnostics/channels/second-leg",
+            "/rusterisk/diagnostics/channels/first-leg",
             |channel| channel["hold_source"] == "peer",
         )
         .await?;

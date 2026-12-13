@@ -1,35 +1,38 @@
 use rusterisk_api::ChannelId;
 use rusterisk_config::Config;
 use rusterisk_server::storage::StorageWorker;
-use rusterisk_server::{ControlError, Controller, IncomingCall, IncomingTarget};
+use rusterisk_server::{ControlError, Controller, IncomingCall};
 use rusterisk_storage::CallOutcome;
 
 fn failure(error: impl std::fmt::Display) -> ControlError {
     ControlError::Adapter(error.to_string())
 }
 fn config() -> Result<Config, ControlError> {
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test-password\n",
-        "",
-        "",
-        "[internal]\nexten => 100,1,Hangup()\n",
+    Config::from_toml(
+        r#"
+[management]
+username = "reader"
+password = "password"
+read_only = true
+[extensions.101]
+password = "first-password"
+[extensions.200]
+password = "second-password"
+"#,
     )
     .map_err(failure)
 }
 fn incoming() -> Result<IncomingCall, ControlError> {
     Ok(IncomingCall {
         id: ChannelId::try_from("reused".to_owned())?,
-        endpoint: "phone".into(),
+        endpoint: "101".into(),
         caller: "100".into(),
-        context: "internal".into(),
-        extension: "100".into(),
-        target: IncomingTarget::Dialplan,
+        extension: "200".into(),
     })
 }
 
 #[tokio::test]
-async fn short_calls_are_saved_without_stasis_and_reused_identifiers_do_not_collide_after_restart(
+async fn both_legs_are_saved_and_reused_identifiers_do_not_collide_after_restart(
 ) -> Result<(), ControlError> {
     let directory = tempfile::tempdir().map_err(failure)?;
     let (storage, worker) = StorageWorker::start(directory.path().to_owned())
@@ -45,10 +48,16 @@ async fn short_calls_are_saved_without_stasis_and_reused_identifiers_do_not_coll
         let key = result?;
         assert_eq!(key.generation, 1);
         let records = storage.call_records(10).await.map_err(failure)?;
+        assert_eq!(records.len(), 2 * expected);
+        assert!(records
+            .iter()
+            .all(|record| record.outcome == CallOutcome::Completed));
+        let records: Vec<_> = records
+            .iter()
+            .filter(|record| record.channel == "reused")
+            .collect();
         assert_eq!(records.len(), expected);
-        assert!(records.iter().all(|record| record.channel == "reused"
-            && record.generation == 1
-            && record.outcome == CallOutcome::Completed));
+        assert!(records.iter().all(|record| record.generation == 1));
         if records.len() == 2 {
             assert_ne!(records[0].id, records[1].id);
         }

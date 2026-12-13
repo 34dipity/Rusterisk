@@ -11,12 +11,8 @@ fn eligibility(index: u8) -> Eligibility {
 
 #[test]
 fn multiple_matching_candidates_remain_ambiguous_regardless_of_eligibility() -> Result<(), String> {
-    let config = rusterisk_config::Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n[auth]\ntype=auth\nusername=phone\npassword=password\n[aor]\ntype=aor\n[phone]\ntype=endpoint\ntransport=udp\nauth=auth\naors=aor\nallow=ulaw\n",
-        "", "",
-    ).map_err(|error| error.to_string())?;
+    let config = rusterisk_config::Config::from_toml("[extensions.101]\npassword='test-password'")
+        .map_err(|error| error.to_string())?;
     let endpoint = config.endpoints.first().ok_or("Missing endpoint")?;
     let authority = ReferAuthority::configured_peer(endpoint);
     let selector = Replaces::parse("consultation;to-tag=local;from-tag=remote")

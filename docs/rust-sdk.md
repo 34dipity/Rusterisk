@@ -1,63 +1,55 @@
-# Rust client libraries
+# Rust libraries for Rusterisk
 
-Rusterisk provides three Rust libraries in the source checkout.
-Install the [remote CLI](../crates/cli/README.md) to control a running server from the terminal.
-`rusterisk-core` defines bounded call state and ownership transitions without runtime effects.
-The crate uses `no_std`, has no dependencies, and supports Rust 1.89.
-`rusterisk-api` defines Asterisk REST Interface (ARI) resources, operation contracts, and events.
-`rusterisk-client` sends typed HTTP requests and owns call and event lifetimes.
-The API and client packages require Rust 1.99.
+Use `rusterisk-client` to connect to a running server.
+It provides typed requests, responses, and events for calls and server management.
+The client exports the phone call types directly and the full API through `rusterisk_client::api`.
+Both `rusterisk-client` and `rusterisk-api` require Rust 1.99 or later.
+The dependency-free `rusterisk-core` state machine uses `no_std` and supports Rust 1.89.
 
-Use `ChannelId`, `BridgeId`, `PlaybackId`, and `RecordingName` from `rusterisk_client` when calling typed operations.
-Construct each identifier with `try_from`, or reuse the identifier returned by the corresponding resource.
-The client reexports the ARI wire models through `rusterisk_client::api`.
-A server is a separate runtime dependency.
-Operation availability depends on the selected server and its configuration.
-The [Rusterisk repository](https://github.com/P4suta/Rusterisk) contains the compatibility contract, configuration examples, and integration fixtures.
+## Read a call
 
-Use an asynchronous runtime to send a typed request:
+Create a client with the name and password of a configured app.
+Use a loopback web address on the same computer or HTTPS for a remote server.
+Use the call ID from an event or your own origination request.
 
 ```rust
-use rusterisk_client::{Client, Error};
+use rusterisk_client::{CallId, CallSnapshot, Client, Error};
 
-pub async fn check_server(
+pub async fn read_call(
     address: &str,
-    username: &str,
+    app: &str,
     password: &str,
-) -> Result<(), Error> {
-    let client = Client::new(address, username, password)?;
-    client.ping().await?;
-    Ok(())
+    id: String,
+) -> Result<CallSnapshot, Error> {
+    let client = Client::new(address, app, password)?;
+    let id = CallId::try_from(id)?;
+    client.call(&id).await
 }
 ```
 
-Pass credentials at runtime and keep credentials out of logs.
-Use `Client::call_history(None, None)` to read the first 50 calls by descending start time.
-Pass the returned `next_cursor` to read the next page from the same set of calls.
-`Client::stored_recordings` accepts a JSON listing up to 2 MiB, including 10,000 recordings with 128-byte names.
-`Client::observe_runtime` returns optional call slots and storage measurements so callers can distinguish older servers from a measured zero.
-`Client::diagnose_runtime` continues to return `RuntimeActivity`.
-Subscribe to the app before creating an owned call.
-Observe request acceptance, Stasis entry, answer, and media connection as independent milestones.
-A media connection notification reports a received frame.
-Compare received audio to establish the intended signal.
+Use `Client::events` to open a stream and `CallEvents::next` to read one event at a time.
+On reconnect, rebuild the active call list from `CallEvent::Snapshot`.
+Answer a routing request with `Client::choose_destination`.
+To place a call, pass a unique `CallId` and a `CallRequest` to `Client::originate`.
+Keep the ID and request unchanged for retries.
+Call `Client::end_call` to hang up.
+Closing the stream leaves connected calls running.
 
-Await `OwnedCall::close` to end a call under client control and wait for remote cleanup.
-Await `Session::shutdown` before stopping the asynchronous runtime.
-Leaving Stasis releases client control and preserves the channel in its destination app or dialplan.
-Dropping a handle starts cleanup while the runtime remains available.
-Explicit cleanup reports failures to the caller.
+## Manage the server
 
-`Client::reload_configuration` reloads the server's fixed startup configuration directory through a separate authenticated management operation.
-Supply the running server's current credentials even when the replacement configuration changes the password.
-The client sends an empty `POST /rusterisk/configuration/reload` request and accepts only `204 No Content` as completed publication.
-The request has a 35-second timeout while ordinary client requests keep their 10-second timeout.
-Configuration failures preserve their file, line, and reason in `ApiError.message`.
-An embedded server without a startup configuration directory returns `501 Not Implemented`.
-Existing calls keep their starting settings, and listener changes require a restart.
-The server cancels disconnected requests before the first settings swap.
-After the first swap, the server completes publication or stops the service.
-A transport failure alone doesn't establish whether publication completed.
+Create a separate client with a management username and password.
+Keep both sets of credentials out of logs.
+Use `Client::observe_runtime` to read the server version, startup time and optional call slot and storage measurements.
+Use `Client::call_history(None, None)` for the first 50 calls by descending start time.
+Pass the returned `next_cursor` to read the next page.
 
-The packages use `MIT OR Apache-2.0`.
-Each package includes both license texts.
+`Client::reload_configuration` reads the settings from the running server's startup directory.
+Supply the current credentials even when the replacement changes the password.
+Only `204 No Content` confirms a completed reload.
+The request timeout is 35 seconds.
+An invalid setting preserves the previous configuration and reports the file, line, and reason.
+Existing calls keep their starting settings and listener changes require a restart.
+A transport failure leaves the outcome uncertain.
+
+See the [Rusterisk repository](https://github.com/P4suta/Rusterisk) for phone settings, examples, and integration tests.
+The packages use `MIT OR Apache-2.0` and include both licenses.

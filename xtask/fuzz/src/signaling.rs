@@ -36,14 +36,8 @@ pub fn sip(bytes: &[u8]) -> Result<usize, OracleError> {
         }
     }
     let mut accepted = expected.messages.len() + registration_responses(bytes)?;
-    let config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[fuzzer]\ntype=user\npassword=fuzz-password\n",
-        "",
-        "",
-        "",
-    )
-    .map_err(|_| OracleError::SettingsChanged)?;
+    let config = Config::from_toml("[extensions.101]\npassword='fuzz-password'\n")
+        .map_err(|_| OracleError::SettingsChanged)?;
     let mut engine = Engine::new(config, [7; 32]);
     if let Ok(output) = engine.receive(bytes, SocketAddr::from(([127, 0, 0, 1], 5060)), 0) {
         if output

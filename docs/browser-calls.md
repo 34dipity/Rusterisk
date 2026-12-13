@@ -1,5 +1,9 @@
 # Browser calls
 
+Run `rusterisk demo` to [try both phones in two tabs](server-distribution.md#call-between-browser-tabs) without editing settings.
+
+## Run the web client from source
+
 Run the example from the workspace root with the pinned tools.
 The [local configuration](../examples/browser/config/) defines two Session Initiation Protocol (SIP) accounts and permits the page origin `http://127.0.0.1:3000`.
 The supplied accounts use `test-password` for local development.
@@ -32,32 +36,36 @@ After a refusal, change the browser's microphone permission to permit access, th
 Use the audio player's Play control if automatic playback needs another interaction.
 [Loopback origins](https://www.w3.org/TR/secure-contexts/#is-origin-trustworthy) support local microphone access.
 Remote signaling requires a `wss://` URL and the network settings supplied by the server administrator.
-When a reverse proxy relays signaling to the loopback WebSocket transport, configure the transport's `external_media_address` with an address of a local network interface.
-The server then binds browser media to that address instead of loopback.
+For another local page port, run `mise x -- just browser-example 3001` and change `origins` in `examples/browser/config/rusterisk.toml` to match the exact page origin.
+Restart the phone server after changing the listener.
 
-`mise x -- just browser-example 3001` selects another local page port.
-Update `allowed_origins` in `ari.conf` to the exact page origin and restart the server before connecting.
-The example serves the maintained HTML, style sheet, and built JavaScript through the existing Rust HTTP adapter.
+## Configure an encrypted listener
 
-## Control a call through Stasis
+Put `http` and `origins` at the top of `rusterisk.toml` before any table.
+For a remote browser, use the server's reachable address, the exact HTTPS page origin, and certificate files for the server name.
 
-Keep Rusterisk and the page server running to try the Asterisk REST Interface (ARI) on extension `100`.
-Start the [Rust bridge example](../crates/client/examples/browser_bridge.rs) in a third terminal.
+```toml
+http = "192.0.2.15:8443"
+origins = ["https://phone.example.org"]
 
-```sh
-RUSTERISK_PASSWORD=test-password RUSTERISK_ENDPOINT=PJSIP/bob-endpoint mise x -- cargo run --locked --package rusterisk-client --example browser_bridge
+[https]
+certificate = "certificate.pem"
+private_key = "private-key.pem"
 ```
 
-Call `sip:100@localhost` from Alice and answer on Bob's page.
-The bridge example receives the Stasis entry, answers Alice, calls Bob, and joins the answered channels.
-Stop the bridge example with Ctrl+C when the call ends.
+Relative certificate and key paths start in the server's working directory.
+Use absolute paths if you start the server from another directory.
+Set `webrtc = true` for each web phone.
+Use `wss://phone.example.org:8443/ws` if the server certificate and host match the example.
+Browser signaling and web requests share the encrypted listener.
+The two sample phones call one another directly.
 
 ## Verify the browser calls
 
 `mise x -- just browser-check` installs the lockfile, verifies the pinned signaling declarations, checks types and source rules, runs unit tests, and builds the bundle.
 The isolated `just browser` campaign drives the browser through actual server requests and compares received tones and stored recording samples.
 The campaign uses its own typed control fixture.
-The Rust bridge example has separate HTTP and event lifecycle tests.
+For the recording case, the campaign adds a private [app and route](../examples/browser/tests/recording.toml) to the test settings.
 The campaign also checks permission recovery, cancellation, keyboard focus, targets, narrow layouts, enlarged text, and spacing.
 Failure reports include bounded process and resource diagnostics.
 The first call scenario measures elapsed milliseconds from just before Alice selects Call.
@@ -71,12 +79,13 @@ Use `--dry-run` to inspect the selected images and limits.
 mise x -- just interop browser --run --image "$browser_image" --reference-image "$asterisk_image"
 ```
 
-Both servers passed on Linux ARM64 with Playwright `1.65.1`, Chromium `159.0.8154.6`, and the `ulaw` codec.
-The direct calls to `102` and `101` delivered 660 Hz to Alice and 440 Hz to Bob on both servers.
-Both browsers released microphone capture after each hangup.
-The separate Stasis call to `100` delivered the same tones and preserved both signals in each stored recording.
+The direct calls to `102` and `101` must deliver 660 Hz to Alice and 440 Hz to Bob.
+Each browser must release its microphone after hangup.
+For a call to `100` on Rusterisk, the test app chooses `102` through the [call API](call-api.md) and requests recording after the answer.
+The reference driver uses Asterisk's own control interface.
+Both recordings must contain the two signals.
 The tests use loopback signaling and gather Asterisk media candidates on the isolated bridge.
-VoiceOver, network address translation (NAT) traversal, and [Traversal Using Relays around NAT](https://www.rfc-editor.org/rfc/rfc8656.html) media relays remain unverified.
+The campaign excludes VoiceOver, network address translation, and media relays.
 
 ## Compare packaged servers
 

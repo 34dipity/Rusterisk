@@ -1,6 +1,4 @@
-use super::{
-    CallKey, Control, ControlError, Effect, IncomingCall, IncomingTarget, Milestone, Signal,
-};
+use super::{CallKey, Control, ControlError, Effect, IncomingCall, Milestone, Signal};
 use rusterisk_api::ChannelId;
 
 fn incoming(control: &mut Control, id: &str, endpoint: &str) -> Result<CallKey, ControlError> {
@@ -10,9 +8,7 @@ fn incoming(control: &mut Control, id: &str, endpoint: &str) -> Result<CallKey, 
             id: id.clone(),
             endpoint: endpoint.into(),
             caller: "100".into(),
-            context: "internal".into(),
             extension: "100".into(),
-            target: IncomingTarget::Dialplan,
         },
         "incoming",
     )?;
@@ -21,12 +17,25 @@ fn incoming(control: &mut Control, id: &str, endpoint: &str) -> Result<CallKey, 
 
 #[test]
 fn dial_transfer_requires_exactly_the_two_live_bridge_generations() -> Result<(), ControlError> {
-    let program =
-        rusterisk_config::Dialplan::parse("[internal]\nexten => 100,1,Dial(PJSIP/bob,5)\n")
-            .map_err(|error| ControlError::Adapter(error.to_string()))?;
-    let mut control = Control::with_dialplan(8, program.clone());
-    let parent = incoming(&mut control, "parent", "alice")?;
-    let started = control.start_dialplan(&parent, program, 0, "start")?;
+    let settings = rusterisk_config::Config::from_toml(
+        r#"
+[extensions.101]
+password="first"
+[extensions.100]
+password="second"
+[extensions.200]
+password="third"
+"#,
+    )
+    .map_err(ControlError::Configuration)?;
+    let mut control = Control::with_configuration(8, &settings);
+    let parent = incoming(&mut control, "parent", "101")?;
+    let started = control.ring_number(
+        &parent,
+        rusterisk_config::Destination::Local("100".into()),
+        0,
+        "start",
+    )?;
     let [Effect::Start { key: child, .. }] = started.effects.as_slice() else {
         return Err(ControlError::Invalid("Expected one Dial child"));
     };
@@ -54,9 +63,9 @@ fn dial_transfer_requires_exactly_the_two_live_bridge_generations() -> Result<()
         return Err(ControlError::Invalid("Expected Dial bridge"));
     };
     let bridge = *bridge;
-    assert!(control.transfer_dial_pair(&parent).is_ok());
-    assert!(control.transfer_dial_pair(&child).is_ok());
-    let third = incoming(&mut control, "third", "charlie")?;
+    assert!(control.transfer_pair(&parent).is_ok());
+    assert!(control.transfer_pair(&child).is_ok());
+    let third = incoming(&mut control, "third", "200")?;
     control.signal_at(
         Signal::Milestone {
             key: third.clone(),
@@ -76,11 +85,11 @@ fn dial_transfer_requires_exactly_the_two_live_bridge_generations() -> Result<()
         .map(|(id, entry)| (id.clone(), entry.call))
         .collect();
     assert!(matches!(
-        control.transfer_dial_pair(&parent),
+        control.transfer_pair(&parent),
         Err(ControlError::Unsupported)
     ));
     assert!(matches!(
-        control.transfer_dial_pair(&child),
+        control.transfer_pair(&child),
         Err(ControlError::Unsupported)
     ));
     let current: Vec<_> = control

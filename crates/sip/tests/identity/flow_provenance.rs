@@ -26,22 +26,17 @@ mod refer;
 const PEER: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 5061);
 
 fn settings(protocol: Protocol) -> Result<Config, SipError> {
-    let (name, tls, contact) = match protocol {
-        Protocol::Tcp => ("tcp", "", "sip:phone@127.0.0.1:5061\\;transport=tcp"),
-        Protocol::Tls => (
-            "tls",
-            "cert_file=certificate.pem\npriv_key_file=private-key.pem\n",
-            "sips:phone@127.0.0.1:5061\\;transport=tcp",
-        ),
+    let contact = match protocol {
+        Protocol::Tcp => "sip:phone@127.0.0.1:5061;transport=tcp",
+        Protocol::Tls => "sips:phone@127.0.0.1:5061;transport=tcp",
         Protocol::Udp | Protocol::Ws | Protocol::Wss => return Err(SipError::Unsupported),
     };
-    Ok(Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        &format!("[stream]\ntype=transport\nprotocol={name}\nbind=127.0.0.1:5060\n{tls}[a]\ntype=auth\nusername=phone\npassword=password\nrealm=rusterisk\n[aor]\ntype=aor\ncontact={contact}\n[phone]\ntype=endpoint\ntransport=stream\nauth=a\noutbound_auth=a\naors=aor\ncontext=internal\nallow=ulaw,alaw,opus\n"),
-        "",
-        "",
-    )?)
+    let mut settings = super::config()?;
+    crate::profiles::transport(&mut settings, "stream", protocol);
+    settings.auth[0].realm = "rusterisk".into();
+    settings.aors[0].contact = Some(contact.into());
+    settings.endpoints[0].outbound_auth.push("a".into());
+    Ok(settings)
 }
 
 fn engine(protocol: Protocol) -> Result<Engine, SipError> {

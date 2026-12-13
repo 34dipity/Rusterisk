@@ -1,18 +1,17 @@
-use super::{credentials, error, id, response};
+use super::{credentials, error, id};
 use crate::{
     ControlError, Controller, StoredRecordingOperation as Operation, StoredRecordingResponse,
 };
 use axum::{
     body::Body,
     extract::{Path, RawQuery, State},
-    http::{header, HeaderMap},
+    http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::get,
-    Router,
+    Json, Router,
 };
 use rusterisk_api::{history::DEFAULT_LIMIT, ManagementOperation};
 use serde::Deserialize;
-use std::collections::BTreeMap;
 
 pub(super) fn router(controller: Controller) -> Router {
     Router::new()
@@ -93,7 +92,7 @@ async fn run(
     operation: Result<Operation, ControlError>,
 ) -> Response {
     let result = async {
-        let auth = credentials(&headers, &BTreeMap::new())?;
+        let auth = credentials(&headers)?;
         let origin = headers
             .get(header::ORIGIN)
             .map(|value| value.to_str().map(str::to_owned))
@@ -104,15 +103,16 @@ async fn run(
                 .stored_recording(auth, origin, operation?)
                 .await?,
         )
-        .await
     }
     .await;
     result.unwrap_or_else(error)
 }
 
-pub(super) async fn reply(value: StoredRecordingResponse) -> Result<Response, ControlError> {
+fn reply(value: StoredRecordingResponse) -> Result<Response, ControlError> {
     let mut reply = match value {
-        StoredRecordingResponse::Json(outcome) => response(outcome),
+        StoredRecordingResponse::History(page) => Ok(Json(page).into_response()),
+        StoredRecordingResponse::Storage(report) => Ok(Json(report).into_response()),
+        StoredRecordingResponse::Released => Ok(StatusCode::NO_CONTENT.into_response()),
         StoredRecordingResponse::File(file) => {
             let mut builder = Response::builder()
                 .header(header::CONTENT_TYPE, "audio/wav")
@@ -123,47 +123,6 @@ pub(super) async fn reply(value: StoredRecordingResponse) -> Result<Response, Co
             builder
                 .body(Body::from_stream(file.into_stream()))
                 .map_err(|e| ControlError::Encoding(e.to_string()))
-        }
-        StoredRecordingResponse::List(mut list) => {
-            let first = list
-                .page()
-                .await
-                .map_err(crate::runner::stored_recording_error)?;
-            let stream = futures_util::stream::try_unfold(
-                (Some(list), Some(first)),
-                |(list, first)| async move {
-                    let Some(mut list) = list else {
-                        return Ok(None);
-                    };
-                    let opening = first.is_some();
-                    let page = match first {
-                        Some(page) => page,
-                        None => list
-                            .page()
-                            .await
-                            .map_err(crate::runner::stored_recording_error)?,
-                    };
-                    if page.is_empty() {
-                        let end = if opening {
-                            b"[]".as_slice()
-                        } else {
-                            b"]".as_slice()
-                        };
-                        return Ok(Some((end.to_vec(), (None, None))));
-                    }
-                    let mut bytes = serde_json::to_vec(&page)?;
-                    bytes.pop();
-                    if !opening {
-                        bytes[0] = b',';
-                    }
-                    Ok::<_, ControlError>(Some((bytes, (Some(list), None))))
-                },
-            );
-            Ok((
-                [(header::CONTENT_TYPE, "application/json")],
-                Body::from_stream(stream),
-            )
-                .into_response())
         }
     }?;
     reply.headers_mut().insert(

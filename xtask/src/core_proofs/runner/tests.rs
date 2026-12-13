@@ -1,6 +1,6 @@
 use super::{finish, verify_with, CapturedCoreProofs, CommandMode};
 use crate::{
-    core_proofs::{ProofError, HARNESSES},
+    core_proofs::{ProofError, ProofSuite, HARNESSES},
     process::ProcessError,
     release_check::SourceInputs,
 };
@@ -10,15 +10,171 @@ pub(crate) mod fixture;
 use fixture::{using_fixture, Fault, IMAGE};
 
 #[test]
+fn the_core_root_must_run_the_checked_proofs_module() -> io::Result<()> {
+    using_fixture(|fixture| {
+        let path = fixture.root.join("crates/core/src/lib.rs");
+        let source = std::fs::read_to_string(&path)?;
+        let module = "#[cfg(kani)]\nmod proofs;";
+        for replacement in [
+            "#[cfg(kani)]\n#[path = \"alternate.rs\"]\nmod proofs;",
+            "#[cfg(kani)]\nmod proofs {}",
+            "#[cfg(test)]\nmod proofs;",
+            "",
+        ] {
+            let changed = source.replace(module, replacement);
+            assert_ne!(changed, source);
+            std::fs::write(&path, changed)?;
+            assert!(
+                matches!(
+                    CapturedCoreProofs::read(&fixture.root),
+                    Err(ProofError::Harnesses)
+                ),
+                "{replacement}"
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn the_next_container_gets_only_whole_seconds_left_before_the_shared_deadline(
+) -> Result<(), ProofError> {
+    use std::time::Duration;
+    let plan = super::plan(IMAGE)?;
+    for (spent_ms, remaining) in [
+        (0, 510),
+        (390_000, 510),
+        (390_001, 509),
+        (408_250, 491),
+        (450_000, 450),
+        (510_000, 390),
+        (879_000, 21),
+        (879_001, 0),
+        (900_000, 0),
+        (u64::MAX, 0),
+    ] {
+        let elapsed = Duration::from_millis(spent_ms);
+        let mut launched = false;
+        let result = super::perform_suite(
+            &plan,
+            ProofSuite::Phone,
+            elapsed,
+            &mut |command, budget, mode| {
+                assert!(matches!(mode, CommandMode::Work));
+                assert!(!launched);
+                launched = true;
+                assert_eq!(budget, Duration::from_secs(remaining));
+                assert!(elapsed + budget <= Duration::from_secs(900));
+                let inner = format!("{}s", remaining - 20);
+                assert!(command.get_args().any(|arg| arg == inner.as_str()));
+                Ok(())
+            },
+        );
+        if remaining == 0 {
+            assert!(matches!(
+                result,
+                Err(ProofError::Process(ProcessError::Timeout))
+            ));
+            assert!(!launched);
+        } else {
+            result?;
+            assert!(launched);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn unsupported_kani_references_report_the_first_token_in_the_core_source() -> io::Result<()> {
+    using_fixture(|fixture| {
+        let relative = "crates/core/src/digit_admission.rs";
+        let path = fixture.root.join(relative);
+        let source = std::fs::read_to_string(&path)?;
+        let line = source.trim_end().lines().count() + 1;
+        for (extra, column) in [
+            ("#[cfg(any(test, kani))]\nimpl DtmfToken {}", 17),
+            (
+                "#[cfg_attr(any(test, kani), derive(PartialEq))]\nstruct Probe;",
+                22,
+            ),
+            ("const ACTIVE: bool = cfg!(any(test, r#kani));", 37),
+            ("const LABEL: &str = stringify!(\"é\", (kani), kani);", 38),
+            ("const VALUE: u64 = kani::any();", 20),
+        ] {
+            std::fs::write(&path, format!("{}\n{extra}\n", source.trim_end()))?;
+            let Err(error) = CapturedCoreProofs::read(&fixture.root) else {
+                return Err(io::Error::other(
+                    "The production core accepted a Kani reference",
+                ));
+            };
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "{relative}:{line}:{column}: unsupported use of `kani` in the production core"
+                ),
+                "{extra}"
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn the_production_core_keeps_its_layout_and_decisions_under_kani() -> io::Result<()> {
+    using_fixture(|fixture| {
+        let path = fixture.root.join("crates/core/src/settings_lifetimes.rs");
+        let source = std::fs::read_to_string(&path)?;
+        let capacity = "pub const CAPACITY: usize = 65;";
+        for replacement in [
+            "pub const CAPACITY: usize = if cfg!(kani) { 2 } else { 65 };",
+            "#[cfg(not(kani))] pub const CAPACITY: usize = 65; #[cfg(kani)] pub const CAPACITY: usize = 2;",
+            "pub const CAPACITY: usize = 65; #[cfg(kani)] const LIMIT: usize = 2;",
+            "pub const CAPACITY: usize = 65; fn select() { assert!(!cfg!(r#kani)); }",
+        ] {
+            let changed = source.replace(capacity, replacement);
+            assert_ne!(changed, source);
+            std::fs::write(&path, changed)?;
+            assert!(
+                matches!(CapturedCoreProofs::read(&fixture.root), Err(ProofError::ProductionKani { .. })),
+                "{replacement}"
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_pure_settings_constructor_can_serve_unit_tests_and_kani() -> io::Result<()> {
+    using_fixture(|fixture| {
+        let path = fixture.root.join("crates/core/src/settings_lifetimes.rs");
+        let source = std::fs::read_to_string(&path)?;
+        let method = "pub(crate) const fn shared_probe() -> usize { Self::CAPACITY }";
+        for cfg in ["any(test, kani)", "any(test, not(kani))"] {
+            std::fs::write(
+                &path,
+                format!("{source}\nimpl SettingsLifetimes {{ #[cfg({cfg})] {method} }}\n"),
+            )?;
+            let result = CapturedCoreProofs::read(&fixture.root);
+            if cfg == "any(test, kani)" {
+                result.map_err(io::Error::other)?;
+            } else {
+                assert!(matches!(result, Err(ProofError::ProductionKani { .. })));
+            }
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn proof_plans_do_not_create_native_state_or_contact_the_daemon() -> io::Result<()> {
     using_fixture(|fixture| {
         let capture = CapturedCoreProofs::read(&fixture.root).map_err(io::Error::other)?;
         let plan = super::plan(IMAGE).map_err(io::Error::other)?;
-        assert!(plan
-            .run()
+        assert!(ProofSuite::ALL.into_iter().all(|suite| plan
+            .step(suite)
             .arguments
             .iter()
-            .any(|argument| argument == IMAGE));
+            .any(|argument| argument == IMAGE)));
         assert!(fixture.temporary.is_none());
         assert_eq!(
             capture
@@ -57,10 +213,44 @@ fn proof_outcomes_bind_the_actual_source_image_and_all_harnesses_after_native_js
                     .key(),
                 expected
             );
-            assert_eq!(fixture.runs, 1);
+            assert_eq!(fixture.runs, 5);
             assert!(!fixture.working()?.exists());
             Ok(())
         })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn later_suite_failures_never_complete_an_earlier_suite() -> io::Result<()> {
+    for completed in 1..ProofSuite::ALL.len() {
+        for fault in [
+            Fault::Missing,
+            Fault::WrongTool,
+            Fault::Uncovered,
+            Fault::Oversized,
+            Fault::ChangedSource,
+            Fault::Interrupted,
+            Fault::TimedOut,
+        ] {
+            using_fixture(|fixture| {
+                let capture = CapturedCoreProofs::read(&fixture.root).map_err(io::Error::other)?;
+                let checked = verify_with(capture, IMAGE, |command, budget, mode| {
+                    if fixture.runs == completed {
+                        fixture.fault = fault;
+                    }
+                    fixture.perform(command, budget, mode)
+                });
+                assert!(finish(checked, Ok(())).is_err());
+                assert_eq!(fixture.runs, completed + 1);
+                assert_eq!(
+                    fixture.cleanups,
+                    usize::from(matches!(fault, Fault::Interrupted | Fault::TimedOut))
+                );
+                assert!(!fixture.working()?.exists());
+                Ok(())
+            })?;
+        }
     }
     Ok(())
 }
@@ -82,12 +272,92 @@ fn successful_commands_require_a_bounded_regular_complete_current_native_result(
             let checked = verify_with(capture, IMAGE, |command, budget, mode| {
                 fixture.perform(command, budget, mode)
             });
-            assert!(finish(checked, Ok(())).is_err());
+            let Err(error) = finish(checked, Ok(())) else {
+                return Err(io::Error::other("accepted an invalid native result"));
+            };
+            assert_eq!(fixture.runs, 1);
+            if fault == Fault::Oversized {
+                let limit = super::RESULTS_BYTE_LIMIT;
+                assert!(error.to_string().contains(&format!("{} bytes", limit + 1)));
+                assert!(error.to_string().contains(&format!("{limit} bytes")));
+            }
             assert!(!fixture.working()?.exists());
             Ok(())
         })?;
     }
     Ok(())
+}
+
+fn reject_earlier_report(before: &str, after: &str) -> io::Result<()> {
+    reject_report_in("proofs::connection_claims_are_exclusive", before, after)
+}
+
+fn reject_report_in(harness: &str, before: &str, after: &str) -> io::Result<()> {
+    using_fixture(|fixture| {
+        let path = fixture.root.join("crates/core/src/proofs.rs");
+        let source = std::fs::read_to_string(&path)?;
+        let changed = source.replacen(before, after, 1);
+        assert_ne!(changed, source);
+        std::fs::write(&path, changed)?;
+        let capture = CapturedCoreProofs::read(&fixture.root).map_err(io::Error::other)?;
+        let checked = verify_with(capture, IMAGE, |command, budget, mode| {
+            fixture.perform(command, budget, mode)
+        });
+        let message = checked
+            .err()
+            .ok_or_else(|| io::Error::other("A stale Kani report passed"))?
+            .to_string();
+        assert!(message.contains(harness), "{message}");
+        let (prefix, _) = source
+            .split_once(before)
+            .ok_or_else(|| io::Error::other("missing original expression"))?;
+        let line = prefix.lines().count();
+        assert!(
+            message.contains(&format!("line {line}, column 5")),
+            "{message}"
+        );
+        assert_eq!(fixture.runs, 1);
+        assert!(!fixture.working()?.exists());
+        Ok(())
+    })
+}
+
+#[test]
+fn a_changed_goal_cannot_reuse_a_report_with_the_same_locations() -> io::Result<()> {
+    reject_earlier_report("kani::cover!(!answered);", "kani::cover!(generation == 0);")
+}
+
+#[test]
+fn exchanging_the_positions_of_two_cover_goals_invalidates_the_report() -> io::Result<()> {
+    reject_earlier_report(
+        "kani::cover!(answered);\n    kani::cover!(!answered);",
+        "kani::cover!(!answered);\n    kani::cover!(answered);",
+    )
+}
+
+#[test]
+fn a_changed_assertion_cannot_reuse_a_report_with_the_same_goals() -> io::Result<()> {
+    reject_earlier_report(
+        "assert!(claimed.claim_connection() == Err(CoreError::ConnectionClaimed));",
+        "assert!(claimed.claim_connection().is_err());",
+    )
+}
+
+#[test]
+fn a_report_missing_the_second_direct_assertion_is_incomplete() -> io::Result<()> {
+    reject_earlier_report(
+        "assert_eq!(ended.connection_claim(), ConnectionClaim::Released);",
+        "assert!(ended.connection_claim() == ConnectionClaim::Released);",
+    )
+}
+
+#[test]
+fn an_obsolete_bridge_assertion_cannot_survive_in_the_report() -> io::Result<()> {
+    reject_report_in(
+        "proofs::bridge_membership_is_exclusive",
+        "assert!(joined.leave(other) == Err(CoreError::WrongBridge));",
+        "assert_eq!(joined.leave(other), Err(CoreError::WrongBridge));",
+    )
 }
 
 #[test]

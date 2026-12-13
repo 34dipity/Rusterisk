@@ -1,41 +1,45 @@
-# Outbound registration settings
+# Register an outside line
 
-Registration settings use `type=registration` sections in `pjsip.conf`.
-The [startup adapter](outbound-registration-startup.md) connects to numeric addresses over User Datagram Protocol (UDP).
+Add `registrar` and `address` to a trunk in `rusterisk.toml` when the provider requires registration.
+For a gateway with a fixed contact alone, omit both settings.
+Use a different name and password for each account.
+The [phone settings](phone-settings.md#connect-an-outside-line) describe how to grant access to a number.
 
-Section names are unique within the registration object type.
-`transport` selects a configured signaling transport.
-`outbound_auth` names one authentication record.
-`server_uri` identifies the registrar, and `client_uri` identifies the address of record.
-Each section requires all four settings.
-The parser admits at most 16 registration sections.
+```toml
+[trunks.gateway]
+username = "line"
+password = "<line-password>"
+contact = "sip:line@127.0.0.1:5070"
+registrar = "sip:127.0.0.1:5070"
+address = "sip:line@provider.example"
+contact_user = "5550101"
+```
 
-`RegistrarUri` and `RegistrationAddress` preserve the original URI octets within 2048 ASCII bytes.
-The settings profile admits UDP, TCP, and TLS registrar targets.
-The `sips` scheme requires TLS.
-TLS uses `transport=tcp` when the URI parameter is present.
-The URI profile rejects `transport=tls` before request generation.
-With a `sips` registrar, the single Contact requires a `sips` address of record.
-A `sips` Contact also requires a `sips` registrar Request-URI under [RFC 5630](https://www.rfc-editor.org/rfc/rfc5630.html#section-5.2).
-Registrar URIs exclude user information.
-Addresses of record exclude explicit ports and transport parameters, following the component roles in [RFC 3261](https://www.rfc-editor.org/rfc/rfc3261.html#section-19.1.2).
-The profile rejects passwords, URI headers, routing and method parameters, malformed escapes, and duplicate parameter names.
-It retains parser-supported extension parameters.
+Use the provider's values in place of the test addresses.
+The [static contact](static-contact-targets.md) selects where to send outgoing calls.
+The registrar receives `REGISTER` requests.
+The address of record identifies the registered account.
+The optional `contact_user` supplies the user part of the advertised Contact and defaults to `username`.
+Choose a number that matches the incoming route if the provider calls back using the Contact.
 
-`expiration` defaults to 3600 seconds, and `contact_user` defaults to `s`.
-Contact users follow Session Initiation Protocol (SIP) URI user syntax within 256 ASCII bytes.
-Percent escapes require two hexadecimal digits.
-Use `\;` for literal semicolons in configuration values.
-The parser removes only the immediately preceding backslash, following the [reference lexer](https://github.com/asterisk/asterisk/blob/22.9.0/main/config.c#L2399-L2405).
+## Addresses
 
-`retry_interval` defaults to 60 seconds.
-`forbidden_retry_interval` and `fatal_retry_interval` default to zero.
-`max_retries` defaults to 10, and zero requests no retries.
-`max_random_initial_delay` defaults to 10 seconds.
-`auth_rejection_permanent` defaults to `yes`.
-The defaults follow [Asterisk 22.9.0](https://github.com/asterisk/asterisk/blob/22.9.0/res/res_pjsip_outbound_registration.c#L2790-L2804).
+The trunk uses the Session Initiation Protocol (SIP) over the User Datagram Protocol (UDP).
+The registrar address omits the user.
+The address of record omits the port and transport parameter.
+The roles follow [RFC 3261 section 19.1.2](https://www.rfc-editor.org/rfc/rfc3261.html#section-19.1.2).
+Each address fits in 2048 ASCII bytes.
+The parser rejects passwords in addresses, duplicate parameter names, malformed escapes, headers, and unsupported routing parameters.
+The server accepts up to 16 trunks.
 
-Timer values use unsigned 32-bit seconds.
-Invalid values and capacity overflow report their file and line.
-Reference lookup accepts later declarations and reports unresolved names at their option lines.
-Retry policy, hostname and stream transport setup, and replacement publication remain pending.
+## Startup and refresh
+
+The server requests a one-hour registration and schedules refreshes from the [granted lifetime](outbound-registration-grants.md).
+An initial registration waits one second.
+The server can make up to ten retries for temporary failures at 60-second intervals.
+A positive `Retry-After` takes precedence.
+A permanent authentication rejection stops retries.
+See [startup and transport handling](outbound-registration-startup.md) for the transaction limits and [authentication](outbound-registration-authentication.md) for the challenge sequence.
+
+Use `--check-config --explain` to inspect the source and number rules.
+Confirm registration, refresh, and received audio with the specific provider before routing real calls.

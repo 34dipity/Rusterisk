@@ -1,34 +1,34 @@
 use super::CallSettings;
-use crate::{Action, CallKey, Control, ControlError, Effect};
+use crate::{CallKey, Control, ControlError, Effect, Signal};
 use rusterisk_api::ChannelId;
 use rusterisk_config::Config;
 use rusterisk_core::SettingsGeneration;
 
 fn configured() -> Result<Control, ControlError> {
-    let config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n[auth]\ntype=auth\nusername=phone\npassword=test\n[phone]\ntype=aor\ncontact=sip:phone@127.0.0.1:5061\n[phone]\ntype=endpoint\ntransport=udp\nauth=auth\naors=phone\nallow=ulaw\n",
-        "",
-        "",
-    ).map_err(|error| ControlError::Adapter(error.to_string()))?;
-    let mut control = Control::with_configuration(4, &config);
-    control.subscribe("app")?;
-    Ok(control)
+    let config = Config::from_toml(
+        "[extensions.101]
+        password = 'first'
+        [extensions.102]
+        password = 'second'
+        [extensions.103]
+        password = 'third'
+        [groups.600]
+        members = ['101', '102']",
+    )
+    .map_err(ControlError::Configuration)?;
+    Ok(Control::with_configuration(4, &config))
 }
 
 fn start(control: &mut Control) -> Result<(CallKey, SettingsGeneration), ControlError> {
-    let outcome = control.apply(
-        Action::Originate {
-            id: ChannelId::try_from("custody".to_owned())?,
-            endpoint: "PJSIP/phone".into(),
-            app: "app".into(),
-            args: Vec::new(),
-            caller: "100".into(),
-            timeout: 30,
+    let (_, outcome) = control.call_origin(
+        &rusterisk_api::calls::CallRequest {
+            from: "101".into(),
+            number: "102".into(),
         },
-        "accepted",
+        Some(rusterisk_config::Destination::Local("102".into())),
+        30,
         0,
+        "accepted",
     )?;
     let [Effect::Start { key, settings, .. }] = outcome.effects.as_slice() else {
         return Err(ControlError::Invalid("Expected one native start key"));
@@ -77,11 +77,22 @@ fn a_terminal_call_releases_its_settings_and_cannot_claim_a_reused_identifier(
     let current = control.settings.get(generation)?.clone();
     let published = control.publish_call_settings(current)?;
     assert!(control.settings.get(generation).is_ok());
-    control.apply(Action::Hangup(previous.id.clone()), "ended", 1)?;
+    control.signal(
+        Signal::Terminated {
+            key: previous.clone(),
+            cause: 16,
+        },
+        "ended",
+    )?;
     assert!(control.settings.get(generation).is_err());
     let (replacement, settings) = start(&mut control)?;
     assert_ne!(previous.generation, replacement.generation);
     assert_eq!(settings, published);
+    let stale = CallKey {
+        id: replacement.id.clone(),
+        generation: previous.generation,
+    };
+    assert!(control.take_native_profile(&stale, settings).is_err());
     assert!(control.take_native_profile(&previous, generation).is_err());
     assert!(control
         .take_native_profile(&replacement, settings)?
@@ -91,13 +102,9 @@ fn a_terminal_call_releases_its_settings_and_cannot_claim_a_reused_identifier(
 }
 
 #[test]
-fn startup_identity_is_shared_with_the_settings_domain() -> Result<(), ControlError> {
+fn independent_servers_have_distinct_settings_generations() -> Result<(), ControlError> {
     let control = configured()?;
     let other = configured()?;
-    assert_ne!(
-        control.server_info().settings_owner(),
-        other.server_info().settings_owner()
-    );
     assert_ne!(control.settings.current(), other.settings.current());
     Ok(())
 }
@@ -110,58 +117,32 @@ fn dial_children_and_their_parent_release_the_starting_settings_together(
     control.incoming(
         crate::IncomingCall {
             id: id.clone(),
-            endpoint: "phone".into(),
+            endpoint: "103".into(),
             caller: "100".into(),
-            context: "internal".into(),
-            extension: "100".into(),
-            target: crate::IncomingTarget::Dialplan,
+            extension: "600".into(),
         },
         "incoming",
     )?;
     let parent = control.key(&id)?;
     let starting = control.settings.current();
-    let program = rusterisk_config::Dialplan::parse(
-        "[internal]\nexten => 100,1,Dial(PJSIP/phone&PJSIP/phone,5)\n",
-    )
-    .map_err(|error| ControlError::Adapter(error.to_string()))?;
-    let started = control.start_dialplan(&parent, program, 0, "start")?;
+    let started = control.ring_number(
+        &parent,
+        rusterisk_config::Destination::Local("600".into()),
+        0,
+        "start",
+    )?;
     assert_eq!(started.effects.len(), 2);
     let current = control.settings.get(starting)?.clone();
     control.publish_call_settings(current)?;
     assert!(control.settings.get(starting).is_ok());
-    control.apply(Action::Hangup(id), "end", 1)?;
-    assert!(control.channels.is_empty());
-    assert!(control.settings.get(starting).is_err());
-    Ok(())
-}
-
-#[test]
-fn an_external_channel_releases_its_starting_settings_at_terminal_removal(
-) -> Result<(), ControlError> {
-    let mut control = configured()?;
-    let id = ChannelId::try_from("external".to_owned())?;
-    let target = rusterisk_api::ExternalRtpTarget::new(
-        "127.0.0.1:12000"
-            .parse::<std::net::SocketAddr>()
-            .map_err(|error| ControlError::Adapter(error.to_string()))?,
-        rusterisk_api::StaticRtpCodec::Pcmu,
-    )
-    .map_err(|error| ControlError::Adapter(error.to_string()))?;
-    let starting = control.settings.current();
-    control.apply(
-        Action::ExternalRtp {
-            id: id.clone(),
-            app: "app".into(),
-            target,
-            data: String::new(),
+    control.signal(
+        Signal::Terminated {
+            key: parent,
+            cause: 16,
         },
-        "created",
-        0,
+        "end",
     )?;
-    let current = control.settings.get(starting)?.clone();
-    control.publish_call_settings(current)?;
-    assert!(control.settings.get(starting).is_ok());
-    control.apply(Action::Hangup(id), "end", 1)?;
+    assert!(control.channels.is_empty());
     assert!(control.settings.get(starting).is_err());
     Ok(())
 }

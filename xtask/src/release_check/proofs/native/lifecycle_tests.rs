@@ -4,7 +4,7 @@ use super::{execute_with, prepare, ProofPort};
 use crate::{
     core_proofs::{
         artifact_fixture::{using_fixture, Fixture, IMAGE},
-        validate_results, CapturedCoreProofs, ProofError, HARNESSES,
+        CapturedCoreProofs, ProofError, ProofSuite, HARNESSES,
     },
     process::ProcessError,
     release_check::{CapturedReleaseSource, SourceInputs},
@@ -28,7 +28,7 @@ enum AtFinish {
 #[derive(Default)]
 struct Observed {
     finishes: usize,
-    native: Vec<u8>,
+    native: Vec<(ProofSuite, Vec<u8>)>,
 }
 
 struct Port<'a> {
@@ -69,11 +69,16 @@ impl ProofPort for Port<'_> {
             "Modeled proofs published before supervisor finish",
         )?;
         let working = self.fixture.working()?;
-        let native = fs::read(working.join("results/kani.json"))?;
-        validate_results(&native).map_err(|error| {
-            io::Error::other(format!("Proof model native precondition failed: {error}"))
-        })?;
-        self.observed.native = native;
+        for suite in ProofSuite::ALL {
+            let native = fs::read(
+                working
+                    .join("results")
+                    .join(suite.directory())
+                    .join("kani.json"),
+            )?;
+            suite.validate(&native).map_err(io::Error::other)?;
+            self.observed.native.push((suite, native));
+        }
         match self.at_finish {
             AtFinish::Preserve => Ok(()),
             AtFinish::Reject => Err(ProcessError::InvalidOutput),
@@ -101,10 +106,16 @@ fn release_source() -> io::Result<CapturedReleaseSource> {
 
 fn cleaned(fixture: &Fixture, observed: &Observed) -> io::Result<()> {
     require(
-        fixture.runs == 1 && fixture.cleanups == 0 && observed.finishes == 1,
-        "Proof model did not execute and finish its single maintained command",
+        fixture.runs == 5 && fixture.cleanups == 0 && observed.finishes == 1,
+        "Proof model did not complete all five suites before finishing",
     )?;
-    validate_results(&observed.native).map_err(io::Error::other)?;
+    require(
+        observed.native.len() == 5,
+        "A native proof suite is missing",
+    )?;
+    for (suite, bytes) in &observed.native {
+        suite.validate(bytes).map_err(io::Error::other)?;
+    }
     require(
         !fixture.working()?.try_exists()?,
         "Retained proof execution left its owned working directory",
@@ -148,8 +159,27 @@ fn modeled_retained_proofs_publish_after_finish_and_preserve_native_bytes() -> i
         let metadata: toml::Value =
             toml::from_str(&fs::read_to_string(destination.join("native-check.toml"))?)
                 .map_err(io::Error::other)?;
+        let solvers = metadata
+            .get("solvers")
+            .and_then(toml::Value::as_table)
+            .ok_or_else(|| io::Error::other("Retained proof metadata omitted the suite solvers"))?;
+        let workers = metadata
+            .get("workers")
+            .and_then(toml::Value::as_table)
+            .ok_or_else(|| io::Error::other("Retained proof metadata omitted the worker counts"))?;
         require(
-            metadata.get("solver").and_then(toml::Value::as_str) == Some("kissat")
+            workers.len() == observed.native.len()
+                && workers.get("ownership").and_then(toml::Value::as_integer) == Some(2)
+                && workers.get("phone").and_then(toml::Value::as_integer) == Some(2)
+                && workers.get("tones").and_then(toml::Value::as_integer) == Some(1)
+                && workers.get("slots").and_then(toml::Value::as_integer) == Some(1)
+                && workers.get("media").and_then(toml::Value::as_integer) == Some(1),
+            "Retained proof worker counts differ from the verification plan",
+        )?;
+        require(
+            metadata.get("format").and_then(toml::Value::as_integer) == Some(5)
+                && solvers.len() == observed.native.len()
+                && solvers.get("slots").and_then(toml::Value::as_str) == Some("minisat")
                 && metadata.get("scratch_mount").and_then(toml::Value::as_str)
                     == Some("type=volume,target=/tmp,volume-nocopy"),
             "Retained proof metadata omitted its solver or scratch boundary",
@@ -157,10 +187,33 @@ fn modeled_retained_proofs_publish_after_finish_and_preserve_native_bytes() -> i
         let expected = SourceInputs::new(outcome.inputs())
             .map_err(io::Error::other)?
             .key();
-        require(
-            fs::read(destination.join("native/results/kani.json"))? == observed.native,
-            "Retained proof publication changed its native JSON bytes",
-        )?;
+        for (suite, bytes) in &observed.native {
+            let native: serde_json::Value =
+                serde_json::from_slice(bytes).map_err(io::Error::other)?;
+            let solver = native["tools"]["solvers"][0]["name"]
+                .as_str()
+                .ok_or_else(|| io::Error::other("Missing native solver"))?;
+            require(
+                solvers.get(suite.directory()).and_then(toml::Value::as_str) == Some(solver),
+                "Retained solver assignment differs from the native result",
+            )?;
+            let path = destination
+                .join("native/results")
+                .join(suite.directory())
+                .join("kani.json");
+            require(
+                fs::read(&path)? == *bytes,
+                "Retained proof publication changed its native JSON bytes",
+            )?;
+            fs::remove_file(&path)?;
+            require(
+                captured
+                    .read_core_proofs_artifact(&destination, IMAGE)
+                    .is_err(),
+                "Retained proof reader accepted an incomplete set of native reports",
+            )?;
+            fs::write(path, bytes)?;
+        }
         captured
             .check(&destination.join("native/release-source"))
             .map_err(io::Error::other)?;
@@ -176,29 +229,78 @@ fn modeled_retained_proofs_publish_after_finish_and_preserve_native_bytes() -> i
                 && retained.harnesses() == HARNESSES,
             "Modeled proof reader changed the retained source, image, or harnesses",
         )?;
-        let metadata_path = destination.join("native-check.toml");
-        let original = fs::read(&metadata_path)?;
-        for (field, value) in [
-            ("solver", "cadical"),
-            ("scratch_mount", "type=tmpfs,target=/tmp"),
-            ("scratch_mount", "type=bind,source=/foreign,target=/tmp"),
-        ] {
-            let mut changed = metadata.clone();
-            changed[field] = value.into();
-            fs::write(
-                &metadata_path,
-                toml::to_string(&changed).map_err(io::Error::other)?,
-            )?;
-            require(
-                captured
-                    .read_core_proofs_artifact(&destination, IMAGE)
-                    .is_err(),
-                "Retained proof reader accepted a different execution profile",
-            )?;
-        }
-        fs::write(metadata_path, original)?;
+        reject_incompatible_profiles(&captured, &destination, &metadata, solvers)?;
         Ok(())
     })
+}
+
+fn reject_incompatible_profiles(
+    captured: &CapturedReleaseSource,
+    destination: &Path,
+    metadata: &toml::Value,
+    solvers: &toml::Table,
+) -> io::Result<()> {
+    let metadata_path = destination.join("native-check.toml");
+    let original = fs::read(&metadata_path)?;
+    let mut sequential = metadata.clone();
+    sequential
+        .as_table_mut()
+        .and_then(|table| table.remove("workers"))
+        .ok_or_else(|| io::Error::other("Missing worker counts"))?;
+    sequential["format"] = 4.into();
+    let mut legacy = sequential.clone();
+    legacy["format"] = 3.into();
+    let table = legacy
+        .as_table_mut()
+        .ok_or_else(|| io::Error::other("Missing metadata"))?;
+    table
+        .remove("solvers")
+        .ok_or_else(|| io::Error::other("Missing solvers"))?;
+    table.insert("solver".into(), "kissat".into());
+    let check_rejection = |profile: &toml::Value| {
+        fs::write(
+            &metadata_path,
+            toml::to_string(profile).map_err(io::Error::other)?,
+        )?;
+        require(
+            captured
+                .read_core_proofs_artifact(destination, IMAGE)
+                .is_err(),
+            "Retained proof reader accepted a different execution profile",
+        )
+    };
+    check_rejection(&legacy)?;
+    check_rejection(&sequential)?;
+    sequential["format"] = 5.into();
+    check_rejection(&sequential)?;
+    for suite in ["ownership", "tones", "slots", "media", "phone"] {
+        let mut rescheduled = metadata.clone();
+        rescheduled["workers"][suite] = if matches!(suite, "ownership" | "phone") {
+            1.into()
+        } else {
+            2.into()
+        };
+        check_rejection(&rescheduled)?;
+        let mut changed = metadata.clone();
+        changed["solvers"][suite] = if solvers[suite].as_str() == Some("minisat") {
+            "kissat".into()
+        } else {
+            "minisat".into()
+        };
+        check_rejection(&changed)?;
+    }
+    let mut previous = metadata.clone();
+    previous["solvers"]["slots"] = "cadical".into();
+    check_rejection(&previous)?;
+    for value in [
+        "type=tmpfs,target=/tmp",
+        "type=bind,source=/foreign,target=/tmp",
+    ] {
+        let mut changed = metadata.clone();
+        changed["scratch_mount"] = value.into();
+        check_rejection(&changed)?;
+    }
+    fs::write(metadata_path, original)
 }
 
 #[test]

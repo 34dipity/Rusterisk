@@ -2,17 +2,18 @@ use super::{failure, identity, join, require, VerifiedFlow};
 use crate::{
     encryption::{TlsClientContext, TlsContext},
     media::MediaHub,
+    runner::AppStream,
+    signaling::test_phone,
     signaling::{
         cleanup,
         resolver::ResolvedTarget,
         transport::{ConnectionAdmission, ConnectionSetup, Input, ListenerSocket, SetupLifetime},
         Signaling,
     },
-    ControlError, Controller, Credentials, IncomingCall, IncomingTarget, Subscription,
+    ControlError, Controller,
 };
 use rsipstack::sip::{headers::typed::WwwAuthenticate, HeadersExt, SipMessage};
-use rusterisk_api::ChannelId;
-use rusterisk_config::{Config, Protocol};
+use rusterisk_config::Protocol;
 use rusterisk_sip::StaticTarget;
 use std::{future::Future, net::SocketAddr, num::NonZeroU64};
 use tokio::{io::AsyncWriteExt, net::TcpListener, task::JoinHandle};
@@ -24,7 +25,7 @@ struct Fixture {
     driver: Option<JoinHandle<Result<(), ControlError>>>,
     media: JoinHandle<Result<(), ControlError>>,
     controller: Controller,
-    subscription: Option<Subscription>,
+    subscription: Option<AppStream>,
     peer: TcpListener,
     old_server: TlsContext,
     new_server: TlsContext,
@@ -43,7 +44,7 @@ fn preparation_failure(directory: tempfile::TempDir, primary: ControlError) -> C
 
 impl Fixture {
     async fn new() -> Result<Self, ControlError> {
-        let credentials = Credentials::new("app".into(), "test".into())?;
+        let credentials = test_phone::credentials()?;
         let directory = tempfile::tempdir().map_err(failure)?;
         let prepared = async {
             let (old_server, old_client) = identity(directory.path(), "driver-old").await?;
@@ -51,15 +52,12 @@ impl Fixture {
             drop(old_client);
             let certificate = directory.path().join("driver-old.pem");
             let key = directory.path().join("driver-old-key.pem");
-            let config = Config::parse(
-                "[general]\nbindaddr=127.0.0.1\n",
-                "[app]\ntype=user\npassword=test\n",
-                &format!("[stream]\ntype=transport\nprotocol=tls\nbind=127.0.0.1:0\ncert_file={}\npriv_key_file={}\nca_list_file={}\n[auth]\ntype=auth\nusername=phone\npassword=signaling-secret\nrealm=rusterisk\n[phone]\ntype=aor\nmax_contacts=2\n[phone]\ntype=endpoint\ntransport=stream\nauth=auth\naors=phone\ncontext=internal\nallow=ulaw\n", certificate.display(), key.display(), certificate.display()),
-                "", "[internal]\nexten => 100,1,Stasis(app)\n",
-            ).map_err(failure)?;
+            let mut config = test_phone::tls(&certificate, &key, &certificate)?;
+            config.aors[0].max_contacts = 2;
             let peer = TcpListener::bind("127.0.0.1:0").await.map_err(failure)?;
             Ok::<_, ControlError>((config, peer, old_server, new_server, new_client))
-        }.await;
+        }
+        .await;
         let (config, peer, old_server, new_server, new_client) = match prepared {
             Ok(prepared) => prepared,
             Err(primary) => return Err(preparation_failure(directory, primary)),
@@ -97,11 +95,7 @@ impl Fixture {
         let controller = fixture.controller.clone();
         let subscribed = match fixture.signaling.as_mut() {
             Some(signaling) => rusterisk_test_support::Wait::Ready
-                .bounded(signaling.control_until(controller.subscribe(
-                    credentials,
-                    None,
-                    "app".into(),
-                )))
+                .bounded(signaling.control_until(controller.app_events(credentials)))
                 .await
                 .map_err(failure)
                 .and_then(|result| result)
@@ -135,17 +129,7 @@ impl Fixture {
             .as_mut()
             .ok_or(ControlError::Invalid("TLS fixture driver already started"))?;
         let call = rusterisk_test_support::Wait::Ready
-            .bounded(signaling.control_until(controller.incoming(IncomingCall {
-                id: ChannelId::try_from(name.to_owned())?,
-                endpoint: "phone".into(),
-                caller: "displayed-caller".into(),
-                context: "internal".into(),
-                extension: "100".into(),
-                target: IncomingTarget::Stasis {
-                    application: "app".into(),
-                    arguments: Vec::new(),
-                },
-            })))
+            .bounded(signaling.control_until(controller.incoming(test_phone::incoming(name)?)))
             .await
             .map_err(failure)???;
         let lease = rusterisk_test_support::Wait::Ready

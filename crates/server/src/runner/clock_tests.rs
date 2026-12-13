@@ -1,5 +1,5 @@
-use crate::{Action, ControlError, Controller, Credentials, Effect};
-use rusterisk_api::ChannelId;
+use crate::{ControlError, Controller, Credentials, Effect};
+use rusterisk_api::calls::{CallId, CallRequest};
 use rusterisk_config::Config;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -8,35 +8,45 @@ fn failure(error: impl std::fmt::Display) -> ControlError {
     ControlError::Adapter(error.to_string())
 }
 
-fn configuration() -> Result<Config, ControlError> {
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n[auth]\ntype=auth\nusername=phone\npassword=test\n[phone]\ntype=aor\ncontact=sip:phone@127.0.0.1:5061\n[phone]\ntype=endpoint\ntransport=udp\nauth=auth\naors=phone\nallow=ulaw\n",
-        "",
-        "",
+pub(super) fn configuration() -> Result<Config, ControlError> {
+    Config::from_toml(
+        r#"
+[management]
+username="reader"
+password="reader-password"
+[extensions.101]
+password = "phone"
+timeout = 1
+[extensions.102]
+password = "other"
+[applications.app]
+password = "test"
+originate_from = ["101"]
+destinations = ["102"]
+media = true
+[[routes]]
+from = ["101"]
+number = "200"
+destination = "102"
+application = "app"
+"#,
     )
     .map_err(failure)
 }
 
 #[tokio::test(start_paused = true)]
 async fn an_originated_channel_ends_at_its_timeout_on_virtual_time() -> Result<(), ControlError> {
-    let (controller, mut runner, mut effects) = Controller::new(configuration()?, 4);
-    runner.control.subscribe("app")?;
+    let (controller, runner, mut effects) = Controller::new(configuration()?, 4);
     let task = tokio::spawn(runner.run());
     let begun = Instant::now();
     controller
-        .execute(
+        .request_call(
             Credentials::new("app".into(), "test".into())?,
-            None,
-            Action::Originate {
-                id: ChannelId::try_from("timed".to_owned())?,
-                endpoint: "PJSIP/phone".into(),
-                app: "app".into(),
-                args: Vec::new(),
-                caller: "100".into(),
-                timeout: 1,
-            },
+            CallId::try_from("timed".to_owned())?,
+            super::CallCommand::Originate(CallRequest {
+                from: "101".into(),
+                number: "102".into(),
+            }),
         )
         .await?;
     let Some(Effect::Start { key, .. }) = effects.recv().await else {

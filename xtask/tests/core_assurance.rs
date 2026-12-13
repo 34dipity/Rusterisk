@@ -5,8 +5,95 @@ use xtask::core_assurance::{
 };
 
 const IMAGE: &str = "registry.example/core-assurance@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const EXPECTED_FILTER: &str = concat!(
+    "(Call::(apply|claim_connection|join|leave|shares_connected_bridge)",
+    "|DestinationWait::(new|wake|wake_for_stream|fallback_time|queue_fallback_if_due|queue_for_closed_stream|take_fallback|observe)",
+    "|MediaTasks::(reserve|index|cancel|finish)",
+    "|MediaTasks::next_playback",
+    "|MediaTasks::(start|pause|resume)",
+    "|RecordingSession::(pending|ending|accepts_refusal|admit|end|release|finish)",
+    "|RecordingSilence::observe",
+    "|RecordingTail::(observe|trim_milliseconds)",
+    "|SilenceRun.*::observe",
+    "|DtmfOutbox::(admit|finish|cancel)",
+    "|DtmfSequence::(new|supported_by|advance|cancel)",
+    "|OriginRecord.*::decide",
+    "|OriginPermit.*::resolve",
+    "|CallBinding.*::handoff",
+    "|CallBinding.*::media_permitted",
+    "|ForwardWait::(new|required|wake|decide)",
+    "|DialFork::(answer|failed|tick|cancel)",
+    "|Transfer::(begin|finish|recover|participant_ended)",
+    "|AttendedTransfer::(begin|finish|participant_ended)",
+    "|OwnedCallPair::(new|participant_ended|retire)",
+    "|SettingsLifetimes::(slot|available|prepare|cancel|commit|retain|retain_unpublished|release)",
+    "|SettingsError::into_reference",
+    "|CallTable.*::(available|admit|teardown|await_media|acknowledge)",
+    "|Teardown.*::next)\\b",
+);
+#[path = "core_assurance/phone.rs"]
+mod phone;
 #[path = "core_assurance/settings.rs"]
 mod settings;
+
+#[test]
+fn only_the_mutation_loop_builds_in_a_private_volume() -> Result<(), AssuranceError> {
+    use xtask::core_assurance::FieldMutation;
+    let plan = CoreAssurancePlan::new("fixture", "/core", "/state", IMAGE)?;
+    let phases = [
+        Phase::MiriSetup,
+        Phase::MiriInventory,
+        Phase::MiriTests,
+        Phase::MutationInventory,
+        Phase::Mutations,
+    ]
+    .into_iter()
+    .chain(
+        FieldMutation::ALL
+            .into_iter()
+            .flat_map(|field| [Phase::FieldBuild(field), Phase::FieldTests(field)]),
+    );
+    for phase in phases {
+        let step = plan.step(phase);
+        let mounts: Vec<_> = step
+            .arguments
+            .windows(2)
+            .filter(|pair| pair[0] == "--mount")
+            .map(|pair| pair[1].as_str())
+            .collect();
+        let mut expected = Vec::from([
+            "type=bind,source=/core,target=/project,readonly",
+            "type=bind,source=/state,target=/state",
+        ]);
+        let dirs = if phase == Phase::Mutations {
+            expected.push("type=volume,target=/build,volume-nocopy");
+            assert!(step
+                .arguments
+                .iter()
+                .any(|arg| arg == "--output=/state/results"));
+            [
+                "--env=CARGO_TARGET_DIR=/build/target",
+                "--env=TMPDIR=/build",
+            ]
+        } else {
+            [
+                "--env=CARGO_TARGET_DIR=/state/target",
+                "--env=TMPDIR=/state/tmp",
+            ]
+        };
+        assert_eq!(mounts, expected, "{}", phase.label());
+        let actual: Vec<_> = step
+            .arguments
+            .iter()
+            .map(String::as_str)
+            .filter(|arg| {
+                arg.starts_with("--env=CARGO_TARGET_DIR=") || arg.starts_with("--env=TMPDIR=")
+            })
+            .collect();
+        assert_eq!(actual, dirs, "{}", phase.label());
+    }
+    Ok(())
+}
 
 #[test]
 fn core_assurance_phases_bound_resources_and_own_cleanup() -> Result<(), AssuranceError> {
@@ -82,13 +169,17 @@ fn core_assurance_phases_bound_resources_and_own_cleanup() -> Result<(), Assuran
         "--timeout=30",
         "--build-timeout=60",
         "--no-shuffle",
-        "src/stasis.rs",
+        "src/destination_wait.rs",
+        "src/origin_admission.rs",
+        "src/call_binding.rs",
+        "src/forward_wait.rs",
+        "src/dial_fork.rs",
         "src/transfer.rs",
         "src/attended_transfer.rs",
         "src/owned_call_pair.rs",
         "src/call_table.rs",
         "src/settings_lifetimes.rs",
-        "(Call::(apply|claim_connection|reserve_stasis|enter_stasis|move_stasis|leave_stasis|join|leave)|MediaTasks::(reserve|index|cancel|finish)|ResourceSubscriptions.*::(subscribe|unsubscribe|expire)|Transfer::(begin|finish|participant_ended)|AttendedTransfer::(begin|finish|participant_ended)|OwnedCallPair::(new|participant_ended|retire)|SettingsLifetimes::(slot|available|prepare|cancel|commit|retain|retain_unpublished|release)|SettingsError::into_reference|CallTable.*::(available|admit|teardown|await_media|acknowledge)|Teardown.*::next)\\b",
+        EXPECTED_FILTER,
     ] {
         assert!(
             mutation
@@ -185,8 +276,78 @@ fn miri_requires_every_discovered_test_to_run_without_skips() -> Result<(), Assu
 }
 
 fn mutants() -> Vec<serde_json::Value> {
-    [("src/lib.rs", "Call::apply"), ("src/lib.rs", "Call::claim_connection"), ("src/stasis.rs", "Call::enter_stasis"), ("src/lib.rs", "Call::join"), ("src/media_tasks.rs", "MediaTasks::cancel"), ("src/resource_subscriptions.rs", "ResourceSubscriptions<N>::subscribe"), ("src/transfer.rs", "Transfer::begin"), ("src/transfer.rs", "Transfer::finish"), ("src/transfer.rs", "Transfer::participant_ended"), ("src/attended_transfer.rs", "AttendedTransfer::begin"), ("src/attended_transfer.rs", "AttendedTransfer::finish"), ("src/attended_transfer.rs", "AttendedTransfer::participant_ended"), ("src/call_table.rs", "CallTable<N>::admit"), ("src/owned_call_pair.rs", "OwnedCallPair::new"), ("src/owned_call_pair.rs", "OwnedCallPair::participant_ended"), ("src/owned_call_pair.rs", "OwnedCallPair::retire"), ("src/settings_lifetimes.rs", "SettingsLifetimes::slot"), ("src/settings_lifetimes.rs", "SettingsLifetimes::available"), ("src/settings_lifetimes.rs", "SettingsLifetimes::prepare"), ("src/settings_lifetimes.rs", "SettingsLifetimes::cancel"), ("src/settings_lifetimes.rs", "SettingsLifetimes::commit"), ("src/settings_lifetimes.rs", "SettingsLifetimes::retain"), ("src/settings_lifetimes.rs", "SettingsLifetimes::retain_unpublished"), ("src/settings_lifetimes.rs", "SettingsLifetimes::release"), ("src/settings_lifetimes.rs", "SettingsError::into_reference")]
-        .into_iter().enumerate().map(|(index, (file, function))| serde_json::json!({"name":format!("{file}:{}:1: representative {function}", index + 1), "file":file, "function":{"function_name":function}, "replacement":"false"})).collect()
+    let methods = [
+        ("src/lib.rs", "Call::apply"),
+        ("src/lib.rs", "Call::claim_connection"),
+        ("src/destination_wait.rs", "DestinationWait::observe"),
+        ("src/lib.rs", "Call::join"),
+        ("src/lib.rs", "Call::shares_connected_bridge"),
+        ("src/media_tasks.rs", "MediaTasks::cancel"),
+        ("src/media_tasks.rs", "MediaTasks::next_playback"),
+        ("src/media_tasks.rs", "MediaTasks::start"),
+        ("src/recording_session.rs", "RecordingSession::end"),
+        ("src/recording_silence.rs", "RecordingTail::observe"),
+        ("src/digit_admission.rs", "DtmfOutbox::finish"),
+        ("src/digit_sequence.rs", "DtmfSequence::advance"),
+        ("src/origin_admission.rs", "OriginRecord<R, S>::decide"),
+        ("src/origin_admission.rs", "OriginPermit<K, R>::resolve"),
+        ("src/forward_wait.rs", "ForwardWait::decide"),
+        ("src/dial_fork.rs", "DialFork::answer"),
+        ("src/transfer.rs", "Transfer::begin"),
+        ("src/transfer.rs", "Transfer::finish"),
+        ("src/transfer.rs", "Transfer::recover"),
+        ("src/transfer.rs", "Transfer::participant_ended"),
+        ("src/attended_transfer.rs", "AttendedTransfer::begin"),
+        ("src/attended_transfer.rs", "AttendedTransfer::finish"),
+        (
+            "src/attended_transfer.rs",
+            "AttendedTransfer::participant_ended",
+        ),
+        ("src/call_table.rs", "CallTable<N>::admit"),
+        ("src/owned_call_pair.rs", "OwnedCallPair::new"),
+        ("src/owned_call_pair.rs", "OwnedCallPair::participant_ended"),
+        ("src/owned_call_pair.rs", "OwnedCallPair::retire"),
+        ("src/settings_lifetimes.rs", "SettingsLifetimes::slot"),
+        ("src/call_binding.rs", "CallBinding<K>::handoff"),
+        ("src/call_binding.rs", "CallBinding<K>::media_permitted"),
+        ("src/settings_lifetimes.rs", "SettingsLifetimes::available"),
+        ("src/settings_lifetimes.rs", "SettingsLifetimes::prepare"),
+        ("src/settings_lifetimes.rs", "SettingsLifetimes::cancel"),
+        ("src/settings_lifetimes.rs", "SettingsLifetimes::commit"),
+        ("src/settings_lifetimes.rs", "SettingsLifetimes::retain"),
+        (
+            "src/settings_lifetimes.rs",
+            "SettingsLifetimes::retain_unpublished",
+        ),
+        ("src/settings_lifetimes.rs", "SettingsLifetimes::release"),
+        ("src/settings_lifetimes.rs", "SettingsError::into_reference"),
+        (
+            "src/destination_wait.rs",
+            "DestinationWait::queue_fallback_if_due",
+        ),
+        ("src/destination_wait.rs", "DestinationWait::take_fallback"),
+        (
+            "src/destination_wait.rs",
+            "DestinationWait::wake_for_stream",
+        ),
+        (
+            "src/destination_wait.rs",
+            "DestinationWait::queue_for_closed_stream",
+        ),
+        ("src/destination_wait.rs", "DestinationWait::fallback_time"),
+    ];
+    methods
+        .into_iter()
+        .enumerate()
+        .map(|(index, (file, function))| {
+            serde_json::json!({
+                "name": format!("{file}:{}:1: representative {function}", index + 1),
+                "file": file,
+                "function": {"function_name": function},
+                "replacement": "false"
+            })
+        })
+        .collect()
 }
 
 #[test]
@@ -324,8 +485,7 @@ fn every_attended_mutation_selector_names_an_actual_nonconstant_method(
 }
 
 #[test]
-fn the_original_six_mutation_scopes_cannot_replace_transfer_coverage() -> Result<(), AssuranceError>
-{
+fn the_other_mutation_scopes_cannot_replace_transfer_coverage() -> Result<(), AssuranceError> {
     let mut old = mutants();
     old.retain(|mutant| mutant["file"] != "src/transfer.rs");
     assert!(
@@ -336,8 +496,8 @@ fn the_original_six_mutation_scopes_cannot_replace_transfer_coverage() -> Result
 }
 
 #[test]
-fn both_mutation_phases_select_the_transfer_file_and_all_three_methods(
-) -> Result<(), AssuranceError> {
+fn both_mutation_phases_select_the_transfer_file_and_all_four_methods() -> Result<(), AssuranceError>
+{
     let plan = CoreAssurancePlan::new("fixture", "/core", "/state", IMAGE)?;
     for phase in [Phase::MutationInventory, Phase::Mutations] {
         let step = plan.step(phase);
@@ -346,7 +506,7 @@ fn both_mutation_phases_select_the_transfer_file_and_all_three_methods(
             .windows(2)
             .find_map(|pair| (pair[0] == "--re").then_some(pair[1].as_str()))
             .ok_or(AssuranceError::Plan)?;
-        assert!(selector.contains("Transfer::(begin|finish|participant_ended)"));
+        assert!(selector.contains("Transfer::(begin|finish|recover|participant_ended)"));
         assert!(step
             .arguments
             .windows(2)
@@ -451,22 +611,34 @@ fn mutation_results_require_a_complete_inventory_and_a_successful_baseline(
 }
 
 #[test]
-fn mutation_inventory_names_the_missing_or_unrecognized_invariant() -> Result<(), AssuranceError> {
+fn the_mutation_inventory_requires_a_ringing_decision() -> Result<(), AssuranceError> {
     let mut missing = mutants();
-    missing.retain(|mutant| mutant["file"] != "src/stasis.rs");
+    missing.retain(|mutant| mutant["file"] != "src/dial_fork.rs");
     let error =
         validate_mutation_inventory(&serde_json::to_vec(&missing).map_err(AssuranceError::Json)?)
             .err()
             .ok_or(AssuranceError::Inventory)?;
-    assert!(error.to_string().contains("Stasis application"));
+    assert!(error.to_string().contains("ringing branches"));
+    Ok(())
+}
+
+#[test]
+fn mutation_inventory_names_the_missing_or_unrecognized_invariant() -> Result<(), AssuranceError> {
+    let mut missing = mutants();
+    missing.retain(|mutant| mutant["file"] != "src/destination_wait.rs");
+    let error =
+        validate_mutation_inventory(&serde_json::to_vec(&missing).map_err(AssuranceError::Json)?)
+            .err()
+            .ok_or(AssuranceError::Inventory)?;
+    assert!(error.to_string().contains("destination choice"));
     let mut unknown = mutants();
-    unknown.push(serde_json::json!({"name":"src/stasis.rs:999:1: unknown", "file":"src/stasis.rs", "function":{"function_name":"Other::enter_stasis"}, "replacement":"false"}));
+    unknown.push(serde_json::json!({"name":"src/destination_wait.rs:999:1: unknown", "file":"src/destination_wait.rs", "function":{"function_name":"Other::observe"}, "replacement":"false"}));
     let error =
         validate_mutation_inventory(&serde_json::to_vec(&unknown).map_err(AssuranceError::Json)?)
             .err()
             .ok_or(AssuranceError::Inventory)?;
-    assert!(error.to_string().contains("src/stasis.rs"));
-    assert!(error.to_string().contains("Other::enter_stasis"));
+    assert!(error.to_string().contains("src/destination_wait.rs"));
+    assert!(error.to_string().contains("Other::observe"));
     let error = validate_mutation_inventory(b"[]")
         .err()
         .ok_or(AssuranceError::Inventory)?;

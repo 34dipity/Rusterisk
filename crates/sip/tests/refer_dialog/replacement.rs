@@ -1,6 +1,6 @@
 use super::support::{request, status, Fixture};
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Request};
-use rusterisk_config::{Codec, Config, Protocol};
+use rusterisk_config::{Codec, Protocol};
 use rusterisk_sip::{Engine, Outbound, ReferFailure, Replaces, Session, SipError, SipEvent};
 use std::net::SocketAddr;
 
@@ -128,20 +128,9 @@ struct Outgoing {
 
 impl Outgoing {
     fn new(protocol: Protocol, scheme: &'static str) -> Result<Self, SipError> {
-        let (transport, files) = match protocol {
-            Protocol::Udp => ("udp", ""),
-            Protocol::Tls => (
-                "tls",
-                "cert_file=certificate.pem\npriv_key_file=private.pem\n",
-            ),
-            Protocol::Tcp | Protocol::Ws | Protocol::Wss => return Err(SipError::Unsupported),
-        };
-        let config = Config::parse(
-            "[general]\nbindaddr=127.0.0.1\n",
-            "[app]\ntype=user\npassword=test\n",
-            &format!("[native]\ntype=transport\nprotocol={transport}\nbind=127.0.0.1:5060\n{files}[auth]\ntype=auth\nusername=phone\npassword=password\n[target]\ntype=aor\ncontact={scheme}:phone@127.0.0.2:5070\n[phone]\ntype=endpoint\ntransport=native\nauth=auth\naors=target\nallow=ulaw\n"),
-            "", "",
-        )?;
+        let mut config = crate::profiles::phone("phone", "auth", "target", "phone", "password")?;
+        crate::profiles::transport(&mut config, "native", protocol);
+        config.aors[0].contact = Some(format!("{scheme}:phone@127.0.0.2:5070"));
         let mut engine = Engine::new(config, [11; 32]).with_transport(protocol);
         let output = engine.originate(
             Outbound {

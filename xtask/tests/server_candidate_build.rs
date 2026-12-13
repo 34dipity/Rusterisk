@@ -62,7 +62,10 @@ fn explicit_native_build_limits_reach_cargo_and_preserve_windows_candidate_clean
                     .ok_or(ProcessError::InvalidOutput)?;
                 execution = source.parent().map(std::path::Path::to_owned);
                 assert_ne!(source, root);
-                assert_eq!(std::fs::read(source.join("config/http.conf"))?, b"fixture");
+                assert_eq!(
+                    std::fs::read(source.join("config/rusterisk.toml"))?,
+                    b"fixture"
+                );
                 let environment: std::collections::BTreeMap<_, _> = command.get_envs().collect();
                 assert_eq!(
                     environment
@@ -153,7 +156,10 @@ fn server_builds_archive_only_the_executable_produced_from_captured_source(
                     .get_current_dir()
                     .ok_or(ProcessError::InvalidOutput)?;
                 assert_ne!(source, root);
-                assert_eq!(std::fs::read(source.join("config/http.conf"))?, b"fixture");
+                assert_eq!(
+                    std::fs::read(source.join("config/rusterisk.toml"))?,
+                    b"fixture"
+                );
                 assert!(budget.as_secs() <= 900);
                 execution = source.parent().map(std::path::Path::to_owned);
                 if command

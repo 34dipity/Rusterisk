@@ -5,8 +5,7 @@ use crate::reload::{
     Acknowledgement, PublicationKey, PublicationPhase, PublicationPort, PUBLICATION_BUDGET,
 };
 use crate::signaling::{NativePreparation, NativePreparedSignaling};
-use crate::storage::StoragePort;
-use crate::{Action, ControlError, Credentials};
+use crate::{ControlError, Credentials};
 use rusterisk_config::{Config, ConfigError, Reload};
 use rusterisk_core::Wake;
 use std::path::{Path, PathBuf};
@@ -20,54 +19,6 @@ const RELOAD_BUDGET: Duration = Duration::from_secs(25);
 
 #[cfg(test)]
 mod source_tests;
-
-pub(super) fn new_settings(action: &Action) -> bool {
-    match action {
-        Action::Originate { .. }
-        | Action::ExternalRtp { .. }
-        | Action::ExternalAudioSocket { .. }
-        | Action::ExternalWebSocket { .. }
-        | Action::ExternalWebSocketClient { .. }
-        | Action::CreateBridge { .. }
-        | Action::Continue { .. } => true,
-        Action::RecordChannel { .. }
-        | Action::RecordBridge { .. }
-        | Action::GetRecording(_)
-        | Action::ControlRecording { .. }
-        | Action::EndRecording { .. }
-        | Action::PlayBridge { .. }
-        | Action::PlayChannel { .. }
-        | Action::GetPlayback(_)
-        | Action::ControlPlayback { .. }
-        | Action::StartMusic { .. }
-        | Action::StopMusic(_)
-        | Action::SendDtmf { .. }
-        | Action::ListChannels
-        | Action::GetChannel(_)
-        | Action::ListApplications
-        | Action::GetApplication(_)
-        | Action::FilterApplication { .. }
-        | Action::SubscribeResources { .. }
-        | Action::UnsubscribeResources { .. }
-        | Action::ListEndpoints { .. }
-        | Action::GetEndpoint { .. }
-        | Action::GetVariable { .. }
-        | Action::SetVariable { .. }
-        | Action::Hangup(_)
-        | Action::Move { .. }
-        | Action::Answer(_)
-        | Action::Ring(_)
-        | Action::Hold(_)
-        | Action::Unhold(_)
-        | Action::Mute { .. }
-        | Action::Unmute { .. }
-        | Action::ListBridges
-        | Action::GetBridge(_)
-        | Action::DestroyBridge(_)
-        | Action::AddChannels { .. }
-        | Action::RemoveChannels { .. } => false,
-    }
-}
 
 pub(super) struct ReloadRequest {
     replacement: Config,
@@ -179,20 +130,10 @@ async fn acknowledged(
 async fn prepare(
     config: Config,
     native: NativePreparation,
-    storage: StoragePort,
 ) -> Result<PreparedReplacement, ControlError> {
     let http = PreparedHttpSettings::prepare(&config.http).await?;
     let signaling = native.prepare(&config).await?;
-    let music = storage
-        .prepare_music(config.music_on_hold.clone())
-        .await
-        .map_err(failure)?;
-    let settings = CallSettings::prepared(
-        config.dialplan.clone().compile(),
-        signaling.call_catalog(),
-        signaling.websocket_catalog(),
-        music,
-    );
+    let settings = CallSettings::prepared(signaling.call_catalog());
     Ok(PreparedReplacement {
         config,
         settings,
@@ -396,6 +337,7 @@ impl Runner {
     pub(super) fn reject_new_transfer(
         &mut self,
         signal: &crate::Signal,
+        now: u64,
     ) -> Result<bool, ControlError> {
         if !self.admissions_paused() {
             return Ok(false);
@@ -416,7 +358,7 @@ impl Runner {
             refer,
             failure: rusterisk_sip::ReferFailure::Unavailable,
         });
-        self.publish(&mut outcome)?;
+        self.publish(&mut outcome, now)?;
         Ok(true)
     }
 
@@ -424,9 +366,9 @@ impl Runner {
         if request.reply.is_closed() {
             return;
         }
-        let replacement = request.replacement;
-        let result = self.check_replacement(&replacement);
-        let (native, storage) = match result {
+        let mut replacement = request.replacement;
+        let result = self.check_replacement(&mut replacement);
+        let native = match result {
             Ok(services) => services,
             Err(error) => return respond(request.reply, Err(error)),
         };
@@ -439,9 +381,7 @@ impl Runner {
             reserved: false,
             failure: None,
         });
-        self.reload
-            .preparations
-            .spawn(prepare(replacement, native, storage));
+        self.reload.preparations.spawn(prepare(replacement, native));
     }
 
     pub(super) fn begin_directory_reload(&mut self, request: DirectoryReloadRequest) {
@@ -466,8 +406,8 @@ impl Runner {
 
     fn check_replacement(
         &self,
-        replacement: &Config,
-    ) -> Result<(NativePreparation, StoragePort), ControlError> {
+        replacement: &mut Config,
+    ) -> Result<NativePreparation, ControlError> {
         if self.reload.busy() {
             return Err(ControlError::Capacity);
         }
@@ -476,8 +416,11 @@ impl Runner {
 
     fn preparation_services(
         &self,
-        replacement: &Config,
-    ) -> Result<(NativePreparation, StoragePort), ControlError> {
+        replacement: &mut Config,
+    ) -> Result<NativePreparation, ControlError> {
+        if let Some(storage) = &self.storage {
+            replacement.bind_phone_realm(storage.port.phone_realm_id());
+        }
         replacement
             .validate_runtime()
             .map_err(ControlError::Configuration)?;
@@ -486,14 +429,7 @@ impl Runner {
                 "Listener replacement requires restart",
             ));
         }
-        let native = self.reload.services()?.native.clone();
-        let storage = self
-            .storage
-            .as_ref()
-            .ok_or(ControlError::Unsupported)?
-            .port
-            .clone();
-        Ok((native, storage))
+        Ok(self.reload.services()?.native.clone())
     }
 
     pub(super) fn loading_completed(
@@ -524,18 +460,16 @@ impl Runner {
             };
             return self.abort_reload(cancelled);
         }
-        let config = match result {
+        let mut config = match result {
             Ok(config) => config,
             Err(error) => return self.abort_reload(error),
         };
-        let (native, storage) = match self.preparation_services(&config) {
+        let native = match self.preparation_services(&mut config) {
             Ok(services) => services,
             Err(error) => return self.abort_reload(error),
         };
         self.reload.pending()?.phase = Phase::Preparing;
-        self.reload
-            .preparations
-            .spawn(prepare(config, native, storage));
+        self.reload.preparations.spawn(prepare(config, native));
         Ok(())
     }
 
@@ -671,6 +605,7 @@ impl Runner {
             Ok(config) => config,
             Err(error) => return self.abort_reload(error),
         };
+        self.apps.reload(&self.config, &config);
         self.config = config;
         self.reload.pending()?.reserved = false;
         let generation = self.control.configuration_generation();
@@ -684,7 +619,6 @@ impl Runner {
             .pending
             .take()
             .ok_or(ControlError::Conflict("Settings publication is missing"))?;
-        self.control.configuration_published(super::timestamp());
         respond(pending.reply, Ok(()));
         Ok(())
     }

@@ -6,10 +6,7 @@ use axum::{
 use futures_util::StreamExt;
 use rusterisk_api::ChannelId;
 use rusterisk_config::Config;
-use rusterisk_server::{
-    http::router, Action, ControlError, Controller, Credentials, IncomingCall, IncomingTarget,
-    Milestone, Signal,
-};
+use rusterisk_server::{http::router, ControlError, Controller, EndpointKey, IncomingCall, Signal};
 use rusterisk_test_support::Wait;
 use serde_json::Value;
 use tower::ServiceExt;
@@ -39,41 +36,41 @@ async fn record(stream: &mut axum::body::BodyDataStream) -> Result<Value, Contro
     assert!(bytes.ends_with(b"\n"));
     Ok(serde_json::from_slice(&bytes)?)
 }
+fn phones() -> Result<Config, ControlError> {
+    Config::from_toml(
+        r#"
+[management]
+username = "reader"
+password = "password"
+read_only = true
+[extensions.101]
+password = "desk-password"
+[extensions.200]
+password = "other-password"
+"#,
+    )
+    .map_err(fail)
+}
+
 fn incoming(id: &str) -> Result<IncomingCall, ControlError> {
     Ok(IncomingCall {
         id: ChannelId::try_from(id.to_owned())?,
-        endpoint: "desk".into(),
+        endpoint: "101".into(),
         caller: "123".into(),
-        context: "home".into(),
         extension: "200".into(),
-        target: IncomingTarget::Stasis {
-            application: "phone".into(),
-            arguments: Vec::new(),
-        },
     })
 }
 
 #[tokio::test]
-async fn observing_a_call_preserves_the_phone_app_and_stops_at_its_channel_lifetime(
+async fn a_dropped_watch_preserves_the_call_and_each_watch_stops_at_its_generation(
 ) -> Result<(), ControlError> {
-    let config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=write\n[reader]\ntype=user\npassword=password\nread_only=yes\n",
-        "",
-        "",
-        "",
-    )
-    .map_err(fail)?;
+    let config = phones()?;
     let (controller, runner, _effects) = Controller::new(config, 6);
     let task = tokio::spawn(runner.run());
     let app = router(controller.clone());
     let result = async {
-        let owner = Credentials::new("app".into(), "write".into())?;
-        let mut phone = controller
-            .subscribe(owner.clone(), None, "phone".into())
-            .await?;
         let first = controller.incoming(incoming("selected")?).await?;
-        let other = controller.incoming(incoming("other")?).await?;
+        controller.incoming(incoming("other")?).await?;
         let path = "/rusterisk/observe/channels/selected";
         let response = open(&app, path).await?;
         assert_eq!(response.status(), StatusCode::OK);
@@ -86,28 +83,21 @@ async fn observing_a_call_preserves_the_phone_app_and_stops_at_its_channel_lifet
         assert_eq!(initial["channels"][0]["generation"], first.generation);
         let interrupted = open(&app, path).await?;
         drop(interrupted);
-        assert!(controller
-            .execute(owner.clone(), None, Action::GetChannel(first.id.clone()))
-            .await
-            .is_ok());
         controller
-            .signal(Signal::Milestone {
-                key: other.clone(),
-                milestone: Milestone::Answered,
-            })
-            .await?;
-        controller
-            .signal(Signal::Milestone {
+            .signal(Signal::PeerDirection {
                 key: first.clone(),
-                milestone: Milestone::Answered,
+                direction: rusterisk_core::PeerMediaDirection::SendOnly,
             })
             .await?;
+        let held = record(&mut stream).await?;
+        assert_eq!(held["event"], "changed");
+        assert_eq!(held["channel"]["hold_source"], "peer");
         controller
-            .execute(owner.clone(), None, Action::Hangup(first.id.clone()))
+            .signal(Signal::Terminated {
+                key: first.clone(),
+                cause: 16,
+            })
             .await?;
-        assert_eq!(open(&app, path).await?.status(), StatusCode::NOT_FOUND);
-        let replacement = controller.incoming(incoming("selected")?).await?;
-        assert_ne!(first.generation, replacement.generation);
         let mut ended = false;
         while !ended {
             let event = record(&mut stream).await?;
@@ -117,14 +107,18 @@ async fn observing_a_call_preserves_the_phone_app_and_stops_at_its_channel_lifet
             assert!(event["timestamp"]
                 .as_str()
                 .is_some_and(|s| s.parse::<jiff::Timestamp>().is_ok()));
-            ended = event["event"] == "ChannelDestroyed";
+            ended = event["event"] == "ended";
         }
         assert!(stream.next().await.is_none());
-        assert!(controller
-            .execute(owner, None, Action::GetChannel(other.id))
-            .await
-            .is_ok());
-        assert!(phone.events.try_recv().is_ok());
+        assert_eq!(open(&app, path).await?.status(), StatusCode::NOT_FOUND);
+        let replacement = controller.incoming(incoming("selected")?).await?;
+        assert_ne!(first.generation, replacement.generation);
+        assert_eq!(
+            open(&app, "/rusterisk/observe/channels/other")
+                .await?
+                .status(),
+            StatusCode::OK
+        );
         Ok(())
     }
     .await;
@@ -136,15 +130,12 @@ async fn observing_a_call_preserves_the_phone_app_and_stops_at_its_channel_lifet
 #[tokio::test]
 async fn an_endpoint_reader_detects_lag_and_releases_its_slot_on_disconnect(
 ) -> Result<(), ControlError> {
-    let config = Config::parse("[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=write\n[reader]\ntype=user\npassword=password\nread_only=yes\n",
-        "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n[auth]\ntype=auth\nusername=phone\npassword=local\n[a]\ntype=aor\ncontact=sip:p@127.0.0.1:5061\n[desk]\ntype=endpoint\ntransport=udp\nauth=auth\naors=a\nallow=ulaw\n",
-        "", "").map_err(fail)?;
+    let config = phones()?;
     let (controller, runner, _effects) = Controller::new(config, 4);
     let task = tokio::spawn(runner.run());
     let result = async {
         let app = router(controller.clone());
-        let path = "/rusterisk/observe/endpoints/PJSIP/desk";
+        let path = "/rusterisk/observe/endpoints/101";
         let anonymous = Request::builder()
             .uri(path)
             .body(Body::empty())
@@ -157,31 +148,42 @@ async fn an_endpoint_reader_detects_lag_and_releases_its_slot_on_disconnect(
                 .status(),
             StatusCode::UNAUTHORIZED
         );
-        let owner = Credentials::new("app".into(), "write".into())?;
-        let mut phone = controller
-            .subscribe(owner.clone(), None, "phone".into())
-            .await?;
         let mut stream = open(&app, path).await?.into_body().into_data_stream();
         let initial = record(&mut stream).await?;
-        assert_eq!(initial["endpoint"]["resource"], "desk");
+        assert_eq!(initial["endpoint"]["resource"], "101");
         assert_eq!(initial["channels"].as_array().map(Vec::len), Some(0));
         let call = controller.incoming(incoming("owned")?).await?;
         let created = record(&mut stream).await?;
         assert_eq!(created["channel"]["id"], "owned");
         assert_eq!(created["channel"]["generation"], call.generation);
+        assert_eq!(created["event"], "started");
         for index in 0..150 {
+            use rusterisk_core::ContactPresence;
+            let present = index % 2 == 0;
             controller
-                .execute(
-                    owner.clone(),
-                    None,
-                    Action::SetVariable {
-                        channel: call.id.clone(),
-                        variable: "PRIVATE".into(),
-                        value: Some(index.to_string()),
+                .signal(Signal::EndpointContact {
+                    key: EndpointKey {
+                        resource: "101".into(),
+                        generation: 1,
                     },
-                )
+                    presence: if present {
+                        ContactPresence::Present
+                    } else {
+                        ContactPresence::Absent
+                    },
+                })
                 .await?;
-            while phone.events.try_recv().is_ok() {}
+            Wait::Ready
+                .bounded(async {
+                    loop {
+                        let mut check = open(&app, path).await?.into_body().into_data_stream();
+                        if record(&mut check).await?["endpoint"]["available"] == present {
+                            return Ok::<_, ControlError>(());
+                        }
+                    }
+                })
+                .await
+                .map_err(fail)??;
         }
         let gap = record(&mut stream).await?;
         assert_eq!(gap["type"], "gap");
@@ -200,10 +202,12 @@ async fn an_endpoint_reader_detects_lag_and_releases_its_slot_on_disconnect(
         );
         drop(watches);
         assert_eq!(open(&app, path).await?.status(), StatusCode::OK);
-        assert!(controller
-            .execute(owner, None, Action::GetChannel(call.id))
-            .await
-            .is_ok());
+        assert_eq!(
+            open(&app, "/rusterisk/observe/channels/owned")
+                .await?
+                .status(),
+            StatusCode::OK
+        );
         Ok(())
     }
     .await;

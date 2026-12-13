@@ -6,6 +6,7 @@ mod attended_request;
 mod cleanup;
 #[path = "refer_dialog/delivery.rs"]
 mod delivery;
+pub mod profiles;
 #[path = "refer_dialog/replacement.rs"]
 mod replacement;
 #[path = "refer_dialog/support.rs"]

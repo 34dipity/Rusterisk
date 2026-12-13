@@ -6,17 +6,17 @@ use rsipstack::sip::{
     services::DigestGenerator,
     HeadersExt, Method, SipMessage, Uri,
 };
+pub mod profiles;
 use rusterisk_config::{Config, Protocol};
 use rusterisk_core::ContactPresence;
 use rusterisk_sip::{Destination, Engine, Outbound, Output, SipError, SipEvent};
 
-fn config(protocol: &str) -> Result<Config, SipError> {
-    let bind = if protocol == "ws" {
-        "0.0.0.0"
-    } else {
-        "127.0.0.1:5060"
-    };
-    Ok(Config::parse("[general]\nbindaddr=127.0.0.1\n", "[app]\ntype=user\npassword=test\n", &format!("[native]\ntype=transport\nprotocol={protocol}\nbind={bind}\n[auth]\ntype=auth\nusername=phone\npassword=password\n[phone]\ntype=aor\nmax_contacts=1\nminimum_expiration=1\n[phone]\ntype=endpoint\ntransport=native\nauth=auth\naors=phone\nallow=ulaw\n"), "", "")?)
+fn config(protocol: Protocol) -> Result<Config, SipError> {
+    let mut config = profiles::phone("phone", "auth", "phone", "phone", "password")?;
+    profiles::transport(&mut config, "native", protocol);
+    config.aors[0].max_contacts = 1;
+    config.aors[0].minimum_expiration = 1;
+    Ok(config)
 }
 
 fn register(
@@ -92,7 +92,7 @@ fn presence(output: &Output, expected: ContactPresence) {
 #[test]
 fn registrations_publish_presence_once_per_change_and_expire_without_incoming_traffic(
 ) -> Result<(), SipError> {
-    let mut engine = Engine::new(config("udp")?, [7; 32]);
+    let mut engine = Engine::new(config(Protocol::Udp)?, [7; 32]);
     let (registered, wire) = register(&mut engine, 1, 0, 2)?;
     presence(&registered, ContactPresence::Present);
     assert!(engine
@@ -112,7 +112,7 @@ fn registrations_publish_presence_once_per_change_and_expire_without_incoming_tr
 
 #[test]
 fn unrelated_packets_cannot_discard_an_expiration_observation() -> Result<(), SipError> {
-    let mut engine = Engine::new(config("udp")?, [7; 32]);
+    let mut engine = Engine::new(config(Protocol::Udp)?, [7; 32]);
     register(&mut engine, 1, 0, 1)?;
     let options = "OPTIONS sip:localhost SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1:5061;branch=z9hG4bK-options\r\nFrom: <sip:phone@localhost>;tag=phone\r\nTo: <sip:localhost>\r\nCall-ID: options\r\nCSeq: 1 OPTIONS\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n";
     engine.receive(options.as_bytes(), "127.0.0.1:5061".parse()?, 1001)?;
@@ -124,7 +124,7 @@ fn unrelated_packets_cannot_discard_an_expiration_observation() -> Result<(), Si
 #[test]
 fn registered_contact_targets_preserve_browser_identity_and_physical_routing(
 ) -> Result<(), SipError> {
-    let mut engine = Engine::new(config("ws")?, [7; 32]).with_transport(Protocol::Ws);
+    let mut engine = Engine::new(config(Protocol::Ws)?, [7; 32]).with_transport(Protocol::Ws);
     for (serial, contact) in [
         (1, "sip:random-user@browser.invalid;transport=ws"),
         (2, "sip:refreshed-user@replacement.invalid;transport=ws"),
@@ -169,7 +169,7 @@ mod twins;
 
 #[test]
 fn a_registered_contact_ends_only_at_its_reported_wake() -> Result<(), SipError> {
-    let mut twins = twins::Twins::new(|| Ok(Engine::new(config("udp")?, [7; 32])))?;
+    let mut twins = twins::Twins::new(|| Ok(Engine::new(config(Protocol::Udp)?, [7; 32])))?;
     let registered =
         twins.apply(|engine, now| register(engine, 1, now, 60).map(|(output, _)| output))?;
     presence(&registered, ContactPresence::Present);

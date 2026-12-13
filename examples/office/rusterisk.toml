@@ -1,0 +1,38 @@
+[extensions.101]
+username = "alice"
+password = "development-alice"
+
+[extensions.102]
+username = "bob"
+password = "development-bob"
+
+[extensions.103]
+username = "charlie"
+password = "development-charlie"
+
+[groups.600]
+members = ["101", "102"]
+timeout = 15
+busy = "103"
+no_answer = "103"
+
+[trunks.gateway]
+username = "gateway"
+password = "development-gateway"
+contact = "sip:gateway@127.0.0.1:5070"
+
+[[routes]]
+from = ["gateway"]
+number = "5550101"
+destination = "600"
+
+[[routes]]
+from = ["gateway"]
+number = "5550100"
+destination = "600"
+
+[[routes]]
+from = ["101"]
+number = "901"
+trunk = "gateway"
+send = "5551200"

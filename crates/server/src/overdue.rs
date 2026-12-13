@@ -1,8 +1,5 @@
 use rusterisk_core::Wake;
 
-// State that a turn acts on at any instant, such as a pending reply whose channel ended.
-pub(crate) const DUE: Wake = Wake::At(0);
-
 pub(crate) struct Overdue {
     retry_ms: u64,
     deferred: Option<(Wake, u64)>,
@@ -34,7 +31,8 @@ impl Overdue {
 
 #[cfg(test)]
 mod tests {
-    use super::{Overdue, DUE};
+    use super::Overdue;
+    const DUE: Wake = Wake::At(0);
     use rusterisk_core::Wake;
 
     const RETRY_MS: u64 = 100;

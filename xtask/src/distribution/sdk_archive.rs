@@ -2,12 +2,22 @@ use super::sdk::{manifest, read, SdkInputError, MAX_INPUT};
 use std::path::Path;
 
 const CLIENT_MANIFEST: &str = "crates/client/Cargo.toml";
+const CLIENT_DEV_PATHS: [(&str, &str); 2] = [
+    ("rusterisk-server", "../server"),
+    ("rusterisk-config", "../config"),
+];
+
+pub(super) fn client_dev_path(name: &str) -> Option<&'static str> {
+    CLIENT_DEV_PATHS
+        .iter()
+        .find_map(|(dependency, path)| (*dependency == name).then_some(*path))
+}
 
 #[derive(Debug)]
 pub enum SdkArchiveError {
     Input(SdkInputError),
     WorkspaceVersion,
-    Dependency { name: &'static str },
+    Dependency { name: String },
     Exclusions,
 }
 
@@ -64,22 +74,31 @@ pub fn validate_sdk_archive_inputs(client: &str, version: &str) -> Result<(), Sd
                 .and_then(toml::Value::as_str)
                 != Some(version)
         {
-            return Err(SdkArchiveError::Dependency { name });
+            return Err(SdkArchiveError::Dependency {
+                name: name.to_owned(),
+            });
         }
     }
-    for (name, path) in [
-        ("rusterisk-server", "../server"),
-        ("rusterisk-config", "../config"),
-        ("rusterisk-media", "../media"),
-    ] {
-        let dependency = source
-            .get("dev-dependencies")
+    let dev = source
+        .get("dev-dependencies")
+        .and_then(toml::Value::as_table);
+    if let Some(name) = dev
+        .into_iter()
+        .flat_map(toml::Table::keys)
+        .find(|name| name.starts_with("rusterisk-") && client_dev_path(name).is_none())
+    {
+        return Err(SdkArchiveError::Dependency { name: name.clone() });
+    }
+    for (name, path) in CLIENT_DEV_PATHS {
+        let dependency = dev
             .and_then(|table| table.get(name))
             .and_then(toml::Value::as_table);
         if dependency.is_none_or(|value| {
             value.len() != 1 || value.get("path").and_then(toml::Value::as_str) != Some(path)
         }) {
-            return Err(SdkArchiveError::Dependency { name });
+            return Err(SdkArchiveError::Dependency {
+                name: name.to_owned(),
+            });
         }
     }
     let metadata = source.get("package");

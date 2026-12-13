@@ -57,16 +57,9 @@ pub(super) fn configuration(
         "SIPS:127.0.0.1:0{};transport=TCP;extension=%61b",
         registrar.port()
     );
-    let server = uri.replace(';', "\\;");
-    let pjsip = format!("[native]\ntype=transport\nprotocol=tls\nbind=127.0.0.1:0\ncert_file={}\npriv_key_file={}\nca_list_file={}\n[account]\ntype=auth\nusername=account\npassword=sample\nrealm=rusterisk\n[provider]\ntype=registration\ntransport=native\noutbound_auth=account\nserver_uri={server}\nclient_uri=sips:account@provider.test\ncontact_user=line\nmax_random_initial_delay=0\n", identity.files.certificate, identity.files.private_key, trusted.certificate.display());
-    let config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        &pjsip,
-        "",
-        "",
-    )
-    .map_err(failure)?;
+    let mut config = super::stream_registration(Protocol::Tls, &uri)?;
+    config.transports[0].tls = Some(identity.files.clone());
+    config.transports[0].ca_list_file = Some(trusted.certificate.display().to_string());
     Ok((config, uri))
 }
 

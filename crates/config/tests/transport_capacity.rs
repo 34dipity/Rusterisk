@@ -1,23 +1,17 @@
-use rusterisk_config::{Config, ConfigError};
-
-fn parse(count: usize) -> Result<Config, ConfigError> {
-    let transports: String = (0..count)
-        .map(|index| {
-            format!("[transport-{index}]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n")
-        })
-        .collect();
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        &transports,
-        "",
-        "",
-    )
-}
+use rusterisk_config::{Config, ConfigError, MAX_TRANSPORTS};
 
 #[test]
-fn listener_capacity_is_validated_at_the_offending_transport_section() -> Result<(), ConfigError> {
-    assert_eq!(parse(16)?.transports.len(), 16);
-    assert!(matches!(parse(17), Err(ConfigError { file, line: 65, .. }) if file == "pjsip.conf"));
+fn runtime_checks_listener_capacity_before_opening_sockets() -> Result<(), ConfigError> {
+    let mut config = Config::from_toml("[extensions.101]\npassword='local'")?;
+    let mut template = config.transports[0].clone();
+    template.bind.set_port(0);
+    for index in 1..MAX_TRANSPORTS {
+        template.name = format!("transport-{index}");
+        config.transports.push(template.clone());
+    }
+    config.validate_runtime()?;
+    template.name = "overflow".into();
+    config.transports.push(template);
+    assert!(matches!(config.validate_runtime(), Err(error) if error.reason.contains("capacity")));
     Ok(())
 }

@@ -1,86 +1,20 @@
-use super::{complete, IMAGE};
-use xtask::core_proofs::{
-    validate_harnesses, validate_results, CoreProofPlan, ProofError, HARNESSES,
-};
+use super::{complete, requires};
+use xtask::core_proofs::{validate_results, ProofError};
 
-const SETTINGS: [&str; 4] = [
+pub(super) const SATURATED: &str =
+    "proofs::settings::a_full_table_commits_only_into_the_slot_that_lost_its_last_reference";
+
+pub(super) const SETTINGS: [&str; 5] = [
+    SATURATED,
     "proofs::settings_references_preserve_their_generation_until_release",
     "proofs::settings_candidates_cannot_cross_domains_or_replace_later_candidates",
     "proofs::settings_foreign_references_leave_both_domains_unchanged",
     "proofs::settings_reference_count_boundaries_preserve_publication",
 ];
 
-fn bound(name: &str) -> u16 {
-    if name == "proofs::settings_reference_count_boundaries_preserve_publication" {
-        2
-    } else {
-        3
-    }
-}
-
-fn harnesses(selected: &str, selected_bound: u16) -> Result<String, ProofError> {
-    HARNESSES
-        .iter()
-        .chain(SETTINGS.iter())
-        .copied()
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
-        .map(|name| {
-            let unwind = if name == selected {
-                selected_bound
-            } else if SETTINGS.contains(&name) {
-                bound(name)
-            } else {
-                12
-            };
-            let name = name.strip_prefix("proofs::").ok_or(ProofError::Harnesses)?;
-            Ok(format!(
-                "#[kani::proof]\n#[kani::unwind({unwind})]\nfn {name}() {{ assert!(true); kani::cover!(true); }}\n"
-            ))
-        })
-        .collect()
-}
-
-#[test]
-fn settings_harnesses_require_their_exact_transition_bounds() -> Result<(), ProofError> {
-    for name in SETTINGS {
-        let expected = bound(name);
-        validate_harnesses(&harnesses(name, expected)?)?;
-        for rejected in [expected - 1, expected + 1] {
-            assert!(
-                validate_harnesses(&harnesses(name, rejected)?).is_err(),
-                "{name}: {rejected}"
-            );
-        }
-    }
-    Ok(())
-}
-
-#[test]
-fn existing_harnesses_keep_their_original_bound_range() -> Result<(), ProofError> {
-    for name in HARNESSES
-        .into_iter()
-        .filter(|name| !SETTINGS.contains(name))
-    {
-        for bound in [1, 32] {
-            validate_harnesses(&harnesses(name, bound)?)?;
-        }
-        assert!(validate_harnesses(&harnesses(name, 66)?).is_err(), "{name}");
-    }
-    Ok(())
-}
-
 #[test]
 fn native_proofs_select_every_settings_ownership_contract() -> Result<(), ProofError> {
-    let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
-    let command = plan.run();
-    for harness in SETTINGS {
-        assert!(
-            command.arguments.iter().any(|argument| argument == harness),
-            "{harness}"
-        );
-    }
-    Ok(())
+    requires(&SETTINGS)
 }
 
 #[test]

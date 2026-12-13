@@ -161,6 +161,12 @@ fn recording_lease(root: &Path) -> Result<File, StorageError> {
 }
 
 impl Store {
+    pub fn phone_realm_id(&self) -> Result<[u8; 16], StorageError> {
+        Ok(self
+            .connection
+            .query_one("SELECT identifier FROM phone_realm", [], |row| row.get(0))?)
+    }
+
     pub fn open(root: &Path) -> Result<Self, StorageError> {
         Self::open_checked(root, |_, _| Ok(()))
     }

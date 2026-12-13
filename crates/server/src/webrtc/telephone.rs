@@ -229,6 +229,40 @@ mod tests {
     }
 
     #[test]
+    fn the_last_event_packet_is_available_when_the_tone_command_completes() -> Result<(), MediaError>
+    {
+        let mut transport = transport()?;
+        let mut audio = RtpSender::new(AudioFormat::Pcmu, 0, [0, 0, 0, 7, 0, 0, 0, 0, 0, 0])?;
+        let mut outbox = DtmfOutbox::new(u16::MAX)
+            .map_err(|error| MediaError::Transport(format!("{error:?}")))?;
+        let timing = DtmfTiming::new(0, 0, 25, 0)
+            .map_err(|error| MediaError::Transport(format!("{error:?}")))?;
+        let command = outbox
+            .admit(&[DtmfDigit::Hash], timing)
+            .map_err(|error| MediaError::Transport(format!("{error:?}")))?;
+        let token = command.token;
+        transport.admit(DigitCommand::Sequence(command))?;
+        assert!(transport.poll(0, &mut audio)?.packets.is_empty());
+        let first = transport.poll(20, &mut audio)?;
+        assert_eq!(first.completed, None);
+        assert_eq!(first.packets.len(), 1);
+        assert!(!TelephoneEvent::parse(first.packets[0].payload())?.ended());
+        assert!(transport.poll(24, &mut audio)?.packets.is_empty());
+        for now in [25, 45, 65] {
+            let report = transport.poll(now, &mut audio)?;
+            assert_eq!(report.completed, (now == 25).then_some(token));
+            assert_eq!(report.packets.len(), 1, "at {now} ms");
+            assert_eq!(report.packets[0].timestamp(), first.packets[0].timestamp());
+            let event = TelephoneEvent::parse(report.packets[0].payload())?;
+            assert!(event.ended());
+            assert_eq!(event.digit(), DtmfDigit::Hash);
+            assert_eq!(event.duration(), 200);
+        }
+        assert!(transport.poll(85, &mut audio)?.packets.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn cancellation_releases_sequence_admission_once_and_clears_pending_packets(
     ) -> Result<(), MediaError> {
         let mut transport = transport()?;

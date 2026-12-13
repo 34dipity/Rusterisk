@@ -1,0 +1,7 @@
+[extensions.101]
+username = "alice"
+password = "development-alice"
+
+[extensions.102]
+username = "bob"
+password = "development-bob"

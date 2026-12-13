@@ -1,44 +1,9 @@
-use rusterisk_core::{
-    DialFork, DialForkError, DialForkOutcome, DialForkState, DialplanDispatch, DialplanError,
-    DialplanInstruction, DialplanMachine, DialplanToken,
-};
-
-#[derive(Debug)]
-enum TestError {
-    Plan(DialplanError),
-    Fork(DialForkError),
-}
-impl From<DialplanError> for TestError {
-    fn from(error: DialplanError) -> Self {
-        Self::Plan(error)
-    }
-}
-impl From<DialForkError> for TestError {
-    fn from(error: DialForkError) -> Self {
-        Self::Fork(error)
-    }
-}
-impl std::fmt::Display for TestError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Plan(error) => write!(f, "plan: {error:?}"),
-            Self::Fork(error) => write!(f, "fork: {error:?}"),
-        }
-    }
-}
-fn token(generation: u64) -> Result<DialplanToken, TestError> {
-    let mut machine = DialplanMachine::new(generation, 0, 1)?;
-    let DialplanDispatch::Execute(execution) =
-        machine.dispatch(DialplanInstruction::Dial, None, 0)?
-    else {
-        return Err(TestError::Plan(DialplanError::Program));
-    };
-    Ok(execution.token)
-}
+use rusterisk_core::{DialFork, DialForkError, DialForkOutcome, DialForkState, DialToken};
 
 #[test]
-fn the_first_answer_selects_one_winner_and_releases_every_other_branch() -> Result<(), TestError> {
-    let token = token(1)?;
+fn the_first_answer_selects_one_winner_and_releases_every_other_branch() -> Result<(), DialForkError>
+{
+    let token = DialToken::new(1, 1);
     for count in 1..=16 {
         for winner in 0..count {
             let mut fork = DialFork::new(token, count, 0, Some(100))?;
@@ -70,9 +35,9 @@ fn the_first_answer_selects_one_winner_and_releases_every_other_branch() -> Resu
 }
 
 #[test]
-fn failures_and_timeouts_resume_the_dialplan_once_and_failed_branches_cannot_win(
-) -> Result<(), TestError> {
-    let token = token(1)?;
+fn failures_and_timeouts_advance_once_and_failed_branches_cannot_win() -> Result<(), DialForkError>
+{
+    let token = DialToken::new(1, 1);
     let mut fork = DialFork::new(token, 2, 10, Some(100))?;
     assert_eq!(fork.failed(token, 0, 11)?.outcome, DialForkOutcome::Pending);
     assert_eq!(fork.answer(token, 0, 12)?.release, 1);
@@ -98,9 +63,85 @@ fn failures_and_timeouts_resume_the_dialplan_once_and_failed_branches_cannot_win
 }
 
 #[test]
-fn foreign_tokens_and_invalid_branches_leave_ownership_unchanged() -> Result<(), TestError> {
-    let own = token(1)?;
-    let foreign = token(2)?;
+fn cancelling_a_connected_group_releases_its_only_winner_once() -> Result<(), DialForkError> {
+    let token = DialToken::new(27, 2);
+    for winner in 0..16 {
+        let mut fork = DialFork::new(token, 16, 0, Some(100))?;
+        let accepted = fork.answer(token, winner, 99)?;
+        let cancelled = fork.cancel();
+        assert_eq!(cancelled.outcome, DialForkOutcome::End);
+        assert_eq!(cancelled.release, 1 << winner);
+        assert_eq!(accepted.release & cancelled.release, 0);
+        assert_eq!(accepted.release | cancelled.release, u16::MAX);
+        assert_eq!(fork.state(), DialForkState::Ended);
+        assert_eq!(fork.cancel().release, 0);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_late_failure_releases_only_the_losing_phone() -> Result<(), DialForkError> {
+    let token = DialToken::new(5, 12);
+    for winner in 0..16 {
+        let mut connected = DialFork::new(token, 16, 0, Some(10))?;
+        connected.answer(token, winner, 9)?;
+        for other in 0..16 {
+            if other == winner {
+                continue;
+            }
+            let before = connected;
+            let late = connected.failed(token, other, 10)?;
+            assert_eq!(late.release, 1 << other);
+            assert_eq!(late.outcome, DialForkOutcome::Pending);
+            assert_eq!(connected, before);
+        }
+        assert_eq!(
+            connected.failed(token, winner, 11)?.outcome,
+            DialForkOutcome::End
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn an_expiring_reply_releases_the_sender_and_every_pending_branch() -> Result<(), DialForkError> {
+    let token = DialToken::new(7, 9);
+    for count in 1..=16 {
+        let all = u16::MAX >> (16 - count);
+        for branch in 0..count {
+            let bit = 1_u16 << branch;
+            let mut pending = DialFork::new(token, count, 10, Some(100))?;
+            for already_failed in [false, true] {
+                if already_failed {
+                    if count == 1 {
+                        continue;
+                    }
+                    assert_eq!(pending.failed(token, branch, 109)?.release, bit);
+                }
+                let mut answer = pending;
+                let mut failure = pending;
+                for decision in [
+                    answer.answer(token, branch, 110)?,
+                    failure.failed(token, branch, 110)?,
+                ] {
+                    assert_eq!(decision.outcome, DialForkOutcome::Continue);
+                    assert_eq!(decision.release, all);
+                }
+                for mut finished in [answer, failure] {
+                    assert_eq!(finished.state(), DialForkState::Ended);
+                    assert_eq!(finished.tick(111).release, 0);
+                    assert_eq!(finished.cancel().release, 0);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn foreign_tokens_and_invalid_branches_leave_ownership_unchanged() -> Result<(), DialForkError> {
+    let own = DialToken::new(1, 1);
+    let foreign = DialToken::new(2, 1);
     assert_eq!(DialFork::new(own, 0, 0, None), Err(DialForkError::Capacity));
     assert_eq!(
         DialFork::new(own, 17, 0, None),
@@ -122,5 +163,20 @@ fn foreign_tokens_and_invalid_branches_leave_ownership_unchanged() -> Result<(),
     let terminal = fork;
     fork.answer(own, 0, u64::MAX)?;
     assert_eq!(fork, terminal);
+    Ok(())
+}
+
+#[test]
+fn replies_from_an_earlier_destination_do_not_answer_a_forwarded_call() -> Result<(), DialForkError>
+{
+    let first = DialToken::new(19, 1);
+    let forwarded = DialToken::new(19, 2);
+    let mut fork = DialFork::new(forwarded, 1, 5000, Some(15_000))?;
+    assert_eq!(fork.answer(first, 0, 5001), Err(DialForkError::Stale));
+    assert_eq!(fork.failed(first, 0, 5002), Err(DialForkError::Stale));
+    assert_eq!(
+        fork.answer(forwarded, 0, 5003)?.outcome,
+        DialForkOutcome::Connect { winner: 0 }
+    );
     Ok(())
 }

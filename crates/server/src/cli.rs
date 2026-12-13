@@ -4,6 +4,7 @@ use std::path::PathBuf;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
     Help,
+    Demo,
     Version,
     Reload {
         server: String,
@@ -75,6 +76,9 @@ impl Command {
         }
         if arguments.len() > 16 {
             return Err(CliError::Capacity);
+        }
+        if matches!(arguments.as_slice(), [command] if command == "demo") {
+            return Ok(Self::Demo);
         }
         if arguments.first().is_some_and(|value| value == "reload") {
             return Self::parse_reload(arguments.into_iter().skip(1));
@@ -164,4 +168,4 @@ impl Command {
     }
 }
 
-pub const HELP: &str = "Rusterisk call server.\n\nUsage: rusterisk [--config-dir PATH] [--data-dir PATH] [--check-config [--explain]] [--log-level LEVEL]\n       rusterisk reload --server URL --username USER --password-stdin\n\n--config-dir PATH  Read Asterisk configuration from PATH (default: config).\n--data-dir PATH    Store calls and recordings in PATH (default: data).\n--log-level LEVEL  Set the maximum log level (default: info).\n--check-config     Validate configuration and exit.\n--explain          Explain configured dialplan routes and migration work.\n--server URL       Address the running server using HTTPS or loopback HTTP.\n--username USER    Authenticate reload with the current server user.\n--password-stdin   Read the current password from nonterminal standard input.\n-h, --help         Print usage and exit.\n-V, --version      Print the version and exit.\n";
+pub const HELP: &str = "Rusterisk call server.\n\nUsage: rusterisk [--config-dir PATH] [--data-dir PATH] [--check-config [--explain]] [--log-level LEVEL]\n       rusterisk demo\n       rusterisk reload --server URL --username USER --password-stdin\n\n  demo             Try a call in two browser tabs without configuration.\n--config-dir PATH  Read rusterisk.toml from PATH (default: config).\n--data-dir PATH    Store calls and recordings in PATH (default: data).\n--log-level LEVEL  Set the maximum log level (default: info).\n--check-config     Validate configuration and exit.\n--explain          Show who can call each number and when calls forward.\n--server URL       Address the running server using HTTPS or loopback HTTP.\n--username USER    Authenticate reload with the current server user.\n--password-stdin   Read the current password from nonterminal standard input.\n-h, --help         Print usage and exit.\n-V, --version      Print the version and exit.\n";

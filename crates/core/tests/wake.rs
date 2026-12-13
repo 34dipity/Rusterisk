@@ -1,7 +1,6 @@
 use rusterisk_core::{
-    AnswerProgress, AnswerStatus, CallState, DialFork, DialForkError, DialForkOutcome,
-    DialplanContinuation, DialplanDispatch, DialplanError, DialplanInstruction, DialplanMachine,
-    DialplanToken, DtmfDigit, DtmfError, DtmfSequence, DtmfTiming, MediaConnection, Wake,
+    DialFork, DialForkError, DialForkOutcome, DialToken, DtmfDigit, DtmfError, DtmfSequence,
+    DtmfTiming, Wake,
 };
 
 #[test]
@@ -17,63 +16,10 @@ fn the_earliest_wake_prefers_the_current_turn_and_then_the_sooner_instant() {
     assert_eq!(Wake::Idle.earliest(Wake::Idle), Wake::Idle);
 }
 
-fn dispatched(
-    machine: &mut DialplanMachine,
-    instruction: DialplanInstruction,
-    next: Option<u16>,
-    now: u64,
-) -> Result<DialplanToken, DialplanError> {
-    match machine.dispatch(instruction, next, now)? {
-        DialplanDispatch::Execute(execution) => Ok(execution.token),
-        DialplanDispatch::Suspended | DialplanDispatch::Yield | DialplanDispatch::Ended => {
-            Err(DialplanError::Program)
-        }
-    }
-}
-
-#[test]
-fn a_dialplan_needs_its_owner_now_at_its_wait_instant_or_after_a_completion(
-) -> Result<(), DialplanError> {
-    let mut machine = DialplanMachine::new(1, 0, 3)?;
-    assert_eq!(machine.wake(), Wake::Now);
-    let token = dispatched(&mut machine, DialplanInstruction::Stasis, Some(1), 1000)?;
-    assert_eq!(machine.wake(), Wake::Idle);
-    let awaiting = machine;
-    machine.tick(u64::MAX);
-    assert_eq!(machine, awaiting);
-    assert!(machine.complete(token, DialplanContinuation::Advance));
-    assert_eq!(machine.wake(), Wake::Now);
-    dispatched(&mut machine, DialplanInstruction::Wait(250), Some(2), 1000)?;
-    assert_eq!(machine.wake(), Wake::At(1250));
-    let waiting = machine;
-    machine.tick(1249);
-    assert_eq!(machine, waiting);
-    machine.tick(1250);
-    assert_eq!(machine.wake(), Wake::Now);
-    dispatched(&mut machine, DialplanInstruction::Wait(10), None, 2000)?;
-    machine.tick(2010);
-    assert_eq!(machine.wake(), Wake::Idle);
-    Ok(())
-}
-
-#[test]
-fn a_cancelled_dialplan_never_needs_its_owner() -> Result<(), DialplanError> {
-    let mut machine = DialplanMachine::new(1, 0, 2)?;
-    dispatched(&mut machine, DialplanInstruction::Wait(250), Some(1), 0)?;
-    machine.cancel();
-    assert_eq!(machine.wake(), Wake::Idle);
-    Ok(())
-}
-
-fn scope() -> Result<DialplanToken, DialForkError> {
-    let mut machine = DialplanMachine::new(1, 0, 1).map_err(|_| DialForkError::Stale)?;
-    dispatched(&mut machine, DialplanInstruction::Dial, None, 0).map_err(|_| DialForkError::Stale)
-}
-
 #[test]
 fn a_dial_fork_needs_its_owner_at_its_timeout_while_branches_are_pending(
 ) -> Result<(), DialForkError> {
-    let scope = scope()?;
+    let scope = DialToken::new(1, 1);
     let mut timed = DialFork::new(scope, 2, 100, Some(30_000))?;
     assert_eq!(timed.wake(), Wake::At(30_100));
     let dialing = timed;
@@ -86,36 +32,6 @@ fn a_dial_fork_needs_its_owner_at_its_timeout_while_branches_are_pending(
     assert_eq!(answered.wake(), Wake::Idle);
     let untimed = DialFork::new(scope, 2, 100, None)?;
     assert_eq!(untimed.wake(), Wake::Idle);
-    Ok(())
-}
-
-#[test]
-fn an_answer_needs_its_owner_at_the_media_deadline_after_the_call_is_up(
-) -> Result<(), DialplanError> {
-    let mut answer = AnswerProgress::new();
-    assert_eq!(answer.wake(), Wake::Idle);
-    assert_eq!(
-        answer.observe(10, CallState::Up, MediaConnection::Pending)?,
-        AnswerStatus::Pending
-    );
-    assert_eq!(answer.wake(), Wake::At(510));
-    let waiting = answer;
-    assert_eq!(
-        answer.observe(509, CallState::Up, MediaConnection::Pending)?,
-        AnswerStatus::Pending
-    );
-    assert_eq!(answer, waiting);
-    assert_eq!(
-        answer.observe(510, CallState::Up, MediaConnection::Pending)?,
-        AnswerStatus::Ready
-    );
-    assert_eq!(answer.wake(), Wake::Idle);
-    let mut connected = AnswerProgress::new();
-    connected.observe(10, CallState::Up, MediaConnection::Connected)?;
-    assert_eq!(connected.wake(), Wake::Idle);
-    let mut cancelled = waiting;
-    cancelled.cancel();
-    assert_eq!(cancelled.wake(), Wake::Idle);
     Ok(())
 }
 

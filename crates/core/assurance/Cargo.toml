@@ -18,6 +18,10 @@ name = "attended_transfer"
 path = "../tests/attended_transfer.rs"
 
 [[test]]
+name = "call_binding"
+path = "../tests/call_binding.rs"
+
+[[test]]
 name = "call_table"
 path = "../tests/call_table.rs"
 
@@ -26,16 +30,12 @@ name = "connection_claim"
 path = "../tests/connection_claim.rs"
 
 [[test]]
+name = "destination_wait"
+path = "../tests/destination_wait.rs"
+
+[[test]]
 name = "dial_failures"
 path = "../tests/dial_failures.rs"
-
-[[test]]
-name = "dialplan_answer"
-path = "../tests/dialplan_answer.rs"
-
-[[test]]
-name = "dialplan_execution"
-path = "../tests/dialplan_execution.rs"
 
 [[test]]
 name = "digit_admission"
@@ -50,12 +50,20 @@ name = "digits"
 path = "../tests/digits.rs"
 
 [[test]]
+name = "forward_wait"
+path = "../tests/forward_wait.rs"
+
+[[test]]
 name = "media_tasks"
 path = "../tests/media_tasks.rs"
 
 [[test]]
 name = "music_gate"
 path = "../tests/music_gate.rs"
+
+[[test]]
+name = "origin_admission"
+path = "../tests/origin_admission.rs"
 
 [[test]]
 name = "owned_call_pair"
@@ -82,6 +90,10 @@ name = "recording_gate"
 path = "../tests/recording_gate.rs"
 
 [[test]]
+name = "recording_session"
+path = "../tests/recording_session.rs"
+
+[[test]]
 name = "recording_silence"
 path = "../tests/recording_silence.rs"
 
@@ -90,8 +102,8 @@ name = "recording_stop_keys"
 path = "../tests/recording_stop_keys.rs"
 
 [[test]]
-name = "resource_subscriptions"
-path = "../tests/resource_subscriptions.rs"
+name = "recording_tail"
+path = "../tests/recording_tail.rs"
 
 [[test]]
 name = "settings_lifetimes"
@@ -100,10 +112,6 @@ path = "../tests/settings_lifetimes.rs"
 [[test]]
 name = "settings_provenance"
 path = "../tests/settings_provenance.rs"
-
-[[test]]
-name = "stasis_ownership"
-path = "../tests/stasis_ownership.rs"
 
 [[test]]
 name = "transfer"

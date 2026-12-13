@@ -36,8 +36,7 @@ fn quoted<'a>(source: &'a str, name: &str) -> Result<&'a str, ControlError> {
 }
 
 pub(super) fn configuration(uri: &str) -> Result<Config, ControlError> {
-    let uri = uri.replace(';', "\\;");
-    Config::parse("[general]\nbindaddr=127.0.0.1\n", "[app]\ntype=user\npassword=test\n", &format!("[native]\ntype=transport\nprotocol=tcp\nbind=127.0.0.1:0\n[account]\ntype=auth\nusername=account\npassword=sample\nrealm=rusterisk\n[provider]\ntype=registration\ntransport=native\noutbound_auth=account\nserver_uri={uri}\nclient_uri=sip:account@provider.test\ncontact_user=line\nmax_random_initial_delay=0\n"), "", "").map_err(failure)
+    super::stream_registration(rusterisk_config::Protocol::Tcp, uri)
 }
 
 async fn finish(mut task: JoinHandle<Result<(), ControlError>>) -> Result<(), ControlError> {

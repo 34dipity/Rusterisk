@@ -1,4 +1,5 @@
 use rsipstack::sip::{SipMessage, Uri};
+pub mod profiles;
 use rusterisk_config::{Config, Protocol};
 use rusterisk_sip::{
     parse_registration_contacts, Engine, Outbound, RegistrationContacts, SipError, StaticTarget,
@@ -11,30 +12,14 @@ mod outgoing;
 mod registration;
 
 fn configuration(protocol: Protocol, target: &str) -> Result<Config, SipError> {
-    let target = target.replace(';', "\\;");
-    let (name, bind, files) = match protocol {
-        Protocol::Udp => ("udp", "127.0.0.1:5060", ""),
-        Protocol::Tcp => ("tcp", "127.0.0.1:5060", ""),
-        Protocol::Tls => (
-            "tls",
-            "127.0.0.1:5061",
-            "cert_file=certificate.pem\npriv_key_file=private.pem\n",
-        ),
-        Protocol::Ws => ("ws", "0.0.0.0", ""),
-        Protocol::Wss => ("wss", "0.0.0.0", ""),
-    };
-    let http = if protocol == Protocol::Wss {
-        "[general]\nbindaddr=127.0.0.1\ntlsenable=yes\ntlsbindaddr=127.0.0.1:8089\ntlscertfile=certificate.pem\ntlsprivatekey=private.pem\n"
-    } else {
-        "[general]\nbindaddr=127.0.0.1\n"
-    };
-    Ok(Config::parse(
-        http,
-        "[app]\ntype=user\npassword=test\n",
-        &format!("[native]\ntype=transport\nprotocol={name}\nbind={bind}\n{files}[auth]\ntype=auth\nusername=phone\npassword=password\n[target]\ntype=aor\ncontact={target}\n[phone]\ntype=endpoint\ntransport=native\nauth=auth\naors=target\nallow=ulaw\n"),
-        "",
-        "",
-    )?)
+    let mut config = profiles::phone("phone", "auth", "target", "phone", "password")?;
+    profiles::transport(&mut config, "native", protocol);
+    if protocol == Protocol::Tls {
+        config.transports[0].bind.set_port(5061);
+    }
+    config.aors[0].contact = Some(target.into());
+    config.validate_runtime()?;
+    Ok(config)
 }
 
 fn originate(protocol: Protocol, target: &str) -> Result<(String, std::net::SocketAddr), SipError> {

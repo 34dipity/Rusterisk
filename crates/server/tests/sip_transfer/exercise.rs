@@ -1,6 +1,6 @@
 use super::super::{
-    answer_dialog_at, exchange, final_response, invite_at, transfer_peer::Peer, AudioPeer,
-    BranchNamespace,
+    answer_dialog_at, exchange, final_response, invite_at, survivor_shutdown, transfer_peer::Peer,
+    AudioPeer, BranchNamespace,
 };
 use super::{
     combine, failure,
@@ -51,7 +51,7 @@ pub(super) async fn run(
     invite_at(&alice.signal, target, alice.contact()?, alice.media()?)
         .await
         .map_err(|error| failure(format!("authenticated invitation: {error}")))?;
-    let (bob_target, _, _) =
+    let (bob_target, bob_dialog, bob_ack) =
         answer_dialog_at(&bob.signal, bob.contact()?, bob.media()?, Some("100"))
             .await
             .map_err(|error| match pending_signal(&alice.signal) {
@@ -89,6 +89,7 @@ pub(super) async fn run(
         .send_to(ack.as_bytes(), target)
         .await
         .map_err(failure)?;
+    acknowledge(&bob.signal, &bob_ack).await?;
     let mut left = AudioPeer {
         socket: &alice.audio,
         target: alice_target,
@@ -117,17 +118,17 @@ pub(super) async fn run(
         .await
         .map_err(|error| failure(format!("REFER response: {error}")))?;
     match departure {
-        Departure::Server => observed.source_ended(&alice.signal, target).await,
+        Departure::Server => observed.awaiting_answer(&alice.signal, target).await,
         Departure::Transferor => {
             observed
                 .transferor_ended(&alice.signal, target, alice.contact()?)
                 .await
         }
     }
-    .map_err(|error| failure(format!("source dialog departure: {error}")))?;
+    .map_err(|error| failure(format!("source dialog before answer: {error}")))?;
     let initial_before_answer = observed.received_initial_notify();
     let server_bye_before_answer = observed.received_server_bye();
-    let (charlie_target, _, charlie_acknowledgement) = answer_dialog_at(
+    let (charlie_target, charlie_dialog, charlie_acknowledgement) = answer_dialog_at(
         &charlie.signal,
         charlie.contact()?,
         charlie.media()?,
@@ -143,14 +144,27 @@ pub(super) async fn run(
         sender: RtpSender::new(AudioFormat::Pcmu, 0, [9; 10]).map_err(failure)?,
         sample: 9000,
     };
-    let (progress, audio) = tokio::join!(
-        observed.completed(&alice.signal, target),
-        exchange(&mut right, &mut third, (9000, -7000))
-    );
+    right.sample = -11000;
+    let progress = async {
+        match departure {
+            Departure::Server => observed.settled(&alice.signal, target).await,
+            Departure::Transferor => observed.completed(&alice.signal, target).await,
+        }
+    };
+    let (progress, audio) =
+        tokio::join!(progress, exchange(&mut right, &mut third, (9000, -11000)));
     combine(
         progress.map_err(|error| failure(format!("final transfer notification: {error}"))),
         audio.map_err(|error| failure(format!("transferred received audio: {error}"))),
     )?;
+    survivor_shutdown::end(
+        &bob,
+        &survivor_shutdown::dialog(&bob_dialog)?,
+        &charlie,
+        &survivor_shutdown::dialog(&charlie_dialog)?,
+        [bob_ack.peer(), charlie_acknowledgement.peer()],
+    )
+    .await?;
     Ok(ObservedTransfer {
         event: observed.event()?,
         initial_before_answer,

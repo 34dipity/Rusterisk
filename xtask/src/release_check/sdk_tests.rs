@@ -486,7 +486,7 @@ fn sdk_outcomes_require_matching_archives_all_eight_native_phases_and_owned_clea
 #[test]
 fn changed_or_missing_release_projections_never_start_sdk_commands() -> io::Result<()> {
     for (path, expected) in [
-        ("config/http.conf", "differs"),
+        ("config/rusterisk.toml", "differs"),
         ("xtask/src/unbound.rs", "missing"),
     ] {
         using_fixture(|captured, fixture| {

@@ -1,7 +1,7 @@
 use rusterisk_core::{
     AttendedStart, AttendedTransfer, Call, CallEvent, CallPairState, MuteDirection,
-    PeerMediaDirection, StasisApplication, TransferDecision, TransferError, TransferOutcome,
-    TransferState, TransferToken,
+    PeerMediaDirection, TransferDecision, TransferError, TransferOutcome, TransferState,
+    TransferToken,
 };
 
 fn failure(error: impl std::fmt::Debug) -> String {
@@ -42,7 +42,6 @@ fn preserved(before: Call, after: Call) -> Result<(), String> {
     assert_eq!(after.connection_claim(), before.connection_claim());
     assert_eq!(after.peer_direction(), before.peer_direction());
     assert_eq!(after.audio_gate(), before.audio_gate());
-    assert_eq!(after.stasis(), before.stasis());
     assert_eq!(
         after
             .with_peer_direction(PeerMediaDirection::SendReceive)
@@ -59,7 +58,7 @@ fn preserved(before: Call, after: Call) -> Result<(), String> {
 #[test]
 fn handoff_joins_the_existing_survivors_and_preserves_each_call_property() -> Result<(), String> {
     for role in 0..4 {
-        for flags in 0..32 {
+        for flags in 0..16 {
             for direction in [
                 PeerMediaDirection::SendReceive,
                 PeerMediaDirection::SendOnly,
@@ -79,11 +78,6 @@ fn handoff_joins_the_existing_survivors_and_preserves_each_call_property() -> Re
                 }
                 if flags & 8 != 0 {
                     changed = changed.claim_connection().map_err(failure)?;
-                }
-                if flags & 16 != 0 {
-                    changed = changed
-                        .enter_stasis(StasisApplication::new(70))
-                        .map_err(failure)?;
                 }
                 calls[role] = changed.with_peer_direction(direction).map_err(failure)?;
                 let start = begin(calls, 40, TransferToken::new(50)).map_err(failure)?;

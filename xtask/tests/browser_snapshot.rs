@@ -27,9 +27,11 @@ fn project(root: &Path) -> Result<(), std::io::Error> {
         "xtask/fuzz/Cargo.toml",
         "xtask/fuzz/Cargo.lock",
         "xtask/fuzz/src/targets.rs",
+        "tests/interop/asterisk-office/pjsip.conf",
+        "tests/interop/sipp/rusterisk.toml",
         "xtask/examples/example.rs",
-        "tests/interop/node-ari-client/eslint.config.mjs",
-        "tests/interop/node-ari-client/tsconfig.json",
+        "tests/interop/node-calls/eslint.config.mjs",
+        "tests/interop/node-calls/tsconfig.json",
     ] {
         write(root, path, b"fixture")?;
     }
@@ -44,18 +46,14 @@ fn project(root: &Path) -> Result<(), std::io::Error> {
         "style.css",
         "src/main.ts",
         "tests/call.spec.ts",
-        "config/http.conf",
-        "config/ari.conf",
-        "config/pjsip.conf",
-        "config/rtp.conf",
-        "config/extensions.conf",
+        "config/rusterisk.toml",
     ] {
         write(root, &format!("examples/browser/{path}"), b"fixture")?;
     }
     for file in ["package.json", "index.mjs", "index.ts"] {
         write(
             root,
-            &format!("tests/interop/node-ari-client/project-service-only/{file}"),
+            &format!("tests/interop/node-calls/project-service-only/{file}"),
             b"fixture",
         )?;
     }
@@ -87,13 +85,19 @@ fn browser_snapshot_copies_owned_inputs_and_refuses_changed_sources_and_test_add
             b"fixture"
         );
         assert_eq!(
-            std::fs::read(source.join("examples/browser/config/pjsip.conf"))?,
+            std::fs::read(source.join("examples/browser/config/rusterisk.toml"))?,
             b"fixture"
         );
         assert_eq!(
-            std::fs::read(state.join("browser/config/pjsip.conf"))?,
+            std::fs::read(state.join("browser/config/rusterisk.toml"))?,
             b"fixture"
         );
+        for path in [
+            "tests/interop/asterisk-office/pjsip.conf",
+            "tests/interop/sipp/rusterisk.toml",
+        ] {
+            assert_eq!(std::fs::read(source.join(path))?, b"fixture");
+        }
         write(&root, "xtask/src/lib.rs", b"changed")?;
         assert!(snapshot.check_original(&root).is_err());
         write(&root, "xtask/src/lib.rs", b"fixture")?;

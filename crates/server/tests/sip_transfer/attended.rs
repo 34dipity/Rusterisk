@@ -5,21 +5,19 @@ use super::{
     transfer_signals::{acknowledge, RequestRoute, TransferSignals},
     AudioPeer, BranchNamespace, Invitation,
 };
-use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Request, Response, SipMessage};
-use rusterisk_config::{Codec, Config};
+use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Request, Response};
+use rusterisk_config::Codec;
 use rusterisk_media::{AudioFormat, RtpSender};
 use rusterisk_server::{media::MediaHub, signaling::Signaling, ControlError, Controller};
 use rusterisk_sip::Session;
 use rusterisk_test_support::Wait;
-use std::{
-    net::{IpAddr, Ipv4Addr, SocketAddr},
-    time::Duration,
-};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use tokio::{net::UdpSocket, sync::mpsc};
+#[path = "recording_handoff.rs"]
+mod recording;
 #[path = "attended_reference.rs"]
 mod reference;
-#[path = "survivor_shutdown.rs"]
-mod survivor_shutdown;
+use super::survivor_shutdown;
 
 struct Dialog {
     answer: Response,
@@ -36,7 +34,10 @@ async fn connect(
     invitation: Invitation<'_>,
     media_ports: &mpsc::Sender<SocketAddr>,
 ) -> Result<Dialog, ControlError> {
-    let dialed = invitation.extension;
+    let dialed = match invitation.extension {
+        "700" => "100",
+        number => number,
+    };
     start_invitation(
         &caller.signal,
         target,
@@ -81,10 +82,7 @@ async fn connect(
         .await
         .map_err(failure)?;
     acknowledge(&callee.signal, &expected_ack).await?;
-    let callee = match SipMessage::try_from(callee_dialog.as_str()).map_err(failure)? {
-        SipMessage::Request(request) => request,
-        SipMessage::Response(_) => return Err(ControlError::Invalid("Expected callee dialog")),
-    };
+    let callee = survivor_shutdown::dialog(&callee_dialog)?;
     Ok(Dialog {
         answer,
         callee,
@@ -99,6 +97,8 @@ enum Exercise {
     Consultation,
     Transfer,
     RetireSource,
+    BusyAfterHandoff(&'static str),
+    RetryAfterBusy(&'static str),
     PeerEnded(Survivor),
 }
 
@@ -110,7 +110,80 @@ enum Survivor {
 
 enum CallListeners {
     Shared,
+    Tracked,
     Separate,
+}
+
+async fn current_call(
+    controller: &Controller,
+    destination: &str,
+) -> Result<rusterisk_api::calls::CallId, ControlError> {
+    use axum::{body::Body, http::Request};
+    use base64::Engine;
+    use futures_util::StreamExt;
+    use rusterisk_api::calls::{CallEvent, CallState};
+    use tower::ServiceExt;
+    let login = base64::engine::general_purpose::STANDARD.encode("desk:app-pass");
+    let request = Request::get("/events")
+        .header("Authorization", format!("Basic {login}"))
+        .body(Body::empty())
+        .map_err(failure)?;
+    let response = rusterisk_server::http::router(controller.clone())
+        .oneshot(request)
+        .await
+        .map_err(failure)?;
+    let mut events = response.into_body().into_data_stream();
+    let first = Wait::Ready
+        .bounded(events.next())
+        .await
+        .map_err(failure)?
+        .ok_or(ControlError::Invalid("Missing snapshot"))?
+        .map_err(failure)?;
+    let CallEvent::Snapshot { calls } = serde_json::from_slice(&first).map_err(failure)? else {
+        return Err(ControlError::Invalid("Expected a snapshot"));
+    };
+    let [call] = calls.as_slice() else {
+        return Err(failure(format!(
+            "Expected one live call to {destination}, found {calls:?}"
+        )));
+    };
+    assert_eq!(call.number, "700");
+    assert_eq!(call.state, CallState::Connected);
+    assert_eq!(call.destination.as_deref(), Some(destination));
+    Ok(call.id.clone())
+}
+
+async fn retry_transfer(
+    desk: &Peer,
+    dialog: &Request,
+    target: SocketAddr,
+    phone: &Peer,
+    number: &str,
+) -> Result<(SocketAddr, Request, SocketAddr), ControlError> {
+    use super::transfer_signals::ReferEvent;
+    let mut signals =
+        TransferSignals::in_dialog(dialog, dialog.uri.clone(), RequestRoute::Direct(target))?;
+    super::failed_transfer::send_transfer(desk, target, dialog, number, 3).await?;
+    signals.accepted(&desk.signal, target).await?;
+    signals.awaiting_answer(&desk.signal, target).await?;
+    let (media, answered, ack) = answer_dialog_at(
+        &phone.signal,
+        phone.contact()?,
+        phone.media()?,
+        Some("phone"),
+    )
+    .await?;
+    tokio::try_join!(
+        acknowledge(&phone.signal, &ack),
+        signals.settled(&desk.signal, target)
+    )?;
+    assert_eq!(signals.event()?, ReferEvent::Numbered);
+    Ok((media, survivor_shutdown::dialog(&answered)?, ack.peer()))
+}
+
+struct Tracker<'a> {
+    controller: Controller,
+    media: recording::Observation<'a>,
 }
 
 async fn exercise(
@@ -119,6 +192,7 @@ async fn exercise(
     media_ports: mpsc::Sender<SocketAddr>,
     operation: Exercise,
     requests: [RequestRoute; 2],
+    tracker: Option<Tracker<'_>>,
 ) -> Result<(), ControlError> {
     let [first, bob, second, charlie] = peers;
     let [target, consultation_target] = targets;
@@ -127,7 +201,7 @@ async fn exercise(
         &bob,
         target,
         Invitation {
-            extension: "100",
+            extension: if tracker.is_some() { "700" } else { "100" },
             call_id: "attended-source",
             from_tag: "source-caller",
         },
@@ -147,6 +221,9 @@ async fn exercise(
         sender: RtpSender::new(AudioFormat::Pcmu, 0, [12; 10]).map_err(failure)?,
         sample: -7000,
     };
+    if let Some(app) = &tracker {
+        app.media.before_consultation(&app.controller).await?;
+    }
     let consultation = connect(
         &second,
         &charlie,
@@ -183,6 +260,19 @@ async fn exercise(
             .map_err(|error| failure(format!("consultation received audio: {error}")))
     };
     tokio::try_join!(source_audio, consultation_audio)?;
+    let tracked = match &tracker {
+        Some(app) => Some((&app.controller, current_call(&app.controller, "100").await?)),
+        None => None,
+    };
+    let capture = match (
+        tracker.as_ref().and_then(|app| app.media.recording()),
+        &tracked,
+    ) {
+        (Some(client), Some((_, id))) => {
+            Some(recording::Capture::start(client, id, &mut first_voice, &mut bob_voice).await?)
+        }
+        _ => None,
+    };
     if matches!(operation, Exercise::Consultation) {
         return Ok(());
     }
@@ -251,9 +341,11 @@ async fn exercise(
                     .retire_source(&first.signal, target, first.contact()?)
                     .await
             }
-            Exercise::Consultation | Exercise::Transfer | Exercise::PeerEnded(_) => {
-                source.settled(&first.signal, target).await
-            }
+            Exercise::Consultation
+            | Exercise::Transfer
+            | Exercise::BusyAfterHandoff(_)
+            | Exercise::RetryAfterBusy(_)
+            | Exercise::PeerEnded(_) => source.settled(&first.signal, target).await,
         };
         result.map_err(|error| failure(format!("attended source termination: {error}")))
     };
@@ -278,7 +370,21 @@ async fn exercise(
             consultation.observed()
         )));
     }
-    if matches!(operation, Exercise::RetireSource) {
+    if let Some(capture) = capture {
+        capture.finish(&mut bob_voice, &mut charlie_voice).await?;
+    }
+    if let Exercise::BusyAfterHandoff(number) | Exercise::RetryAfterBusy(number) = operation {
+        let call_id =
+            super::failed_transfer::request_transfer(&bob, target, &initial.callee, number).await?;
+        tokio::try_join!(
+            super::test_line::decline(&first, "phone"),
+            super::failed_transfer::observe_failure(&bob, target, &call_id, "486 Busy Here")
+        )?;
+    }
+    if matches!(
+        operation,
+        Exercise::RetireSource | Exercise::BusyAfterHandoff(_) | Exercise::RetryAfterBusy(_)
+    ) {
         bob_voice.sample = -5000;
         charlie_voice.sample = 10000;
         exchange(&mut bob_voice, &mut charlie_voice, (10000, -5000))
@@ -291,10 +397,15 @@ async fn exercise(
                 ))
             })?;
     }
+    if let Some((controller, id)) = &tracked {
+        assert_eq!(&current_call(controller, "200").await?, id);
+    }
     println!("Observed attended transfer event={:?}", source.event()?);
     match operation {
         Exercise::Consultation | Exercise::Transfer => Ok(()),
-        Exercise::RetireSource | Exercise::PeerEnded(Survivor::Bob) => {
+        Exercise::RetireSource
+        | Exercise::BusyAfterHandoff(_)
+        | Exercise::PeerEnded(Survivor::Bob) => {
             survivor_shutdown::end(
                 &bob,
                 &initial.callee,
@@ -317,6 +428,33 @@ async fn exercise(
             }
             Ok(())
         }
+        Exercise::RetryAfterBusy(number) => {
+            let (media, dialog, peer) =
+                retry_transfer(&bob, &initial.callee, target, &first, number).await?;
+            media_ports.try_send(media).map_err(failure)?;
+            let mut recipient = AudioPeer {
+                socket: &first.audio,
+                target: media,
+                sender: RtpSender::new(AudioFormat::Pcmu, 0, [15; 10]).map_err(failure)?,
+                sample: -12000,
+            };
+            charlie_voice.sample = 6000;
+            exchange(&mut recipient, &mut charlie_voice, (6000, -12000)).await?;
+            if let Some((controller, id)) = tracked {
+                assert_eq!(current_call(controller, number).await?, id);
+                if let Some(app) = &tracker {
+                    app.media.after_retry(&id).await?;
+                }
+            }
+            survivor_shutdown::end(
+                &first,
+                &dialog,
+                &charlie,
+                &consultation_dialog,
+                [peer, consultation_peer],
+            )
+            .await
+        }
         Exercise::PeerEnded(Survivor::Charlie) => {
             survivor_shutdown::end(
                 &charlie,
@@ -330,6 +468,23 @@ async fn exercise(
     }
 }
 
+pub(super) async fn registered(
+    peers: [Peer; 4],
+    target: SocketAddr,
+    ports: mpsc::Sender<SocketAddr>,
+    retry: Option<&'static str>,
+) -> Result<(), ControlError> {
+    exercise(
+        peers,
+        [target, target],
+        ports,
+        retry.map_or(Exercise::RetireSource, Exercise::RetryAfterBusy),
+        [RequestRoute::Direct(target), RequestRoute::Direct(target)],
+        None,
+    )
+    .await
+}
+
 async fn native(operation: Exercise) -> Result<(), ControlError> {
     native_on(operation, CallListeners::Shared).await
 }
@@ -340,14 +495,32 @@ async fn native_on(operation: Exercise, layout: CallListeners) -> Result<(), Con
     let bob = Peer::bind(ip, ip).await?;
     let second = Peer::bind(ip, ip).await?;
     let charlie = Peer::bind(ip, ip).await?;
-    let sip = format!("[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n[alice-auth]\ntype=auth\nusername=phone\npassword=test-password\n[bob-auth]\ntype=auth\nusername=bob\npassword=bob-password\n[charlie-auth]\ntype=auth\nusername=charlie\npassword=charlie-password\n[alice-aor]\ntype=aor\n[bob-aor]\ntype=aor\ncontact=sip:bob@{}\n[charlie-aor]\ntype=aor\ncontact=sip:charlie@{}\n[alice]\ntype=endpoint\ntransport=udp\nauth=alice-auth\naors=alice-aor\ncontext=internal\nallow=ulaw\n[bob]\ntype=endpoint\ntransport=udp\nauth=bob-auth\naors=bob-aor\ncontext=internal\nallow=ulaw\n[charlie]\ntype=endpoint\ntransport=udp\nauth=charlie-auth\naors=charlie-aor\ncontext=internal\nallow=ulaw\n", bob.contact()?, charlie.contact()?);
-    let mut config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test-password\n",
-        &sip,
-        "",
-        "[internal]\nexten => 100,1,Dial(PJSIP/${EXTEN}@bob,5)\nsame => n,Hangup()\nexten => 200,1,Dial(PJSIP/${EXTEN}@charlie,5)\nsame => n,Hangup()\n",
-    ).map_err(failure)?;
+    let mut config = if matches!(layout, CallListeners::Tracked) {
+        super::transfer_peer::with_routes(
+            &bob,
+            &charlie,
+            r#"
+[applications.desk]
+password = "app-pass"
+destinations = ["100"]
+[[routes]]
+from = ["101"]
+number = "700"
+application = "desk"
+destination = "100"
+"#,
+        )?
+    } else {
+        super::transfer_peer::phones(&bob, &charlie)?
+    };
+    if let Exercise::BusyAfterHandoff(_) | Exercise::RetryAfterBusy(_) = operation {
+        let desk = config
+            .aors
+            .iter_mut()
+            .find(|aor| aor.name == "phone")
+            .ok_or(ControlError::Invalid("Missing transfer destination"))?;
+        desk.contact = Some(format!("sip:phone@{}", first.contact()?));
+    }
     if matches!(layout, CallListeners::Separate) {
         let mut transport = config
             .transports
@@ -360,21 +533,23 @@ async fn native_on(operation: Exercise, layout: CallListeners) -> Result<(), Con
         let mut endpoint = config
             .endpoints
             .iter()
-            .find(|endpoint| endpoint.name == "alice")
+            .find(|endpoint| endpoint.name == "101")
             .ok_or(ControlError::Invalid("Missing source endpoint"))?
             .clone();
-        endpoint.name = "consultation".into();
+        endpoint.name = "104".into();
         endpoint.transport = "consultation-udp".into();
-        config.endpoints.push(endpoint);
+        *config
+            .endpoints
+            .iter_mut()
+            .find(|entry| entry.name == "104")
+            .ok_or(ControlError::Invalid("Missing consultation endpoint"))? = endpoint;
         config
             .endpoints
             .iter_mut()
-            .find(|endpoint| endpoint.name == "charlie")
+            .find(|endpoint| endpoint.name == "200")
             .ok_or(ControlError::Invalid("Missing consultation target"))?
             .transport = "consultation-udp".into();
     }
-    config.rtp.start = 0;
-    config.rtp.end = 0;
     let (controller, runner, _effects) = Controller::new(config.clone(), 8);
     let (media, hub, notices) = MediaHub::new(8);
     let signaling = Signaling::bind(config, controller.clone(), runner, media, notices).await?;
@@ -385,7 +560,7 @@ async fn native_on(operation: Exercise, layout: CallListeners) -> Result<(), Con
         .ok_or(ControlError::Invalid("Missing source listener"))?
         .1;
     let consultation = match layout {
-        CallListeners::Shared => target,
+        CallListeners::Shared | CallListeners::Tracked => target,
         CallListeners::Separate => {
             let consultation = listeners
                 .iter()
@@ -403,7 +578,8 @@ async fn native_on(operation: Exercise, layout: CallListeners) -> Result<(), Con
     }
     let hub = tokio::spawn(hub.run(controller.shutdown_signal()));
     let signaling = tokio::spawn(signaling.run(controller.shutdown_signal()));
-    let (media_ports, mut server_ports) = mpsc::channel(4);
+    let port_count = 4 + usize::from(matches!(operation, Exercise::RetryAfterBusy(_)));
+    let (media_ports, mut server_ports) = mpsc::channel(port_count);
     let worker = tokio::spawn(exercise(
         [first, bob, second, charlie],
         [target, consultation],
@@ -413,26 +589,23 @@ async fn native_on(operation: Exercise, layout: CallListeners) -> Result<(), Con
             RequestRoute::Direct(target),
             RequestRoute::Direct(consultation),
         ],
+        matches!(layout, CallListeners::Tracked).then(|| Tracker {
+            controller: controller.clone(),
+            media: recording::Observation::Snapshot,
+        }),
     ));
     let mut result = finish(worker).await;
-    if result.is_ok() && matches!(operation, Exercise::RetireSource | Exercise::PeerEnded(_)) {
+    if result.is_ok()
+        && matches!(
+            operation,
+            Exercise::RetireSource
+                | Exercise::BusyAfterHandoff(_)
+                | Exercise::RetryAfterBusy(_)
+                | Exercise::PeerEnded(_)
+        )
+    {
         let idle = Wait::Ready
-            .bounded(async {
-                let mut tick = tokio::time::interval(Duration::from_millis(20));
-                loop {
-                    tick.tick().await;
-                    let channels = controller
-                        .execute(
-                            super::credentials()?,
-                            None,
-                            rusterisk_server::Action::ListChannels,
-                        )
-                        .await?;
-                    if channels.body == Some(serde_json::json!([])) {
-                        return Ok(());
-                    }
-                }
-            })
+            .bounded(controller.wait_until_idle())
             .await
             .map_err(|_| ControlError::Invalid("Attended transfer left a live channel"));
         result = idle.and_then(|observation| observation);
@@ -442,7 +615,7 @@ async fn native_on(operation: Exercise, layout: CallListeners) -> Result<(), Con
     for cleanup in [signaling, hub] {
         result = combine(result, cleanup);
     }
-    for _ in 0..4 {
+    for _ in 0..port_count {
         match server_ports.try_recv() {
             Ok(address) => {
                 addresses.push(address);
@@ -468,6 +641,23 @@ async fn native_on(operation: Exercise, layout: CallListeners) -> Result<(), Con
         }
     }
     result
+}
+
+#[tokio::test]
+async fn a_transfer_retry_on_the_same_dialog_delivers_fresh_audio_to_the_new_phone(
+) -> Result<(), ControlError> {
+    native_on(Exercise::RetryAfterBusy("101"), CallListeners::Tracked).await
+}
+
+#[tokio::test]
+async fn a_busy_transfer_after_consultation_keeps_the_same_call_and_audio(
+) -> Result<(), ControlError> {
+    native_on(Exercise::BusyAfterHandoff("101"), CallListeners::Tracked).await
+}
+
+#[tokio::test]
+async fn tracked_call_keeps_its_id_after_an_attended_transfer() -> Result<(), ControlError> {
+    native_on(Exercise::Transfer, CallListeners::Tracked).await
 }
 
 #[tokio::test]

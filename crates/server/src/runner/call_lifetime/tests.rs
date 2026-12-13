@@ -1,7 +1,5 @@
 use super::CallLease;
-use crate::{Action, CallKey, ControlError, Controller, Effect, Runner};
-use rusterisk_api::ChannelId;
-use rusterisk_config::Config;
+use crate::{CallKey, ControlError, Controller, Effect, Runner, Signal};
 use tokio::sync::{mpsc, oneshot};
 
 fn failure(error: impl std::fmt::Display) -> ControlError {
@@ -15,29 +13,14 @@ struct Fixture {
     key: CallKey,
 }
 
-fn originate(runner: &mut Runner, id: ChannelId) -> Result<CallKey, ControlError> {
-    let mut outcome = runner.control.apply(
-        Action::Originate {
-            id: id.clone(),
-            endpoint: "PJSIP/phone".into(),
-            app: "app".into(),
-            args: Vec::new(),
-            caller: "100".into(),
-            timeout: 30,
-        },
-        "2026-11-16T00:00:00.000+0000",
-        0,
-    )?;
-    let key = runner.control.key(&id)?;
-    runner.publish(&mut outcome)?;
-    Ok(key)
+fn incoming() -> Result<crate::IncomingCall, ControlError> {
+    super::super::number_tests::call("101", "102")
 }
 
 fn fixture() -> Result<Fixture, ControlError> {
-    let config = Config::parse("[general]\nbindaddr=127.0.0.1\n", "[app]\ntype=user\npassword=test\n", "[stream]\ntype=transport\nprotocol=tcp\nbind=127.0.0.1:0\n[auth]\ntype=auth\nusername=phone\npassword=password\n[static]\ntype=aor\ncontact=sip:phone@127.0.0.1:5061\n[phone]\ntype=endpoint\ntransport=stream\nauth=auth\naors=static\nallow=ulaw\n", "", "").map_err(failure)?;
+    let config = super::super::clock_tests::configuration()?;
     let (controller, mut runner, effects) = Controller::new(config, 64);
-    runner.control.subscribe("app")?;
-    let key = originate(&mut runner, ChannelId::try_from("lease-call".to_owned())?)?;
+    let key = runner.incoming_call(incoming()?, 0)??;
     Ok(Fixture {
         controller,
         runner,
@@ -67,32 +50,21 @@ async fn native_setup_lifetimes_reject_stale_generations_and_close_with_control(
             })
             .await
             .is_err());
-        let credentials = || crate::Credentials::new("app".into(), "test".into());
         controller
-            .execute(credentials()?, None, Action::Hangup(key.id.clone()))
-            .await?;
-        assert!(lease.is_released());
-        controller
-            .execute(
-                credentials()?,
-                None,
-                Action::Originate {
-                    id: key.id.clone(),
-                    endpoint: "PJSIP/phone".into(),
-                    app: "app".into(),
-                    args: Vec::new(),
-                    caller: "100".into(),
-                    timeout: 30,
-                },
-            )
-            .await?;
-        assert!(controller.call_lifetime(key.clone()).await.is_err());
-        let replacement = controller
-            .call_lifetime(CallKey {
-                generation: key.generation + 1,
-                ..key
+            .signal(Signal::Terminated {
+                key: key.clone(),
+                cause: 16,
             })
             .await?;
+        rusterisk_test_support::Wait::Ready
+            .bounded(lease.released())
+            .await
+            .map_err(failure)?;
+        let next = controller.incoming(incoming()?).await?;
+        assert_eq!(next.id, key.id);
+        assert_ne!(next.generation, key.generation);
+        assert!(controller.call_lifetime(key).await.is_err());
+        let replacement = controller.call_lifetime(next).await?;
         assert!(!replacement.is_released());
         assert!(lease.is_released());
         Ok(replacement)
@@ -126,12 +98,13 @@ async fn control_cleanup_closes_the_lease_before_a_pending_release_effect_is_del
         })
         .is_ok()
     {}
-    let mut outcome = fixture.runner.control.apply(
-        Action::Hangup(fixture.key.id.clone()),
-        "2026-11-16T00:00:00.000+0000",
+    fixture.runner.apply_signal(
+        Signal::Terminated {
+            key: fixture.key.clone(),
+            cause: 16,
+        },
         1,
     )?;
-    fixture.runner.publish(&mut outcome)?;
     assert!(lease.is_released());
     assert!(fixture
         .runner

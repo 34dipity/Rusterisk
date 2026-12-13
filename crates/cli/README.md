@@ -29,15 +29,14 @@ A completed reload prints `Configuration reloaded.`.
 
 ## Inspect calls and endpoints
 
-Use a read-only Asterisk REST Interface (ARI) account for inspection.
+Use a read-only management account for inspection.
 The `status` command reports the server version and startup time.
-The `endpoints` command lists configured routes and `endpoint TECH/RESOURCE` selects one route.
+The `endpoints` command lists phones and trunks and `endpoint NAME` selects one.
 The `channels` command lists active call legs and `channel ID` selects one leg.
-Each leg includes the identifiers of bridges that listed the channel during the inspection.
-Channel and bridge reads can observe different moments during a call.
+Each call leg includes the bridge identifier observed with the channel.
 
 ```sh
-rusterisk-cli endpoint PJSIP/desk --json --server https://pbx.example.org --username reader --password-stdin < password.txt
+rusterisk-cli endpoint 101 --json --server https://pbx.example.org --username reader --password-stdin < password.txt
 rusterisk-cli channels --json --server https://pbx.example.org --username reader --password-stdin < password.txt
 ```
 
@@ -45,16 +44,17 @@ With `--json`, a list command returns an array.
 A lookup returns a JSON object.
 An empty array indicates a successful inspection with no matching resources.
 Server status includes `version` and `startup_time`.
-Endpoint objects include `technology`, `resource`, `routing_state`, `registration`, and `channel_ids`.
-Registration is `unknown` for static and dynamic contacts because the [Asterisk endpoint model](https://github.com/asterisk/asterisk/blob/22.9.0/rest-api/api-docs/endpoints.json) reports routing availability.
-Each channel object has `kind` set to `call_leg` and includes `id`, `name`, `state`, `creationtime`, and `bridge_ids`.
+Endpoint objects include `resource`, `registration`, `available`, `static_contact`, and `channel_ids`.
+A phone can be available through a live registration.
+A trunk can be available through a fixed contact without a registration.
+Each channel object has `kind` set to `call_leg` and includes `id`, `endpoint`, `state`, `creationtime`, and `bridge_ids`.
 A failed request writes a diagnostic to standard error and exits unsuccessfully.
 
 ## Watch a call or endpoint
 
 Use `watch channel ID` to follow one channel from its initial snapshot through hangup.
-Use `watch endpoint TECH/RESOURCE` to follow changes to a route and its call legs until interrupted.
-The telephone app keeps control of the call through Stasis while the observer watches.
+Use `watch endpoint NAME` to follow changes to a route and its call legs until interrupted.
+Watching a call leaves the conversation running.
 
 ```sh
 rusterisk-cli watch channel inbound-42 --json --profile lab --password-stdin < password.txt
@@ -69,7 +69,7 @@ Start another watch to get a fresh snapshot.
 
 Run `rusterisk-cli history` for the 50 most recent calls.
 Use `--limit` for up to 256 calls and pass the returned cursor to `--cursor` for the next page.
-Every page uses the registrations in place at the time of the first request.
+Each page uses the set of calls from the first request.
 The server lists unreadable historical timestamps last and preserves their original text.
 
 Run `rusterisk-cli doctor storage` to inspect available recording slots, failed requests, and the most recent failure reason.
@@ -81,8 +81,8 @@ Before archiving, restrict write access to the recording directory to the server
 
 ## Diagnose routing and media
 
-Use `doctor extension CONTEXT NUMBER` to follow the matched priorities and find destinations, a Stasis app, and active call legs.
-Routes that depend on per-call variables can remain unresolved.
+Use `doctor extension FROM NUMBER` to check the route for a calling extension or trunk.
+The report names the assigned app, initial destinations, and matching call legs.
 Use the CLI from the same server release for `doctor runtime`.
 The command requires the server to report active call slots, slots awaiting release, the slot limit, and capacity refusals.
 It also reports cumulative processing turns, late turns, and drops for call control, signaling, and media.
@@ -93,18 +93,18 @@ A server without packet statistics can still report signaling.
 Verifying received audio requires a receiver that checks the signal.
 
 ```sh
-rusterisk-cli doctor extension home 201 --profile lab --password-stdin < password.txt
+rusterisk-cli doctor extension 101 102 --profile lab --password-stdin < password.txt
 rusterisk-cli doctor channel inbound-42 --json --profile lab --password-stdin < password.txt
 ```
 
 ## Verify a test call
 
 Select a configured endpoint that answers and echoes received audio.
-The command places one call with a private Stasis app and a new synthetic signal.
+The server calls the extension and sends a fresh test signal.
 Use a write-capable account for the probe.
 
 ```sh
-rusterisk-cli test-call PJSIP/echo --deadline 10 --json --profile lab --password-stdin < password.txt
+rusterisk-cli test-call 103 --deadline 10 --json --profile lab --password-stdin < password.txt
 ```
 
 The deadline accepts 1 through 120 seconds and defaults to 10 seconds.

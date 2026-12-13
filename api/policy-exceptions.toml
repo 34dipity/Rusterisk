@@ -13,13 +13,6 @@ adr = "docs/adr/serialize-call-decisions-in-a-pure-core.md"
 rationale = "Keep bounded frames inline."
 
 [[exceptions]]
-path = "crates/api/src/lib.rs"
-item = "EventKind"
-lint = "clippy::large_enum_variant"
-adr = "docs/adr/keep-related-channel-snapshots-in-owned-events.md"
-rationale = "Keep related channel snapshots inline."
-
-[[exceptions]]
 path = "crates/server/src/media_websocket/buffer.rs"
 item = "BufferItem"
 lint = "clippy::large_enum_variant"
@@ -32,6 +25,13 @@ item = "client_connector"
 lint = "clippy::disallowed_types"
 adr = "docs/adr/confine-client-tls-sharing-to-immutable-library-config.md"
 rationale = "Construct only immutable external TLS client configuration."
+
+[[exceptions]]
+path = "crates/server/src/signaling/pending.rs"
+item = "Held"
+lint = "clippy::large_enum_variant"
+adr = "docs/adr/complete-media-commands-outside-the-signaling-turn.md"
+rationale = "Keep effects and signaling events inline in the bounded queue for each call."
 
 [[exceptions]]
 path = "crates/server/src/signaling/media.rs"
@@ -65,15 +65,3 @@ path = "crates/server/src/signaling/transport/websocket.rs"
 item = "connection"
 adr = "docs/adr/wake-each-task-at-its-earliest-deadline.md"
 rationale = "Send the heartbeat of one signaling WebSocket connection."
-
-[[timers]]
-path = "crates/server/src/websocket.rs"
-item = "events"
-adr = "docs/adr/wake-each-task-at-its-earliest-deadline.md"
-rationale = "Send the heartbeat of one event WebSocket connection."
-
-[[timers]]
-path = "crates/client/src/session.rs"
-item = "run"
-adr = "docs/adr/wake-each-task-at-its-earliest-deadline.md"
-rationale = "Send the heartbeat of the event connection."

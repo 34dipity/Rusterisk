@@ -7,6 +7,8 @@ use tokio::net::UdpSocket;
 use tokio::task::JoinHandle;
 #[path = "outbound_registration/authentication.rs"]
 mod authentication;
+#[path = "outbound_registration/registrar.rs"]
+mod registrar;
 
 fn failure(error: impl std::fmt::Display) -> ControlError {
     ControlError::Adapter(error.to_string())
@@ -50,13 +52,24 @@ fn outcome(
 }
 
 fn settings(peer: SocketAddr) -> Result<Config, ControlError> {
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        &format!("[native]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n[account]\ntype=auth\nusername=account\npassword=sample\n[provider]\ntype=registration\ntransport=native\noutbound_auth=account\nserver_uri=SIP:127.0.0.1:0{}\\;transport=UDP\\;extension=%61b\nclient_uri=sip:%61ccount@provider.example\ncontact_user=line+1\nmax_random_initial_delay=0\n", peer.port()),
-        "",
-        "",
-    ).map_err(failure)
+    let config = Config::from_toml(&format!(
+        r#"
+sip = "127.0.0.1:0"
+[extensions.101]
+password = "desk-password"
+[trunks.provider]
+username = "account"
+password = "sample"
+contact = "sip:line@{peer}"
+registrar = "SIP:127.0.0.1:0{};transport=UDP;extension=%61b"
+address = "sip:%61ccount@provider.example"
+contact_user = "line+1"
+"#,
+        peer.port()
+    ))
+    .map_err(failure)?;
+    assert!(!config.http_enabled());
+    Ok(config)
 }
 
 #[tokio::test]

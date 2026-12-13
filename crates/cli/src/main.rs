@@ -9,19 +9,19 @@ const HELP: &str = concat!(
     "  reload                  Reload the server configuration.\n",
     "  status                  Show the server version and start time.\n",
     "  endpoints               List endpoint routes.\n",
-    "  endpoint TECH/RESOURCE  Inspect one endpoint route.\n",
+    "  endpoint NAME           Inspect one endpoint route.\n",
     "  channels                List active call legs and their bridges.\n",
     "  channel ID              Inspect one call leg and its bridges.\n",
     "  history [--limit N] [--cursor CURSOR]  Read a page of call history.\n",
     "  recordings archive NAME --output-dir DIR  Verify and release a recorded publication.\n",
     "  doctor storage          Show recording capacity and failures.\n",
-    "  doctor extension CONTEXT NUMBER  Diagnose a dialplan route.\n",
+    "  doctor extension FROM NUMBER  Check a phone route.\n",
     "  doctor runtime          Show processing turns, late deadlines, and drops.\n",
     "  doctor channel ID       Diagnose signaling and sample packet traffic.\n",
     "  watch channel ID        Follow one call leg until it ends.\n",
-    "  watch endpoint TECH/RESOURCE  Follow an endpoint and its call legs.\n",
+    "  watch endpoint NAME  Follow an endpoint and its call legs.\n",
     "\n",
-    "  test-call PJSIP/NAME    Call a nominated echo endpoint and verify returned audio.\n",
+    "  test-call NUMBER        Call an echo extension and verify returned audio.\n",
     "  --deadline SECONDS      Bound a test call to 1 through 120 seconds.\n",
     "\n",
     "  --json          Print inspection results as JSON or watch records as NDJSON.\n",
@@ -61,21 +61,10 @@ enum Command {
     Diagnose(Doctor),
 }
 
-fn endpoint(
-    arguments: &mut impl Iterator<Item = OsString>,
-) -> Result<(String, String), UsageError> {
-    let id = target(arguments)?;
-    let (technology, resource) = id
-        .split_once('/')
-        .filter(|(t, r)| segment(t) && segment(r))
-        .ok_or_else(|| (2, "Supply the endpoint as TECH/RESOURCE".to_owned()))?;
-    Ok((technology.to_owned(), resource.to_owned()))
-}
-
-fn channel(arguments: &mut impl Iterator<Item = OsString>) -> Result<String, UsageError> {
+fn identifier(arguments: &mut impl Iterator<Item = OsString>) -> Result<String, UsageError> {
     let id = target(arguments)?;
     if !segment(&id) {
-        return Err((2, "Invalid channel identifier".to_owned()));
+        return Err((2, "Invalid resource identifier".to_owned()));
     }
     Ok(id)
 }
@@ -150,14 +139,14 @@ fn execute(arguments: impl Iterator<Item = OsString>) -> Result<(), UsageError> 
         }
         "test-call" => {
             let selected = target(&mut arguments)?;
-            let resource = selected
-                .strip_prefix("PJSIP/")
-                .filter(|r| segment(r) && !r.contains('@'))
-                .ok_or_else(|| (2, "Select a configured PJSIP echo endpoint".to_owned()))?;
+            if !(1..=32).contains(&selected.len()) || !selected.bytes().all(|b| b.is_ascii_digit())
+            {
+                return Err((2, "Select an echo extension number".to_owned()));
+            }
             let (deadline, remote) = test_options(arguments)?;
             let (options, json) = RemoteOptions::parse_with_output(remote.into_iter())
                 .map_err(|error| (2, error.to_string()))?;
-            let (message, verified) = rusterisk_cli::test_call(&options, resource, deadline, json)
+            let (message, verified) = rusterisk_cli::test_call(&options, &selected, deadline, json)
                 .map_err(|e| (e.exit_status(), e.to_string()))?;
             println!("{message}");
             if !verified {
@@ -196,20 +185,10 @@ fn execute(arguments: impl Iterator<Item = OsString>) -> Result<(), UsageError> 
                     }
                     Command::Diagnose(Doctor::Channel(channel))
                 }
-                "extension" => {
-                    let first = target(&mut arguments)?;
-                    if !segment(&first) {
-                        return Err((2, "Invalid diagnosis target".to_owned()));
-                    }
-                    let extension = target(&mut arguments)?;
-                    if !segment(&extension) {
-                        return Err((2, "Invalid extension".to_owned()));
-                    }
-                    Command::Diagnose(Doctor::Extension {
-                        context: first,
-                        extension,
-                    })
-                }
+                "extension" => Command::Diagnose(Doctor::Extension {
+                    from: identifier(&mut arguments)?,
+                    number: identifier(&mut arguments)?,
+                }),
                 _ => {
                     return Err((
                         2,
@@ -220,23 +199,11 @@ fn execute(arguments: impl Iterator<Item = OsString>) -> Result<(), UsageError> 
         }
         "endpoints" => Command::Inspect(Inspection::Endpoints),
         "channels" => Command::Inspect(Inspection::Channels),
-        "endpoint" => {
-            let (technology, resource) = endpoint(&mut arguments)?;
-            Command::Inspect(Inspection::Endpoint {
-                technology,
-                resource,
-            })
-        }
-        "channel" => Command::Inspect(Inspection::Channel(channel(&mut arguments)?)),
+        "endpoint" => Command::Inspect(Inspection::Endpoint(identifier(&mut arguments)?)),
+        "channel" => Command::Inspect(Inspection::Channel(identifier(&mut arguments)?)),
         "watch" => match target(&mut arguments)?.as_str() {
-            "channel" => Command::Watch(Watch::Channel(channel(&mut arguments)?)),
-            "endpoint" => {
-                let (technology, resource) = endpoint(&mut arguments)?;
-                Command::Watch(Watch::Endpoint {
-                    technology,
-                    resource,
-                })
-            }
+            "channel" => Command::Watch(Watch::Channel(identifier(&mut arguments)?)),
+            "endpoint" => Command::Watch(Watch::Endpoint(identifier(&mut arguments)?)),
             _ => return Err((2, "Select a channel or endpoint to watch".to_owned())),
         },
         _ => return Err((2, "Unknown command. See --help.".to_owned())),

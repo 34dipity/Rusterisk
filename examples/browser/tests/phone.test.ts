@@ -223,3 +223,31 @@ await test("disconnect during microphone acquisition stops the late capture and 
 	assert.equal(phone.state.connection, "disconnected");
 	assert.deepEqual(port.calls, ["connect", "disconnect"]);
 });
+
+await test("the demo registers on load and releases the call when the tab closes", async (): Promise<void> => {
+	const { startDemo } = await import("../src/demo-controls.ts");
+	const port = new Port();
+	let captures = 0;
+	const actions = startDemo(
+		port,
+		(): Promise<Capture> => {
+			captures++;
+			return Promise.resolve({
+				stop(): void {
+					captures--;
+				},
+			});
+		},
+		{ account: options, destination: "sip:102@localhost" },
+		(): void => {},
+	);
+	await actions.ready;
+	assert.deepEqual(port.calls, ["connect"]);
+	assert.equal(captures, 0);
+	await actions.call();
+	assert.deepEqual(port.calls, ["connect", "sip:102@localhost"]);
+	assert.equal(captures, 1);
+	await actions.close();
+	assert.equal(captures, 0);
+	assert.equal(port.calls.at(-1), "disconnect");
+});

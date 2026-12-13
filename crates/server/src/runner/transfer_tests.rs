@@ -1,33 +1,29 @@
-use super::{Controller, Credentials, Request, Runner};
-use crate::{
-    Action, CallKey, ControlError, Effect, IncomingCall, IncomingTarget, Milestone, Outcome, Signal,
-};
-use rusterisk_api::ChannelId;
+use super::{number_tests, Controller, Credentials, Runner};
+use crate::{CallKey, ControlError, Effect, Milestone, Signal};
+use rusterisk_api::calls::{CallId, CallRequest};
 use rusterisk_config::Config;
 use rusterisk_sip::{DialogRefer, Engine, Outbound, ReferFailure, ReferProgress, SipEvent};
 use std::collections::BTreeSet;
-use tokio::sync::oneshot;
+use tokio::sync::mpsc;
 
 fn failure(error: impl std::fmt::Display) -> ControlError {
     ControlError::Adapter(error.to_string())
 }
 
-fn id(value: &str) -> Result<ChannelId, ControlError> {
-    Ok(ChannelId::try_from(value.to_owned())?)
-}
-
 fn configuration() -> Result<Config, ControlError> {
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=password\n",
-        "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n[credential]\ntype=auth\nusername=phone\npassword=password\n[alice-aor]\ntype=aor\ncontact=sip:alice@127.0.0.1:5061\n[bob-aor]\ntype=aor\ncontact=sip:bob@127.0.0.1:5062\n[alice]\ntype=endpoint\ntransport=udp\nauth=credential\naors=alice-aor\ncontext=internal\nallow=ulaw\n[bob]\ntype=endpoint\ntransport=udp\nauth=credential\naors=bob-aor\ncontext=internal\nallow=ulaw\n",
-        "",
-        "[internal]\nexten => 100,1,Dial(PJSIP/bob,60)\nexten => 300,1,Stasis(calls)\n",
-    )
-    .map_err(failure)
+    Config::from_toml(number_tests::OFFICE).map_err(failure)
 }
 
-fn refer(config: &Config, source: &CallKey) -> Result<DialogRefer, ControlError> {
+fn desk() -> Result<Credentials, ControlError> {
+    Credentials::new("reception".into(), "app-pass".into())
+}
+
+pub(super) fn refer(
+    config: &Config,
+    source: &CallKey,
+    endpoint: &str,
+    target: &str,
+) -> Result<DialogRefer, ControlError> {
     use rsipstack::sip::{HeadersExt, SipMessage};
     let mut engine = Engine::new(config.clone(), [7; 32]);
     let started = engine
@@ -35,7 +31,7 @@ fn refer(config: &Config, source: &CallKey) -> Result<DialogRefer, ControlError>
             Outbound {
                 id: source.id.as_str().into(),
                 generation: source.generation,
-                endpoint: "alice".into(),
+                endpoint: endpoint.into(),
                 caller: "100".into(),
                 local_rtp: "127.0.0.1:10000".parse().map_err(failure)?,
             },
@@ -74,7 +70,7 @@ fn refer(config: &Config, source: &CallKey) -> Result<DialogRefer, ControlError>
         .map_err(failure)?;
     assert!(answered.events.iter().any(|event| matches!(event, SipEvent::Answered { id, generation, .. } if id == source.id.as_str() && *generation == source.generation)));
     let packet = format!(
-        "REFER sip:100@127.0.0.1:5060 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1:5061;branch=z9hG4bK-refer;rport\r\nFrom: {to}\r\nTo: {from}\r\nCall-ID: {call_id}\r\nCSeq: 100 REFER\r\nContact: <sip:alice@127.0.0.1:5061>\r\nRefer-To: <sip:300@outside.invalid>\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n"
+        "REFER sip:100@127.0.0.1:5060 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1:5061;branch=z9hG4bK-refer;rport\r\nFrom: {to}\r\nTo: {from}\r\nCall-ID: {call_id}\r\nCSeq: 100 REFER\r\nContact: <sip:alice@127.0.0.1:5061>\r\nRefer-To: <sip:{target}@outside.invalid>\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n"
     );
     let requested = engine
         .receive(packet.as_bytes(), peer, 2)
@@ -97,150 +93,95 @@ fn refer(config: &Config, source: &CallKey) -> Result<DialogRefer, ControlError>
         .ok_or(ControlError::Invalid("Missing outgoing transfer request"))
 }
 
-fn prepare(runner: &mut Runner, index: usize) -> Result<CallKey, ControlError> {
-    let channel = id(&format!("source-{index}"))?;
-    runner.control.incoming(
-        IncomingCall {
-            id: channel.clone(),
-            endpoint: "alice".into(),
-            caller: "100".into(),
-            context: "internal".into(),
-            extension: "100".into(),
-            target: IncomingTarget::Dialplan,
-        },
-        "incoming",
-    )?;
-    let source = runner.control.key(&channel)?;
-    let started =
-        runner
-            .control
-            .start_dialplan(&source, runner.config.dialplan.clone(), 0, "start")?;
-    let [Effect::Start { key: survivor, .. }] = started.effects.as_slice() else {
-        return Err(ControlError::Invalid("Expected one Dial child"));
-    };
-    let survivor = survivor.clone();
-    for key in [&survivor, &source] {
-        runner.control.signal_at(
-            Signal::Milestone {
-                key: key.clone(),
-                milestone: Milestone::Answered,
-            },
-            "answered",
-            1,
-        )?;
-    }
-    let reference = refer(&runner.config, &source)?;
-    let transferred = runner.control.signal_at(
-        Signal::BlindTransferRequested {
-            key: source.clone(),
-            refer: reference,
-        },
-        "transfer",
-        2,
-    )?;
-    assert!(transferred.effects.iter().any(|effect| matches!(
-        effect,
-        Effect::ReferProgress {
-            progress: ReferProgress::HandedOff,
-            ..
+fn started(
+    runner: &mut Runner,
+    effects: &mut mpsc::Receiver<Effect>,
+) -> Result<CallKey, ControlError> {
+    let mut start = None;
+    while let Some(effect) = runner.take_effect().or_else(|| effects.try_recv().ok()) {
+        if let Effect::Start { key, .. } = effect {
+            assert!(start.replace(key).is_none());
         }
-    )));
-    assert!(runner.control.channel(&source.id).is_err());
-    assert!(transferred
-        .effects
-        .iter()
-        .any(|effect| matches!(effect, Effect::Release { key } if key == &source)));
-    assert!(runner.control.media_released(&source));
-    let bridge = id(&format!("bridge-{index}"))?;
-    runner.control.apply(
-        Action::CreateBridge {
-            id: bridge.clone(),
-            name: String::new(),
-        },
-        "bridge",
-        3,
-    )?;
-    runner.control.apply(
-        Action::AddChannels {
-            bridge,
-            channels: [survivor.id.clone()].into_iter().collect(),
-        },
-        "bridge",
-        3,
-    )?;
-    Ok(survivor)
+    }
+    start.ok_or(ControlError::Invalid("Expected one phone"))
 }
 
-fn apply(runner: &mut Runner, action: Action) -> Result<Outcome, ControlError> {
-    let (reply, mut response) = oneshot::channel();
-    runner.request(
-        Request::Apply {
-            credentials: Credentials::new("app".into(), "password".into())?,
-            origin: None,
-            action,
-            variables: Default::default(),
-            reply,
-        },
-        4,
+fn prepare(
+    runner: &mut Runner,
+    effects: &mut mpsc::Receiver<Effect>,
+    index: usize,
+) -> Result<(CallId, [CallKey; 3]), ControlError> {
+    let id = CallId::try_from(format!("transfer-{index}"))?;
+    runner.app_call(
+        &desk()?,
+        id.clone(),
+        super::CallCommand::Originate(CallRequest {
+            from: "101".into(),
+            number: "102".into(),
+        }),
+        0,
     )?;
-    response.try_recv().map_err(failure)?
+    let source = started(runner, effects)?;
+    runner.apply_signal(
+        Signal::Milestone {
+            key: source.clone(),
+            milestone: Milestone::Answered,
+        },
+        1,
+    )?;
+    let survivor = started(runner, effects)?;
+    runner.apply_signal(
+        Signal::Milestone {
+            key: survivor.clone(),
+            milestone: Milestone::Answered,
+        },
+        2,
+    )?;
+    number_tests::transfer(runner, &source, "103")?;
+    let target = started(runner, effects)?;
+    Ok((id, [source, survivor, target]))
 }
 
 fn fill(runner: &mut Runner, key: &CallKey, count: usize) -> Result<(), ControlError> {
-    for index in 0..count {
-        apply(
-            runner,
-            if index % 2 == 0 {
-                Action::Mute {
-                    channel: key.id.clone(),
-                    direction: rusterisk_core::MuteDirection::Both,
-                }
-            } else {
-                Action::Unmute {
-                    channel: key.id.clone(),
-                    direction: rusterisk_core::MuteDirection::Both,
-                }
-            },
-        )?;
+    for _ in 0..count {
+        runner.emit_effect(Effect::Ring { key: key.clone() })?;
     }
     Ok(())
 }
 
 #[tokio::test]
-// One turn fills all but two places for effects, and the survivor's hangup needs three.
-async fn a_transfer_survivor_reserves_its_final_notification_before_hangup(
+async fn a_transfer_survivor_reserves_all_three_releases_and_the_result_before_hangup(
 ) -> Result<(), ControlError> {
-    let (_controller, runner, _effects) = Controller::new(configuration()?, 64);
+    let (_controller, runner, mut effects) = Controller::new(configuration()?, 64);
     let mut runner = runner.compose();
-    runner.control.subscribe("calls")?;
-    let survivor = prepare(&mut runner, 0)?;
-    let filled = super::TURN_EFFECTS - 2;
-    fill(&mut runner, &survivor, filled)?;
-    assert_eq!(runner.effect_room(), 2);
+    let (id, legs) = prepare(&mut runner, &mut effects, 0)?;
+    fill(&mut runner, &legs[1], super::TURN_EFFECTS - 3)?;
+    assert_eq!(runner.effect_room(), 3);
     assert!(matches!(
-        apply(&mut runner, Action::Hangup(survivor.id.clone())),
+        runner.end_app_call(&desk()?, id.clone(), 4),
         Err(ControlError::Capacity)
     ));
-    assert!(runner.control.channel(&survivor.id).is_ok());
-    assert_eq!(runner.control.terminal_effect_reserve(), 3);
-    assert!(matches!(runner.take_effect(), Some(Effect::Gate { .. })));
-    apply(&mut runner, Action::Hangup(survivor.id.clone()))?;
-    assert!(runner.control.channel(&survivor.id).is_err());
-    for _ in 1..filled {
-        assert!(matches!(runner.take_effect(), Some(Effect::Gate { .. })));
-    }
-    assert!(matches!(
-        runner.take_effect(),
-        Some(Effect::ReferProgress {
+    assert_eq!(runner.control.call_slots().active, 3);
+    assert_eq!(runner.control.terminal_effect_reserve(), 7);
+    assert!(matches!(runner.take_effect(), Some(Effect::Ring { .. })));
+    runner.end_app_call(&desk()?, id, 4)?;
+    let mut released = BTreeSet::new();
+    let mut notified = 0;
+    while let Some(effect) = runner.take_effect() {
+        if let Effect::Release { key } = effect {
+            assert!(released.insert(key));
+        } else if let Effect::ReferProgress {
             progress: ReferProgress::Failed(ReferFailure::Cancelled),
             ..
-        })
-    ));
-    assert!(
-        matches!(runner.take_effect(), Some(Effect::Bridge { channels, .. }) if channels.is_empty())
-    );
-    assert!(matches!(runner.take_effect(), Some(Effect::Release { key }) if key == survivor));
-    assert!(runner.take_effect().is_none());
+        } = effect
+        {
+            notified += 1;
+        } else {
+            assert!(matches!(effect, Effect::Ring { .. }));
+        }
+    }
+    assert_eq!(released, BTreeSet::from(legs));
+    assert_eq!(notified, 1);
     assert_eq!(runner.control.terminal_effect_reserve(), 0);
     runner.close().await
 }
@@ -250,15 +191,14 @@ async fn shutdown_keeps_every_transfer_final_and_release_with_a_full_effect_chan
 ) -> Result<(), ControlError> {
     let config = configuration()?;
     let (_controller, mut runner, mut effects) = Controller::new(config, 64);
-    runner.control.subscribe("calls")?;
-    let mut survivors = BTreeSet::new();
-    for index in 0..63 {
-        survivors.insert(prepare(&mut runner, index)?);
+    let mut participants = BTreeSet::new();
+    for index in 0..21 {
+        participants.extend(prepare(&mut runner, &mut effects, index)?.1);
     }
-    assert_eq!(runner.control.terminal_effect_reserve(), 63 * 3);
-    let survivor = survivors
+    assert_eq!(runner.control.terminal_effect_reserve(), 21 * 7);
+    let survivor = participants
         .first()
-        .ok_or(ControlError::Invalid("Missing transfer survivor"))?
+        .ok_or(ControlError::Invalid("Missing transfer participant"))?
         .clone();
     fill(&mut runner, &survivor, 128)?;
     assert_eq!(effects.len(), 128);
@@ -284,8 +224,7 @@ async fn shutdown_keeps_every_transfer_final_and_release_with_a_full_effect_chan
     );
     let mut released = BTreeSet::new();
     let mut finished = BTreeSet::new();
-    let mut bridges = BTreeSet::new();
-    let mut gates = 0;
+    let mut rings = 0;
     for effect in received {
         match effect {
             Effect::Release { key } => assert!(released.insert(key)),
@@ -294,41 +233,31 @@ async fn shutdown_keeps_every_transfer_final_and_release_with_a_full_effect_chan
                 progress: ReferProgress::Failed(ReferFailure::Cancelled),
                 ..
             } => assert!(finished.insert(token)),
-            Effect::Bridge { id, channels, .. } => {
-                assert!(channels.is_empty());
-                assert!(bridges.insert(id));
-            }
-            Effect::Gate { key, .. } => {
+            Effect::Ring { key } => {
                 assert_eq!(key, survivor);
-                gates += 1;
+                rings += 1;
             }
-            Effect::ReferProgress { .. }
+            Effect::Gate { .. }
+            | Effect::ReferProgress { .. }
             | Effect::RejectRefer { .. }
             | Effect::ControlRecording { .. }
-            | Effect::ReserveWebSocket { .. }
             | Effect::EndRecording { .. }
             | Effect::PlayMedia { .. }
             | Effect::StartMusic { .. }
-            | Effect::PrepareEarlyMusic { .. }
-            | Effect::MusicClassUnavailable { .. }
+            | Effect::PrepareEarlyMedia { .. }
             | Effect::ControlPlayback { .. }
-            | Effect::Playback { .. }
             | Effect::Dtmf { .. }
             | Effect::PeerDirection { .. }
             | Effect::Answer { .. }
-            | Effect::Ring { .. }
             | Effect::Start { .. }
             | Effect::ReleaseBridge { .. }
             | Effect::DialBridge { .. }
-            | Effect::RecordMedia { .. }
-            | Effect::ConnectExternalRtp { .. }
-            | Effect::ConnectWebSocket { .. }
-            | Effect::ConnectAudioSocket { .. } => {
+            | Effect::RecordMedia { .. } => {
                 return Err(ControlError::Invalid("Unexpected transfer cleanup effect"));
             }
         }
     }
-    assert_eq!(released, survivors);
-    assert_eq!((finished.len(), bridges.len(), gates), (63, 63, 128));
+    assert_eq!(released, participants);
+    assert_eq!((finished.len(), rings), (21, 128));
     Ok(())
 }

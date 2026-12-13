@@ -9,7 +9,6 @@ use axum::{
     Router,
 };
 use rusterisk_api::observation::{CHANNEL_PATH, CONTENT_TYPE, ENDPOINT_PATH};
-use std::collections::BTreeMap;
 
 pub(super) fn router(controller: Controller) -> Router {
     Router::new()
@@ -28,15 +27,10 @@ async fn channel(
 
 async fn endpoint(
     State(controller): State<Controller>,
-    Path((technology, resource)): Path<(String, String)>,
+    Path(resource): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    let target = id(&technology)
-        .and_then(|_| id(&resource))
-        .map(|_| WatchTarget::Endpoint {
-            technology,
-            resource,
-        });
+    let target = id(&resource).map(|_| WatchTarget::Endpoint(resource));
     stream(controller, &headers, target).await
 }
 
@@ -46,7 +40,7 @@ async fn stream(
     target: Result<WatchTarget, ControlError>,
 ) -> Response {
     let observe = async {
-        let auth = credentials(headers, &BTreeMap::new())?;
+        let auth = credentials(headers)?;
         let origin = headers
             .get(header::ORIGIN)
             .map(|origin| origin.to_str().map(str::to_owned))

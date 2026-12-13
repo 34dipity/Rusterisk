@@ -1,10 +1,10 @@
 use super::{fixture, read_json, write_json};
 use serde_json::{json, Value};
 use std::{fs, io, path::Path};
-use xtask::legacy_audit::check_browser_fixture;
+use xtask::javascript_audit::check_browser_fixture;
 
-const ADAPTER: &str = "tests/interop/node-ari-client/project-service-only";
-const LOCK_ENTRY: &str = "../../tests/interop/node-ari-client/project-service-only";
+const ADAPTER: &str = "tests/interop/node-calls/project-service-only";
+const LOCK_ENTRY: &str = "../../tests/interop/node-calls/project-service-only";
 const MANIFEST: &str = include_str!("../../../examples/browser/package.json");
 const LOCK: &str = include_str!("../../../examples/browser/package-lock.json");
 const ESLINT: &str = include_str!("../../../examples/browser/eslint.config.mjs");

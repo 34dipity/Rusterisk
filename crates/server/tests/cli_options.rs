@@ -100,3 +100,13 @@ fn startup_accepts_only_named_log_levels() -> Result<(), CliError> {
     assert!(parse(&["--log-level", "info", "--log-level", "debug"]).is_err());
     Ok(())
 }
+
+#[test]
+fn demo_runs_alone_and_never_opens_an_installation() -> Result<(), CliError> {
+    assert_eq!(parse(&["demo"])?, Command::Demo);
+    assert!(rusterisk_server::cli::HELP.contains("rusterisk demo"));
+    for option in ["--data-dir", "--config-dir", "--check-config"] {
+        assert!(parse(&["demo", option, "live"]).is_err());
+    }
+    Ok(())
+}

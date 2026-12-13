@@ -1,6 +1,6 @@
 use super::{CapturedCoreProofs, CommandMode};
 use crate::{
-    core_proofs::{HARNESSES, RESULTS_BYTE_LIMIT},
+    core_proofs::{ProofSuite, HARNESS_COVERS, RESULTS_BYTE_LIMIT},
     process::ProcessError,
 };
 use std::{
@@ -36,26 +36,79 @@ pub struct Fixture {
     pub cleanups: usize,
 }
 
-fn native_result() -> io::Result<Vec<u8>> {
-    let solvers = [serde_json::json!({"name":"kissat","version":"4.0.1"})];
-    let cbmc: Vec<_> = HARNESSES
-        .into_iter()
-        .map(|name| serde_json::json!({"harness_id":name,"configuration":{"solver":"kissat"}}))
+#[path = "export.rs"]
+mod export;
+
+fn native_result(suite: ProofSuite) -> io::Result<Vec<u8>> {
+    let selected: Vec<_> = HARNESS_COVERS
+        .iter()
+        .copied()
+        .filter(|(name, _)| suite.harnesses().contains(name))
         .collect();
-    let results: Vec<_> = HARNESSES
-        .into_iter()
-        .map(|name| {
-            let checks: Vec<_> = [
-                serde_json::json!({"status":"Success","category":"assertion"}),
-                serde_json::json!({"status":"Satisfied","category":"cover"}),
-            ]
-            .into_iter()
-            .collect();
-            serde_json::json!({"harness_id":name,"status":"Success","checks":checks})
-        })
-        .collect();
-    serde_json::to_vec(&serde_json::json!({"metadata":{"version":"1.0","kani_version":"0.68.0"},"tools":{"kani":"0.68.0","cbmc":"6.11.0","solvers":solvers},"cbmc":cbmc,"verification_results":{"summary":{"total_harnesses":HARNESSES.len(),"executed":HARNESSES.len(),"successful":HARNESSES.len(),"failed":0,"status":"completed"},"results":results}})).map_err(io::Error::other)
+    let project = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .ok_or_else(|| io::Error::other("workspace missing"))?;
+    let baseline = CapturedCoreProofs::read(project).map_err(io::Error::other)?;
+    let mut report = export::report(&selected);
+    for (index, (name, _)) in selected.iter().enumerate() {
+        let contract = baseline
+            .contracts
+            .get(*name)
+            .ok_or_else(|| io::Error::other("missing goals"))?;
+        let counts = &mut report["property_details"][index]["property_details"];
+        counts["passed"] = contract.assertions.len().into();
+        counts["total_properties"] = (contract.assertions.len() + contract.covers.len()).into();
+        let checks = report["verification_results"]["results"][index]["checks"]
+            .as_array_mut()
+            .ok_or_else(|| io::Error::other("missing checks"))?;
+        for (check, goal) in checks.iter_mut().skip(1).zip(&contract.covers) {
+            check["location"]["line"] = goal.line.to_string().into();
+            check["location"]["column"] = goal.column.to_string().into();
+            check["description"] = format!("cover condition: {}", goal.expression).into();
+        }
+        let template = checks[0].clone();
+        checks.splice(
+            ..1,
+            contract.assertions.iter().map(|assertion| {
+                let mut check = template.clone();
+                check["location"]["line"] = assertion.line.to_string().into();
+                check["location"]["column"] = assertion.column.to_string().into();
+                check["description"] = format!("assertion failed: {}", assertion.expression).into();
+                check
+            }),
+        );
+        for (position, check) in checks.iter_mut().enumerate() {
+            check["id"] = (position + 1).into();
+        }
+    }
+    serde_json::to_vec(&report).map_err(io::Error::other)
 }
+
+#[test]
+fn the_native_fixture_reports_both_bridge_assertions() -> io::Result<()> {
+    let suite = ProofSuite::Ownership;
+    let bytes = native_result(suite)?;
+    let results = crate::core_proofs::validate_selected(&bytes, suite.harnesses())
+        .map_err(io::Error::other)?;
+    let bridge = results
+        .iter()
+        .find(|result| result.harness_id == "proofs::bridge_membership_is_exclusive")
+        .ok_or_else(|| io::Error::other("missing bridge proof"))?;
+    for reason in ["AlreadyBridged", "WrongBridge"] {
+        assert!(
+            bridge.checks.iter().any(|check| {
+                check.category == "assertion"
+                    && check
+                        .description
+                        .as_ref()
+                        .is_some_and(|text| text.contains(reason))
+            }),
+            "{reason}"
+        );
+    }
+    Ok(())
+}
+
 impl Fixture {
     pub fn working(&self) -> io::Result<&Path> {
         self.temporary
@@ -84,7 +137,18 @@ impl Fixture {
             }
             CommandMode::Work => {}
         }
-        assert_eq!(budget.as_secs(), 900);
+        assert_eq!(budget.as_secs(), 510);
+        assert!(args.iter().any(|arg| arg == "490s"));
+        let suite = ProofSuite::ALL
+            .get(self.runs)
+            .copied()
+            .ok_or(ProcessError::InvalidOutput)?;
+        let selected: Vec<_> = args
+            .windows(2)
+            .filter(|pair| pair[0] == "--harness")
+            .map(|pair| pair[1].as_str())
+            .collect();
+        assert_eq!(selected, suite.harnesses());
         self.runs += 1;
         let results = args
             .iter()
@@ -94,7 +158,8 @@ impl Fixture {
             })
             .map(PathBuf::from)
             .ok_or(ProcessError::InvalidOutput)?;
-        self.temporary = results.parent().map(Path::to_owned);
+        assert!(results.ends_with(suite.directory()));
+        self.temporary = results.ancestors().nth(2).map(Path::to_owned);
         let source = args
             .iter()
             .find_map(|arg| {
@@ -103,7 +168,7 @@ impl Fixture {
             })
             .map(PathBuf::from)
             .ok_or(ProcessError::InvalidOutput)?;
-        let bytes = native_result()?;
+        let bytes = native_result(suite)?;
         let text = String::from_utf8(bytes).map_err(io::Error::other)?;
         let result = results.join("kani.json");
         match self.fault {
@@ -190,9 +255,14 @@ impl Fixture {
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::PermissionsExt;
-                    let results = path.join("results");
-                    if results.exists() {
-                        std::fs::set_permissions(results, std::fs::Permissions::from_mode(0o755))?;
+                    for suite in ProofSuite::ALL {
+                        let results = path.join("results").join(suite.directory());
+                        if results.exists() {
+                            std::fs::set_permissions(
+                                results,
+                                std::fs::Permissions::from_mode(0o755),
+                            )?;
+                        }
                     }
                 }
                 std::fs::remove_dir_all(path)?;

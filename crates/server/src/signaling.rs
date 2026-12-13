@@ -22,7 +22,6 @@ use tokio::task::JoinSet;
 mod attended;
 mod cleanup;
 mod early_media;
-mod external_media;
 mod media;
 use media::{AnsweredAttachment, MediaAdmission, PendingWebRtc, PreparedAnswer};
 #[cfg(test)]
@@ -30,8 +29,6 @@ mod negotiation_tests;
 mod outbound;
 mod pending;
 use pending::{Held, Outcome, Pending, Waiting};
-#[cfg(test)]
-mod playback_admission_tests;
 mod publication;
 #[cfg(test)]
 mod shutdown_tests;
@@ -47,12 +44,12 @@ mod resolver;
 pub(crate) mod sip_websocket;
 #[cfg(test)]
 mod stream_tests;
+#[cfg(test)]
+mod test_phone;
 mod transport;
 pub use sip_websocket::SipWebSocketPort;
 #[cfg(test)]
 mod sip_websocket_tests;
-mod websocket;
-pub(crate) use websocket::{PreparedClients as PreparedWebSocketProfiles, PreparedWebSocketClient};
 
 struct Listener {
     name: String,
@@ -153,9 +150,6 @@ pub struct Signaling {
     resolution_cache: resolver::ResolutionCache,
     media_serial: u64,
     refer_routes: BTreeMap<(usize, rusterisk_sip::ReferKey), refer_routes::ReferRoute>,
-    stream_jobs: JoinSet<external_media::StreamCompletion>,
-    websocket_jobs: JoinSet<websocket::Completion>,
-    websocket_clients: websocket::PreparedClients,
     storage: Option<StoragePort>,
     playbacks: JoinSet<PlaybackResult>,
     recordings: JoinSet<recording::Completion>,
@@ -175,14 +169,8 @@ fn effect_call(effect: &Effect) -> Option<&CallKey> {
             MediaOwner::Channel(key) => Some(key),
             MediaOwner::Bridge { .. } => None,
         },
-        Effect::ConnectWebSocket { key, .. }
-        | Effect::ReserveWebSocket { key }
-        | Effect::ConnectAudioSocket { key, .. }
-        | Effect::ConnectExternalRtp { key, .. }
-        | Effect::StartMusic { key, .. }
-        | Effect::PrepareEarlyMusic { key, .. }
-        | Effect::MusicClassUnavailable { key }
-        | Effect::Playback { key, .. }
+        Effect::StartMusic { key, .. }
+        | Effect::PrepareEarlyMedia { key }
         | Effect::Dtmf { key, .. }
         | Effect::Gate { key, .. }
         | Effect::PeerDirection { key, .. }
@@ -192,7 +180,6 @@ fn effect_call(effect: &Effect) -> Option<&CallKey> {
         | Effect::Release { key } => Some(key),
         Effect::ControlRecording { .. }
         | Effect::ControlPlayback { .. }
-        | Effect::Bridge { .. }
         | Effect::ReleaseBridge { .. }
         | Effect::DialBridge { .. } => None,
     }
@@ -333,7 +320,6 @@ impl Signaling {
             return Err(ControlError::Capacity);
         }
         let registrations = registrations::Registrations::new(&config)?;
-        let websocket_clients = websocket::PreparedClients::new(&config.websocket.clients)?;
         let requested = config.transports.clone();
         let network = transport::Network::bind(&mut config).await?;
         let native_profiles = network.native_profiles(&requested)?;
@@ -352,8 +338,7 @@ impl Signaling {
         }
         let control = control
             .compose()
-            .with_native_profiles(native_profiles.clone())?
-            .with_websocket_profiles(websocket_clients.clone())?;
+            .with_native_profiles(native_profiles.clone())?;
         Ok(Self {
             config,
             startup_native_profiles: native_profiles.clone(),
@@ -377,10 +362,6 @@ impl Signaling {
             media_serial: 0,
             refer_routes: BTreeMap::new(),
 
-            stream_jobs: JoinSet::new(),
-
-            websocket_jobs: JoinSet::new(),
-            websocket_clients,
             storage: None,
             playbacks: JoinSet::new(),
             recordings: JoinSet::new(),
@@ -676,7 +657,6 @@ impl Signaling {
                     id,
                     endpoint,
                     caller,
-                    context,
                     extension,
                     ..
                 } => {
@@ -684,9 +664,7 @@ impl Signaling {
                         id: ChannelId::try_from(id.clone())?,
                         endpoint,
                         caller,
-                        context,
                         extension,
-                        target: crate::IncomingTarget::Dialplan,
                     };
                     match self.admit(listener, incoming).await {
                         Ok((key, direction)) => {
@@ -696,15 +674,11 @@ impl Signaling {
                         Err(error) => {
                             let reason = match error {
                                 ControlError::Capacity => RejectReason::Busy,
-                                ControlError::NotFound(_) | ControlError::EndpointTechnology(_) => {
-                                    RejectReason::NoRoute
-                                }
+                                ControlError::NotFound(_) => RejectReason::NoRoute,
                                 ControlError::Unsupported => RejectReason::Unsupported,
                                 ControlError::Invalid(_)
-                                | ControlError::Unprocessable(_)
                                 | ControlError::InvalidState(_)
                                 | ControlError::Conflict(_)
-                                | ControlError::BridgeExists(_)
                                 | ControlError::Unauthorized
                                 | ControlError::Forbidden
                                 | ControlError::ServiceClosed
@@ -742,12 +716,7 @@ impl Signaling {
         listener: usize,
         incoming: IncomingCall,
     ) -> Result<(CallKey, PeerMediaDirection), ControlError> {
-        if self.records.iter(calls::ACTIVE).count()
-            + self.records.iter(calls::EXTERNAL).count()
-            + self.records.iter(calls::STREAM).count()
-            + self.records.iter(calls::WEBSOCKET).count()
-            >= 64
-        {
+        if self.records.iter(calls::ACTIVE).count() >= 64 {
             return Err(ControlError::Capacity);
         }
         if !self.admitting() {
@@ -810,12 +779,7 @@ impl Signaling {
         flow: Option<StreamFlowId>,
         now: u64,
     ) -> Result<(), ControlError> {
-        if self.records.iter(calls::ACTIVE).count()
-            + self.records.iter(calls::EXTERNAL).count()
-            + self.records.iter(calls::STREAM).count()
-            + self.records.iter(calls::WEBSOCKET).count()
-            >= 64
-        {
+        if self.records.iter(calls::ACTIVE).count() >= 64 {
             return Err(ControlError::Capacity);
         }
         let outbound::NativeStart {
@@ -938,71 +902,6 @@ impl Signaling {
                 self.progress_refer(&source, refer, token, progress, now)
                     .await?
             }
-            Effect::ConnectWebSocket {
-                key,
-                settings,
-                client: _,
-                options,
-                channel_variables,
-            } => {
-                let prepared = self
-                    .control
-                    .websocket_profile(&key, settings)
-                    .and_then(crate::control::WebSocketStartCapsule::into_profile);
-                let started = match prepared {
-                    Ok(prepared) => {
-                        self.start_websocket(key.clone(), prepared, options, channel_variables)
-                    }
-                    Err(ControlError::Conflict(_) | ControlError::NotFound(_)) => {
-                        tracing::debug!(channel = %key.id, generation = key.generation, "WebSocket start key rejected");
-                        return Ok(());
-                    }
-                    Err(error) => Err(error),
-                };
-                if let Err(error) = started {
-                    self.notify(Signal::WebSocketAdmitted {
-                        key,
-                        result: Err(error),
-                    })
-                    .await?;
-                }
-            }
-            Effect::ReserveWebSocket { key } => {
-                self.records.insert(calls::EXTERNAL, key.clone(), ())?;
-                self.notify(Signal::DtmfReady {
-                    key,
-                    events: u16::MAX,
-                })
-                .await?;
-            }
-            Effect::ConnectAudioSocket { key, target } => {
-                if let Err(error) = self.start_audio_socket(key.clone(), target) {
-                    self.notify(Signal::AudioSocketAdmitted {
-                        key,
-                        result: Err(error),
-                    })
-                    .await?;
-                }
-            }
-            Effect::ConnectExternalRtp { key, target } => {
-                match self.start_external_rtp(key.clone(), target) {
-                    Ok((local, release)) => {
-                        self.pend(
-                            key,
-                            release.serial,
-                            Waiting::External { local, release },
-                            now,
-                        )?;
-                    }
-                    Err(error) => {
-                        self.notify(Signal::ExternalRtpAdmitted {
-                            key,
-                            result: Err(error),
-                        })
-                        .await?;
-                    }
-                }
-            }
             Effect::RecordMedia {
                 owner,
                 token,
@@ -1021,11 +920,10 @@ impl Signaling {
                 self.order(Order::EndRecording { token, mode })?
             }
             Effect::Dtmf { key, command } => {
-                if self.records.get(calls::EXTERNAL, &key).is_some()
-                    || self
-                        .records
-                        .get(calls::ACTIVE, &key)
-                        .is_some_and(|call| matches!(call.digits, DigitDelivery::Media))
+                if self
+                    .records
+                    .get(calls::ACTIVE, &key)
+                    .is_some_and(|call| matches!(call.digits, DigitDelivery::Media))
                 {
                     match self.media.send_sequence(key.clone(), command) {
                         Ok(()) => return Ok(()),
@@ -1152,13 +1050,6 @@ impl Signaling {
                     self.notify(Signal::Terminated { key, cause: 21 }).await?;
                 }
             }
-            Effect::Playback { key, token, media } => {
-                let media = rusterisk_api::SoundId::try_from(media)
-                    .map(PlaybackMedia::Sound)
-                    .map_err(|_| ControlError::Invalid("Invalid sound name"));
-                self.start_playback(MediaOwner::Channel(key), token, media)
-                    .await?;
-            }
             Effect::PlayMedia {
                 owner,
                 token,
@@ -1183,20 +1074,17 @@ impl Signaling {
             } => {
                 self.start_music(key, token, selection).await?;
             }
-            Effect::PrepareEarlyMusic { key, token } => {
-                let result = match self.start_early_media(&key, token, now) {
+            Effect::PrepareEarlyMedia { key } => {
+                let result = match self.start_early_media(&key, now) {
                     Ok(true) => return Ok(()),
                     Ok(false) => Ok(()),
                     Err(error) => {
-                        tracing::warn!(channel = %key.id, generation = key.generation, ?token, %error, "early media preparation failed");
+                        tracing::warn!(channel = %key.id, generation = key.generation, %error, "early media preparation failed");
                         Err(error)
                     }
                 };
-                self.notify(Signal::EarlyMediaPrepared { key, token, result })
+                self.notify(Signal::EarlyMediaPrepared { key, result })
                     .await?;
-            }
-            Effect::MusicClassUnavailable { key } => {
-                tracing::warn!(channel = %key.id, generation = key.generation, "music class lookup failed; current source retained");
             }
             Effect::ControlPlayback { token, operation } => self
                 .media
@@ -1204,26 +1092,11 @@ impl Signaling {
                 .map_err(failure)?,
             Effect::Release { key } => {
                 self.cancel_native(&key);
-                if let Some(pending) = self.records.remove(calls::WEBSOCKET, &key) {
-                    pending.cancel.send_replace(true);
-                }
-                if let Some(pending) = self.records.remove(calls::STREAM, &key) {
-                    pending.cancel.send_replace(true);
-                }
-                self.records.remove(calls::EXTERNAL, &key);
                 if let Some(call) = self.records.remove(calls::ACTIVE, &key) {
                     let output = self.terminate(call.listener, &key, now).map_err(failure)?;
                     self.transmit(call.listener, output.datagrams).await?;
                 }
                 self.order(Order::Release(key))?;
-            }
-            Effect::Bridge {
-                id,
-                generation,
-                channels,
-            } => {
-                tracing::debug!(bridge = %id, generation, "bridge membership changed");
-                self.order(Order::bridge(generation, channels).map_err(failure)?)?;
             }
             Effect::ReleaseBridge { generation } => self.order(Order::ReleaseBridge(generation))?,
             Effect::DialBridge {
@@ -1239,16 +1112,6 @@ impl Signaling {
             },
         }
         Ok(())
-    }
-
-    async fn start_playback(
-        &mut self,
-        owner: MediaOwner,
-        token: MediaTaskToken,
-        media: Result<PlaybackMedia, ControlError>,
-    ) -> Result<(), ControlError> {
-        self.start_playback_with_options(owner, token, media, Default::default())
-            .await
     }
 
     async fn music_failed(
@@ -1303,9 +1166,7 @@ impl Signaling {
             Ok(selection) => selection,
             Err(error) => return self.music_failed(owner, token, error).await,
         };
-        if !self.records.get(calls::ACTIVE, &key).is_some()
-            && !self.records.get(calls::EXTERNAL, &key).is_some()
-        {
+        if !self.records.get(calls::ACTIVE, &key).is_some() {
             return self
                 .music_failed(
                     owner,
@@ -1336,7 +1197,6 @@ impl Signaling {
             Err(error) => return self.music_failed(owner, token, failure(error)).await,
         };
         let port = self.media.clone();
-        let controller = self.controller.clone();
         self.playbacks.spawn(async move {
             let result = async {
                 let cursor = admission.wait().await.map_err(failure)?;
@@ -1345,12 +1205,6 @@ impl Signaling {
                     .await
                     .map_err(failure)?;
                 port.attach_playback(token, source).await.map_err(failure)?;
-                controller
-                    .signal(Signal::MediaPlaybackStarted {
-                        owner: owner.clone(),
-                        token,
-                    })
-                    .await?;
                 completed.await.map_err(failure)?.map_err(failure)
             }
             .await;
@@ -1372,10 +1226,7 @@ impl Signaling {
         options: rusterisk_api::PlaybackOptions,
     ) -> Result<(), ControlError> {
         let available = match &owner {
-            MediaOwner::Channel(key) => {
-                self.records.get(calls::ACTIVE, key).is_some()
-                    || self.records.get(calls::EXTERNAL, key).is_some()
-            }
+            MediaOwner::Channel(key) => self.records.get(calls::ACTIVE, key).is_some(),
             MediaOwner::Bridge { .. } => true,
         };
         if self.playbacks.len() >= 64 {
@@ -1385,7 +1236,6 @@ impl Signaling {
             Some(storage) if self.playbacks.len() < 64 && available => {
                 let storage = storage.clone();
                 let port = self.media.clone();
-                let controller = self.controller.clone();
                 let queued = port.queue_playback(
                     match &owner {
                         MediaOwner::Channel(key) => AudioTarget::Channel(key.clone()),
@@ -1421,7 +1271,6 @@ impl Signaling {
                                 .attach_playback(token, source)
                                 .await
                                 .map_err(failure)?;
-                            controller.signal(Signal::MediaPlaybackStarted { owner: owner.clone(), token }).await?;
                             completed.await.map_err(failure)?.map_err(failure)
                         }
                         .await;
@@ -1447,9 +1296,6 @@ impl Signaling {
     }
 
     async fn answer(&mut self, key: &CallKey, now: u64) -> Result<(), ControlError> {
-        if self.records.get(calls::EXTERNAL, key).is_some() {
-            return Ok(());
-        }
         let Some((listener, output)) = self.incoming_answer(key, now)? else {
             return Ok(());
         };
@@ -1651,27 +1497,15 @@ impl Signaling {
                 }
                 notice = self.notices.recv() => match notice {
                     Some(MediaNotice::Answer { key }) => {
-                        if let Some(pending) = self.records.get_mut(calls::WEBSOCKET, &key) { pending.answered = true; }
-                        else { self.notify(Signal::Milestone { key, milestone: Milestone::Answered }).await?; }
+                        self.notify(Signal::Milestone { key, milestone: Milestone::Answered }).await?;
                     },
                     Some(MediaNotice::DtmfFinished { key, token }) => self.notify(Signal::DtmfFinished { key, token }).await?,
                     Some(MediaNotice::Dtmf { key, tone }) => self.notify(Signal::DtmfReceived { key, digit: tone.digit, duration_ms: tone.duration_ms }).await?,
                     Some(MediaNotice::Connected { key }) => {
-                        if let Some(pending) = self.records.get_mut(calls::STREAM, &key) { pending.received = true; }
-                        else if let Some(pending) = self.records.get_mut(calls::WEBSOCKET, &key) { pending.received = true; }
-                        else { self.notify(Signal::Milestone { key, milestone: Milestone::MediaConnected }).await?; }
+                        self.notify(Signal::Milestone { key, milestone: Milestone::MediaConnected }).await?;
                     },
                     Some(MediaNotice::Released { key }) => self.notify(Signal::MediaReleased { key }).await?,
                     Some(MediaNotice::Stopped { key, result }) => {
-                        if let Some(pending) = self.records.remove(calls::WEBSOCKET, &key) {
-                            pending.cancel.send_replace(true);
-                            self.notify(Signal::WebSocketAdmitted { key: key.clone(), result: Err(ControlError::Adapter("WebSocket ended during admission".into())) }).await?;
-                        }
-                        if let Some(pending) = self.records.remove(calls::STREAM, &key) {
-                            pending.cancel.send_replace(true);
-                            self.notify(Signal::AudioSocketAdmitted { key: key.clone(), result: Err(ControlError::Adapter("AudioSocket ended during admission".into())) }).await?;
-                        }
-                        self.records.remove(calls::EXTERNAL, &key);
                         if let Err(error) = result { tracing::warn!(channel = %key.id.as_str(), generation = key.generation, %error, "media stopped"); }
                         self.notify(Signal::Terminated { key, cause: 16 }).await?;
                     }
@@ -1696,14 +1530,6 @@ impl Signaling {
                 result = self.recordings.join_next(), if !self.recordings.is_empty() => {
                     let completed = result.ok_or(ControlError::Capacity)?.map_err(failure)?;
                     self.recording_completed(completed).await?;
-                },
-                result = self.stream_jobs.join_next(), if !self.stream_jobs.is_empty() => {
-                    let completed = result.ok_or(ControlError::Capacity)?.map_err(failure)?;
-                    self.audio_socket_completed(completed).await?;
-                },
-                result = self.websocket_jobs.join_next(), if !self.websocket_jobs.is_empty() => {
-                    let completed = result.ok_or(ControlError::Capacity)?.map_err(failure)?;
-                    self.websocket_completed(completed).await?;
                 },
                 result = self.native_jobs.join_next(), if !self.native_jobs.is_empty() => {
                     let completed = result.ok_or(ControlError::Capacity)?.map_err(failure)?;
@@ -1824,8 +1650,6 @@ impl Signaling {
         let mut cleanup = self.finish_registrations().await;
         cleanup = cleanup::combine(cleanup, self.close_refer_routes(now));
         cleanup = cleanup::combine(cleanup, self.finish_native().await);
-        cleanup = cleanup::combine(cleanup, self.finish_streams().await);
-        cleanup = cleanup::combine(cleanup, self.finish_websockets().await);
         for (key, call) in self.records.drain(calls::ACTIVE) {
             let listener = call.listener;
             drop(call);

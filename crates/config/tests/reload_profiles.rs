@@ -1,17 +1,36 @@
 use rusterisk_config::{Config, ConfigError, Reload, TlsFiles};
 
 fn configuration() -> Result<Config, ConfigError> {
-    configuration_with_rtp("[general]\nrtpstart=10000\nrtpend=10100\n")
-}
-
-fn configuration_with_rtp(rtp: &str) -> Result<Config, ConfigError> {
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\ntlsenable=yes\ntlsbindaddr=127.0.0.1:8089\ntlscertfile=http-certificate.pem\ntlsprivatekey=http-key.pem\n",
-        "[app]\ntype=user\npassword=test-password\n",
-        "[secure]\ntype=transport\nprotocol=tls\nbind=127.0.0.1:5061\ncert_file=sip-certificate.pem\npriv_key_file=sip-key.pem\nca_list_file=roots.pem\n[datagram]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n",
-        rtp,
-        "",
-    )
+    let mut config = Config::from_toml(
+        r#"
+http = "127.0.0.1:8089"
+[https]
+certificate = "http-certificate.pem"
+private_key = "http-key.pem"
+[management]
+username = "admin"
+password = "admin-password"
+[extensions.101]
+password = "phone-password"
+"#,
+    )?;
+    config.transports.insert(
+        0,
+        rusterisk_config::Transport {
+            name: "secure".into(),
+            protocol: rusterisk_config::Protocol::Tls,
+            bind: ([127, 0, 0, 1], 5061).into(),
+            tls: Some(TlsFiles {
+                certificate: "sip-certificate.pem".into(),
+                private_key: "sip-key.pem".into(),
+            }),
+            ca_list_file: Some("roots.pem".into()),
+            external_media_address: None,
+        },
+    );
+    config.rtp.end = 10100;
+    config.validate_runtime()?;
+    Ok(config)
 }
 
 #[test]
@@ -55,7 +74,12 @@ fn advertised_media_addresses_apply_to_new_calls_without_rebinding() -> Result<(
 #[test]
 fn ice_profile_replacement_preserves_the_rtp_socket_range() -> Result<(), ConfigError> {
     let current = configuration()?;
-    let replacement = configuration_with_rtp("[general]\nrtpstart=10000\nrtpend=10100\nstunaddr=stun.example:3478\nturnaddr=turn.example:3478\nturnusername=replacement-user\nturnpassword=replacement-password\n")?;
+    let mut replacement = current.clone();
+    replacement.rtp.stun = Some("stun.example:3478".into());
+    replacement.rtp.turn = Some("turn.example:3478".into());
+    replacement.rtp.turn_username = Some("replacement-user".into());
+    replacement.rtp.turn_password = Some(replacement.auth[0].password.clone());
+    replacement.validate_runtime()?;
     assert_eq!(current.reload(&replacement), Reload::Apply);
     assert_eq!(replacement.rtp.start, current.rtp.start);
     assert_eq!(replacement.rtp.end, current.rtp.end);

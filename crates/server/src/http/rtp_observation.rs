@@ -8,7 +8,6 @@ use axum::{
     Json, Router,
 };
 use rusterisk_api::{ManagementOperation, RtpObservation};
-use std::collections::BTreeMap;
 
 pub(super) fn router(controller: Controller, media: Option<MediaPort>) -> Router {
     Router::new()
@@ -26,7 +25,7 @@ async fn read(
     headers: HeaderMap,
 ) -> Response {
     let result = async {
-        let auth = credentials(&headers, &BTreeMap::new())?;
+        let auth = credentials(&headers)?;
         let origin = headers
             .get("Origin")
             .map(|value| value.to_str().map(str::to_owned))

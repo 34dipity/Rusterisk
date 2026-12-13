@@ -3,17 +3,13 @@ use xtask::server_distribution::ServerRuntimeConfig;
 
 fn sample(path: &str) -> io::Result<Vec<u8>> {
     Ok(match path {
-        "config/http.conf" => include_bytes!("../../config/http.conf").to_vec(),
-        "config/ari.conf" => include_bytes!("../../config/ari.conf").to_vec(),
-        "config/pjsip.conf" => include_bytes!("../../config/pjsip.conf").to_vec(),
-        "config/rtp.conf" => include_bytes!("../../config/rtp.conf").to_vec(),
-        "config/extensions.conf" => include_bytes!("../../config/extensions.conf").to_vec(),
+        "config/rusterisk.toml" => include_bytes!("../../config/rusterisk.toml").to_vec(),
         _ => return Err(io::Error::other("unexpected sample input")),
     })
 }
 
 #[test]
-fn runtime_configuration_changes_only_the_two_sample_listener_ports() -> io::Result<()> {
+fn runtime_configuration_binds_the_sample_and_adds_a_local_management_account() -> io::Result<()> {
     let configuration = ServerRuntimeConfig::capture(
         "127.0.0.1:18088"
             .parse::<SocketAddr>()
@@ -24,18 +20,26 @@ fn runtime_configuration_changes_only_the_two_sample_listener_ports() -> io::Res
         sample,
     )?;
     let files: Vec<_> = configuration.files().collect();
-    assert_eq!(files.len(), 5);
-    for (path, bytes) in files {
-        let original = String::from_utf8(sample(path)?).map_err(io::Error::other)?;
-        let expected = match path {
-            "config/http.conf" => original.replace("bindport=8088\n", "bindport=18088\n"),
-            "config/pjsip.conf" => {
-                original.replace("bind=127.0.0.1:5060\n", "bind=127.0.0.1:15060\n")
-            }
-            _ => original,
-        };
-        assert_eq!(bytes, expected.as_bytes());
-    }
+    let [(path, bytes)] = files.as_slice() else {
+        return Err(io::Error::other("Expected one runtime file"));
+    };
+    assert_eq!(*path, "config/rusterisk.toml");
+    let text = std::str::from_utf8(bytes).map_err(io::Error::other)?;
+    let config = rusterisk_config::Config::from_toml(text).map_err(io::Error::other)?;
+    assert_eq!(config.http.bind.to_string(), "127.0.0.1:18088");
+    assert_eq!(config.transports[0].bind.to_string(), "127.0.0.1:15060");
+    assert_eq!(config.users[0].name, "api");
+    assert!(config.http_enabled());
+    let routes = config.phone_routes();
+    let app = routes
+        .app("trial")
+        .ok_or_else(|| io::Error::other("missing trial app"))?;
+    assert_eq!(app.originate_from, ["101"]);
+    assert_eq!(app.destinations, ["102"]);
+    assert!(!app.media);
+    assert!(routes.app("api").is_none());
+    let sample = String::from_utf8(sample(path)?).map_err(io::Error::other)?;
+    assert!(text.contains(&sample));
     Ok(())
 }
 
@@ -56,10 +60,14 @@ fn runtime_configuration_rejects_unbound_public_and_changed_samples() -> io::Res
     for variant in 0..4 {
         assert!(ServerRuntimeConfig::capture(http, sip, |path| {
             let mut bytes = sample(path)?;
-            if path == "config/http.conf" {
+            if path == "config/rusterisk.toml" {
                 bytes = match variant {
-                    0 => b"[general]\nbindport=9000\n".to_vec(),
-                    1 => [bytes.as_slice(), b"bindport=8088\n"].concat(),
+                    0 => b"http = \"127.0.0.1:9000\"\n".to_vec(),
+                    1 => [
+                        bytes.as_slice(),
+                        b"\n[management]\nusername = \"another\"\n",
+                    ]
+                    .concat(),
                     2 => [0xff].to_vec(),
                     _ => vec![b'x'; 65_537],
                 };

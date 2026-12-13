@@ -1,6 +1,8 @@
 #[cfg(target_os = "linux")]
 #[path = "load/linux.rs"]
 mod linux;
+#[path = "load/received_audio.rs"]
+mod received_audio;
 
 use super::{combine, failure, ChildServer, ControlError};
 use std::path::Path;
@@ -21,7 +23,7 @@ fn finish_trial<T>(
             }
             Err(error) => eprintln!("Failed to read the trial process status: {error}"),
         }
-        for name in ["server.0.log", "server.0.stderr"] {
+        for name in ["server.log", "server.stderr"] {
             match std::fs::read_to_string(root.join(name)) {
                 Ok(messages) => {
                     for line in messages.lines().rev().take(5) {
@@ -39,14 +41,7 @@ fn finish_trial<T>(
 async fn a_missing_trial_log_preserves_the_failure_and_reaps_the_server() -> Result<(), ControlError>
 {
     let root = tempfile::tempdir().map_err(failure)?;
-    std::fs::write(
-        root.path().join("ari.conf"),
-        "[app]\ntype=user\npassword=test-password\n",
-    )
-    .map_err(failure)?;
-    for file in ["pjsip.conf", "rtp.conf", "extensions.conf"] {
-        std::fs::write(root.path().join(file), "").map_err(failure)?;
-    }
+    super::phones::settings(root.path(), 2)?;
     let mut server = ChildServer::start(
         root.path(),
         &root.path().join("data"),

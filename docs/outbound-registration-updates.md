@@ -12,4 +12,4 @@ Both authorization scopes keep their server nonce, client nonce, and opaque valu
 Missing matching credentials and exhausted counters reject the update before transmission.
 
 The generation manager remains responsible for unique sequences, the refresh deadline, serialization at each registrar, and the [same network address recommendation](https://www.rfc-editor.org/rfc/rfc3261.html#section-10.2.4).
-Native registration and update transmission remain pending.
+The [registration driver](outbound-registration-startup.md) sends updates and stops pending work at shutdown.

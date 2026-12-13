@@ -75,3 +75,57 @@ fn task_capacity_and_generation_prevent_stale_completions_from_releasing_new_wor
     assert_eq!(tasks.state(fresh), Some(MediaTaskState::Active));
     Ok(())
 }
+
+#[test]
+fn a_recording_neither_counts_as_playback_nor_blocks_the_next_sound() -> Result<(), MediaTaskError>
+{
+    use MediaTaskKind::{Playback, Recording};
+
+    let mut tasks = MediaTasks::new(19);
+    let recording = tasks.reserve(Recording)?;
+    assert_eq!(tasks.next_playback(), None);
+    let first = tasks.reserve(Playback)?;
+    assert_eq!(tasks.next_playback(), Some(first));
+    tasks.start(recording)?;
+    assert_eq!(tasks.next_playback(), Some(first));
+    tasks.pause(recording)?;
+    tasks.start(first)?;
+    let second = tasks.reserve(Playback)?;
+    assert_eq!(tasks.next_playback(), None);
+    assert!(tasks.finish(first));
+    assert_eq!(tasks.next_playback(), Some(second));
+    tasks.start(second)?;
+    tasks.resume(recording)?;
+    assert_eq!(tasks.state(second), Some(MediaTaskState::Active));
+    assert_eq!(tasks.state(recording), Some(MediaTaskState::Active));
+    Ok(())
+}
+
+#[test]
+fn a_full_queue_keeps_its_order_when_every_playback_slot_is_reused() -> Result<(), MediaTaskError> {
+    use MediaTaskKind::Playback;
+
+    let mut tasks = MediaTasks::new(27);
+    let mut waiting = [tasks.reserve(Playback)?; 8];
+    for token in &mut waiting[1..] {
+        *token = tasks.reserve(Playback)?;
+    }
+    for _round in 0..2 {
+        for token in &mut waiting {
+            assert_eq!(tasks.next_playback(), Some(*token));
+            tasks.start(*token)?;
+            assert!(tasks.finish(*token));
+            let finished = *token;
+            *token = tasks.reserve(Playback)?;
+            assert!(!tasks.finish(finished));
+            assert_eq!(tasks.start(*token), Err(MediaTaskError::Order));
+        }
+    }
+    for token in waiting {
+        assert_eq!(tasks.next_playback(), Some(token));
+        tasks.start(token)?;
+        assert!(tasks.finish(token));
+    }
+    assert_eq!(tasks.next_playback(), None);
+    Ok(())
+}

@@ -1,5 +1,5 @@
 use rsipstack::sip::{HeadersExt, Method, SipMessage};
-use rusterisk_config::{Codec, Config};
+use rusterisk_config::Codec;
 use rusterisk_core::{DtmfTone, PeerMediaDirection};
 use rusterisk_media::{Frame, MediaError};
 use rusterisk_server::{
@@ -60,28 +60,6 @@ pub(super) fn channels() -> (Channels, Application) {
             _direction: directed,
         },
     )
-}
-
-pub(super) fn configuration(peers: &[UdpSocket; 2], clock: Clock) -> Result<Config, MediaError> {
-    let allow = match clock {
-        Clock::Matching => "ulaw",
-        Clock::Independent => "opus,ulaw",
-    };
-    let mut sip = "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n[auth]\ntype=auth\nusername=phone\npassword=test-password\n".to_owned();
-    for (name, peer) in ["left", "right"].into_iter().zip(peers) {
-        sip.push_str(&format!("[{name}-aor]\ntype=aor\ncontact=sip:phone@{}\n[{name}]\ntype=endpoint\ntransport=udp\nauth=auth\naors={name}-aor\nallow={allow}\nwebrtc=yes\ndtmf_mode=rfc4733\ncontext=internal\n", peer.local_addr().map_err(failure)?));
-    }
-    let mut config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test-password\n",
-        &sip,
-        "",
-        "[internal]\nexten => 100,1,Stasis(calls)\n",
-    )
-    .map_err(failure)?;
-    config.rtp.start = 0;
-    config.rtp.end = 0;
-    Ok(config)
 }
 
 fn eight_khz_only(source: &str) -> String {

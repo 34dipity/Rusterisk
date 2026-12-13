@@ -6,10 +6,27 @@ use std::collections::{BTreeMap, BTreeSet};
 enum Invariant {
     Terminal,
     Connection,
-    Stasis,
+    Destination,
+    Fallback,
+    FallbackTime,
+    FallbackDispatch,
+    StreamWake,
+    StreamClosure,
     Bridge,
+    ConnectedMedia,
     MediaTasks,
-    Subscriptions,
+    PlaybackOrder,
+    MediaTransitions,
+    RecordingAdmission,
+    RecordingSilence,
+    Tone,
+    ToneSchedule,
+    Origination,
+    OriginPermit,
+    AppHandoff,
+    AppMedia,
+    Forwarding,
+    Ringing,
     Transfer,
     AttendedTransfer,
     OwnedCallPair,
@@ -18,13 +35,30 @@ enum Invariant {
 }
 
 impl Invariant {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 28] = [
         Self::Terminal,
         Self::Connection,
-        Self::Stasis,
+        Self::Destination,
+        Self::Fallback,
+        Self::FallbackTime,
+        Self::FallbackDispatch,
+        Self::StreamWake,
+        Self::StreamClosure,
         Self::Bridge,
+        Self::ConnectedMedia,
         Self::MediaTasks,
-        Self::Subscriptions,
+        Self::PlaybackOrder,
+        Self::MediaTransitions,
+        Self::RecordingAdmission,
+        Self::RecordingSilence,
+        Self::Tone,
+        Self::ToneSchedule,
+        Self::Origination,
+        Self::OriginPermit,
+        Self::AppHandoff,
+        Self::AppMedia,
+        Self::Forwarding,
+        Self::Ringing,
         Self::Transfer,
         Self::AttendedTransfer,
         Self::OwnedCallPair,
@@ -36,14 +70,27 @@ impl Invariant {
         match (file, function) {
             ("src/lib.rs", "Call::apply") => Some(Self::Terminal),
             ("src/lib.rs", "Call::claim_connection") => Some(Self::Connection),
+            ("src/destination_wait.rs", "DestinationWait::queue_fallback_if_due") => {
+                Some(Self::Fallback)
+            }
+            ("src/destination_wait.rs", "DestinationWait::fallback_time") => {
+                Some(Self::FallbackTime)
+            }
+            ("src/destination_wait.rs", "DestinationWait::take_fallback") => {
+                Some(Self::FallbackDispatch)
+            }
+            ("src/destination_wait.rs", "DestinationWait::wake_for_stream") => {
+                Some(Self::StreamWake)
+            }
+            ("src/destination_wait.rs", "DestinationWait::queue_for_closed_stream") => {
+                Some(Self::StreamClosure)
+            }
             (
-                "src/stasis.rs",
-                "Call::reserve_stasis"
-                | "Call::enter_stasis"
-                | "Call::move_stasis"
-                | "Call::leave_stasis",
-            ) => Some(Self::Stasis),
+                "src/destination_wait.rs",
+                "DestinationWait::new" | "DestinationWait::wake" | "DestinationWait::observe",
+            ) => Some(Self::Destination),
             ("src/lib.rs", "Call::join" | "Call::leave") => Some(Self::Bridge),
+            ("src/lib.rs", "Call::shares_connected_bridge") => Some(Self::ConnectedMedia),
             (
                 "src/media_tasks.rs",
                 "MediaTasks::reserve"
@@ -51,17 +98,72 @@ impl Invariant {
                 | "MediaTasks::cancel"
                 | "MediaTasks::finish",
             ) => Some(Self::MediaTasks),
-            ("src/resource_subscriptions.rs", function)
-                if function.starts_with("ResourceSubscriptions")
-                    && ["::subscribe", "::unsubscribe", "::expire"]
-                        .iter()
-                        .any(|suffix| function.ends_with(suffix)) =>
+            ("src/media_tasks.rs", "MediaTasks::next_playback") => Some(Self::PlaybackOrder),
+            (
+                "src/media_tasks.rs",
+                "MediaTasks::start" | "MediaTasks::pause" | "MediaTasks::resume",
+            ) => Some(Self::MediaTransitions),
+            (
+                "src/recording_session.rs",
+                "RecordingSession::pending"
+                | "RecordingSession::ending"
+                | "RecordingSession::accepts_refusal"
+                | "RecordingSession::admit"
+                | "RecordingSession::end"
+                | "RecordingSession::release"
+                | "RecordingSession::finish",
+            ) => Some(Self::RecordingAdmission),
+            (
+                "src/recording_silence.rs",
+                "RecordingSilence::observe"
+                | "RecordingTail::observe"
+                | "RecordingTail::trim_milliseconds",
+            ) => Some(Self::RecordingSilence),
+            ("src/recording_silence.rs", function)
+                if function.starts_with("SilenceRun<") && function.ends_with(">::observe") =>
             {
-                Some(Self::Subscriptions)
+                Some(Self::RecordingSilence)
             }
             (
+                "src/digit_admission.rs",
+                "DtmfOutbox::admit" | "DtmfOutbox::finish" | "DtmfOutbox::cancel",
+            ) => Some(Self::Tone),
+            (
+                "src/digit_sequence.rs",
+                "DtmfSequence::new"
+                | "DtmfSequence::supported_by"
+                | "DtmfSequence::advance"
+                | "DtmfSequence::cancel",
+            ) => Some(Self::ToneSchedule),
+            (
+                "src/forward_wait.rs",
+                "ForwardWait::new"
+                | "ForwardWait::required"
+                | "ForwardWait::wake"
+                | "ForwardWait::decide",
+            ) => Some(Self::Forwarding),
+            ("src/call_binding.rs", "CallBinding<K>::media_permitted") => Some(Self::AppMedia),
+            ("src/call_binding.rs", "CallBinding<K>::handoff") => Some(Self::AppHandoff),
+            ("src/origin_admission.rs", function)
+                if function.starts_with("OriginRecord<") && function.ends_with(">::decide") =>
+            {
+                Some(Self::Origination)
+            }
+            ("src/origin_admission.rs", function)
+                if function.starts_with("OriginPermit<") && function.ends_with(">::resolve") =>
+            {
+                Some(Self::OriginPermit)
+            }
+            (
+                "src/dial_fork.rs",
+                "DialFork::answer" | "DialFork::failed" | "DialFork::tick" | "DialFork::cancel",
+            ) => Some(Self::Ringing),
+            (
                 "src/transfer.rs",
-                "Transfer::begin" | "Transfer::finish" | "Transfer::participant_ended",
+                "Transfer::begin"
+                | "Transfer::finish"
+                | "Transfer::recover"
+                | "Transfer::participant_ended",
             ) => Some(Self::Transfer),
             (
                 "src/attended_transfer.rs",
@@ -108,10 +210,27 @@ impl Invariant {
         match self {
             Self::Terminal => "terminal cleanup",
             Self::Connection => "connection claim",
-            Self::Stasis => "Stasis application",
+            Self::Destination => "destination choice",
+            Self::Fallback => "queued fallback",
+            Self::FallbackTime => "fallback time",
+            Self::FallbackDispatch => "fallback dispatch",
+            Self::StreamWake => "app stream wake",
+            Self::StreamClosure => "app stream closure",
             Self::Bridge => "bridge exclusivity",
+            Self::ConnectedMedia => "connected media",
             Self::MediaTasks => "media ownership",
-            Self::Subscriptions => "subscription bounds",
+            Self::PlaybackOrder => "playback order",
+            Self::MediaTransitions => "media task transitions",
+            Self::RecordingAdmission => "recording admission",
+            Self::RecordingSilence => "recording silence",
+            Self::Tone => "tone ownership",
+            Self::ToneSchedule => "tone scheduling",
+            Self::Origination => "call retries",
+            Self::OriginPermit => "prepared call identity",
+            Self::AppHandoff => "app call handoff",
+            Self::AppMedia => "app media settings",
+            Self::Forwarding => "forwarding admission",
+            Self::Ringing => "ringing branches",
             Self::Transfer => "transfer ownership",
             Self::AttendedTransfer => "attended transfer ownership",
             Self::OwnedCallPair => "paired call ownership",

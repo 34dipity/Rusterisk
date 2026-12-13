@@ -21,7 +21,7 @@ const DIRECTORIES: [&str; 6] = [
     "api",
     "containers",
     ".github/workflows",
-    "tests/interop/node-ari-client",
+    "tests/interop/node-calls",
     "tests/interop/sipp",
     "docs/adr",
 ];
@@ -182,7 +182,7 @@ fn walk(
     for entry in fs::read_dir(root.join(relative))? {
         let entry = entry?;
         if depth == 0
-            && relative == Path::new("tests/interop/node-ari-client")
+            && relative == Path::new("tests/interop/node-calls")
             && entry.file_name() == "node_modules"
         {
             continue;

@@ -5,12 +5,14 @@ pub struct MediaTaskToken {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum MediaTaskKind {
     Playback,
     Recording,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum MediaTaskState {
     Queued,
     Active,
@@ -44,6 +46,64 @@ pub struct MediaTasks {
     sequence: u64,
     admission: Admission,
     tasks: [Option<Task>; 8],
+}
+
+impl MediaTaskToken {
+    #[cfg(any(test, kani))]
+    pub(crate) const fn for_sequence(owner: u64, sequence: u64) -> Self {
+        Self { owner, sequence }
+    }
+}
+
+impl MediaTasks {
+    #[cfg(any(test, kani))]
+    pub(crate) const fn open_with_slots(
+        owner: u64,
+        issued: u64,
+        slots: [Option<(u64, MediaTaskKind, MediaTaskState)>; 8],
+    ) -> Self {
+        let mut queue = Self::new(owner);
+        queue.sequence = issued;
+        let mut index = 0;
+        while index < slots.len() {
+            if let Some((sequence, kind, state)) = slots[index] {
+                queue.tasks[index] = Some(Task {
+                    token: MediaTaskToken::for_sequence(owner, sequence),
+                    kind,
+                    state,
+                });
+            }
+            index += 1;
+        }
+        queue
+    }
+
+    #[cfg(any(test, kani))]
+    pub(crate) const fn open_generation(&self) -> Option<u64> {
+        match self.admission {
+            Admission::Open => Some(self.owner),
+            Admission::Ended => None,
+        }
+    }
+
+    #[cfg(any(test, kani))]
+    pub(crate) const fn issued(&self) -> u64 {
+        self.sequence
+    }
+
+    #[cfg(any(test, kani))]
+    pub(crate) const fn task_at(
+        &self,
+        index: usize,
+    ) -> Option<(MediaTaskToken, MediaTaskKind, MediaTaskState)> {
+        if index >= self.tasks.len() {
+            return None;
+        }
+        match self.tasks[index] {
+            Some(task) => Some((task.token, task.kind, task.state)),
+            None => None,
+        }
+    }
 }
 
 impl MediaTasks {
@@ -112,9 +172,7 @@ impl MediaTasks {
             match task.state {
                 MediaTaskState::Active | MediaTaskState::Paused => return None,
                 MediaTaskState::Queued => {
-                    if next.is_none_or(|token| task.token < token) {
-                        next = Some(task.token);
-                    }
+                    next = Some(next.map_or(task.token, |token| task.token.min(token)));
                 }
             }
         }
@@ -192,5 +250,95 @@ impl MediaTasks {
         self.tasks
             .each_mut()
             .map(|slot| slot.take().map(|task| task.token))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MediaTaskError, MediaTaskKind, MediaTaskState, MediaTaskToken, MediaTasks};
+
+    #[test]
+    fn a_queue_with_reused_slots_matches_the_production_schedule() -> Result<(), MediaTaskError> {
+        use MediaTaskKind::{Playback, Recording};
+        use MediaTaskState::{Active, Paused, Queued};
+
+        let mut live = MediaTasks::new(37);
+        let first = live.reserve(Playback)?;
+        let second = live.reserve(Playback)?;
+        let recording = live.reserve(Recording)?;
+        let third = live.reserve(Playback)?;
+        live.start(first)?;
+        live.start(recording)?;
+        assert!(live.finish(first));
+        live.start(second)?;
+        live.pause(second)?;
+        let last = live.reserve(Playback)?;
+
+        let mut rebuilt = MediaTasks::open_with_slots(
+            37,
+            5,
+            [
+                Some((5, Playback, Queued)),
+                Some((2, Playback, Paused)),
+                Some((3, Recording, Active)),
+                Some((4, Playback, Queued)),
+                None,
+                None,
+                None,
+                None,
+            ],
+        );
+        for (index, token) in [first, second, recording, third, last]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(MediaTaskToken::for_sequence(37, index as u64 + 1), token);
+            assert_eq!(rebuilt.state(token), live.state(token));
+        }
+        for queue in [&mut live, &mut rebuilt] {
+            assert_eq!(queue.next_playback(), None);
+            assert_eq!(queue.start(last), Err(MediaTaskError::Order));
+            queue.resume(second)?;
+            assert!(queue.finish(second));
+            assert_eq!(queue.next_playback(), Some(third));
+            assert_eq!(queue.reserve(Recording), Err(MediaTaskError::Recording));
+            assert_eq!(
+                queue.reserve(Playback)?,
+                MediaTaskToken::for_sequence(37, 6)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_queue_probe_reports_each_live_slot_after_reuse() -> Result<(), MediaTaskError> {
+        use MediaTaskKind::{Playback, Recording};
+        use MediaTaskState::{Active, Paused, Queued};
+
+        let mut tasks = MediaTasks::new(27);
+        let first = tasks.reserve(Playback)?;
+        let recording = tasks.reserve(Recording)?;
+        tasks.start(first)?;
+        tasks.start(recording)?;
+        tasks.pause(recording)?;
+        let second = tasks.reserve(Playback)?;
+        assert!(tasks.finish(first));
+        let third = tasks.reserve(Playback)?;
+        tasks.start(second)?;
+        assert_eq!(tasks.issued(), 4);
+        assert_eq!(tasks.open_generation(), Some(27));
+        assert_eq!(tasks.task_at(0), Some((third, Playback, Queued)));
+        assert_eq!(tasks.task_at(1), Some((recording, Recording, Paused)));
+        assert_eq!(tasks.task_at(2), Some((second, Playback, Active)));
+        for index in 3..8 {
+            assert_eq!(tasks.task_at(index), None);
+        }
+        tasks.cancel();
+        assert_eq!(tasks.issued(), 4);
+        assert_eq!(tasks.open_generation(), None);
+        for index in 0..8 {
+            assert_eq!(tasks.task_at(index), None);
+        }
+        Ok(())
     }
 }

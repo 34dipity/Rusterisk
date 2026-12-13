@@ -29,7 +29,32 @@ pub(crate) fn validate_mutation_campaign(
 }
 
 pub const NIGHTLY: &str = "nightly-2026-08-21";
-pub const MUTATION_FILTER: &str = "(Call::(apply|claim_connection|reserve_stasis|enter_stasis|move_stasis|leave_stasis|join|leave)|MediaTasks::(reserve|index|cancel|finish)|ResourceSubscriptions.*::(subscribe|unsubscribe|expire)|Transfer::(begin|finish|participant_ended)|AttendedTransfer::(begin|finish|participant_ended)|OwnedCallPair::(new|participant_ended|retire)|SettingsLifetimes::(slot|available|prepare|cancel|commit|retain|retain_unpublished|release)|SettingsError::into_reference|CallTable.*::(available|admit|teardown|await_media|acknowledge)|Teardown.*::next)\\b";
+pub const MUTATION_FILTER: &str = concat!(
+    "(Call::(apply|claim_connection|join|leave|shares_connected_bridge)",
+    "|DestinationWait::(new|wake|wake_for_stream|fallback_time|queue_fallback_if_due|queue_for_closed_stream|take_fallback|observe)",
+    "|MediaTasks::(reserve|index|cancel|finish)",
+    "|MediaTasks::next_playback",
+    "|MediaTasks::(start|pause|resume)",
+    "|RecordingSession::(pending|ending|accepts_refusal|admit|end|release|finish)",
+    "|RecordingSilence::observe",
+    "|RecordingTail::(observe|trim_milliseconds)",
+    "|SilenceRun.*::observe",
+    "|DtmfOutbox::(admit|finish|cancel)",
+    "|DtmfSequence::(new|supported_by|advance|cancel)",
+    "|OriginRecord.*::decide",
+    "|OriginPermit.*::resolve",
+    "|CallBinding.*::handoff",
+    "|CallBinding.*::media_permitted",
+    "|ForwardWait::(new|required|wake|decide)",
+    "|DialFork::(answer|failed|tick|cancel)",
+    "|Transfer::(begin|finish|recover|participant_ended)",
+    "|AttendedTransfer::(begin|finish|participant_ended)",
+    "|OwnedCallPair::(new|participant_ended|retire)",
+    "|SettingsLifetimes::(slot|available|prepare|cancel|commit|retain|retain_unpublished|release)",
+    "|SettingsError::into_reference",
+    "|CallTable.*::(available|admit|teardown|await_media|acknowledge)",
+    "|Teardown.*::next)\\b",
+);
 
 #[derive(Debug)]
 pub enum AssuranceError {
@@ -199,26 +224,38 @@ impl CoreAssurancePlan {
             &format!("type=bind,source={},target=/project,readonly", self.source),
             "--mount",
             &format!("type=bind,source={},target=/state", self.state),
-            "--workdir=/project",
-            "--env=CARGO_HOME=/state/cargo",
-            "--env=CARGO_BUILD_JOBS=1",
-            "--env=CARGO_TARGET_DIR=/state/target",
-            "--env=XDG_CACHE_HOME=/state/cache",
-            "--env=TMPDIR=/state/tmp",
-            offline,
-            "--env=MIRI_SYSROOT=/state/miri",
-            "--env=MIRIFLAGS=-Zmiri-seed=1",
-            "--entrypoint=/usr/bin/timeout",
-            self.image.as_str(),
-            "--signal=TERM",
-            "--kill-after=10s",
-            &format!("{}s", budget - 20),
-            "cargo",
-            &format!("+{NIGHTLY}"),
         ]
         .into_iter()
         .map(str::to_owned)
         .collect();
+        let (target, temporary) = if phase == Phase::Mutations {
+            arguments
+                .extend(["--mount", "type=volume,target=/build,volume-nocopy"].map(str::to_owned));
+            ("/build/target", "/build")
+        } else {
+            ("/state/target", "/state/tmp")
+        };
+        arguments.extend(
+            [
+                "--workdir=/project",
+                "--env=CARGO_HOME=/state/cargo",
+                "--env=CARGO_BUILD_JOBS=1",
+                &format!("--env=CARGO_TARGET_DIR={target}"),
+                "--env=XDG_CACHE_HOME=/state/cache",
+                &format!("--env=TMPDIR={temporary}"),
+                offline,
+                "--env=MIRI_SYSROOT=/state/miri",
+                "--env=MIRIFLAGS=-Zmiri-seed=1",
+                "--entrypoint=/usr/bin/timeout",
+                self.image.as_str(),
+                "--signal=TERM",
+                "--kill-after=10s",
+                &format!("{}s", budget - 20),
+                "cargo",
+                &format!("+{NIGHTLY}"),
+            ]
+            .map(str::to_owned),
+        );
         match phase {
             Phase::FieldBuild(_) => arguments.extend(
                 ["test", "--locked", "--offline", "--tests", "--no-run"].map(str::to_owned),
@@ -267,11 +304,25 @@ impl CoreAssurancePlan {
                         "--file",
                         "src/lib.rs",
                         "--file",
-                        "src/stasis.rs",
+                        "src/destination_wait.rs",
                         "--file",
                         "src/media_tasks.rs",
                         "--file",
-                        "src/resource_subscriptions.rs",
+                        "src/recording_session.rs",
+                        "--file",
+                        "src/recording_silence.rs",
+                        "--file",
+                        "src/digit_admission.rs",
+                        "--file",
+                        "src/digit_sequence.rs",
+                        "--file",
+                        "src/origin_admission.rs",
+                        "--file",
+                        "src/call_binding.rs",
+                        "--file",
+                        "src/forward_wait.rs",
+                        "--file",
+                        "src/dial_fork.rs",
                         "--file",
                         "src/transfer.rs",
                         "--file",
@@ -313,11 +364,13 @@ impl CoreAssurancePlan {
     }
 
     pub fn cleanup(&self, phase: Phase) -> Step {
+        let mut arguments = Vec::from(["rm", "--force"].map(str::to_owned));
+        if phase == Phase::Mutations {
+            arguments.push("--volumes".to_owned());
+        }
+        arguments.push(self.name(phase));
         Step {
-            arguments: ["rm", "--force", &self.name(phase)]
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
+            arguments,
             budget: Duration::from_secs(30),
         }
     }

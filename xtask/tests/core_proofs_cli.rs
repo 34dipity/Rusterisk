@@ -18,13 +18,42 @@ fn proof_dry_runs_require_an_immutable_image_and_never_contact_the_daemon(
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
+    let runs: Vec<_> = stdout
+        .lines()
+        .filter(|line| line.contains("docker run "))
+        .collect();
+    assert_eq!(runs.len(), 5);
+    for (run, suite) in runs.iter().zip(xtask::core_proofs::ProofSuite::ALL) {
+        assert!(run.starts_with("maximum budget=510s "));
+        let solver = if suite.directory() == "slots" {
+            "minisat"
+        } else {
+            "kissat"
+        };
+        let workers = if matches!(suite.directory(), "ownership" | "phone") {
+            2
+        } else {
+            1
+        };
+        assert_eq!(run.matches("--jobs=").count(), 1);
+        assert!(run.contains(&format!(" --jobs={workers} ")));
+        assert_eq!(run.matches("--solver=").count(), 1);
+        assert!(run.contains(&format!(" --solver={solver} ")));
+        assert!(run.contains(&format!("/results/{},target=/results", suite.directory())));
+        assert_eq!(run.matches("--harness ").count(), suite.harnesses().len());
+        for name in suite.harnesses() {
+            assert!(run.contains(&format!("--harness {name}")));
+        }
+    }
+    let count = format!("{} harnesses", xtask::core_proofs::HARNESSES.len());
     for expected in [
         "Kani 0.68.0",
-        "budget=900s",
+        "total budget=900s",
+        "limited by remaining whole seconds",
         "--cpus=2",
         "--memory=2g",
         "--network=none",
-        "25 harnesses",
+        count.as_str(),
         image,
         "docker rm --force",
     ] {

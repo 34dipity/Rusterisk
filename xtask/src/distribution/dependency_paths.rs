@@ -84,13 +84,9 @@ fn allowed_development_path(location: &Location<'_>, name: &str, dependency: &to
     {
         return false;
     }
-    let expected = match name {
-        "rusterisk-server" => "../server",
-        "rusterisk-config" => "../config",
-        "rusterisk-media" => "../media",
-        _ => return false,
-    };
-    dependency.get("path").and_then(toml::Value::as_str) == Some(expected)
+    super::sdk_archive::client_dev_path(name).is_some_and(|expected| {
+        dependency.get("path").and_then(toml::Value::as_str) == Some(expected)
+    })
 }
 
 fn dependency(

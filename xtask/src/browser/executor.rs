@@ -283,8 +283,8 @@ fn version(phase: Phase, bytes: &[u8]) -> Result<(), RunError> {
                     .count()
                     == 1
         }
-        Phase::NodeVersion => text.trim_end() == "v26.13.1",
-        Phase::NpmVersion => text.trim_end() == "11.20.0",
+        Phase::NodeVersion => text.trim_end() == "v26.15.0",
+        Phase::NpmVersion => text.trim_end() == "11.21.3",
         Phase::BrowserVersion => text.trim_end() == "Version 1.65.1",
         Phase::Fetch
         | Phase::Install

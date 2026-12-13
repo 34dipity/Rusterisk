@@ -1,18 +1,13 @@
-# Static contact targets
+# Send calls to a fixed trunk address
 
-The `contact` option in a `type=aor` section supplies a static Session Initiation Protocol (SIP) target.
-Configuration validates the target within 2048 ASCII bytes and preserves its original octets.
-Malformed hosts, escapes, duplicate parameters, passwords, URI headers, and unsupported routing components fail at the `contact` option line.
-The profile follows the URI component roles in [RFC 3261](https://www.rfc-editor.org/rfc/rfc3261.html#section-19.1.2).
+The `contact` field in a [trunk](phone-settings.md#connect-an-outside-line) gives the server a target for outgoing calls.
+The server replaces the user part with the route's `send` number.
+For example, a contact of `sip:gateway@127.0.0.1:5070` and `send = "5551200"` direct a call to `sip:5551200@127.0.0.1:5070`.
 
-Each endpoint that references the address must use a compatible transport.
-References may appear before their declarations.
-The `sips` scheme requires TLS or secure WebSockets.
-An explicit URI transport uses `udp`, `tcp`, or `ws` according to the configured transport.
-TLS uses the URI parameter `transport=tcp`.
-Secure WebSockets use `transport=ws`, as defined by [RFC 7118](https://www.rfc-editor.org/rfc/rfc7118.html#section-5.2).
-The profile rejects `transport=tls` before generation, as required by [RFC 5630](https://www.rfc-editor.org/rfc/rfc5630.html#section-5.1.1).
-An unused address still receives URI validation.
+Use a `sip` address compatible with the User Datagram Protocol (UDP).
+A target can contain at most 2048 ASCII bytes.
+The server rejects malformed hosts, malformed escapes, duplicate parameters, passwords, headers, and unsupported routing components.
+The parser follows the address component roles in [RFC 3261 section 19.1.2](https://www.rfc-editor.org/rfc/rfc3261.html#section-19.1.2).
 
-The SIP engine also checks outgoing targets after callers mutate public configuration fields.
-Legacy Contact receive parsing remains separate from target generation.
+Setting a fixed contact alone creates no outgoing registration.
+Provide the [registrar and address of record](outbound-registration-settings.md) when the provider requires registration.

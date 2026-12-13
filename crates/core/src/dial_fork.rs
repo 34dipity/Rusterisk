@@ -1,4 +1,19 @@
-use crate::{DialplanToken, Wake};
+use crate::Wake;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DialToken {
+    generation: u64,
+    sequence: u64,
+}
+
+impl DialToken {
+    pub const fn new(generation: u64, sequence: u64) -> Self {
+        Self {
+            generation,
+            sequence,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DialForkError {
@@ -40,15 +55,30 @@ impl DialForkDecision {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DialFork {
-    scope: DialplanToken,
+    scope: DialToken,
     branches: u8,
     deadline: Option<u64>,
     state: DialForkState,
 }
 
 impl DialFork {
+    #[cfg(kani)]
+    pub(crate) const fn proof_state(
+        scope: DialToken,
+        branches: u8,
+        deadline: Option<u64>,
+        state: DialForkState,
+    ) -> Self {
+        Self {
+            scope,
+            branches,
+            deadline,
+            state,
+        }
+    }
+
     pub fn new(
-        scope: DialplanToken,
+        scope: DialToken,
         branches: u8,
         now: u64,
         timeout: Option<u32>,
@@ -85,7 +115,7 @@ impl DialFork {
         }
     }
 
-    fn branch(&self, scope: DialplanToken, branch: u8) -> Result<u16, DialForkError> {
+    fn branch(&self, scope: DialToken, branch: u8) -> Result<u16, DialForkError> {
         if scope != self.scope {
             return Err(DialForkError::Stale);
         }
@@ -97,7 +127,7 @@ impl DialFork {
 
     pub fn answer(
         &mut self,
-        scope: DialplanToken,
+        scope: DialToken,
         branch: u8,
         now: u64,
     ) -> Result<DialForkDecision, DialForkError> {
@@ -126,7 +156,7 @@ impl DialFork {
 
     pub fn failed(
         &mut self,
-        scope: DialplanToken,
+        scope: DialToken,
         branch: u8,
         now: u64,
     ) -> Result<DialForkDecision, DialForkError> {

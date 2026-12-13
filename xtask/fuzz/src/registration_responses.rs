@@ -2,7 +2,7 @@ use crate::{
     targets::{REGISTRATION_TCP, REGISTRATION_TLS, REGISTRATION_UDP},
     OracleError, MAX_INPUT,
 };
-use rusterisk_config::{Config, Registration};
+use rusterisk_config::{Protocol, RegistrarUri, Registration, RegistrationAddress};
 use rusterisk_sip::{
     Datagram, RegistrationIdentity, RegistrationRetirement, RegistrationRetirementReceipt,
     RegistrationRetirementStatus, RegistrationTransaction, RegistrationTransactionEvent, SipError,
@@ -25,35 +25,41 @@ enum Transport {
 }
 
 impl Transport {
-    fn configuration(self) -> Result<Config, OracleError> {
-        let (name, server, client, tls) = match self {
+    fn registration(self) -> Result<Registration, OracleError> {
+        let (protocol, server, client) = match self {
             Self::Udp => (
-                "udp",
-                "sip:provider.example\\;transport=udp",
+                Protocol::Udp,
+                "sip:provider.example;transport=udp",
                 "sip:account@provider.example",
-                "",
             ),
             Self::Tcp => (
-                "tcp",
-                "sip:provider.example\\;transport=tcp",
+                Protocol::Tcp,
+                "sip:provider.example;transport=tcp",
                 "sip:account@provider.example",
-                "",
             ),
             Self::Tls => (
-                "tls",
-                "sips:provider.example\\;transport=tcp",
+                Protocol::Tls,
+                "sips:provider.example;transport=tcp",
                 "sips:account@provider.example",
-                "cert_file=fuzz-certificate.pem\npriv_key_file=fuzz-key.pem\n",
             ),
         };
-        Config::parse(
-            "[general]\nbindaddr=127.0.0.1\n",
-            "[fuzzer]\ntype=user\npassword=fuzz-password\n",
-            &format!("[stream]\ntype=transport\nprotocol={name}\nbind=127.0.0.1:5068\n{tls}[credential]\ntype=auth\nusername=account\npassword=sample\n[provider]\ntype=registration\ntransport=stream\noutbound_auth=credential\nserver_uri={server}\nclient_uri={client}\ncontact_user=line+1\n"),
-            "",
-            "",
-        )
-        .map_err(|_| OracleError::RegistrationSetup)
+        Ok(Registration {
+            name: "provider".into(),
+            transport: "stream".into(),
+            outbound_auth: "credential".into(),
+            server_uri: RegistrarUri::parse(protocol, server)
+                .map_err(|_| OracleError::RegistrationSetup)?,
+            client_uri: RegistrationAddress::parse(client)
+                .map_err(|_| OracleError::RegistrationSetup)?,
+            expiration: 3600,
+            contact_user: "line+1".into(),
+            retry_interval: 60,
+            forbidden_retry_interval: 0,
+            fatal_retry_interval: 0,
+            max_retries: 10,
+            max_random_initial_delay: 10,
+            auth_rejection_permanent: true,
+        })
     }
 
     const fn canonical(self) -> &'static [u8] {
@@ -302,11 +308,7 @@ pub fn registration_responses(bytes: &[u8]) -> Result<usize, OracleError> {
     }
     let mut accepted = 0;
     for transport in [Transport::Udp, Transport::Tcp, Transport::Tls] {
-        let configuration = transport.configuration()?;
-        let settings = configuration
-            .registrations
-            .first()
-            .ok_or(OracleError::RegistrationSetup)?;
+        let settings = &transport.registration()?;
         let mut pair = Pair::new(settings)?;
         accepted += check_input(&mut pair, bytes, transport.canonical())?;
         check_expiry(settings, bytes)?;

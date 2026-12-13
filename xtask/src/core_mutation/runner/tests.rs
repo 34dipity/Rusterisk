@@ -18,7 +18,7 @@ fn mutation_uses_the_authoritative_source_manifest_and_test_inventory() -> io::R
         let captured = CapturedCoreMutation::read(&fixture.root).map_err(io::Error::other)?;
         assert_eq!(captured.targets(), shared.targets());
         assert_eq!(captured.tests(), shared.tests());
-        assert_eq!(captured.targets().len(), 26);
+        assert_eq!(captured.targets().len(), 28);
         assert_eq!(captured.tests().len(), ASSURANCE_TEST_COUNT);
         let plan = crate::core_mutation::plan(IMAGE).map_err(io::Error::other)?;
         for phase in PHASES {
@@ -162,10 +162,17 @@ fn mutation_interruptions_own_each_container_and_preserve_cleanup_failures() -> 
                 CommandMode::Cleanup => {
                     assert_eq!(budget.as_secs(), 30);
                     let args: Vec<_> = command.get_args().collect();
-                    assert_eq!(args.len(), 3);
+                    let name = if phase == Phase::Mutations {
+                        assert_eq!(args.len(), 4);
+                        assert_eq!(args[2], "--volumes");
+                        args[3]
+                    } else {
+                        assert_eq!(args.len(), 3);
+                        args[2]
+                    };
                     assert_eq!(args[0], "rm");
                     assert_eq!(args[1], "--force");
-                    assert!(args[2].to_string_lossy().ends_with(phase.label()));
+                    assert!(name.to_string_lossy().ends_with(phase.label()));
                     fixture.cleanups += 1;
                     Err(ProcessError::InvalidOutput)
                 }

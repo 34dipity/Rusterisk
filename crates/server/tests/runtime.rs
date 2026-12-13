@@ -1,12 +1,8 @@
-use futures_util::StreamExt;
 use rusterisk_config::Config;
 use rusterisk_server::runtime::Server;
 use rusterisk_server::ControlError;
 use rusterisk_test_support::Wait;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
-#[path = "runtime/music.rs"]
-mod music;
 #[path = "runtime/reload.rs"]
 mod reload;
 
@@ -14,18 +10,27 @@ fn failure(error: impl std::fmt::Display) -> ControlError {
     ControlError::Adapter(error.to_string())
 }
 
-#[tokio::test]
-async fn server_shutdown_waits_for_event_sockets_and_releases_every_listener(
-) -> Result<(), ControlError> {
-    let mut config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test-password\n",
-        "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n",
-        "",
-        "",
+fn configuration() -> Result<Config, ControlError> {
+    Config::from_toml(
+        r#"
+sip = "127.0.0.1:0"
+http = "127.0.0.1:0"
+[extensions.101]
+password = "phone-a"
+[extensions.102]
+password = "phone-b"
+[applications.app]
+password = "test-password"
+destinations = ["102"]
+"#,
     )
-    .map_err(failure)?;
-    config.http.bind.set_port(0);
+    .map_err(ControlError::Configuration)
+}
+
+#[tokio::test]
+async fn server_shutdown_closes_the_call_stream_and_releases_every_listener(
+) -> Result<(), ControlError> {
+    let config = configuration()?;
     let data = tempfile::tempdir().map_err(failure)?;
     let server = Server::bind(config, 4, data.path().to_owned()).await?;
     assert!(matches!(
@@ -37,57 +42,21 @@ async fn server_shutdown_waits_for_event_sockets_and_releases_every_listener(
     let controller = server.controller();
     let task = tokio::spawn(server.run());
     let result: Result<(), ControlError> = async {
-        let response = reqwest::Client::builder()
-            .no_proxy()
-            .timeout(Wait::Io.duration())
-            .build()
-            .map_err(failure)?
-            .get(format!("http://{address}/ari/asterisk/ping"))
-            .basic_auth("app", Some("test-password"))
-            .send()
-            .await
-            .map_err(failure)?;
-        assert_eq!(response.status(), reqwest::StatusCode::OK);
-        let mut request = format!("ws://{address}/ari/events?app=app")
-            .into_client_request()
-            .map_err(failure)?;
-        request.headers_mut().insert(
-            "Authorization",
-            "Basic YXBwOnRlc3QtcGFzc3dvcmQ=".parse().map_err(failure)?,
+        let client =
+            rusterisk_client::Client::new(&format!("http://{address}"), "app", "test-password")
+                .map_err(failure)?;
+        let mut events = client.events().await.map_err(failure)?;
+        assert_eq!(
+            events.next().await.map_err(failure)?,
+            Some(rusterisk_client::CallEvent::Snapshot { calls: Vec::new() })
         );
-        request
-            .headers_mut()
-            .insert("Sec-WebSocket-Protocol", "ari".parse().map_err(failure)?);
-        let (mut socket, _) = tokio_tungstenite::connect_async(request)
-            .await
-            .map_err(failure)?;
-        let channel: rusterisk_api::Channel = reqwest::Client::new()
-            .post(format!("http://{address}/ari/channels/externalMedia?app=app&transport=websocket&encapsulation=none&connection_type=server&format=ulaw&channelId=external"))
-            .basic_auth("app", Some("test-password"))
-            .send().await.map_err(failure)?.error_for_status().map_err(failure)?.json().await.map_err(failure)?;
-        let connection = channel.channelvars.ok_or(ControlError::Capacity)?.remove("MEDIA_WEBSOCKET_CONNECTION_ID").ok_or(ControlError::Capacity)?;
-        let mut request = format!("ws://{address}/media/{connection}").into_client_request().map_err(failure)?;
-        request.headers_mut().insert("Sec-WebSocket-Protocol", "media".parse().map_err(failure)?);
-        let (mut media, _) = tokio_tungstenite::connect_async(request).await.map_err(failure)?;
-        assert!(matches!(media.next().await, Some(Ok(tokio_tungstenite::tungstenite::Message::Text(_)))));
         controller.shutdown();
-        Wait::Ready.bounded(async {
-            loop {
-                match socket.next().await {
-                    None | Some(Ok(tokio_tungstenite::tungstenite::Message::Close(_))) => break,
-                    Some(Ok(_)) => {},
-                    Some(Err(error)) => return Err(failure(error)),
-                }
-            }
-            loop {
-                match media.next().await {
-                    None | Some(Ok(tokio_tungstenite::tungstenite::Message::Close(_))) => break,
-                    Some(Ok(_)) => {},
-                    Some(Err(error)) => return Err(failure(error)),
-                }
-            }
-            Ok::<(), ControlError>(())
-        }).await.map_err(failure)??;
+        assert!(Wait::Ready
+            .bounded(events.next())
+            .await
+            .map_err(failure)?
+            .map_err(failure)?
+            .is_none());
         Ok(())
     }
     .await;
@@ -117,14 +86,7 @@ async fn listener_startup_failure_joins_storage_before_returning() -> Result<(),
     let occupied = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(failure)?;
-    let mut config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test-password\n",
-        "",
-        "",
-        "",
-    )
-    .map_err(failure)?;
+    let mut config = configuration()?;
     config.http.bind = occupied.local_addr().map_err(failure)?;
     let data = tempfile::tempdir().map_err(failure)?;
     assert!(Server::bind(config, 4, data.path().to_owned())
@@ -136,15 +98,7 @@ async fn listener_startup_failure_joins_storage_before_returning() -> Result<(),
 
 #[tokio::test]
 async fn server_shutdown_flushes_history_before_releasing_its_store() -> Result<(), ControlError> {
-    let mut config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test-password\n",
-        "",
-        "",
-        "[internal]\nexten => 100,1,Hangup()\n",
-    )
-    .map_err(failure)?;
-    config.http.bind.set_port(0);
+    let config = configuration()?;
     let directory = tempfile::tempdir().map_err(failure)?;
     let server = Server::bind(config, 4, directory.path().to_owned()).await?;
     let controller = server.controller();
@@ -152,11 +106,9 @@ async fn server_shutdown_flushes_history_before_releasing_its_store() -> Result<
     let result = controller
         .incoming(rusterisk_server::IncomingCall {
             id: rusterisk_api::ChannelId::try_from("short".to_owned())?,
-            endpoint: "phone".into(),
+            endpoint: "101".into(),
             caller: "100".into(),
-            context: "internal".into(),
-            extension: "100".into(),
-            target: rusterisk_server::IncomingTarget::Dialplan,
+            extension: "102".into(),
         })
         .await;
     controller.shutdown();
@@ -164,11 +116,38 @@ async fn server_shutdown_flushes_history_before_releasing_its_store() -> Result<
     result?;
     let store = rusterisk_storage::Store::open(directory.path()).map_err(failure)?;
     let records = store.call_records(10).map_err(failure)?;
-    assert_eq!(records.len(), 1);
-    assert_eq!(records[0].channel, "short");
-    assert_eq!(
-        records[0].outcome,
-        rusterisk_storage::CallOutcome::Completed
-    );
+    assert_eq!(records.len(), 2);
+    assert!(records.iter().any(|record| record.channel == "short"));
+    assert!(records
+        .iter()
+        .all(|record| record.outcome == rusterisk_storage::CallOutcome::Completed));
+    Ok(())
+}
+
+#[tokio::test]
+async fn preflight_rejects_invalid_phone_profiles_before_opening_certificate_files(
+) -> Result<(), ControlError> {
+    let mut config = configuration()?;
+    config.http.tls = Some(rusterisk_config::TlsFiles {
+        certificate: "missing-certificate.pem".into(),
+        private_key: "missing-key.pem".into(),
+    });
+    config.endpoints[0].codecs.clear();
+    assert!(matches!(
+        Server::validate(&config).await,
+        Err(ControlError::Configuration(error)) if error.file == "rusterisk.toml"
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn invalid_phone_profiles_cannot_start_storage() -> Result<(), ControlError> {
+    let mut config = configuration()?;
+    config.endpoints[0].auth = "unknown".into();
+    let directory = tempfile::tempdir().map_err(failure)?;
+    let data = directory.path().join("data");
+    let result = Server::bind(config, 4, data.clone()).await;
+    assert!(!data.exists());
+    assert!(matches!(result, Err(ControlError::Configuration(_))));
     Ok(())
 }

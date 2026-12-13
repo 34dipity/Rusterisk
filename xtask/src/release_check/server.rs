@@ -251,8 +251,8 @@ fn verify_server_recorded<'a>(
                 runtime_address = Some(address);
                 let target = SdkHttpTarget::new(
                     address,
-                    "api",
-                    "change-at-install",
+                    "trial",
+                    "trial-password",
                     loaded.sdk.version(),
                     "release-server",
                 )

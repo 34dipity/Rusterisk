@@ -1,322 +1,804 @@
-use super::Runner;
-use crate::{
-    Action, ControlError, Controller, Credentials, Effect, IncomingCall, IncomingTarget, Milestone,
-    Signal,
+use super::{
+    app_tests::{answer, desk},
+    number_tests::{call, office, starts},
+    CallCommand, Runner, TURN_EFFECTS,
 };
-use rusterisk_api::ChannelId;
-use rusterisk_config::Config;
-use std::future::Future;
+use crate::{ControlError, Effect, Signal};
+use rusterisk_api::calls::{CallEvent, CallId, CallRequest, CallState};
 
-fn failure(error: impl std::fmt::Display) -> ControlError {
-    ControlError::Adapter(error.to_string())
-}
-
-fn configuration() -> Result<Config, ControlError> {
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test-password\n",
-        "",
-        "",
-        "",
-    )
-    .map_err(failure)
-}
-
-fn credentials() -> Result<Credentials, ControlError> {
-    Credentials::new("app".into(), "test-password".into())
-}
-
-// Serves requests in one composed turn, which keeps every effect until the test takes it.
-// The public interface ends a turn after each request, so only this harness fills a turn.
-async fn serve_until<T>(
-    runner: &mut Runner,
-    future: impl Future<Output = T>,
-) -> Result<T, ControlError> {
-    let mut future = std::pin::pin!(future);
-    loop {
-        tokio::select! {
-            biased;
-            output = &mut future => return Ok(output),
-            input = runner.next() => { runner.handle(input, 0)?; }
-        }
+fn fill(runner: &mut Runner, key: &crate::CallKey, count: usize) -> Result<(), ControlError> {
+    for _ in 0..count {
+        runner.emit_effect(Effect::Ring { key: key.clone() })?;
     }
+    Ok(())
 }
 
-fn incoming(name: &str, application: &str) -> Result<IncomingCall, ControlError> {
-    Ok(IncomingCall {
-        id: ChannelId::try_from(name.to_owned())?,
-        endpoint: "phone".into(),
-        caller: "100".into(),
-        context: "internal".into(),
-        extension: "200".into(),
-        target: IncomingTarget::Stasis {
-            application: application.into(),
-            arguments: Vec::new(),
-        },
-    })
+#[test]
+fn a_queued_fallback_starts_its_timeout_before_the_turn_drains() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let mut events = runner.open_app(&desk()?)?;
+    assert!(matches!(events.try_recv(), Ok(CallEvent::Snapshot { .. })));
+    let parent = runner.incoming_call(call("gateway", "5550100")?, 0)??;
+    let Ok(CallEvent::Incoming { call }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    fill(&mut runner, &parent, TURN_EFFECTS - 1)?;
+    runner.settle(5_000)?;
+    assert_eq!(runner.effect_room(), 1);
+    let routing = runner.app_call(&desk()?, call.id, CallCommand::Get, 5_001)?;
+    assert_eq!(routing.state, CallState::Routing);
+    assert_eq!(routing.destination.as_deref(), Some("600"));
+    assert_eq!(events.try_recv(), Ok(CallEvent::Updated { call: routing }));
+    assert!(starts(&mut runner).is_empty());
+    runner.settle(5_050)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(20_000));
+    Ok(())
 }
 
-// Rings until control refuses the next ring for lack of room in the turn, and returns the count.
-async fn ring_until_refused(
-    runner: &mut Runner,
-    controller: &Controller,
-    id: &ChannelId,
-) -> Result<usize, ControlError> {
-    for rung in 0..1024 {
-        match serve_until(
-            runner,
-            controller.execute(credentials()?, None, Action::Ring(id.clone())),
-        )
-        .await?
-        {
-            Ok(_) => {}
-            Err(ControlError::Capacity) => return Ok(rung),
-            Err(error) => return Err(error),
-        }
+#[test]
+fn a_trunk_waits_for_ordinary_room_and_keeps_the_public_number() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let id = CallId::try_from("outside".to_owned())?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "901".into(),
+    };
+    let receipt = runner.app_call(
+        &desk()?,
+        id.clone(),
+        CallCommand::Originate(request.clone()),
+        0,
+    )?;
+    assert_eq!(receipt.state, CallState::Calling);
+    let source = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing source"))?
+        .0;
+    fill(&mut runner, &source, TURN_EFFECTS)?;
+    answer(&mut runner, &source, 50)?;
+    assert_eq!(runner.pending_effects.len(), TURN_EFFECTS);
+    let routing = runner.app_call(&desk()?, id.clone(), CallCommand::Get, 50)?;
+    assert_eq!(routing.state, CallState::Routing);
+    assert_eq!(routing.destination.as_deref(), Some("901"));
+    assert_eq!(
+        runner.app_call(&desk()?, id.clone(), CallCommand::Originate(request), 51)?,
+        routing
+    );
+    answer(&mut runner, &source, 52)?;
+    assert!(starts(&mut runner).is_empty());
+    runner.settle(53)?;
+    let attempts = starts(&mut runner);
+    assert_eq!(attempts.len(), 1);
+    assert_eq!(attempts[0].1, "5551200@gateway");
+    let ringing = runner.app_call(&desk()?, id, CallCommand::Get, 53)?;
+    assert_eq!(ringing.state, CallState::Ringing);
+    assert_eq!(ringing.destination, routing.destination);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::Idle);
+    runner.settle(15_050)?;
+    assert!(runner.take_effect().is_none());
+    assert_eq!(runner.control.call_slots().active, 2);
+    Ok(())
+}
+
+#[test]
+fn the_last_busy_response_cannot_start_a_forward_in_the_cleanup_reserve() -> Result<(), ControlError>
+{
+    let mut runner = office()?;
+    let caller = runner.incoming_call(call("gateway", "5550101")?, 0)??;
+    let phones = starts(&mut runner);
+    assert_eq!(phones.len(), 2);
+    fill(&mut runner, &caller, TURN_EFFECTS - 2)?;
+    for (key, _) in phones {
+        runner.apply_signal(Signal::Terminated { key, cause: 17 }, 4)?;
     }
-    Err(ControlError::Invalid("Control never refused a ring"))
+    assert_eq!(runner.pending_effects.len(), TURN_EFFECTS);
+    assert_eq!(runner.control.call_slots().active, 1);
+    assert!(starts(&mut runner).is_empty());
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::Now);
+    runner.settle(10)?;
+    let attempts = starts(&mut runner);
+    assert_eq!(attempts.len(), 1);
+    assert_eq!(attempts[0].1, "103");
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(15_004));
+    runner.settle(11)?;
+    assert!(starts(&mut runner).is_empty());
+    Ok(())
 }
 
-// An application that stops reading its events ends its call in a turn that ordinary work filled.
-#[tokio::test]
-async fn event_overflow_preserves_terminal_cleanup_when_the_turn_is_full(
+#[test]
+fn releasing_both_phones_needs_no_invitation_room_when_all_slots_are_busy(
 ) -> Result<(), ControlError> {
-    let (controller, runner, _effects) = Controller::new(configuration()?, 4);
-    let mut runner = runner.compose();
-    let _subscription = serve_until(
-        &mut runner,
-        controller.subscribe(credentials()?, None, "app".into()),
-    )
-    .await??;
-    let call = incoming("incoming", "app")?;
-    let id = call.id.clone();
-    let key = serve_until(&mut runner, controller.incoming(call)).await??;
-    let rung = ring_until_refused(&mut runner, &controller, &id).await?;
-    for index in 0..63 {
-        serve_until(
-            &mut runner,
-            controller.execute(
-                credentials()?,
-                None,
-                Action::SetVariable {
-                    channel: id.clone(),
-                    variable: "VALUE".into(),
-                    value: Some(index.to_string()),
-                },
-            ),
-        )
-        .await??;
-    }
-    assert!(matches!(
-        serve_until(
-            &mut runner,
-            controller.execute(credentials()?, None, Action::GetChannel(id))
-        )
-        .await?,
-        Err(ControlError::NotFound(_))
-    ));
-    // The cleanup spilled into the terminal reserve, so new work waits for the turn to end.
-    let _replacement = serve_until(
-        &mut runner,
-        controller.subscribe(credentials()?, None, "replacement".into()),
-    )
-    .await??;
-    let next = incoming("replacement", "replacement")?;
-    assert!(matches!(
-        serve_until(&mut runner, controller.incoming(next.clone())).await?,
-        Err(ControlError::Capacity)
-    ));
-    assert!(matches!(
-        serve_until(
-            &mut runner,
-            controller.execute(
-                credentials()?,
-                None,
-                Action::CreateBridge {
-                    id: ChannelId::try_from("deferred".to_owned())?,
-                    name: "Deferred".into(),
-                },
-            )
-        )
-        .await?,
-        Err(ControlError::Capacity)
-    ));
-    assert_eq!(rung, super::TURN_EFFECTS);
-    for _ in 0..rung {
+    let config = rusterisk_config::Config::from_toml(super::number_tests::OFFICE)
+        .map_err(ControlError::Configuration)?;
+    let mut runner = crate::Controller::new(config, 3).1.compose();
+    let caller = runner.incoming_call(call("gateway", "5550101")?, 0)??;
+    let phones = starts(&mut runner);
+    assert_eq!(phones.len(), 2);
+    fill(&mut runner, &caller, TURN_EFFECTS - 2)?;
+    runner.settle(15_000)?;
+    assert_eq!(runner.control.call_slots().awaiting_release, 2);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(30_000));
+    assert_eq!(runner.pending_effects.len(), TURN_EFFECTS);
+    for _ in 0..TURN_EFFECTS - 2 {
         assert!(matches!(runner.take_effect(), Some(Effect::Ring { .. })));
+    }
+    for (phone, _) in phones {
+        assert!(matches!(runner.take_effect(), Some(Effect::Release { key }) if key == phone));
+    }
+    assert!(runner.take_effect().is_none());
+    Ok(())
+}
+
+#[test]
+fn fallback_holds_the_caller_until_both_retiring_slots_are_free() -> Result<(), ControlError> {
+    let config = rusterisk_config::Config::from_toml(super::number_tests::OFFICE)
+        .map_err(ControlError::Configuration)?;
+    let mut runner = crate::Controller::new(config, 3).1.compose();
+    let first = runner.incoming_call(call("101", "102")?, 0)??;
+    let peer = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing ringing peer"))?
+        .0;
+    let mut events = runner.open_app(&desk()?)?;
+    assert!(matches!(events.try_recv(), Ok(CallEvent::Snapshot { .. })));
+    let mut incoming = call("gateway", "5550100")?;
+    incoming.id = "waiting".to_owned().try_into()?;
+    let waiting = runner.incoming_call(incoming, 10)??;
+    let Ok(CallEvent::Incoming { call }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    runner.apply_signal(
+        Signal::Terminated {
+            key: first.clone(),
+            cause: 16,
+        },
+        5_009,
+    )?;
+    assert!(starts(&mut runner).is_empty());
+    runner.settle(5_010)?;
+    assert!(
+        runner.control.has_channel(&waiting),
+        "Fallback lost the caller during media release"
+    );
+    assert_eq!(runner.control.call_slots().capacity_refusals, 0);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(20_010));
+    let routing = runner.app_call(&desk()?, call.id.clone(), CallCommand::Get, 5_010)?;
+    assert_eq!(routing.state, CallState::Routing);
+    assert_eq!(routing.destination.as_deref(), Some("600"));
+    assert_eq!(
+        events.try_recv(),
+        Ok(CallEvent::Updated {
+            call: routing.clone()
+        })
+    );
+    drop(events);
+    let mut reconnect = runner.open_app_at(&desk()?, 5_011)?;
+    assert_eq!(
+        reconnect.try_recv(),
+        Ok(CallEvent::Snapshot {
+            calls: Vec::from([routing])
+        })
+    );
+    assert!(matches!(
+        runner.app_call(
+            &desk()?,
+            call.id.clone(),
+            CallCommand::Choose("102".into()),
+            5_011
+        ),
+        Err(ControlError::Conflict(_))
+    ));
+    runner.apply_signal(Signal::MediaReleased { key: peer }, 5_012)?;
+    runner.settle(5_012)?;
+    assert!(runner.take_effect().is_none());
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(20_010));
+    runner.apply_signal(Signal::MediaReleased { key: first }, 5_013)?;
+    runner.settle(5_013)?;
+    let targets = starts(&mut runner)
+        .into_iter()
+        .map(|(_, target)| target)
+        .collect::<Vec<_>>();
+    assert_eq!(targets, ["101", "102"]);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(20_010));
+    let current = runner.app_call(&desk()?, call.id, CallCommand::Get, 5_013)?;
+    assert_eq!(current.state, CallState::Ringing);
+    assert_eq!(current.destination.as_deref(), Some("600"));
+    assert_eq!(
+        reconnect.try_recv(),
+        Ok(CallEvent::Updated { call: current })
+    );
+    assert!(matches!(
+        reconnect.try_recv(),
+        Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+    ));
+    Ok(())
+}
+
+#[test]
+fn calling_a_group_requires_room_for_the_source_and_every_member() -> Result<(), ControlError> {
+    let settings = super::number_tests::OFFICE
+        .replace(
+            "members = [\"101\", \"102\"]",
+            "members = [\"102\", \"103\"]",
+        )
+        .replace("destinations = [", "destinations = [\"600\", ");
+    let account = desk()?;
+    let id = CallId::try_from("group".to_owned())?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "600".into(),
+    };
+    for capacity in [2, 3] {
+        let config =
+            rusterisk_config::Config::from_toml(&settings).map_err(ControlError::Configuration)?;
+        let mut runner = crate::Controller::new(config, capacity).1.compose();
+        let prepared = runner.prepare_call(account.clone(), id.clone(), request.clone());
+        let placed = runner.app_call(
+            &account,
+            id.clone(),
+            CallCommand::Originate(request.clone()),
+            0,
+        );
+        if capacity == 2 {
+            assert!(matches!(prepared, Err(ControlError::Capacity)));
+            assert!(matches!(placed, Err(ControlError::Capacity)), "{placed:?}");
+            assert!(starts(&mut runner).is_empty());
+            assert_eq!(runner.control.call_slots().active, 0);
+        } else {
+            prepared?;
+            assert_eq!(placed?.state, CallState::Calling);
+            let mut origins = starts(&mut runner);
+            assert_eq!(origins.len(), 1);
+            let (origin, endpoint) = origins
+                .pop()
+                .ok_or(ControlError::Invalid("Missing origin"))?;
+            assert_eq!(endpoint, "101");
+            answer(&mut runner, &origin, 1)?;
+            let group = starts(&mut runner);
+            assert_eq!(group.len(), 2);
+            assert_eq!(runner.control.call_slots().active, 3);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_temporary_slot_shortage_keeps_the_original_choice_deadline() -> Result<(), ControlError> {
+    let config = rusterisk_config::Config::from_toml(super::number_tests::OFFICE)
+        .map_err(ControlError::Configuration)?;
+    let mut runner = crate::Controller::new(config, 3).1.compose();
+    let first = runner.incoming_call(call("101", "102")?, 0)??;
+    let peer = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing ringing peer"))?
+        .0;
+    let mut events = runner.open_app(&desk()?)?;
+    assert!(matches!(events.try_recv(), Ok(CallEvent::Snapshot { .. })));
+    let mut incoming = call("gateway", "5550100")?;
+    incoming.id = "waiting".to_owned().try_into()?;
+    let waiting = runner.incoming_call(incoming, 10)??;
+    let Ok(CallEvent::Incoming { call }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    let choose = |runner: &mut Runner, now| {
+        runner.app_call(
+            &desk()?,
+            call.id.clone(),
+            CallCommand::Choose("102".into()),
+            now,
+        )
+    };
+    let refused = choose(&mut runner, 20);
+    assert!(
+        matches!(refused, Err(ControlError::Capacity)),
+        "{refused:?}"
+    );
+    assert!(runner.control.has_channel(&waiting));
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(5010));
+    assert!(runner.take_effect().is_none());
+    runner.apply_signal(
+        Signal::Terminated {
+            key: first.clone(),
+            cause: 16,
+        },
+        21,
+    )?;
+    runner.apply_signal(Signal::MediaReleased { key: peer }, 22)?;
+    runner.apply_signal(Signal::MediaReleased { key: first }, 23)?;
+    assert!(starts(&mut runner).is_empty());
+    let accepted = choose(&mut runner, 24)?;
+    assert_eq!(accepted.state, CallState::Ringing);
+    assert_eq!(choose(&mut runner, 25)?, accepted);
+    assert_eq!(starts(&mut runner).len(), 1);
+    Ok(())
+}
+
+#[test]
+fn terminal_effects_do_not_reopen_an_expired_app_choice() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let mut events = runner.open_app(&desk()?)?;
+    assert!(matches!(events.try_recv(), Ok(CallEvent::Snapshot { .. })));
+    let first = runner.incoming_call(call("gateway", "5550100")?, 0)??;
+    let mut second = call("101", "102")?;
+    second.id = "second".to_owned().try_into()?;
+    let other = runner.incoming_call(second, 1)??;
+    assert_eq!(starts(&mut runner).len(), 1);
+    let Ok(CallEvent::Incoming { call }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    fill(&mut runner, &first, TURN_EFFECTS)?;
+    runner.apply_signal(
+        Signal::Terminated {
+            key: other,
+            cause: 16,
+        },
+        2,
+    )?;
+    let queued = runner.pending_effects.len();
+    assert!(queued > TURN_EFFECTS);
+    let choose = |runner: &mut Runner, now| {
+        runner.app_call(
+            &desk()?,
+            call.id.clone(),
+            CallCommand::Choose("102".into()),
+            now,
+        )
+    };
+    assert!(matches!(
+        choose(&mut runner, 4_999),
+        Err(ControlError::Capacity)
+    ));
+    assert!(matches!(
+        choose(&mut runner, 5_000),
+        Err(ControlError::Conflict("Destination already decided"))
+    ));
+    assert_eq!(runner.pending_effects.len(), queued);
+    assert!(starts(&mut runner).is_empty());
+    runner.settle(5_000)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    assert!(matches!(
+        choose(&mut runner, 5_001),
+        Err(ControlError::Conflict(_))
+    ));
+    assert!(starts(&mut runner).is_empty());
+    Ok(())
+}
+
+#[test]
+fn incoming_routes_never_use_the_space_reserved_for_cleanup() -> Result<(), ControlError> {
+    for (source, number, count) in [
+        ("101", "102", 1),
+        ("101", "901", 1),
+        ("gateway", "5550101", 2),
+        ("gateway", "5550100", 2),
+    ] {
+        let mut runner = office()?;
+        let first = runner.incoming_call(call("101", "102")?, 0)??;
+        starts(&mut runner);
+        let second = || {
+            let mut incoming = call(source, number)?;
+            incoming.id = "second".to_owned().try_into()?;
+            Ok::<_, ControlError>(incoming)
+        };
+        fill(&mut runner, &first, TURN_EFFECTS - count + 1)?;
+        let before = runner.control.call_slots();
+        assert!(
+            matches!(
+                runner.incoming_call(second()?, 1)?,
+                Err(ControlError::Capacity)
+            ),
+            "{source} to {number}"
+        );
+        assert_eq!(runner.control.call_slots(), before);
+        assert_eq!(runner.effect_room(), count - 1);
+        assert!(matches!(runner.take_effect(), Some(Effect::Ring { .. })));
+        runner.incoming_call(second()?, 2)??;
+        assert_eq!(runner.pending_effects.len(), TURN_EFFECTS);
+        assert_eq!(starts(&mut runner).len(), count);
+        assert!(runner.control.has_channel(&first));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_refused_group_leaves_no_parent_to_release() -> Result<(), ControlError> {
+    for number in ["5550100", "5550101"] {
+        let config = rusterisk_config::Config::from_toml(super::number_tests::OFFICE)
+            .map_err(ControlError::Configuration)?;
+        let mut runner = crate::Controller::new(config, 2).1.compose();
+        assert!(matches!(
+            runner.incoming_call(call("gateway", number)?, 0)?,
+            Err(ControlError::Capacity)
+        ));
+        let slots = runner.control.call_slots();
+        assert_eq!(slots.active, 0);
+        assert_eq!(slots.awaiting_release, 0);
+        assert_eq!(slots.capacity_refusals, 1);
+        assert!(runner.take_effect().is_none());
+        runner.incoming_call(call("101", "102")?, 1)??;
+        assert_eq!(starts(&mut runner).len(), 1);
+    }
+    Ok(())
+}
+
+#[test]
+fn an_app_offer_needs_only_the_incoming_slot_until_the_app_chooses() -> Result<(), ControlError> {
+    let config = rusterisk_config::Config::from_toml(super::number_tests::OFFICE)
+        .map_err(ControlError::Configuration)?;
+    let mut runner = crate::Controller::new(config, 4).1.compose();
+    let first = runner.incoming_call(call("101", "102")?, 0)??;
+    starts(&mut runner);
+    fill(&mut runner, &first, TURN_EFFECTS)?;
+    let mut stream = runner.open_app(&desk()?)?;
+    assert!(matches!(stream.try_recv(), Ok(CallEvent::Snapshot { .. })));
+    let mut incoming = call("gateway", "5550100")?;
+    incoming.id = "second".to_owned().try_into()?;
+    runner.incoming_call(incoming, 1)??;
+    let Ok(CallEvent::Incoming { call }) = stream.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    assert_eq!(runner.control.call_slots().active, 3);
+    assert!(starts(&mut runner).is_empty());
+    runner.app_call(&desk()?, call.id, CallCommand::Choose("102".into()), 2)?;
+    assert_eq!(starts(&mut runner).len(), 1);
+    assert_eq!(runner.control.call_slots().active, 4);
+    Ok(())
+}
+
+#[test]
+fn simultaneous_fallbacks_wait_for_room_without_losing_the_deadline() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let _stream = runner.open_app(&desk()?)?;
+    let first = runner.incoming_call(call("gateway", "5550100")?, 0)??;
+    let mut next = call("gateway", "5550100")?;
+    next.id = "second".to_owned().try_into()?;
+    runner.incoming_call(next, 0)??;
+    fill(&mut runner, &first, TURN_EFFECTS - 2)?;
+    runner.settle(5_000)?;
+    assert_eq!(runner.pending_effects.len(), TURN_EFFECTS);
+    assert_eq!(runner.control.call_slots().active, 4);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::Now);
+    assert_eq!(starts(&mut runner).len(), 2);
+    runner.settle(5_000)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    assert_eq!(runner.control.call_slots().active, 6);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(20_000));
+    runner.settle(5_000)?;
+    assert!(starts(&mut runner).is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_late_choice_cannot_spend_the_last_place_on_a_larger_fallback() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let mut events = runner.open_app(&desk()?)?;
+    assert!(matches!(events.try_recv(), Ok(CallEvent::Snapshot { .. })));
+    let first = runner.incoming_call(call("gateway", "5550100")?, 0)??;
+    let Ok(CallEvent::Incoming { call }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    fill(&mut runner, &first, TURN_EFFECTS - 1)?;
+    assert!(matches!(
+        runner.app_call(&desk()?, call.id, CallCommand::Choose("102".into()), 5_000),
+        Err(ControlError::Conflict("Destination already decided"))
+    ));
+    assert_eq!(runner.effect_room(), 1);
+    assert!(starts(&mut runner).is_empty());
+    runner.settle(5_000)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    Ok(())
+}
+
+#[test]
+fn a_full_turn_never_extends_the_no_answer_destination_deadline() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let caller = runner.incoming_call(call("gateway", "5550101")?, 0)??;
+    let phones = starts(&mut runner);
+    assert_eq!(phones.len(), 2);
+    fill(&mut runner, &caller, TURN_EFFECTS)?;
+    runner.settle(15_000)?;
+    assert_eq!(runner.control.call_slots().awaiting_release, 2);
+    for _ in 0..TURN_EFFECTS {
+        assert!(matches!(runner.take_effect(), Some(Effect::Ring { .. })));
+    }
+    for (phone, _) in phones {
+        assert!(matches!(runner.take_effect(), Some(Effect::Release { key }) if key == phone));
+    }
+    assert!(runner.take_effect().is_none());
+    runner.settle(30_000)?;
+    assert!(matches!(runner.take_effect(), Some(Effect::Release { key }) if key == caller));
+    assert!(runner.take_effect().is_none());
+    assert_eq!(runner.control.call_slots().active, 0);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::Idle);
+    Ok(())
+}
+
+#[test]
+fn only_the_new_invitation_waits_for_space_after_no_answer() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let parent = runner.incoming_call(call("gateway", "5550101")?, 0)??;
+    let ringing = starts(&mut runner);
+    assert_eq!(ringing.len(), 2);
+    fill(&mut runner, &parent, TURN_EFFECTS - 2)?;
+    runner.settle(15_000)?;
+    assert_eq!(runner.effect_room(), 0);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::Now);
+    assert!(matches!(runner.take_effect(), Some(Effect::Ring { .. })));
+    runner.settle(15_003)?;
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(30_000));
+    assert_eq!(runner.pending_effects.len(), TURN_EFFECTS);
+    for _ in 0..TURN_EFFECTS - 3 {
+        assert!(matches!(runner.take_effect(), Some(Effect::Ring { .. })));
+    }
+    for (child, _) in ringing {
+        assert!(matches!(runner.take_effect(), Some(Effect::Release { key }) if key == child));
     }
     assert!(
-        matches!(runner.take_effect(), Some(Effect::Release { key: ended }) if ended == key),
-        "the ended call kept its media"
+        matches!(runner.take_effect(), Some(Effect::Start { endpoint, .. }) if endpoint == "103")
     );
-    let admitted = serve_until(&mut runner, controller.incoming(next)).await??;
-    serve_until(
-        &mut runner,
-        controller.execute(credentials()?, None, Action::Hangup(admitted.id)),
-    )
-    .await??;
-    assert!(runner.take_effect().is_some());
-    serve_until(
-        &mut runner,
-        controller.execute(credentials()?, None, Action::ListChannels),
-    )
-    .await??;
-    Ok(())
-}
-
-// Ordinary work fills the turn, and control refuses the next request without ending the call.
-#[tokio::test]
-async fn a_full_turn_refuses_a_request_without_stopping_existing_calls() -> Result<(), ControlError>
-{
-    let (controller, runner, _effects) = Controller::new(configuration()?, 4);
-    let mut runner = runner.compose();
-    let _subscription = serve_until(
-        &mut runner,
-        controller.subscribe(credentials()?, None, "app".into()),
-    )
-    .await??;
-    let call = incoming("incoming", "app")?;
-    let id = call.id.clone();
-    serve_until(&mut runner, controller.incoming(call)).await??;
-    assert_eq!(
-        ring_until_refused(&mut runner, &controller, &id).await?,
-        super::TURN_EFFECTS
-    );
-    let channel = serve_until(
-        &mut runner,
-        controller.execute(credentials()?, None, Action::GetChannel(id.clone())),
-    )
-    .await??;
-    assert!(channel.body.is_some());
-    assert!(!controller.is_stopping());
-    assert!(runner.take_effect().is_some());
-    serve_until(
-        &mut runner,
-        controller.execute(credentials()?, None, Action::Ring(id)),
-    )
-    .await??;
-    Ok(())
-}
-
-fn dialing_configuration() -> Result<Config, ControlError> {
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test-password\n",
-        "",
-        "",
-        "[internal]\nexten => 200,1,Dial(PJSIP/alice&PJSIP/bob)\n",
-    )
-    .map_err(failure)
-}
-
-// A hangup that cancels a dial needs room for every child, and control checks it before any change.
-#[tokio::test]
-async fn dial_cancellation_checks_capacity_for_every_owned_child_before_changing_state(
-) -> Result<(), ControlError> {
-    check_dial_capacity(false).await?;
-    check_dial_capacity(true).await
-}
-
-async fn check_dial_capacity(connected: bool) -> Result<(), ControlError> {
-    let (controller, runner, _effects) = Controller::new(dialing_configuration()?, 4);
-    let mut runner = runner.compose();
-    let _subscription = serve_until(
-        &mut runner,
-        controller.subscribe(credentials()?, None, "app".into()),
-    )
-    .await??;
-    let ringing = incoming("ringing", "app")?;
-    let ringing_id = ringing.id.clone();
-    serve_until(&mut runner, controller.incoming(ringing)).await??;
-    let parent = IncomingCall {
-        target: IncomingTarget::Dialplan,
-        ..incoming("parent", "app")?
-    };
-    let parent_id = parent.id.clone();
-    let parent_key = serve_until(&mut runner, controller.incoming(parent)).await??;
-    runner.settle(0)?;
-    let mut children = Vec::new();
-    for _ in 0..2 {
-        let Some(Effect::Start { key, .. }) = runner.take_effect() else {
-            return Err(ControlError::Unsupported);
-        };
-        children.push(key);
-    }
-    let cancelled = if connected {
-        runner.apply_signal(
-            Signal::Milestone {
-                key: children[0].clone(),
-                milestone: Milestone::Answered,
-            },
-            0,
-        )?;
-        runner.settle(0)?;
-        for _ in 0..2 {
-            runner.take_effect().ok_or(ControlError::Capacity)?;
-        }
-        runner.apply_signal(
-            Signal::Milestone {
-                key: parent_key,
-                milestone: Milestone::Answered,
-            },
-            0,
-        )?;
-        runner.settle(0)?;
-        assert!(matches!(
-            runner.take_effect(),
-            Some(Effect::DialBridge { peer: Some(_), .. })
-        ));
-        children[0].id.clone()
-    } else {
-        parent_id.clone()
-    };
+    runner.settle(15_004)?;
     assert!(runner.take_effect().is_none());
-    let filled = super::TURN_EFFECTS - 2;
-    for _ in 0..filled {
-        serve_until(
-            &mut runner,
-            controller.execute(credentials()?, None, Action::Ring(ringing_id.clone())),
-        )
-        .await??;
+    Ok(())
+}
+
+#[test]
+fn a_decided_destination_stays_a_conflict_even_when_no_invitations_fit() -> Result<(), ControlError>
+{
+    for before in [0, 2] {
+        let mut runner = office()?;
+        let mut events = runner.open_app(&desk()?)?;
+        assert!(matches!(events.try_recv(), Ok(CallEvent::Snapshot { .. })));
+        let first = runner.incoming_call(call("gateway", "5550100")?, 0)??;
+        let Ok(CallEvent::Incoming { call }) = events.try_recv() else {
+            return Err(ControlError::Invalid("Missing incoming call"));
+        };
+        fill(&mut runner, &first, TURN_EFFECTS - before)?;
+        let choice = |to: &str| CallCommand::Choose(to.to_owned());
+        assert!(matches!(
+            runner.app_call(&desk()?, call.id.clone(), choice("102"), 5_000),
+            Err(ControlError::Conflict("Destination already decided"))
+        ));
+        assert!(matches!(
+            runner.app_call(&desk()?, call.id, choice("101"), 5_000),
+            Err(ControlError::Forbidden)
+        ));
+        assert_eq!(starts(&mut runner).len(), before);
+        runner.settle(5_000)?;
+        assert_eq!(starts(&mut runner).len(), 2 - before);
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_slot_taken_during_storage_delays_a_reserved_call_without_losing_it(
+) -> Result<(), ControlError> {
+    use super::number_tests::OFFICE;
+    let directory =
+        tempfile::tempdir().map_err(|error| ControlError::Adapter(error.to_string()))?;
+    let (port, worker) = crate::storage::StorageWorker::start(directory.path().to_owned())
+        .await
+        .map_err(|error| ControlError::Adapter(error.to_string()))?;
+    let config =
+        rusterisk_config::Config::from_toml(OFFICE).map_err(ControlError::Configuration)?;
+    let (_controller, runner, _effects) = crate::Controller::new(config, 2);
+    let mut runner = runner.with_storage(port)?.compose();
+    let account = desk()?;
+    let id = CallId::try_from("booked".to_owned())?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    let super::applications::CallPreparation::Reserve(Some(port), permit) =
+        runner.prepare_call(account.clone(), id.clone(), request.clone())?
+    else {
+        return Err(ControlError::Invalid("Missing call store"));
+    };
+    let reserve = || port.reserve_call("reception".to_owned(), id.clone());
+    assert!(reserve()
+        .await
+        .map_err(|error| ControlError::Adapter(error.to_string()))?);
+    let incoming = runner.incoming_call(call("101", "102")?, 0)??;
+    let peer = starts(&mut runner)
+        .pop()
+        .ok_or(ControlError::Invalid("Missing ringing peer"))?
+        .0;
+    let place = |runner: &mut Runner, command| runner.app_call(&account, id.clone(), command, 5);
+    let reserved = |request, reservation| CallCommand::Reserved {
+        request,
+        reservation,
+        permit: permit.clone(),
+    };
     assert!(matches!(
-        serve_until(
+        place(
             &mut runner,
-            controller.execute(credentials()?, None, Action::Hangup(cancelled.clone()))
-        )
-        .await?,
+            reserved(request.clone(), rusterisk_core::OriginReservation::New)
+        ),
         Err(ControlError::Capacity)
     ));
-    serve_until(
-        &mut runner,
-        controller.execute(credentials()?, None, Action::GetChannel(parent_id)),
-    )
-    .await??;
-    runner.take_effect().ok_or(ControlError::Capacity)?;
-    serve_until(
-        &mut runner,
-        controller.execute(credentials()?, None, Action::Hangup(cancelled)),
-    )
-    .await??;
-    for _ in 1..filled {
-        assert!(matches!(runner.take_effect(), Some(Effect::Ring { .. })));
-    }
-    let mut releases = 0;
-    let mut removed = 0;
-    for _ in 0..3 {
-        match runner.take_effect() {
-            Some(Effect::Release { .. }) => releases += 1,
-            Some(Effect::DialBridge { peer: None, .. }) => removed += 1,
-            other => return Err(failure(format!("unexpected effect {other:?}"))),
+    runner.apply_signal(
+        Signal::Terminated {
+            key: incoming.clone(),
+            cause: 16,
+        },
+        1,
+    )?;
+    runner.apply_signal(Signal::MediaReleased { key: peer }, 2)?;
+    runner.apply_signal(Signal::MediaReleased { key: incoming }, 3)?;
+    assert!(starts(&mut runner).is_empty());
+    assert_eq!(runner.control.call_slots().active, 0);
+    assert_eq!(runner.control.call_slots().awaiting_release, 0);
+    assert!(!reserve()
+        .await
+        .map_err(|error| ControlError::Adapter(error.to_string()))?);
+    let different = CallRequest {
+        number: "103".into(),
+        ..request.clone()
+    };
+    let retry = |request| reserved(request, rusterisk_core::OriginReservation::Existing);
+    assert!(matches!(
+        place(&mut runner, retry(different)),
+        Err(ControlError::Conflict(_))
+    ));
+    let first = place(&mut runner, retry(request.clone()));
+    let second = place(&mut runner, retry(request));
+    let invitations = starts(&mut runner);
+    runner.close().await?;
+    worker
+        .close()
+        .await
+        .map_err(|error| ControlError::Adapter(error.to_string()))?;
+    let accepted = first?;
+    assert_eq!(accepted.state, CallState::Calling);
+    assert_eq!(accepted, second?);
+    assert_eq!(invitations.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_full_turn_cannot_mask_a_conflict_with_a_prepared_number() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let active = runner.incoming_call(call("101", "102")?, 0)??;
+    assert_eq!(starts(&mut runner).len(), 1);
+    let account = desk()?;
+    let id = CallId::try_from("before-storage".to_owned())?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    let pending = runner.prepare_call(account.clone(), id.clone(), request.clone())?;
+    fill(&mut runner, &active, TURN_EFFECTS)?;
+    let competing = CallRequest {
+        number: "103".into(),
+        ..request.clone()
+    };
+    assert!(matches!(
+        runner.prepare_call(account.clone(), id.clone(), competing),
+        Err(ControlError::Conflict(_))
+    ));
+    assert!(matches!(
+        runner.prepare_call(account, id, request),
+        Err(ControlError::Capacity)
+    ));
+    drop(pending);
+    assert!(starts(&mut runner).is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_full_turn_refuses_only_new_permitted_requests_before_storage() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let live = runner.incoming_call(call("101", "102")?, 0)??;
+    let account = desk()?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    let current = CallId::try_from("current".to_owned())?;
+    let next = CallId::try_from("pending".to_owned())?;
+    runner.app_call(
+        &account,
+        current.clone(),
+        CallCommand::Originate(request.clone()),
+        1,
+    )?;
+    starts(&mut runner);
+    fill(&mut runner, &live, TURN_EFFECTS)?;
+    assert!(runner
+        .prepare_call(account.clone(), current, request.clone())
+        .is_ok());
+    let forbidden = CallRequest {
+        from: "101".into(),
+        number: "900".into(),
+    };
+    assert!(matches!(
+        runner.prepare_call(account.clone(), next.clone(), forbidden),
+        Err(ControlError::Forbidden)
+    ));
+    assert!(matches!(
+        runner.prepare_call(account.clone(), next.clone(), request.clone()),
+        Err(ControlError::Capacity)
+    ));
+    assert!(starts(&mut runner).is_empty());
+    assert!(runner.prepare_call(account, next, request).is_ok());
+    Ok(())
+}
+
+#[test]
+fn a_full_turn_refuses_origination_without_stopping_existing_calls() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let first = runner.incoming_call(call("101", "102")?, 0)??;
+    starts(&mut runner);
+    fill(&mut runner, &first, TURN_EFFECTS)?;
+    let originate = |runner: &mut Runner| {
+        runner.app_call(
+            &desk()?,
+            CallId::try_from("order".to_owned())?,
+            CallCommand::Originate(CallRequest {
+                from: "101".into(),
+                number: "102".into(),
+            }),
+            1,
+        )
+    };
+    assert!(matches!(
+        originate(&mut runner),
+        Err(ControlError::Capacity)
+    ));
+    assert!(runner.control.has_channel(&first));
+    assert_eq!(runner.control.call_slots().active, 2);
+    assert!(starts(&mut runner).is_empty());
+    assert_eq!(originate(&mut runner)?.state, CallState::Calling);
+    assert_eq!(starts(&mut runner).len(), 1);
+    Ok(())
+}
+
+#[test]
+fn dial_cancellation_checks_capacity_for_every_owned_child_before_changing_state(
+) -> Result<(), ControlError> {
+    for connected in [false, true] {
+        let mut runner = office()?;
+        let parent = runner.incoming_call(call("gateway", "5550100")?, 0)??;
+        let children = starts(&mut runner);
+        assert_eq!(children.len(), 2);
+        if connected {
+            answer(&mut runner, &children[0].0, 1)?;
+            answer(&mut runner, &parent, 2)?;
+            assert!(starts(&mut runner).is_empty());
         }
+        let mut stream = runner.open_app(&desk()?)?;
+        let Ok(CallEvent::Snapshot { mut calls }) = stream.try_recv() else {
+            return Err(ControlError::Capacity);
+        };
+        let snapshot = calls.pop().ok_or(ControlError::Capacity)?;
+        let id = snapshot.id.clone();
+        fill(&mut runner, &parent, TURN_EFFECTS - 2)?;
+        assert!(matches!(
+            runner.end_app_call(&desk()?, id.clone(), 3),
+            Err(ControlError::Capacity)
+        ));
+        assert_eq!(
+            runner.app_call(&desk()?, id.clone(), CallCommand::Get, 3)?,
+            snapshot
+        );
+        assert!(matches!(runner.take_effect(), Some(Effect::Ring { .. })));
+        runner.end_app_call(&desk()?, id, 3)?;
+        for _ in 0..TURN_EFFECTS - 3 {
+            assert!(matches!(runner.take_effect(), Some(Effect::Ring { .. })));
+        }
+        let mut releases = 0;
+        let mut removed = 0;
+        while let Some(effect) = runner.take_effect() {
+            if matches!(effect, Effect::Release { .. }) {
+                releases += 1;
+            } else {
+                assert!(matches!(effect, Effect::DialBridge { peer: None, .. }));
+                removed += 1;
+            }
+        }
+        assert_eq!(releases, if connected { 2 } else { 3 });
+        assert_eq!(removed, usize::from(connected));
+        assert_eq!(runner.control.call_slots().active, 0);
     }
-    assert_eq!(releases, if connected { 2 } else { 3 });
-    assert_eq!(removed, usize::from(connected));
-    serve_until(
-        &mut runner,
-        controller.execute(credentials()?, None, Action::Hangup(ringing_id)),
-    )
-    .await??;
-    runner.take_effect().ok_or(ControlError::Capacity)?;
     Ok(())
 }

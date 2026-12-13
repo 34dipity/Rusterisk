@@ -46,3 +46,22 @@ await test("the browser style gate rejects authored colors and effects while adm
 			`${property}: ${value}`,
 		);
 });
+
+await test("the two-tab demo uses solid contrast and keeps the link separate from its icon", async (): Promise<void> => {
+	const { readFile } = await import("node:fs/promises");
+	const styles = await readFile(
+		new URL("../src/demo.css", import.meta.url),
+		"utf8",
+	);
+	for (const declaration of styles.matchAll(/^\s*([a-z-]+):\s*([^;]+);/gmu)) {
+		const [, property, value] = declaration;
+		assert.ok(property && value);
+		assert.equal(styleViolation(property, value), undefined, declaration[0]);
+	}
+	assert.match(styles, /a span\s*\{[^}]*text-decoration:\s*underline;/u);
+	assert.match(styles, /a\s*\{[^}]*min-block-size:\s*3rem;/u);
+	assert.match(
+		styles,
+		/\[data-phone="102"\] #open-peer\s*\{[^}]*display:\s*none;/u,
+	);
+});

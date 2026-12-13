@@ -71,15 +71,6 @@ impl<R: CallRecord> CallRecords<R> {
         Ok(())
     }
 
-    pub(crate) fn get_or_insert<V>(
-        &mut self,
-        field: Field<R, V>,
-        key: CallKey,
-        create: impl FnOnce() -> V,
-    ) -> Result<&mut V, ControlError> {
-        Ok((field.write)(self.record(key)?).get_or_insert_with(create))
-    }
-
     pub(crate) fn remove<V>(&mut self, field: Field<R, V>, key: &CallKey) -> Option<V> {
         let Entry::Occupied(mut slot) = self.0.entry(key.handle().slot()) else {
             return None;

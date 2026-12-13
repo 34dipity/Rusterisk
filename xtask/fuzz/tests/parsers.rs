@@ -30,7 +30,9 @@ fn maintained_corpora_have_valid_and_boundary_inputs_for_every_target() {
                 target.name(),
                 seed.name
             );
-            if seed.valid {
+            if target == Target::Settings {
+                assert_eq!(outcome, Ok(usize::from(seed.valid)), "{}", seed.name);
+            } else if seed.valid {
                 assert!(matches!(outcome, Ok(count) if count > 0));
             }
         }
@@ -38,21 +40,21 @@ fn maintained_corpora_have_valid_and_boundary_inputs_for_every_target() {
 }
 
 #[test]
-fn settings_seeds_exercise_configuration_and_reject_malformed_inputs() {
+fn settings_match_the_complete_phone_configuration() {
+    for source in [
+        b"[extensions.101]\npassword='fuzz-password'\n".as_slice(),
+        b"[extensions.101]\npassword='fuzz-password'\n[groups.600]\nmembers=['101']",
+    ] {
+        assert_eq!(settings(source), Ok(1));
+    }
     for source in [
         b"[general]\nbindaddr=127.0.0.1\n".as_slice(),
-        b"[fuzzer]\ntype=user\npassword=fuzz-password\n",
-        b"[phone]\nexten => 100,1,Answer()\nsame => n,Stasis(fuzzer)\n",
-        b"[global]\ncontrol_message_format=json\n",
+        b"[extensions.101]\npassword='fuzz-password'\n[groups.600]\nmembers=['102']",
         b"[broken\nname=value",
         b"\xff\0",
     ] {
-        assert!(settings(source).is_ok());
+        assert_eq!(settings(source), Ok(0));
     }
-    assert!(matches!(
-        settings(b"[general]\nbindaddr=127.0.0.1\n"),
-        Ok(count) if count > 0
-    ));
 }
 
 #[test]

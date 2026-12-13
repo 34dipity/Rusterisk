@@ -44,7 +44,28 @@ fn assurance_dry_runs_bind_actual_tests_and_require_no_daemon() -> Result<(), st
         ] {
             assert!(stdout.contains(expected), "{expected}");
         }
+        let cleanup = "docker rm --force --volumes ";
+        assert_eq!(
+            stdout.matches(cleanup).count(),
+            usize::from(task == "core-mutation")
+        );
         if task == "core-mutation" {
+            assert!(stdout
+                .lines()
+                .any(|line| line.contains(cleanup) && line.ends_with("-mutations")));
+            assert_eq!(
+                stdout
+                    .matches("type=volume,target=/build,volume-nocopy")
+                    .count(),
+                1
+            );
+            let run = stdout
+                .lines()
+                .find(|line| line.starts_with("phase=mutations "))
+                .ok_or_else(|| std::io::Error::other("Missing mutation phase"))?;
+            assert!(run.contains("--mount type=volume,target=/build,volume-nocopy "));
+            assert!(run.contains("--env=CARGO_TARGET_DIR=/build/target "));
+            assert!(run.contains("--env=TMPDIR=/build "));
             for expected in [
                 "2 source-bound field mutations",
                 "terminal-state-build",

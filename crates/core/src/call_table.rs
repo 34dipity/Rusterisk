@@ -27,6 +27,35 @@ pub struct CallTable<const N: usize> {
     slots: [Slot; N],
 }
 
+impl CallTable<64> {
+    #[cfg(any(test, kani))]
+    pub(crate) const fn waiting_state(handle: CallHandle) -> Self {
+        let mut table = Self::new();
+        table.slots[handle.slot() as usize] = Slot::AwaitingMedia(handle);
+        table
+    }
+
+    #[cfg(any(test, kani))]
+    pub(crate) const fn released_state(handle: CallHandle) -> Self {
+        let mut table = Self::new();
+        table.slots[handle.slot() as usize] = Slot::Vacant(handle.generation());
+        table
+    }
+
+    #[cfg(any(test, kani))]
+    pub(crate) const fn awaits_media(&self, handle: CallHandle) -> bool {
+        matches!(self.slots[handle.slot() as usize], Slot::AwaitingMedia(live) if live.0 == handle.0)
+    }
+
+    #[cfg(any(test, kani))]
+    pub(crate) const fn last_release(&self, probe: CallHandle) -> Option<u64> {
+        match self.slots[probe.slot() as usize] {
+            Slot::Vacant(last) => Some(last),
+            Slot::Live(_) | Slot::Ending(_) | Slot::AwaitingMedia(_) => None,
+        }
+    }
+}
+
 impl<const N: usize> Default for CallTable<N> {
     fn default() -> Self {
         Self::new()
@@ -41,26 +70,24 @@ impl<const N: usize> CallTable<N> {
     }
 
     pub fn available(&self, handle: CallHandle) -> bool {
-        matches!(self.slots.get(usize::from(handle.slot())), Some(Slot::Vacant(last)) if handle.0 > *last)
+        let index = usize::from(handle.slot());
+        index < N && matches!(self.slots[index], Slot::Vacant(last) if handle.0 > last)
     }
 
     pub fn admit(&mut self, handle: CallHandle) -> bool {
-        let Some(slot) = self.slots.get_mut(usize::from(handle.slot())) else {
-            return false;
-        };
-        if !matches!(*slot, Slot::Vacant(last) if handle.0 > last) {
+        if !self.available(handle) {
             return false;
         }
-        *slot = Slot::Live(handle);
+        self.slots[usize::from(handle.slot())] = Slot::Live(handle);
         true
     }
 
     pub fn teardown(&mut self, handle: CallHandle) -> Option<Teardown> {
-        let slot = self.slots.get_mut(usize::from(handle.slot()))?;
-        if *slot != Slot::Live(handle) {
+        let index = usize::from(handle.slot());
+        if index >= N || self.slots[index] != Slot::Live(handle) {
             return None;
         }
-        *slot = Slot::Ending(handle);
+        self.slots[index] = Slot::Ending(handle);
         Some(Teardown {
             handle,
             next: Some(TeardownStep::Admissions),
@@ -68,24 +95,23 @@ impl<const N: usize> CallTable<N> {
     }
 
     pub fn await_media(&mut self, teardown: Teardown) -> bool {
-        let Some(slot) = self.slots.get_mut(usize::from(teardown.handle.slot())) else {
-            return false;
-        };
-        if teardown.next.is_some() || *slot != Slot::Ending(teardown.handle) {
+        let index = usize::from(teardown.handle.slot());
+        if teardown.next.is_some()
+            || index >= N
+            || self.slots[index] != Slot::Ending(teardown.handle)
+        {
             return false;
         }
-        *slot = Slot::AwaitingMedia(teardown.handle);
+        self.slots[index] = Slot::AwaitingMedia(teardown.handle);
         true
     }
 
     pub fn acknowledge(&mut self, handle: CallHandle) -> bool {
-        let Some(slot) = self.slots.get_mut(usize::from(handle.slot())) else {
-            return false;
-        };
-        if *slot != Slot::AwaitingMedia(handle) {
+        let index = usize::from(handle.slot());
+        if index >= N || self.slots[index] != Slot::AwaitingMedia(handle) {
             return false;
         }
-        *slot = Slot::Vacant(handle.0);
+        self.slots[index] = Slot::Vacant(handle.0);
         true
     }
 }
@@ -96,7 +122,6 @@ pub enum TeardownStep {
     Participants,
     Recordings,
     Dial,
-    Bridge,
     Media,
 }
 
@@ -114,10 +139,49 @@ impl Iterator for Teardown {
             TeardownStep::Admissions => Some(TeardownStep::Participants),
             TeardownStep::Participants => Some(TeardownStep::Recordings),
             TeardownStep::Recordings => Some(TeardownStep::Dial),
-            TeardownStep::Dial => Some(TeardownStep::Bridge),
-            TeardownStep::Bridge => Some(TeardownStep::Media),
+            TeardownStep::Dial => Some(TeardownStep::Media),
             TeardownStep::Media => None,
         };
         Some(step)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CallHandle, CallTable};
+
+    #[test]
+    fn every_proof_slot_matches_the_reachable_wait_and_release() -> Result<(), &'static str> {
+        for generation in (1..=64).chain(u64::MAX - 63..=u64::MAX) {
+            let current = CallHandle::new(generation);
+            let mut table = CallTable::<64>::new();
+            assert!(table.admit(current));
+            let mut teardown = table.teardown(current).ok_or("Missing teardown")?;
+            for _step in teardown.by_ref() {}
+            assert!(table.await_media(teardown));
+            assert_eq!(table.slots, CallTable::waiting_state(current).slots);
+            assert!(table.awaits_media(current));
+            assert!(!table.awaits_media(CallHandle::new(generation ^ 64)));
+            for slot in 1..=64 {
+                let probe = CallHandle::new(slot);
+                assert_eq!(
+                    table.last_release(probe),
+                    (probe.slot() != current.slot()).then_some(0)
+                );
+            }
+            assert!(table.acknowledge(current));
+            assert_eq!(table.slots, CallTable::released_state(current).slots);
+            assert!(!table.awaits_media(current));
+            for slot in 1..=64 {
+                let probe = CallHandle::new(slot);
+                let last = if probe.slot() == current.slot() {
+                    generation
+                } else {
+                    0
+                };
+                assert_eq!(table.last_release(probe), Some(last));
+            }
+        }
+        Ok(())
     }
 }

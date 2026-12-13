@@ -1,13 +1,26 @@
 use crate::{
-    AnswerProgress, AnswerStatus, AttendedStart, AttendedTransfer, AudioGate, Call, CallEvent,
-    CallPairDecision, CallPairError, CallPairState, CallState, ConnectionClaim, CoreError,
-    DialFork, DialForkError, DialForkOutcome, DialplanDispatch, DialplanError, DialplanInstruction,
-    DialplanMachine, DtmfDigit, DtmfError, DtmfSequence, DtmfTiming, MediaConnection, MediaState,
-    MediaTaskError, MediaTaskKind, MediaTaskState, MediaTasks, MuteDirection, OwnedCallPair,
-    PeerMediaDirection, SettingsError, SettingsLifetimes, StasisApplication, StasisMembership,
-    Transfer, TransferDecision, TransferError, TransferOutcome, TransferState, TransferToken,
-    Transition, Wake,
+    AttendedStart, AttendedTransfer, AudioGate, Call, CallEvent, CallPairDecision, CallPairError,
+    CallPairState, CallState, ConnectionClaim, CoreError, DestinationAction, DestinationEvent,
+    DestinationWait, DialFailure, DialFork, DialForkDecision, DialForkError, DialForkOutcome,
+    DialForkState, DialToken, DtmfDigit, DtmfError, DtmfSequence, DtmfTiming, MediaConnection,
+    MediaState, MediaTaskError, MediaTaskKind, MediaTaskState, MediaTasks, MuteDirection,
+    OwnedCallPair, PeerMediaDirection, SettingsError, SettingsLifetimes, Transfer,
+    TransferDecision, TransferError, TransferOutcome, TransferState, TransferToken, Transition,
+    Wake,
 };
+
+mod audio;
+mod calls;
+mod digits;
+mod forwarding;
+mod media;
+mod origination;
+mod progress;
+mod recording;
+mod settings;
+mod slots;
+mod transfer;
+mod wake;
 
 #[derive(Clone, Copy, kani::Arbitrary)]
 enum Input {
@@ -25,9 +38,6 @@ enum Input {
     Unmute,
     Join,
     Leave,
-    ReserveStasis,
-    EnterStasis,
-    LeaveStasis,
     PeerInactive,
 }
 
@@ -68,7 +78,6 @@ impl SymbolicPeerDirection {
 }
 
 fn input(call: Call, operation: Input) -> Call {
-    let app = StasisApplication::new(1);
     let result = match operation {
         Input::Ring => Ok(call.apply(CallEvent::Ring).call()),
         Input::AdmitEarly => {
@@ -84,7 +93,6 @@ fn input(call: Call, operation: Input) -> Call {
                     assert_eq!(early.mute, call.mute);
                     assert_eq!(early.peer_direction(), call.peer_direction());
                     assert_eq!(early.bridge(), call.bridge());
-                    assert_eq!(early.stasis(), call.stasis());
                     assert_eq!(early.audio_gate(), AudioGate::Closed);
                     assert_eq!(
                         early.generated_audio_gate(),
@@ -124,9 +132,6 @@ fn input(call: Call, operation: Input) -> Call {
         Input::Unmute => call.unmute(MuteDirection::Both),
         Input::Join => call.join(1),
         Input::Leave => call.leave(1),
-        Input::ReserveStasis => call.reserve_stasis(app),
-        Input::EnterStasis => call.enter_stasis(app),
-        Input::LeaveStasis => call.leave_stasis(app),
         Input::PeerInactive => call.with_peer_direction(PeerMediaDirection::Inactive),
     };
     match result {
@@ -138,24 +143,9 @@ fn input(call: Call, operation: Input) -> Call {
             | CoreError::NotRinging
             | CoreError::NotHeld
             | CoreError::AlreadyBridged
-            | CoreError::WrongBridge
-            | CoreError::StasisConflict
-            | CoreError::WrongStasisApplication
-            | CoreError::NotInStasis,
+            | CoreError::WrongBridge,
         ) => call,
     }
-}
-
-fn assert_terminal_release(call: Call, generation: u64) {
-    assert_eq!(call.generation(), generation);
-    assert_eq!(call.state(), CallState::Ended);
-    assert_eq!(call.media(), MediaState::Released);
-    assert_eq!(call.media_connection(), MediaConnection::Released);
-    assert_eq!(call.connection_claim(), ConnectionClaim::Released);
-    assert_eq!(call.audio_gate(), AudioGate::Closed);
-    assert_eq!(call.generated_audio_gate(), AudioGate::Closed);
-    assert_eq!(call.bridge(), None);
-    assert_eq!(call.stasis(), StasisMembership::Released);
 }
 
 #[kani::proof]
@@ -175,10 +165,7 @@ fn connection_claims_are_exclusive() {
     };
     assert_eq!(claimed.connection_claim(), ConnectionClaim::Claimed);
     assert_eq!(claimed.generation(), generation);
-    assert_eq!(
-        claimed.claim_connection(),
-        Err(CoreError::ConnectionClaimed)
-    );
+    assert!(claimed.claim_connection() == Err(CoreError::ConnectionClaimed));
     let ended = claimed.apply(kani::any::<Terminal>().event()).call();
     assert_eq!(ended.connection_claim(), ConnectionClaim::Released);
     assert_eq!(ended.claim_connection(), Err(CoreError::Ended));
@@ -188,56 +175,74 @@ fn connection_claims_are_exclusive() {
 
 #[kani::proof]
 #[kani::unwind(12)]
-fn stasis_tracks_the_current_app() {
-    let generation: u64 = kani::any();
-    let app_id: u64 = kani::any();
-    let other_app_id: u64 = kani::any();
-    if app_id == other_app_id {
+fn failed_transfers_restore_only_the_original_live_pair() {
+    let token = TransferToken::new(kani::any());
+    let candidate = TransferToken::new(kani::any());
+    let first: u64 = kani::any();
+    let second: u64 = kani::any();
+    let prior: u64 = kani::any();
+    let bridge: u64 = kani::any();
+    let connected = |generation| {
+        Call::incoming(generation)
+            .apply(CallEvent::Answer)
+            .call()
+            .join(prior)
+    };
+    let (Ok(left), Ok(right)) = (connected(first), connected(second)) else {
+        assert!(false, "the original calls failed to join");
+        return;
+    };
+    kani::cover!(first == second);
+    if first == second {
+        assert!(matches!(
+            Transfer::begin(token, left, right),
+            Err(TransferError::Participants)
+        ));
         return;
     }
-    let app = StasisApplication::new(app_id);
-    let other = StasisApplication::new(other_app_id);
-    let outgoing: bool = kani::any();
-    let call = if outgoing {
-        let Ok(pending) = Call::outgoing(generation).reserve_stasis(app) else {
-            assert!(false, "Stasis reservation failed");
-            return;
-        };
-        assert_eq!(pending.enter_stasis(app), Err(CoreError::NotAnswered));
-        pending.apply(CallEvent::Answer).call()
+    let Ok(start) = Transfer::begin(token, left, right) else {
+        assert!(false, "the original pair could not transfer");
+        return;
+    };
+    let mut transfer = start.transfer;
+    let finished: bool = kani::any();
+    if finished {
+        assert!(matches!(
+            transfer.finish(token, TransferOutcome::Succeeded),
+            TransferDecision::Finished { .. }
+        ));
+    }
+    let source = arbitrary_call();
+    let peer = arbitrary_call();
+    let valid = !finished
+        && token == candidate
+        && prior != bridge
+        && source.generation() == first
+        && peer.generation() == second
+        && source.state() == CallState::Up
+        && peer.state() == CallState::Up
+        && source.bridge().is_none()
+        && peer.bridge().is_none();
+    let before = transfer;
+    let restored = transfer.recover(candidate, bridge, source, peer);
+    assert_eq!(restored.is_some(), valid);
+    if let Some((a, b)) = restored {
+        assert_eq!(a.leave(bridge), Ok(source));
+        assert_eq!(b.leave(bridge), Ok(peer));
+        assert_eq!(
+            transfer.state(),
+            TransferState::Finished(TransferOutcome::Failed)
+        );
+        let terminal = transfer;
+        assert!(transfer.recover(token, bridge, source, peer).is_none());
+        assert_eq!(transfer, terminal);
     } else {
-        Call::incoming(generation)
-    };
-    let Ok(entered) = call.enter_stasis(app) else {
-        assert!(false, "Stasis entry failed");
-        return;
-    };
-    assert_eq!(entered.enter_stasis(other), Err(CoreError::StasisConflict));
-    assert_eq!(
-        entered.move_stasis(other, app),
-        Err(CoreError::WrongStasisApplication)
-    );
-    let Ok(moved) = entered.move_stasis(app, other) else {
-        assert!(false, "Stasis move failed");
-        return;
-    };
-    assert_eq!(moved.stasis(), StasisMembership::Entered(other));
-    assert_eq!(
-        moved.leave_stasis(app),
-        Err(CoreError::WrongStasisApplication)
-    );
-    let Ok(left) = moved.leave_stasis(other) else {
-        assert!(false, "Stasis exit failed");
-        return;
-    };
-    assert_eq!(left.stasis(), StasisMembership::Outside);
-    let ended = moved.apply(kani::any::<Terminal>().event()).call();
-    assert_eq!(ended.stasis(), StasisMembership::Released);
-    assert_eq!(ended.enter_stasis(app), Err(CoreError::Ended));
-    assert_eq!(ended.move_stasis(other, app), Err(CoreError::Ended));
-    assert_eq!(ended.leave_stasis(other), Err(CoreError::Ended));
-    kani::cover!(outgoing);
-    kani::cover!(!outgoing);
+        assert_eq!(transfer, before);
+    }
+    kani::cover!(valid);
+    kani::cover!(valid && source.media() == MediaState::Held);
+    kani::cover!(valid && first == 64 && second == 1);
+    kani::cover!(!valid && !finished && token == candidate && peer.state() == CallState::Ended);
 }
 
 #[kani::proof]
@@ -256,8 +261,8 @@ fn bridge_membership_is_exclusive() {
         return;
     };
     assert_eq!(joined.bridge(), Some(bridge));
-    assert_eq!(joined.join(other), Err(CoreError::AlreadyBridged));
-    assert_eq!(joined.leave(other), Err(CoreError::WrongBridge));
+    assert!(joined.join(other) == Err(CoreError::AlreadyBridged));
+    assert!(joined.leave(other) == Err(CoreError::WrongBridge));
     let Ok(left) = joined.leave(bridge) else {
         assert!(false, "bridge exit failed");
         return;
@@ -367,7 +372,7 @@ fn transfer_proof_call(
     generation: u64,
     state: TransferCallState,
     bridge: Option<u64>,
-    flags: [bool; 5],
+    flags: [bool; 4],
 ) -> Result<Call, CoreError> {
     let mut call = Call::outgoing(generation);
     call = match state {
@@ -387,9 +392,6 @@ fn transfer_proof_call(
             call = call.mute(MuteDirection::Both)?;
         }
         if flags[3] {
-            call = call.enter_stasis(StasisApplication::new(generation))?;
-        }
-        if flags[4] {
             call = call.claim_connection()?;
         }
         if let Some(bridge) = bridge {
@@ -406,13 +408,13 @@ fn transfer_completion_is_absorbing() {
     let other_generation: u64 = kani::any();
     let token = TransferToken::new(kani::any());
     let other = TransferToken::new(kani::any());
-    let Ok(left) = transfer_proof_call(generation, TransferCallState::Up, Some(1), [false; 5])
+    let Ok(left) = transfer_proof_call(generation, TransferCallState::Up, Some(1), [false; 4])
     else {
         assert!(false, "transferor construction failed");
         return;
     };
     let Ok(right) =
-        transfer_proof_call(other_generation, TransferCallState::Up, Some(1), [false; 5])
+        transfer_proof_call(other_generation, TransferCallState::Up, Some(1), [false; 4])
     else {
         assert!(false, "transferee construction failed");
         return;
@@ -473,13 +475,13 @@ fn transfer_observations_stay_in_their_generation() {
     let other_generation: u64 = kani::any();
     let token = TransferToken::new(kani::any());
     let other = TransferToken::new(kani::any());
-    let Ok(left) = transfer_proof_call(generation, TransferCallState::Up, Some(1), [false; 5])
+    let Ok(left) = transfer_proof_call(generation, TransferCallState::Up, Some(1), [false; 4])
     else {
         assert!(false, "transferor construction failed");
         return;
     };
     let Ok(right) =
-        transfer_proof_call(other_generation, TransferCallState::Up, Some(1), [false; 5])
+        transfer_proof_call(other_generation, TransferCallState::Up, Some(1), [false; 4])
     else {
         assert!(false, "transferee construction failed");
         return;
@@ -519,7 +521,7 @@ fn transfer_observations_stay_in_their_generation() {
                 release: token,
             }
         };
-        assert_eq!(decision, expected);
+        assert!(decision == expected);
         assert_eq!(
             transfer.state(),
             TransferState::Finished(TransferOutcome::Succeeded)
@@ -543,7 +545,7 @@ fn transfer_observations_stay_in_their_generation() {
         transfer.participant_ended(token, generation),
         TransferDecision::Ignore
     );
-    assert_eq!(transfer, before);
+    assert!(transfer == before);
     kani::cover!(finished);
     kani::cover!(!finished);
 }
@@ -579,7 +581,6 @@ fn transfer_detachment_preserves_live_calls() {
                 assert_eq!(after.audio_gate(), before.audio_gate());
                 assert_eq!(after.generated_audio_gate(), before.generated_audio_gate());
                 assert_eq!(after.peer_direction(), before.peer_direction());
-                assert_eq!(after.stasis(), before.stasis());
             }
             assert_eq!(start.transfer.state(), TransferState::Proceeding);
         }
@@ -591,8 +592,7 @@ fn transfer_detachment_preserves_live_calls() {
     kani::cover!(!valid);
 }
 
-fn attended_arbitrary_call() -> Call {
-    let application = StasisApplication::new(kani::any());
+fn arbitrary_call() -> Call {
     Call {
         generation: kani::any(),
         state: match kani::any::<u8>() {
@@ -631,22 +631,16 @@ fn attended_arbitrary_call() -> Call {
             _ => PeerMediaDirection::Inactive,
         },
         bridge: kani::any(),
-        stasis: match kani::any::<u8>() {
-            0 => StasisMembership::Outside,
-            1 => StasisMembership::Pending(application),
-            2 => StasisMembership::Entered(application),
-            _ => StasisMembership::Released,
-        },
     }
 }
 
 #[kani::proof]
 #[kani::unwind(17)]
 fn attended_handoff_preserves_calls_and_bridge_ownership() {
-    let transferor = attended_arbitrary_call();
-    let transferee = attended_arbitrary_call();
-    let consultation = attended_arbitrary_call();
-    let target = attended_arbitrary_call();
+    let transferor = arbitrary_call();
+    let transferee = arbitrary_call();
+    let consultation = arbitrary_call();
+    let target = arbitrary_call();
     let bridge = kani::any();
     let token = TransferToken::new(kani::any());
     let distinct = transferor.generation() != transferee.generation()
@@ -719,22 +713,30 @@ fn attended_handoff_preserves_calls_and_bridge_ownership() {
     kani::cover!(result == Err(TransferError::Bridge));
 }
 
+fn joined_phone(generation: u64, bridge: u64) -> Call {
+    let call = transfer_proof_call(generation, TransferCallState::Up, Some(bridge), kani::any());
+    let Ok(joined) = call else {
+        assert!(
+            false,
+            "an answered phone must be able to join an unused bridge"
+        );
+        return Call::outgoing(generation);
+    };
+    assert!(calls::consistent(joined));
+    joined
+}
+
 fn attended_proof_start(
     generations: [u64; 4],
     token: TransferToken,
 ) -> Result<AttendedStart, TransferError> {
-    let call = |generation, bridge| Call {
-        state: CallState::Up,
-        bridge: Some(bridge),
-        ..Call::outgoing(generation)
-    };
     AttendedTransfer::begin(
         token,
         3,
-        call(generations[0], 1),
-        call(generations[1], 1),
-        call(generations[2], 2),
-        call(generations[3], 2),
+        joined_phone(generations[0], 1),
+        joined_phone(generations[1], 1),
+        joined_phone(generations[2], 2),
+        joined_phone(generations[3], 2),
     )
 }
 
@@ -766,6 +768,10 @@ fn attended_progress_stays_in_the_current_generation() {
         assert_eq!(result, Err(TransferError::Participants));
         return;
     };
+    assert!(calls::consistent(start.transferor));
+    assert!(calls::consistent(start.transferee));
+    assert!(calls::consistent(start.consultation));
+    assert!(calls::consistent(start.target));
     let outcome = kani::any::<AttendedOutcome>().value();
     let mut terminal = start.transfer;
     let decision = terminal.finish(observed, outcome);
@@ -892,8 +898,8 @@ fn attended_completion_is_absorbing() {
 #[kani::proof]
 #[kani::unwind(17)]
 fn owned_pair_departures_stay_with_the_current_bridge_and_generations() {
-    let left = attended_arbitrary_call();
-    let right = attended_arbitrary_call();
+    let left = arbitrary_call();
+    let right = arbitrary_call();
     let distinct = left.generation() != right.generation();
     let answered = left.state() == CallState::Up && right.state() == CallState::Up;
     let bridged = left.bridge().is_some() && left.bridge() == right.bridge();
@@ -911,7 +917,7 @@ fn owned_pair_departures_stay_with_the_current_bridge_and_generations() {
             let observed_bridge = kani::any();
             let generation = kani::any();
             let current_peer = if kani::any::<bool>() {
-                Some(attended_arbitrary_call())
+                Some(arbitrary_call())
             } else {
                 None
             };
@@ -970,15 +976,127 @@ fn owned_pair_departures_stay_with_the_current_bridge_and_generations() {
 
 #[kani::proof]
 #[kani::unwind(17)]
+fn restored_calls_ignore_retired_bridges_after_a_second_transfer() {
+    let generations = kani::any::<[u64; 4]>();
+    let handoff_token = TransferToken::new(3);
+    let Ok(mut handoff) = attended_proof_start(generations, handoff_token) else {
+        assert!(generations
+            .iter()
+            .enumerate()
+            .any(|(i, g)| generations[..i].contains(g)));
+        return;
+    };
+    assert_eq!(
+        handoff
+            .transfer
+            .finish(handoff_token, TransferOutcome::Succeeded),
+        TransferDecision::Finished {
+            outcome: TransferOutcome::Succeeded,
+            release: handoff_token
+        }
+    );
+    let reverse: bool = kani::any();
+    let (source, other) = if reverse {
+        (handoff.target, handoff.transferee)
+    } else {
+        (handoff.transferee, handoff.target)
+    };
+    let token = TransferToken::new(4);
+    let Ok(mut next) = Transfer::begin(token, source, other) else {
+        assert!(false, "both surviving phones can transfer");
+        return;
+    };
+    let retired = handoff.pair.bridge();
+    assert_eq!(next.release_bridge, retired);
+    assert_eq!(
+        handoff.pair.retire(retired),
+        CallPairDecision::ReleaseBridge { release: retired }
+    );
+    assert_eq!(handoff.pair.retire(retired), CallPairDecision::Ignore);
+    assert_eq!(
+        next.transfer
+            .finish(handoff_token, kani::any::<AttendedOutcome>().value()),
+        TransferDecision::Ignore
+    );
+    let bridge = kani::any::<u64>().max(5);
+    let Ok(expected_source) = source.leave(retired).and_then(|call| call.join(bridge)) else {
+        assert!(false, "the source must still be on the transfer bridge");
+        return;
+    };
+    let Some((left, right)) =
+        next.transfer
+            .recover(token, bridge, next.transferor, next.transferee)
+    else {
+        assert!(false, "both live phones must regain their call");
+        return;
+    };
+    assert_eq!(left, expected_source);
+    assert_eq!(right.leave(bridge), other.leave(retired));
+    assert!(calls::consistent(left) && calls::consistent(right));
+    let (parent, peer) = if reverse {
+        (right, left)
+    } else {
+        (left, right)
+    };
+    let Ok(mut pair) = OwnedCallPair::new(parent, peer) else {
+        assert!(false, "recovery must recreate the pair");
+        return;
+    };
+    assert_eq!(pair.generations(), handoff.pair.generations());
+    assert_eq!(pair.bridge(), bridge);
+    let (ending, survivor) = if kani::any() {
+        (parent, peer)
+    } else {
+        (peer, parent)
+    };
+    let stale = kani::any::<u64>();
+    let linked = pair;
+    if stale != bridge {
+        assert_eq!(pair.retire(stale), CallPairDecision::Ignore);
+        assert_eq!(
+            pair.participant_ended(stale, ending.generation(), Some(survivor)),
+            CallPairDecision::Ignore
+        );
+        assert_eq!(pair, linked);
+    }
+    assert_eq!(
+        handoff
+            .pair
+            .participant_ended(retired, ending.generation(), Some(survivor)),
+        CallPairDecision::Ignore
+    );
+    assert_eq!(
+        pair.participant_ended(bridge, ending.generation(), Some(survivor)),
+        CallPairDecision::EndPeer {
+            peer: survivor.generation(),
+            release: bridge
+        }
+    );
+    assert_eq!(pair.retire(bridge), CallPairDecision::Ignore);
+    assert_eq!(
+        pair.participant_ended(bridge, survivor.generation(), Some(ending)),
+        CallPairDecision::Ignore
+    );
+    let source_ended = ending.generation() == source.generation();
+    assert_eq!(source_ended, ending == left);
+    assert_eq!(!source_ended, ending == right);
+    kani::cover!(reverse && stale == retired && source_ended);
+    kani::cover!(!reverse && stale == retired && !source_ended);
+    kani::cover!(stale == 1 && parent.media() == MediaState::Held);
+    kani::cover!(stale == 2 && peer.media() == MediaState::Active);
+    kani::cover!(bridge == u64::MAX && stale == bridge - 1);
+    kani::cover!(stale > bridge && source_ended);
+}
+
+#[kani::proof]
+#[kani::unwind(17)]
 fn owned_pair_release_is_absorbing() {
     let generations: [u64; 2] = kani::any();
     let bridge = kani::any();
-    let call = |generation| Call {
-        state: CallState::Up,
-        bridge: Some(bridge),
-        ..Call::outgoing(generation)
-    };
-    let result = OwnedCallPair::new(call(generations[0]), call(generations[1]));
+    let result = OwnedCallPair::new(
+        joined_phone(generations[0], bridge),
+        joined_phone(generations[1], bridge),
+    );
     let Ok(mut pair) = result else {
         assert_eq!(result, Err(CallPairError::Participants));
         return;
@@ -993,7 +1111,7 @@ fn owned_pair_release_is_absorbing() {
         let generation = kani::any();
         let retire: bool = kani::any();
         let current_peer = if kani::any::<bool>() {
-            Some(attended_arbitrary_call())
+            Some(arbitrary_call())
         } else {
             None
         };
@@ -1104,7 +1222,7 @@ fn reference_lifetime(owner: u128, reverse: bool) -> Result<(), ProofFailure> {
 fn settings_references_preserve_their_generation_until_release() {
     let reverse: bool = kani::any();
     let result = reference_lifetime(kani::any(), reverse);
-    assert_eq!(result, Ok(()));
+    assert!(result.is_ok());
     kani::cover!(result.is_ok() && reverse);
     kani::cover!(result.is_ok() && !reverse);
 }
@@ -1145,7 +1263,7 @@ fn settings_candidates_cannot_cross_domains_or_replace_later_candidates() {
     let first: u128 = kani::any();
     let second: u128 = kani::any();
     let result = candidate_scope(first, second);
-    assert_eq!(result, Ok(()));
+    assert!(result.is_ok());
     kani::cover!(first != second && result.is_ok());
 }
 
@@ -1190,7 +1308,7 @@ fn settings_foreign_references_leave_both_domains_unchanged() {
     let first: u128 = kani::any();
     let second: u128 = kani::any();
     let result = foreign_reference(first, second);
-    assert_eq!(result, Ok(()));
+    assert!(result.is_ok());
     kani::cover!(first != second && result.is_ok());
 }
 
@@ -1214,43 +1332,41 @@ fn reference_count_boundary(owner: u128, references: u64) -> Result<(), Settings
 fn settings_reference_count_boundaries_preserve_publication() {
     let references: u64 = kani::any();
     let result = reference_count_boundary(kani::any(), references);
-    assert_eq!(result, Ok(()));
+    assert!(result.is_ok());
     kani::cover!(result.is_ok() && references == u64::MAX);
     kani::cover!(result.is_ok() && references < u64::MAX);
 }
 
 #[kani::proof]
 #[kani::unwind(2)]
-fn dialplan_waits_change_only_at_their_wake() {
+fn destination_waits_expire_at_their_reported_deadline() {
     let now: u64 = kani::any();
     let probe: u64 = kani::any();
-    let duration: u32 = kani::any();
-    let Ok(mut dialplan) = DialplanMachine::new(kani::any(), 0, 2) else {
-        assert!(false, "dialplan construction failed");
-        return;
-    };
-    assert!(dialplan.wake() == Wake::Now);
-    match dialplan.dispatch(DialplanInstruction::Wait(duration), Some(1), now) {
-        Ok(DialplanDispatch::Execute(_)) => {
-            let Wake::At(deadline) = dialplan.wake() else {
-                assert!(false, "a waiting dialplan reported no instant");
-                return;
-            };
-            let waiting = dialplan;
-            if probe < deadline {
-                dialplan.tick(probe);
-                assert!(dialplan == waiting);
-            }
-            dialplan.tick(deadline);
-            assert!(dialplan.wake() == Wake::Now);
-            kani::cover!(probe < deadline);
-            kani::cover!(duration == 0);
-        }
-        Ok(DialplanDispatch::Suspended | DialplanDispatch::Yield | DialplanDispatch::Ended) => {
-            assert!(false, "a ready dialplan refused its first instruction")
-        }
-        Err(error) => assert!(error == DialplanError::Clock),
+    let seconds: u16 = kani::any();
+    let mut waiting = DestinationWait::new(now, seconds);
+    let expected = now
+        .checked_add(u64::from(seconds) * 1000)
+        .unwrap_or(u64::MAX);
+    assert!(waiting.wake() == Wake::At(expected));
+    if probe < expected {
+        assert_eq!(
+            waiting.observe(probe, DestinationEvent::Tick),
+            DestinationAction::Ignore
+        );
+        assert_eq!(waiting.wake(), Wake::At(expected));
     }
+    assert_eq!(
+        waiting.observe(expected, DestinationEvent::Tick),
+        DestinationAction::Fallback
+    );
+    assert_eq!(waiting.wake(), Wake::Idle);
+    assert_eq!(
+        waiting.observe(kani::any(), DestinationEvent::Choice),
+        DestinationAction::Ignore
+    );
+    kani::cover!(now <= probe && probe < expected);
+    kani::cover!(expected == u64::MAX && now < expected);
+    kani::cover!(seconds == 0);
 }
 
 #[kani::proof]
@@ -1258,18 +1374,9 @@ fn dialplan_waits_change_only_at_their_wake() {
 fn dial_forks_change_only_at_their_wake() {
     let now: u64 = kani::any();
     let probe: u64 = kani::any();
-    let Ok(mut scope) = DialplanMachine::new(kani::any(), 0, 1) else {
-        assert!(false, "dialplan construction failed");
-        return;
-    };
-    let Ok(DialplanDispatch::Execute(execution)) =
-        scope.dispatch(DialplanInstruction::Dial, None, now)
-    else {
-        assert!(false, "dial dispatch failed");
-        return;
-    };
+    let token = DialToken::new(kani::any(), kani::any());
     let timeout: Option<u32> = kani::any();
-    match DialFork::new(execution.token, kani::any(), now, timeout) {
+    match DialFork::new(token, kani::any(), now, timeout) {
         Ok(mut fork) => {
             let dialing = fork;
             match fork.wake() {
@@ -1301,32 +1408,135 @@ fn dial_forks_change_only_at_their_wake() {
 }
 
 #[kani::proof]
-#[kani::unwind(2)]
-fn answers_change_only_at_their_wake() {
+#[kani::unwind(5)]
+fn a_destination_decision_absorbs_every_later_event() {
     let now: u64 = kani::any();
-    let probe: u64 = kani::any();
-    let mut answer = AnswerProgress::new();
-    assert!(answer.wake() == Wake::Idle);
-    match answer.observe(now, CallState::Up, MediaConnection::Pending) {
-        Ok(status) => {
-            assert!(status == AnswerStatus::Pending);
-            let Wake::At(deadline) = answer.wake() else {
-                assert!(false, "an answer waiting for media reported no instant");
-                return;
-            };
-            let waiting = answer;
-            if probe < deadline {
-                let observed = answer.observe(probe, CallState::Up, MediaConnection::Pending);
-                assert!(observed == Ok(AnswerStatus::Pending));
-                assert!(answer == waiting);
-            }
-            let observed = answer.observe(deadline, CallState::Up, MediaConnection::Pending);
-            assert!(observed == Ok(AnswerStatus::Ready));
-            assert!(answer.wake() == Wake::Idle);
-            kani::cover!(probe < deadline);
-        }
-        Err(error) => assert!(error == DialplanError::Clock),
+    let elapsed: u64 = kani::any();
+    let seconds: u16 = kani::any();
+    let mut waiting = DestinationWait::new(now, seconds);
+    let at = now.saturating_add(elapsed);
+    let event = match kani::any::<u8>() {
+        0 => DestinationEvent::Choice,
+        1 => DestinationEvent::Disconnected,
+        _ => DestinationEvent::Cancelled,
+    };
+    let action = waiting.observe(at, event);
+    let before = elapsed < u64::from(seconds) * 1000 && at < u64::MAX;
+    let expected = match event {
+        DestinationEvent::Choice if before => DestinationAction::Accept,
+        DestinationEvent::Choice | DestinationEvent::Disconnected => DestinationAction::Fallback,
+        DestinationEvent::Cancelled | DestinationEvent::Tick => DestinationAction::Ignore,
+    };
+    assert!(action == expected);
+    assert_eq!(waiting.wake(), Wake::Idle);
+    for next in [
+        DestinationEvent::Tick,
+        DestinationEvent::Choice,
+        DestinationEvent::Disconnected,
+        DestinationEvent::Cancelled,
+    ] {
+        assert!(waiting.observe(kani::any(), next) == DestinationAction::Ignore);
+        assert_eq!(waiting.wake(), Wake::Idle);
     }
+    kani::cover!(action == DestinationAction::Accept);
+    kani::cover!(action == DestinationAction::Fallback && before);
+    kani::cover!(action == DestinationAction::Ignore && !before);
+}
+
+fn destination_event() -> DestinationEvent {
+    match kani::any::<u8>() {
+        0 => DestinationEvent::Tick,
+        1 => DestinationEvent::Choice,
+        2 => DestinationEvent::Disconnected,
+        _ => DestinationEvent::Cancelled,
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn a_queued_fallback_survives_reconnects_until_dispatch_or_cancellation() {
+    let start: u64 = kani::any();
+    let seconds: u16 = kani::any();
+    let deadline = start.saturating_add(u64::from(seconds) * 1000);
+    let mut wait = DestinationWait::new(start, seconds);
+    assert_eq!(wait.wake(), Wake::At(deadline));
+    assert!(!wait.fallback_queued());
+
+    let first: u64 = kani::any();
+    let online: bool = kani::any();
+    let due = !online || first >= deadline;
+    assert_eq!(wait.queue_fallback_if_due(first, online), due);
+    assert_eq!(wait.fallback_queued(), due);
+    assert_eq!(
+        wait.wake(),
+        if due { Wake::Now } else { Wake::At(deadline) }
+    );
+
+    let retry: u64 = kani::any();
+    let connected: bool = kani::any();
+    let queued = due || !connected || retry >= deadline;
+    assert_eq!(wait.queue_fallback_if_due(retry, connected), queued);
+    assert_eq!(wait.fallback_queued(), queued);
+    assert_eq!(
+        wait.wake(),
+        if queued {
+            Wake::Now
+        } else {
+            Wake::At(deadline)
+        }
+    );
+
+    let at: u64 = kani::any();
+    let event = destination_event();
+    let action = wait.observe(at, event);
+    let expected = match event {
+        DestinationEvent::Cancelled => DestinationAction::Ignore,
+        DestinationEvent::Tick if !queued && at < deadline => DestinationAction::Ignore,
+        DestinationEvent::Choice if !queued && at < deadline => DestinationAction::Accept,
+        DestinationEvent::Tick | DestinationEvent::Choice | DestinationEvent::Disconnected => {
+            DestinationAction::Fallback
+        }
+    };
+    assert_eq!(action, expected);
+    assert!(!wait.fallback_queued());
+    if event == DestinationEvent::Tick && !queued && at < deadline {
+        assert_eq!(wait.wake(), Wake::At(deadline));
+    } else {
+        assert_eq!(wait.wake(), Wake::Idle);
+        assert!(!wait.queue_fallback_if_due(kani::any(), kani::any()));
+        assert_eq!(
+            wait.observe(kani::any(), destination_event()),
+            DestinationAction::Ignore
+        );
+        assert_eq!(wait.wake(), Wake::Idle);
+    }
+    kani::cover!(
+        !online
+            && start < first
+            && first < retry
+            && retry < at
+            && at < deadline
+            && connected
+            && event == DestinationEvent::Choice
+    );
+    kani::cover!(
+        online
+            && !due
+            && retry == deadline
+            && connected
+            && at > retry
+            && event == DestinationEvent::Tick
+    );
+    kani::cover!(queued && event == DestinationEvent::Cancelled);
+    kani::cover!(
+        first == u64::MAX
+            && deadline == first
+            && due
+            && connected
+            && action == DestinationAction::Fallback
+    );
+    kani::cover!(!queued && action == DestinationAction::Accept);
+    kani::cover!(!queued && wait.wake() == Wake::At(deadline));
 }
 
 #[kani::proof]
@@ -1384,7 +1594,6 @@ fn digit_sequences_change_only_at_their_wake() {
 fn media_release_follows_every_teardown_step() {
     use crate::{CallHandle, CallTable, TeardownStep};
     let key = CallHandle::new(1 + u64::from(kani::any::<u8>()) * 64);
-    let prefix = kani::any::<u8>() % 7;
     let mut table = CallTable::<1>::new();
     assert!(table.admit(key));
     let Some(mut cleanup) = table.teardown(key) else {
@@ -1396,17 +1605,17 @@ fn media_release_follows_every_teardown_step() {
         TeardownStep::Participants,
         TeardownStep::Recordings,
         TeardownStep::Dial,
-        TeardownStep::Bridge,
         TeardownStep::Media,
     ];
-    for step in expected.iter().take(usize::from(prefix)) {
+    let prefix = usize::from(kani::any::<u8>()) % (expected.len() + 1);
+    for step in expected.iter().take(prefix) {
         assert!(!table.acknowledge(key));
         assert!(cleanup.next() == Some(*step));
     }
-    assert!(table.await_media(cleanup) == (prefix == 6));
-    assert!(table.acknowledge(key) == (prefix == 6));
+    assert!(table.await_media(cleanup) == (prefix == expected.len()));
+    assert!(table.acknowledge(key) == (prefix == expected.len()));
     kani::cover!(prefix == 0);
-    kani::cover!(prefix == 6);
+    kani::cover!(prefix == expected.len());
 }
 
 #[kani::proof]
@@ -1463,47 +1672,276 @@ fn stale_media_notices_preserve_the_reused_slot() {
 }
 
 #[kani::proof]
+#[kani::unwind(2)]
+fn dial_capacity_and_clock_determine_initial_ownership() {
+    let token = DialToken::new(kani::any(), kani::any());
+    let count: u8 = kani::any();
+    let now: u64 = kani::any();
+    let timeout: Option<u32> = kani::any();
+    let fork = DialFork::new(token, count, now, timeout);
+    let capacity = (1..=16).contains(&count);
+    let overflow = timeout.is_some_and(|delay| u64::from(delay) > u64::MAX - now);
+    if !capacity {
+        assert_eq!(fork, Err(DialForkError::Capacity));
+    } else if overflow {
+        assert_eq!(fork, Err(DialForkError::Clock));
+    } else {
+        let deadline = timeout.map(|delay| now + u64::from(delay));
+        let pending = ((1_u32 << count) - 1) as u16;
+        let expected =
+            DialFork::proof_state(token, count, deadline, DialForkState::Dialing { pending });
+        assert!(fork == Ok(expected));
+        assert_eq!(expected.wake(), deadline.map_or(Wake::Idle, Wake::At));
+    }
+    kani::cover!(!capacity && overflow);
+    kani::cover!(count == 0);
+    kani::cover!(capacity && overflow);
+    kani::cover!(count == 16 && timeout.is_none());
+    kani::cover!(count == 1 && timeout == Some(0) && now == u64::MAX);
+}
+
+#[derive(Clone, Copy, kani::Arbitrary)]
+enum DialPhase {
+    Dialing,
+    Bridged,
+    Ended,
+}
+
+fn arbitrary_dial_state(count: u8) -> DialForkState {
+    match kani::any::<DialPhase>() {
+        DialPhase::Dialing => {
+            let mask = ((1_u32 << count) - 1) as u16;
+            let pending = kani::any::<u16>() & mask;
+            DialForkState::Dialing {
+                pending: pending.max(1),
+            }
+        }
+        DialPhase::Bridged => DialForkState::Bridged {
+            winner: kani::any::<u8>() % count,
+        },
+        DialPhase::Ended => DialForkState::Ended,
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn dial_replies_cannot_cross_calls_or_destinations() {
+    let generation: u64 = kani::any();
+    let sequence: u64 = kani::any();
+    let other_call: u64 = kani::any();
+    let other_dial: u64 = kani::any();
+    let token = DialToken::new(generation, sequence);
+    let reply = DialToken::new(other_call, other_dial);
+    let count = 1 + kani::any::<u8>() % 16;
+    let branch: u8 = kani::any();
+    let now: u64 = kani::any();
+    let state = arbitrary_dial_state(count);
+    let mut fork = DialFork::proof_state(token, count, kani::any(), state);
+    let before = fork;
+    let answered = fork.answer(reply, branch, now);
+    let mut failure = before;
+    let failed = failure.failed(reply, branch, now);
+    if generation != other_call || sequence != other_dial || branch >= count {
+        let reason = if generation != other_call || sequence != other_dial {
+            DialForkError::Stale
+        } else {
+            DialForkError::Branch
+        };
+        assert_eq!(answered, Err(reason));
+        assert_eq!(failed, Err(reason));
+        assert_eq!(fork, before);
+        assert_eq!(failure, before);
+    } else {
+        assert!(answered.is_ok() && failed.is_ok());
+    }
+    kani::cover!(generation != other_call && sequence == other_dial && branch < count);
+    kani::cover!(generation == other_call && sequence != other_dial && branch < count);
+    kani::cover!(reply == token && branch == count);
+    kani::cover!(reply == token && branch == 15 && answered.is_ok());
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, kani::Arbitrary)]
+enum DialStep {
+    Answer,
+    Failure,
+    Tick,
+    Cancel,
+}
+
+fn owned_phones(state: DialForkState) -> u16 {
+    match state {
+        DialForkState::Dialing { pending } => pending,
+        DialForkState::Bridged { winner } => 1 << winner,
+        DialForkState::Ended => 0,
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn dial_steps_decide_once_and_release_exactly_the_other_phones() {
+    let token = DialToken::new(kani::any(), kani::any());
+    let count = 1 + kani::any::<u8>() % 16;
+    let branch = kani::any::<u8>() % count;
+    let bit = 1_u16 << branch;
+    let state = arbitrary_dial_state(count);
+    let deadline: Option<u64> = kani::any();
+    let now: u64 = kani::any();
+    let mut fork = DialFork::proof_state(token, count, deadline, state);
+    let step: DialStep = kani::any();
+    let decision = match step {
+        DialStep::Answer => fork.answer(token, branch, now),
+        DialStep::Failure => fork.failed(token, branch, now),
+        DialStep::Cancel => Ok(fork.cancel()),
+        DialStep::Tick => Ok(fork.tick(now)),
+    };
+
+    let owned = owned_phones(state);
+    let dialing = matches!(state, DialForkState::Dialing { .. });
+    let reply = matches!(step, DialStep::Answer | DialStep::Failure);
+    let expires = dialing && deadline.is_some_and(|limit| now >= limit);
+    let loses_last = step == DialStep::Failure && owned == bit;
+    let (after, outcome) = if step == DialStep::Cancel && owned != 0 {
+        (DialForkState::Ended, DialForkOutcome::End)
+    } else if expires || (dialing && loses_last) {
+        (DialForkState::Ended, DialForkOutcome::Continue)
+    } else if loses_last {
+        (DialForkState::Ended, DialForkOutcome::End)
+    } else if dialing && owned & bit != 0 && step == DialStep::Answer {
+        (
+            DialForkState::Bridged { winner: branch },
+            DialForkOutcome::Connect { winner: branch },
+        )
+    } else if dialing && step == DialStep::Failure {
+        (
+            DialForkState::Dialing {
+                pending: owned & !bit,
+            },
+            DialForkOutcome::Pending,
+        )
+    } else {
+        (state, DialForkOutcome::Pending)
+    };
+    let retained = owned_phones(after);
+    let observed = if reply { bit } else { 0 };
+    let release = (owned | observed) & !retained;
+    assert!(decision == Ok(DialForkDecision { release, outcome }));
+    assert_eq!(fork, DialFork::proof_state(token, count, deadline, after));
+    assert_eq!(retained & !owned, 0);
+    assert_eq!(retained & release, 0);
+    assert_eq!(retained == 0, after == DialForkState::Ended);
+    let waiting = matches!(after, DialForkState::Dialing { .. });
+    let expected = if waiting {
+        deadline.map_or(Wake::Idle, Wake::At)
+    } else {
+        Wake::Idle
+    };
+    assert_eq!(fork.wake(), expected);
+
+    kani::cover!(owned == u16::MAX && retained == 0x8000 && release == 0x7fff);
+    kani::cover!(dialing && owned & bit == 0 && step == DialStep::Answer && waiting);
+    kani::cover!(dialing && deadline == Some(now) && step == DialStep::Answer && retained == 0);
+    kani::cover!(dialing && loses_last && !expires);
+    kani::cover!(step == DialStep::Cancel && dialing && release == 0x8081);
+    kani::cover!(state == DialForkState::Bridged { winner: branch } && step == DialStep::Answer);
+    kani::cover!(
+        matches!(state, DialForkState::Bridged { .. }) && step == DialStep::Answer && release != 0
+    );
+    kani::cover!(!dialing && loses_last);
+    kani::cover!(state == DialForkState::Ended && step == DialStep::Answer);
+}
+
+fn dial_failure(rank: u8) -> DialFailure {
+    match rank {
+        0 => DialFailure::Unavailable,
+        1 => DialFailure::Congestion,
+        2 => DialFailure::Busy,
+        _ => DialFailure::NoAnswer,
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn branch_failures_have_an_order_independent_outcome() {
+    let a: u8 = kani::any();
+    let b: u8 = kani::any();
+    let c: u8 = kani::any();
+    let x = dial_failure(a);
+    let y = dial_failure(b);
+    let z = dial_failure(c);
+    assert_eq!(x.combine(y), dial_failure(a.max(b)));
+    assert_eq!(x.combine(x), x);
+    assert!(x.combine(y) == y.combine(x));
+    assert!(x.combine(y).combine(z) == x.combine(y.combine(z)));
+    kani::cover!(x == DialFailure::Busy && y == DialFailure::Congestion);
+    kani::cover!(x == DialFailure::Busy && z == DialFailure::NoAnswer);
+}
+
+#[kani::proof]
 #[kani::unwind(12)]
 fn terminal_release_is_absorbing() {
     let generation: u64 = kani::any();
     let transition_mode: bool = kani::any();
-    if transition_mode {
-        let mut call = Call::outgoing(generation);
-        for operation in kani::any::<[Input; 4]>() {
-            call = input(call, operation);
-        }
-        let before = call.state();
-        let media_before = call.media();
-        let terminal: Terminal = kani::any();
-        call = call.apply(terminal.event()).call();
-        assert_terminal_release(call, generation);
-        let Ok(canonical) = Call::outgoing(generation).with_peer_direction(call.peer_direction())
-        else {
-            assert!(false, "canonical peer direction failed");
+    let event = kani::any::<Terminal>().event();
+    let direction = kani::any::<SymbolicPeerDirection>().value();
+    let initial = if transition_mode {
+        Call::outgoing(generation)
+    } else {
+        let Ok(call) = Call::outgoing(generation).with_peer_direction(direction) else {
+            assert!(false, "symbolic peer direction failed");
             return;
         };
-        let canonical = canonical.apply(terminal.event()).call();
-        assert_eq!(call, canonical);
+        call.apply(event).call()
+    };
+    let mut call = initial;
+    for operation in kani::any::<[Input; 4]>() {
+        call = input(call, operation);
+        if !transition_mode {
+            assert!(call == initial);
+        }
+    }
+    let (released, prior_direction) = if transition_mode {
+        let before = call.state();
+        let media_before = call.media();
         kani::cover!(before == CallState::Down);
         kani::cover!(before == CallState::Ringing);
         kani::cover!(before == CallState::Up);
         kani::cover!(before == CallState::Ended);
         kani::cover!(media_before == MediaState::Early);
+        kani::cover!(
+            call.bridge().is_some()
+                && media_before == MediaState::Held
+                && call.peer_direction() == PeerMediaDirection::Inactive
+        );
+        kani::cover!(
+            call.bridge().is_some()
+                && call.connection_claim() == ConnectionClaim::Claimed
+                && call.media_connection() == MediaConnection::Connected
+        );
+        (call.apply(event).call(), call.peer_direction())
     } else {
-        let direction = kani::any::<SymbolicPeerDirection>().value();
-        let Ok(call) = Call::outgoing(generation).with_peer_direction(direction) else {
-            assert!(false, "symbolic peer direction failed");
-            return;
-        };
-        let mut call = call.apply(kani::any::<Terminal>().event()).call();
-        assert_terminal_release(call, generation);
-        let ended = call;
-        for operation in kani::any::<[Input; 4]>() {
-            call = input(call, operation);
-            assert_eq!(call, ended);
-        }
-        assert_eq!(call.connect_media().transition(), Transition::Ignore);
-    }
+        assert!(call.connect_media().transition() == Transition::Ignore);
+        kani::cover!(
+            direction == PeerMediaDirection::SendOnly
+                && event == CallEvent::Timeout
+                && generation == u64::MAX
+        );
+        (initial, direction)
+    };
+    assert!(released.generation() == generation);
+    assert!(released.state() == CallState::Ended);
+    assert!(released.media() == MediaState::Released);
+    assert!(released.media_connection() == MediaConnection::Released);
+    assert!(released.connection_claim() == ConnectionClaim::Released);
+    assert!(released.mute == AudioGate::Closed);
+    assert!(released.audio_gate() == AudioGate::Closed);
+    assert!(released.generated_audio_gate() == AudioGate::Closed);
+    assert!(released.bridge().is_none());
+    assert!(released.peer_direction() == prior_direction);
+    let Ok(canonical) = Call::outgoing(generation).with_peer_direction(prior_direction) else {
+        assert!(false, "canonical peer direction failed");
+        return;
+    };
+    assert!(released == canonical.apply(event).call());
     kani::cover!(transition_mode);
     kani::cover!(!transition_mode);
 }

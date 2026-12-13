@@ -2,16 +2,20 @@ use super::{media::PreparedAnswer, DigitDelivery, Signaling};
 use crate::media::AttachmentRelease;
 use crate::signaling::calls;
 use crate::{CallKey, ControlError, Effect, Milestone, Signal};
-use rusterisk_core::{MediaTaskToken, PeerMediaDirection, Wake};
+use rusterisk_core::{PeerMediaDirection, Wake};
 use rusterisk_media::MediaError;
 use rusterisk_sip::SipEvent;
-use std::{collections::VecDeque, net::SocketAddr};
+use std::collections::VecDeque;
 
 // A call waits this long for the media task, as its turn waited before.
 const COMPLETION_MS: u64 = 5000;
 // The events and effects that one call holds during one wait.
 const HELD: usize = 16;
 
+#[expect(
+    clippy::large_enum_variant,
+    reason = "docs/adr/complete-media-commands-outside-the-signaling-turn.md: Keep effects and signaling events inline in the bounded queue for each call."
+)]
 pub(super) enum Held {
     Event { listener: usize, event: SipEvent },
     Effect(Effect),
@@ -27,12 +31,7 @@ pub(super) enum Waiting {
     Early {
         release: AttachmentRelease,
         listener: usize,
-        token: MediaTaskToken,
         answer: PreparedAnswer,
-    },
-    External {
-        release: AttachmentRelease,
-        local: SocketAddr,
     },
     Direction {
         direction: PeerMediaDirection,
@@ -59,22 +58,13 @@ impl Pending {
     // Whether an answer belongs to the command that this call waits for.
     fn expects(&self, outcome: &Outcome) -> bool {
         match (&self.waiting, outcome) {
-            (
-                Waiting::Answered { .. } | Waiting::Early { .. } | Waiting::External { .. },
-                Outcome::Attached(serial, _),
-            )
+            (Waiting::Answered { .. } | Waiting::Early { .. }, Outcome::Attached(serial, _))
             | (Waiting::Direction { .. }, Outcome::Direction(serial, _)) => *serial == self.serial,
             (
-                Waiting::Answered { .. }
-                | Waiting::Early { .. }
-                | Waiting::External { .. }
-                | Waiting::Direction { .. },
+                Waiting::Answered { .. } | Waiting::Early { .. } | Waiting::Direction { .. },
                 Outcome::Expired,
             ) => true,
-            (
-                Waiting::Answered { .. } | Waiting::Early { .. } | Waiting::External { .. },
-                Outcome::Direction(..),
-            )
+            (Waiting::Answered { .. } | Waiting::Early { .. }, Outcome::Direction(..))
             | (Waiting::Direction { .. }, Outcome::Attached(..)) => false,
         }
     }
@@ -120,14 +110,6 @@ impl Signaling {
         self.records
             .get(calls::MEDIA, key)
             .map(|pending| pending.serial)
-    }
-
-    pub(super) fn external_waits(&self) -> usize {
-        self.records
-            .iter(calls::MEDIA)
-            .map(|(_, value)| value)
-            .filter(|pending| matches!(pending.waiting, Waiting::External { .. }))
-            .count()
     }
 
     pub(super) fn pending_wake(&self) -> Wake {
@@ -219,7 +201,6 @@ impl Signaling {
             Waiting::Early {
                 release,
                 listener,
-                token,
                 answer,
             } => {
                 let attached = self.attachment(&key, outcome, release);
@@ -227,18 +208,13 @@ impl Signaling {
                     .early_attached(&key, listener, answer, attached, now)
                     .await;
                 if let Err(error) = &result {
-                    tracing::warn!(channel = %key.id, generation = key.generation, ?token, %error, "early media preparation failed");
+                    tracing::warn!(channel = %key.id, generation = key.generation, %error, "early media preparation failed");
                 }
                 self.notify(Signal::EarlyMediaPrepared {
                     key: key.clone(),
-                    token,
                     result,
                 })
                 .await?;
-            }
-            Waiting::External { local, release } => {
-                let attached = self.attachment(&key, outcome, release).map(drop);
-                self.external_attached(key.clone(), local, attached).await?;
             }
             Waiting::Direction { direction } => {
                 let applied = match outcome {
@@ -372,35 +348,6 @@ impl Signaling {
                 self.notify(Signal::Terminated { key, cause: 21 }).await
             }
         }
-    }
-
-    pub(super) async fn external_attached(
-        &mut self,
-        key: CallKey,
-        local: SocketAddr,
-        attached: Result<(), MediaError>,
-    ) -> Result<(), ControlError> {
-        let result = match attached {
-            Ok(()) => {
-                self.records.insert(calls::EXTERNAL, key.clone(), ())?;
-                Ok(local)
-            }
-            Err(error) => Err(ControlError::from(error)),
-        };
-        let admitted = result.is_ok();
-        self.notify(Signal::ExternalRtpAdmitted {
-            key: key.clone(),
-            result,
-        })
-        .await?;
-        if admitted {
-            self.notify(Signal::Milestone {
-                key,
-                milestone: Milestone::Answered,
-            })
-            .await?;
-        }
-        Ok(())
     }
 
     // A direction change that fails ends its call and leaves the other calls running.

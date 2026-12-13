@@ -10,7 +10,7 @@ use axum::{
 };
 use rusterisk_api::ManagementOperation;
 use serde_json::json;
-use std::{collections::BTreeMap, time::Duration};
+use std::time::Duration;
 use tower_http::timeout::TimeoutLayer;
 
 pub(super) fn router(controller: Controller) -> Router {
@@ -32,7 +32,7 @@ async fn reload(
     body: Bytes,
 ) -> Response {
     let result = async {
-        let credentials = credentials(&headers, &BTreeMap::new())?;
+        let credentials = credentials(&headers)?;
         let origin = headers
             .get("Origin")
             .map(|value| value.to_str().map(String::from))

@@ -1,4 +1,5 @@
-use rusterisk_config::{Config, Registration};
+pub mod profiles;
+use rusterisk_config::{Protocol, Registration};
 use rusterisk_sip::{
     Datagram, RegistrationIdentity, RegistrationTransaction, RegistrationTransactionEvent, SipError,
 };
@@ -27,36 +28,30 @@ mod updates;
 #[path = "outbound_registration/utf8.rs"]
 mod utf8;
 
-fn settings(protocol: &str, extra: &str) -> Result<Registration, SipError> {
-    let tls = if protocol == "tls" {
-        "cert_file=certificate.pem\npriv_key_file=private.pem\n"
-    } else {
-        ""
-    };
-    let registrar = match protocol {
-        "udp" => "SIP:Provider.Example:05060\\;transport=UDP",
-        "tcp" => "sip:provider.example\\;transport=tcp",
-        "tls" => "sips:provider.example\\;transport=tcp",
+fn settings(protocol: &str, expiration: u32) -> Result<Registration, SipError> {
+    let (protocol, registrar) = match protocol {
+        "udp" => (Protocol::Udp, "SIP:Provider.Example:05060;transport=UDP"),
+        "tcp" => (Protocol::Tcp, "sip:provider.example;transport=tcp"),
+        "tls" => (Protocol::Tls, "sips:provider.example;transport=tcp"),
         _ => return Err(SipError::Unsupported),
     };
-    let scheme = if protocol == "tls" { "sips" } else { "sip" };
-    let config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=sample\n",
-        &format!("[stream]\ntype=transport\nprotocol={protocol}\nbind=127.0.0.1:5060\n{tls}[credential]\ntype=auth\nusername=account\npassword=sample\n[provider]\ntype=registration\ntransport=stream\noutbound_auth=credential\nserver_uri={registrar}\nclient_uri={scheme}:%61ccount@Provider.Example\ncontact_user=line+1\n{extra}"),
-        "",
-        "",
+    let scheme = if protocol == Protocol::Tls {
+        "sips"
+    } else {
+        "sip"
+    };
+    let mut registration = profiles::registration(
+        protocol,
+        registrar,
+        &format!("{scheme}:%61ccount@Provider.Example"),
     )?;
-    config
-        .registrations
-        .into_iter()
-        .next()
-        .ok_or(SipError::InvalidPacket)
+    registration.expiration = expiration;
+    Ok(registration)
 }
 
 fn transaction(protocol: &str, now: u64) -> Result<RegistrationTransaction, SipError> {
     RegistrationTransaction::new(
-        &settings(protocol, "")?,
+        &settings(protocol, 3600)?,
         "127.0.0.1:5068".parse()?,
         "127.0.0.2:5070".parse()?,
         RegistrationIdentity::new(0x1234, 7, 0x5678)?,
@@ -102,7 +97,7 @@ fn register_preserves_uri_roles_and_octets_with_an_empty_body() -> Result<(), Si
 #[test]
 fn request_sequences_advance_without_changing_the_boot_call_id() -> Result<(), SipError> {
     let mut identity = RegistrationIdentity::new(0x1234, 7, 0x5678)?;
-    let settings = settings("udp", "")?;
+    let settings = settings("udp", 3600)?;
     let mut call_ids = Vec::new();
     let mut branches = Vec::new();
     for sequence in 7..10 {
@@ -254,7 +249,7 @@ fn clock_errors_preserve_state_and_cancel_preserves_the_settlement_boundary() ->
 
 #[test]
 fn invalid_routes_and_mutated_contact_users_cannot_construct_a_request() -> Result<(), SipError> {
-    let settings = settings("udp", "")?;
+    let settings = settings("udp", 3600)?;
     for address in ["0.0.0.0:5060", "224.0.0.1:5060", "127.0.0.1:0"] {
         assert!(RegistrationTransaction::new(
             &settings,

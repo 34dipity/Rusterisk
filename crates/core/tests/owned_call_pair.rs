@@ -55,6 +55,34 @@ fn only_distinct_answered_participants_in_one_bridge_can_own_the_pair() -> Resul
 }
 
 #[test]
+fn both_current_phones_need_media_on_the_expected_bridge() -> Result<(), String> {
+    for bridge in [0, 40, u64::MAX] {
+        let first = participant(12, bridge)?;
+        let second = participant(14, bridge)?;
+        let left = first.connect_media().call();
+        let right = second.connect_media().call();
+        assert!(!first.shares_connected_bridge(second, bridge));
+        assert!(!left.shares_connected_bridge(second, bridge));
+        assert!(!first.shares_connected_bridge(right, bridge));
+        assert!(left.shares_connected_bridge(right, bridge));
+        assert!(right.shares_connected_bridge(left, bridge));
+        assert!(!left.shares_connected_bridge(left, bridge));
+        let next = bridge.wrapping_add(1);
+        assert!(!left.shares_connected_bridge(right, next));
+        let moved = participant(14, next)?.connect_media().call();
+        assert!(!left.shares_connected_bridge(moved, bridge));
+        assert!(!moved.shares_connected_bridge(left, bridge));
+        let held = left.hold().map_err(|error| format!("{error:?}"))?;
+        assert!(held.shares_connected_bridge(right, bridge));
+        let detached = held.leave(bridge).map_err(|error| format!("{error:?}"))?;
+        assert!(!detached.shares_connected_bridge(right, bridge));
+        let ended = right.apply(CallEvent::Hangup).call();
+        assert!(!left.shares_connected_bridge(ended, bridge));
+    }
+    Ok(())
+}
+
+#[test]
 fn only_a_current_departure_releases_the_current_peer_and_bridge_once() -> Result<(), String> {
     let left = participant(12, 40)?;
     let right = participant(14, 40)?;

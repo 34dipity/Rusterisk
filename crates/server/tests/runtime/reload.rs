@@ -1,21 +1,15 @@
 use base64::Engine;
-use futures_util::{SinkExt, StreamExt};
 use http_body_util::{BodyExt, Empty};
+use hyper::header::HeaderValue;
 use hyper::{body::Bytes, client::conn::http1::SendRequest, Request};
 use hyper_util::rt::TokioIo;
 use reqwest::{Client, StatusCode};
-use rusterisk_api::{Channel, Event, EventKind};
+use rusterisk_client::{CallEvent, CallEvents, CallState};
 use rusterisk_config::Config;
-use rusterisk_server::{rtp::SocketPair, runtime::Server, ControlError, Controller};
+use rusterisk_server::{runtime::Server, ControlError, Controller};
 use rusterisk_test_support::Wait;
 use std::{net::SocketAddr, path::Path};
 use tokio::{net::TcpStream, task::JoinHandle};
-use tokio_tungstenite::{
-    tungstenite::{client::IntoClientRequest, http::HeaderValue, Error, Message},
-    MaybeTlsStream, WebSocketStream,
-};
-
-type Events = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 #[derive(Clone, Copy)]
 struct Access {
@@ -69,19 +63,30 @@ async fn joined(mut task: JoinHandle<Result<(), ControlError>>) -> Result<(), Co
 }
 
 fn configuration(access: Access) -> Result<Config, ControlError> {
-    let mut config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        &format!(
-            "[general]\nallowed_origins={}\n[app]\ntype=user\npassword={}\n",
-            access.origin, access.password
-        ),
-        "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n",
-        "",
-        "",
-    )
-    .map_err(failure)?;
-    config.http.bind.set_port(0);
-    Ok(config)
+    Config::from_toml(&format!(
+        r#"
+sip = "127.0.0.1:0"
+http = "127.0.0.1:0"
+origins = ["{}"]
+[management]
+username = "app"
+password = "{}"
+[extensions.101]
+password = "phone-a"
+[extensions.102]
+password = "phone-b"
+[applications.reception]
+password = "desk-password"
+destinations = ["102"]
+[[routes]]
+from = ["101"]
+number = "700"
+application = "reception"
+destination = "102"
+"#,
+        access.origin, access.password
+    ))
+    .map_err(ControlError::Configuration)
 }
 
 fn authorization(access: Access) -> Result<HeaderValue, ControlError> {
@@ -116,11 +121,11 @@ impl KeepAlive {
         })
     }
 
-    async fn ping(&mut self, access: Access) -> Result<StatusCode, ControlError> {
+    async fn runtime(&mut self, access: Access) -> Result<StatusCode, ControlError> {
         Wait::Ready
             .bounded(async {
                 let request = Request::builder()
-                    .uri("/ari/asterisk/ping")
+                    .uri("/rusterisk/diagnostics/runtime")
                     .header("Host", self.address.to_string())
                     .header("Origin", access.origin)
                     .header("Authorization", authorization(access)?)
@@ -168,30 +173,6 @@ async fn body(mut response: reqwest::Response) -> Result<Vec<u8>, ControlError> 
     Ok(bytes)
 }
 
-async fn close_events(socket: &mut Events) -> Result<(), ControlError> {
-    Wait::Ready
-        .bounded(async {
-            socket.close(None).await.map_err(failure)?;
-            for _ in 0..64 {
-                match socket.next().await.transpose().map_err(failure)? {
-                    Some(Message::Close(_)) => {
-                        return verify(
-                            socket.next().await.transpose().map_err(failure)?.is_none(),
-                            "Event connection remained open after Close",
-                        );
-                    }
-                    Some(Message::Text(_) | Message::Pong(_) | Message::Ping(_)) => {}
-                    Some(Message::Binary(_) | Message::Frame(_)) | None => {
-                        return Err(ControlError::Invalid("Event Close response missing"));
-                    }
-                }
-            }
-            Err(ControlError::Capacity)
-        })
-        .await
-        .map_err(failure)?
-}
-
 struct Fixture {
     initial: Config,
     address: SocketAddr,
@@ -199,9 +180,7 @@ struct Fixture {
     controller: Controller,
     server: JoinHandle<Result<(), ControlError>>,
     http: Client,
-    peer: SocketPair,
-    peer_addresses: [SocketAddr; 2],
-    events: Vec<Events>,
+    desk: rusterisk_client::Client,
     keepalive: Option<KeepAlive>,
 }
 
@@ -215,12 +194,6 @@ impl Fixture {
             .build()
             .map_err(failure)?;
         let initial = configuration(OLD)?;
-        let peer =
-            SocketPair::bind("127.0.0.1".parse().map_err(failure)?, 0, 0).map_err(failure)?;
-        let peer_addresses = [
-            peer.local_addr().map_err(failure)?,
-            peer.control_addr().map_err(failure)?,
-        ];
         let server = Server::bind(initial.clone(), 4, data.to_owned()).await?;
         let locations = server.local_addr().and_then(|address| {
             let listeners = server.sip_listeners()?;
@@ -228,11 +201,17 @@ impl Fixture {
                 return Err(ControlError::Invalid("Expected one SIP listener"));
             };
             verify(name == "udp", "SIP listener identity changed")?;
-            Ok((address, *sip))
+            let desk = rusterisk_client::Client::new(
+                &format!("http://{address}"),
+                "reception",
+                "desk-password",
+            )
+            .map_err(failure)?;
+            Ok((address, *sip, desk))
         });
         let controller = server.controller();
         let task = tokio::spawn(server.run());
-        let (address, sip) = match locations {
+        let (address, sip, desk) = match locations {
             Ok(locations) => locations,
             Err(error) => {
                 controller.shutdown();
@@ -246,17 +225,18 @@ impl Fixture {
             controller,
             server: task,
             http,
-            peer,
-            peer_addresses,
-            events: Vec::with_capacity(2),
+            desk,
             keepalive: None,
         })
     }
 
-    async fn ping(&self, access: Access) -> Result<StatusCode, ControlError> {
+    async fn runtime(&self, access: Access) -> Result<StatusCode, ControlError> {
         let response = self
             .http
-            .get(format!("http://{}/ari/asterisk/ping", self.address))
+            .get(format!(
+                "http://{}/rusterisk/diagnostics/runtime",
+                self.address
+            ))
             .basic_auth("app", Some(access.password))
             .header("Origin", access.origin)
             .send()
@@ -272,132 +252,53 @@ impl Fixture {
         access: Access,
         expected: StatusCode,
     ) -> Result<(), ControlError> {
-        let actual = self.ping(access).await?;
+        let actual = self.runtime(access).await?;
         if actual != expected {
             return Err(failure(format!(
-                "HTTP access returned {actual}; expected {expected}"
+                "HTTP access returned {actual} instead of {expected}"
             )));
         }
         let actual = self
             .keepalive
             .as_mut()
             .ok_or(ControlError::Capacity)?
-            .ping(access)
+            .runtime(access)
             .await?;
         if actual != expected {
             return Err(failure(format!(
-                "Established HTTP access returned {actual}; expected {expected}"
+                "Established HTTP access returned {actual} instead of {expected}"
             )));
         }
         Ok(())
     }
 
-    async fn event_connection(
-        &mut self,
-        application: &str,
-        access: Access,
-        expected: StatusCode,
-    ) -> Result<(), ControlError> {
-        let mut request = format!("ws://{}/ari/events?app={application}", self.address)
-            .into_client_request()
-            .map_err(failure)?;
-        request
-            .headers_mut()
-            .insert("Authorization", authorization(access)?);
-        request
-            .headers_mut()
-            .insert("Origin", HeaderValue::from_static(access.origin));
-        request
-            .headers_mut()
-            .insert("Sec-WebSocket-Protocol", HeaderValue::from_static("ari"));
-        let result = Wait::Ready
-            .bounded(tokio_tungstenite::connect_async(request))
-            .await
-            .map_err(failure)?;
-        match result {
-            Ok((mut socket, response)) => {
-                let admitted = verify(
-                    expected == StatusCode::SWITCHING_PROTOCOLS
-                        && response.status() == expected
-                        && response.headers().get("Sec-WebSocket-Protocol")
-                            == Some(&HeaderValue::from_static("ari")),
-                    "Event upgrade did not enforce the current access policy",
-                );
-                if admitted.is_err() || self.events.len() >= 2 {
-                    return combine(
-                        admitted.and(Err(ControlError::Capacity)),
-                        close_events(&mut socket).await,
-                    );
-                }
-                self.events.push(socket);
-                Ok(())
-            }
-            Err(Error::Http(response)) => verify(
-                response.status() == expected && expected != StatusCode::SWITCHING_PROTOCOLS,
-                "Unexpected event upgrade rejection",
-            ),
-            Err(error) => Err(failure(error)),
-        }
+    async fn stream(&self) -> Result<CallEvents, ControlError> {
+        let mut events = self.desk.events().await.map_err(failure)?;
+        assert_eq!(
+            events.next().await.map_err(failure)?,
+            Some(CallEvent::Snapshot { calls: Vec::new() })
+        );
+        Ok(events)
     }
 
-    async fn external(
-        &mut self,
-        application: &str,
-        channel: &str,
-        access: Access,
-        observer: usize,
-    ) -> Result<(), ControlError> {
-        let remote = self.peer.local_addr().map_err(failure)?.to_string();
-        let mut url = reqwest::Url::parse(&format!(
-            "http://{}/ari/channels/externalMedia",
-            self.address
-        ))
-        .map_err(failure)?;
-        url.query_pairs_mut().extend_pairs([
-            ("app", application),
-            ("channelId", channel),
-            ("format", "ulaw"),
-            ("external_host", remote.as_str()),
-        ]);
-        let response = self
-            .http
-            .post(url)
-            .basic_auth("app", Some(access.password))
-            .header("Origin", access.origin)
-            .send()
-            .await
-            .map_err(failure)?;
-        verify(
-            response.status() == StatusCode::OK,
-            "External media admission failed",
-        )?;
-        let snapshot: Channel = serde_json::from_slice(&body(response).await?)?;
-        verify(
-            snapshot.id.as_str() == channel,
-            "External channel identity changed",
-        )?;
-        let events = self
-            .events
-            .get_mut(observer)
-            .ok_or(ControlError::Capacity)?;
-        Wait::Ready.bounded(async {
-            for _ in 0..64 {
-                match events.next().await.transpose().map_err(failure)? {
-                    Some(Message::Text(text)) => {
-                        let event: Event = serde_json::from_str(&text)?;
-                        if matches!(event.kind, EventKind::StasisStart { channel: observed, .. } if observed.id.as_str() == channel) {
-                            return verify(event.application == application, "Stasis event reached another application");
-                        }
-                    }
-                    Some(Message::Ping(bytes)) => events.send(Message::Pong(bytes)).await.map_err(failure)?,
-                    Some(Message::Pong(_)) => {}
-                    Some(Message::Binary(_) | Message::Close(_) | Message::Frame(_)) | None => {
-                        return Err(ControlError::Invalid("Established event session ended during reload"));
-                    }
-                }
-            }
-            Err(ControlError::Capacity)
-        }).await.map_err(failure)?
+    async fn receive_call(&self, events: &mut CallEvents, id: &str) -> Result<(), ControlError> {
+        self.controller
+            .incoming(rusterisk_server::IncomingCall {
+                id: id.to_owned().try_into()?,
+                endpoint: "101".into(),
+                caller: "101".into(),
+                extension: "700".into(),
+            })
+            .await?;
+        let Some(CallEvent::Incoming { call }) = events.next().await.map_err(failure)? else {
+            return Err(ControlError::Invalid("Expected a delegated call"));
+        };
+        assert_eq!(call.state, CallState::AwaitingDestination);
+        self.desk.end_call(&call.id).await.map_err(failure)?;
+        assert!(
+            matches!(events.next().await.map_err(failure)?,Some(CallEvent::Updated{call:ended}) if ended.id==call.id && ended.state==CallState::Ended)
+        );
+        Ok(())
     }
 
     async fn sip_options(&self, identity: &str) -> Result<(), ControlError> {
@@ -431,26 +332,20 @@ impl Fixture {
             controller,
             server,
             http,
-            peer,
-            peer_addresses,
-            mut events,
+            desk,
             keepalive,
             address,
             sip,
             ..
         } = self;
         let mut result = primary;
-        for socket in &mut events {
-            result = combine(result, close_events(socket).await);
-        }
-        drop(events);
+        drop(desk);
         if let Some(keepalive) = keepalive {
             result = combine(result, keepalive.close().await);
         }
         drop(http);
         controller.shutdown();
         result = combine(result, joined(server).await);
-        drop(peer);
         for release in [
             std::net::TcpListener::bind(address)
                 .map(drop)
@@ -461,14 +356,6 @@ impl Fixture {
                 .map_err(failure),
         ] {
             result = combine(result, release);
-        }
-        for address in peer_addresses {
-            result = combine(
-                result,
-                std::net::UdpSocket::bind(address)
-                    .map(drop)
-                    .map_err(failure),
-            );
         }
         result
     }
@@ -486,12 +373,8 @@ async fn publish(fixture: &mut Fixture) -> Result<(), ControlError> {
     )?;
     fixture.keepalive = Some(KeepAlive::connect(fixture.address).await?);
     fixture.check_access(OLD, StatusCode::OK).await?;
-    fixture
-        .event_connection("existing-session", OLD, StatusCode::SWITCHING_PROTOCOLS)
-        .await?;
-    fixture
-        .external("existing-session", "before-reload", OLD, 0)
-        .await?;
+    let mut events = fixture.stream().await?;
+    fixture.receive_call(&mut events, "before-reload").await?;
     fixture.sip_options("before-publication").await?;
     let replacement = configuration(REPLACEMENT)?;
     fixture.controller.reload(replacement).await?;
@@ -510,38 +393,15 @@ async fn publish(fixture: &mut Fixture) -> Result<(), ControlError> {
     ] {
         fixture.check_access(access, expected).await?;
     }
-    fixture
-        .external("existing-session", "after-reload", REPLACEMENT, 0)
-        .await?;
-    fixture
-        .event_connection("denied-origin", old_origin, StatusCode::FORBIDDEN)
-        .await?;
-    fixture
-        .event_connection("denied-password", old_password, StatusCode::UNAUTHORIZED)
-        .await?;
-    fixture
-        .event_connection(
-            "replacement-session",
-            REPLACEMENT,
-            StatusCode::SWITCHING_PROTOCOLS,
-        )
-        .await?;
-    fixture
-        .external("replacement-session", "replacement-channel", REPLACEMENT, 1)
-        .await?;
+    fixture.receive_call(&mut events, "after-reload").await?;
     fixture.sip_options("after-publication").await
 }
 
 async fn reject(fixture: &mut Fixture) -> Result<(), ControlError> {
     fixture.keepalive = Some(KeepAlive::connect(fixture.address).await?);
-    fixture
-        .event_connection("preserved-session", OLD, StatusCode::SWITCHING_PROTOCOLS)
-        .await?;
-    let invalid_music = configuration(REPLACEMENT)?
-        .with_music_on_hold_configuration(
-            "[unused]\nmode=files\ndirectory=music/invalid\nsort=alpha\n",
-        )
-        .map_err(failure)?;
+    let mut events = fixture.stream().await?;
+    let mut invalid = configuration(REPLACEMENT)?;
+    invalid.endpoints[0].codecs.clear();
     let mut changed_http = configuration(REPLACEMENT)?;
     changed_http
         .http
@@ -555,7 +415,7 @@ async fn reject(fixture: &mut Fixture) -> Result<(), ControlError> {
         .bind
         .set_ip("127.0.0.2".parse().map_err(failure)?);
     for (replacement, channel) in [
-        (invalid_music, "invalid-music"),
+        (invalid, "no-codecs"),
         (changed_http, "changed-http"),
         (changed_sip, "changed-sip"),
     ] {
@@ -582,24 +442,10 @@ async fn reject(fixture: &mut Fixture) -> Result<(), ControlError> {
         ] {
             fixture.check_access(access, expected).await?;
         }
-        fixture
-            .external("preserved-session", channel, OLD, 0)
-            .await?;
+        fixture.receive_call(&mut events, channel).await?;
         fixture.sip_options(channel).await?;
     }
-    fixture
-        .event_connection("after-rejection", OLD, StatusCode::SWITCHING_PROTOCOLS)
-        .await?;
-    fixture
-        .event_connection(
-            "still-denied",
-            Access {
-                password: OLD.password,
-                origin: REPLACEMENT.origin,
-            },
-            StatusCode::FORBIDDEN,
-        )
-        .await
+    Ok(())
 }
 
 enum Scenario {
@@ -608,8 +454,6 @@ enum Scenario {
 }
 
 async fn run(data: &Path, scenario: Scenario) -> Result<(), ControlError> {
-    std::fs::create_dir_all(data.join("music/invalid")).map_err(failure)?;
-    std::fs::write(data.join("music/invalid/bad.wav"), b"invalid wave asset").map_err(failure)?;
     let mut fixture = Fixture::start(data).await?;
     let result = Wait::Shutdown
         .bounded(async {
@@ -633,7 +477,7 @@ async fn reload_publishes_new_access_on_existing_http_and_preserves_established_
 }
 
 #[tokio::test]
-async fn rejected_music_and_listener_replacements_preserve_current_access_and_bound_resources(
+async fn rejected_phone_and_listener_replacements_preserve_current_access_and_bound_resources(
 ) -> Result<(), ControlError> {
     let data = tempfile::tempdir().map_err(failure)?;
     let result = run(data.path(), Scenario::Rejection).await;

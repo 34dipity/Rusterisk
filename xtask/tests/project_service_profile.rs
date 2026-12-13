@@ -4,15 +4,15 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
-use xtask::legacy_audit::{assess, assess_fixture, AuditError};
+use xtask::javascript_audit::{assess, assess_fixture, AuditError};
 
 #[path = "project_service_profile/browser.rs"]
 mod browser;
 
-const MANIFEST: &str = include_str!("../../tests/interop/node-ari-client/package.json");
-const LOCK: &str = include_str!("../../tests/interop/node-ari-client/package-lock.json");
-const ESLINT: &str = include_str!("../../tests/interop/node-ari-client/eslint.config.mjs");
-const TYPESCRIPT: &str = include_str!("../../tests/interop/node-ari-client/tsconfig.json");
+const MANIFEST: &str = include_str!("../../tests/interop/node-calls/package.json");
+const LOCK: &str = include_str!("../../tests/interop/node-calls/package-lock.json");
+const ESLINT: &str = include_str!("../../tests/interop/node-calls/eslint.config.mjs");
+const TYPESCRIPT: &str = include_str!("../../tests/interop/node-calls/tsconfig.json");
 const REPORT: &str = r#"{"auditReportVersion":2,"vulnerabilities":{},"metadata":{"vulnerabilities":{"info":0,"low":0,"moderate":0,"high":0,"critical":0,"total":0}}}"#;
 const ENTRY: &str = "export { globSync, isDynamicPattern } from \"./index.ts\";\n";
 const SOURCE: &str = "export function isDynamicPattern(): never {\n\tthrow new Error(\n\t\t\"Explicit project lists are unsupported; use projectService: true.\",\n\t);\n}\n\nexport function globSync(): never {\n\tthrow new Error(\n\t\t\"Explicit project lists are unsupported; use projectService: true.\",\n\t);\n}\n";
@@ -105,13 +105,43 @@ fn fixture_paths_differ_within_one_clock_tick() {
 #[test]
 fn exact_owned_profile_passes_without_opening_the_string_only_boundary() -> io::Result<()> {
     fixture(|root| {
-        let assessment = assess_fixture(root, REPORT).map_err(io::Error::other)?;
-        assert_eq!(assessment.packages, 0);
-        assert_eq!(assessment.advisories, 0);
+        assess_fixture(root, REPORT).map_err(io::Error::other)?;
         let manifest = fs::read_to_string(root.join("package.json"))?;
         let lock = fs::read_to_string(root.join("package-lock.json"))?;
         assert!(matches!(
             assess(&manifest, &lock, REPORT),
+            Err(AuditError::Boundary)
+        ));
+        Ok(())
+    })
+}
+
+#[test]
+fn the_previous_parser_lock_cannot_select_the_shared_adapter() -> io::Result<()> {
+    fixture(|root| {
+        let path = root.join("package-lock.json");
+        let mut lock = read_json(&path)?;
+        lock["packages"]["node_modules/@typescript-eslint/typescript-estree"]["version"] =
+            "8.73.0".into();
+        write_json(&path, &lock)?;
+        assert!(matches!(
+            assess_fixture(root, REPORT),
+            Err(AuditError::Boundary)
+        ));
+        Ok(())
+    })
+}
+
+#[test]
+fn the_previous_minimatch_override_is_rejected() -> io::Result<()> {
+    fixture(|root| {
+        let path = root.join("package.json");
+        let mut manifest = read_json(&path)?;
+        manifest["overrides"]["@typescript-eslint/typescript-estree"]["minimatch"] =
+            "11.0.10".into();
+        write_json(&path, &manifest)?;
+        assert!(matches!(
+            assess_fixture(root, REPORT),
             Err(AuditError::Boundary)
         ));
         Ok(())

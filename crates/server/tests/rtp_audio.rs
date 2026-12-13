@@ -1,4 +1,6 @@
-use rusterisk_media::{mulaw_decode, AudioFormat, Frame, MediaError, RtpPacket, RtpSender};
+#[path = "rtp/pcmu.rs"]
+mod pcmu;
+use rusterisk_media::{AudioFormat, Frame, MediaError, RtpPacket, RtpSender};
 use rusterisk_test_support::Wait;
 #[path = "rtp_leg/driver.rs"]
 mod driver;
@@ -84,12 +86,7 @@ async fn real_datagrams_carry_known_audio_in_both_directions_and_release_ports(
             .map_err(failure)?;
         assert_eq!(source, local);
         let packet = RtpPacket::parse(&buffer[..size])?;
-        assert!(packet
-            .payload()
-            .iter()
-            .map(|byte| mulaw_decode(*byte))
-            .zip(output)
-            .all(|(actual, expected)| (i32::from(actual) - i32::from(expected)).abs() < 250));
+        assert!(pcmu::matches(&packet, &output.map(i32::from), 250));
         Ok(())
     }
     .await;
@@ -100,5 +97,34 @@ async fn real_datagrams_carry_known_audio_in_both_directions_and_release_ports(
     assert_eq!(stats.packets_sent, 1);
     let replacement = SocketPair::bind(ip, local.port(), local.port() + 1).map_err(failure)?;
     assert_eq!(replacement.local_addr().map_err(failure)?, local);
+    Ok(())
+}
+
+#[test]
+fn a_matching_prefix_alone_cannot_confirm_a_complete_audio_frame() -> Result<(), MediaError> {
+    let samples = [rusterisk_media::mulaw_encode(4000); 161];
+    for length in [159, 160, 161] {
+        let packet = RtpPacket::new(0, 1, 0, 17, &samples[..length])?;
+        assert_eq!(
+            pcmu::matches(&packet, &[4000; 160], 250),
+            length == 160,
+            "length {length}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn matching_samples_from_another_payload_type_do_not_confirm_the_negotiated_audio(
+) -> Result<(), MediaError> {
+    let samples = [rusterisk_media::mulaw_encode(4000); 160];
+    for kind in [0, 8, 101] {
+        let packet = RtpPacket::new(kind, 1, 0, 17, &samples)?;
+        assert_eq!(
+            pcmu::matches(&packet, &[4000; 160], 250),
+            kind == 0,
+            "payload type {kind}"
+        );
+    }
     Ok(())
 }

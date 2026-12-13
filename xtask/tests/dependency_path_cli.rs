@@ -16,7 +16,7 @@ fn fixture() -> BTreeMap<String, String> {
             files.insert(format!("crates/{name}/{file}"), text.to_owned());
         }
     }
-    files.insert("crates/client/Cargo.toml".to_owned(), "[package]\nname = 'rusterisk-client'\nlicense.workspace = true\nrepository.workspace = true\ndescription = 'Typed Rust library'\nreadme = '../../docs/rust-sdk.md'\nexclude = ['tests/**', 'examples/**']\n[dependencies]\nrusterisk-api = { version = '0.1.0', path = '../api' }\nrusterisk-core = { version = '0.1.0', path = '../core' }\n[dev-dependencies]\nrusterisk-server = { path = '../server' }\nrusterisk-config = { path = '../config' }\nrusterisk-media = { path = '../media' }\n".to_owned());
+    files.insert("crates/client/Cargo.toml".to_owned(), "[package]\nname = 'rusterisk-client'\nlicense.workspace = true\nrepository.workspace = true\ndescription = 'Typed Rust library'\nreadme = '../../docs/rust-sdk.md'\nexclude = ['tests/**', 'examples/**']\n[dependencies]\nrusterisk-api = { version = '0.1.0', path = '../api' }\nrusterisk-core = { version = '0.1.0', path = '../core' }\n[dev-dependencies]\nrusterisk-server = { path = '../server' }\nrusterisk-config = { path = '../config' }\n".to_owned());
     files
 }
 

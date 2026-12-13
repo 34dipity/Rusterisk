@@ -14,6 +14,8 @@ use rusterisk_sip::{
 };
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
+pub mod profiles;
+
 const PEER: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 5061);
 const SDP: &str = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=call\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio 10002 RTP/AVP 0 8\r\na=rtpmap:0 PCMU/8000\r\na=rtpmap:8 PCMA/8000\r\na=sendrecv\r\n";
 const REGISTERED: &str = "sip:registered@registered.invalid;transport=tcp";
@@ -27,13 +29,9 @@ fn token(protocol: Protocol) -> Result<&'static str, SipError> {
 }
 
 fn configuration(protocol: Protocol, replacement: bool) -> Result<Config, SipError> {
-    let (transport, scheme, files) = match protocol {
-        Protocol::Tcp => ("tcp", "sip", ""),
-        Protocol::Tls => (
-            "tls",
-            "sips",
-            "cert_file=absent-certificate.pem\npriv_key_file=absent-private-key.pem\n",
-        ),
+    let scheme = match protocol {
+        Protocol::Tcp => "sip",
+        Protocol::Tls => "sips",
         Protocol::Udp | Protocol::Ws | Protocol::Wss => return Err(SipError::Unsupported),
     };
     let (username, password, remote, remote_password, context, codecs, transfer, target) =
@@ -44,8 +42,8 @@ fn configuration(protocol: Protocol, replacement: bool) -> Result<Config, SipErr
                 "published-remote",
                 "published-outbound",
                 "published-context",
-                "alaw",
-                "no",
+                Vec::from([Codec::Pcma]),
+                false,
                 "published-user",
             )
         } else {
@@ -55,17 +53,23 @@ fn configuration(protocol: Protocol, replacement: bool) -> Result<Config, SipErr
                 "starting-remote",
                 "starting-outbound",
                 "starting-context",
-                "ulaw,alaw",
-                "yes",
+                Vec::from([Codec::Pcmu, Codec::Pcma]),
+                true,
                 "starting-user",
             )
         };
-    Ok(Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        &format!("[stream]\ntype=transport\nprotocol={transport}\nbind=127.0.0.1:5060\n{files}[incoming]\ntype=auth\nusername={username}\npassword={password}\nrealm=rusterisk\n[remote]\ntype=auth\nusername={remote}\npassword={remote_password}\nrealm=provider.test\n[aor]\ntype=aor\nmax_contacts=2\ncontact={scheme}:{target}@127.0.0.1:5061\\;transport=tcp\n[phone]\ntype=endpoint\ntransport=stream\nauth=incoming\noutbound_auth=remote\naors=aor\ncontext={context}\nallow={codecs}\nallow_transfer={transfer}\nrefer_blind_progress={transfer}\n"),
-        "", "",
-    )?)
+    let mut config = profiles::phone("phone", "incoming", "aor", username, password)?;
+    profiles::transport(&mut config, "stream", protocol);
+    profiles::outbound(&mut config, remote, remote_password, "provider.test")?;
+    config.auth[0].realm = "rusterisk".into();
+    config.aors[0].max_contacts = 2;
+    config.aors[0].contact = Some(format!("{scheme}:{target}@127.0.0.1:5061;transport=tcp"));
+    let endpoint = &mut config.endpoints[0];
+    endpoint.context = context.into();
+    endpoint.allow_transfer = transfer;
+    endpoint.refer_blind_progress = transfer;
+    endpoint.codecs = codecs;
+    Ok(config)
 }
 
 fn first(output: &Output) -> Result<&Datagram, SipError> {

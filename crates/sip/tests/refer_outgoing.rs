@@ -1,7 +1,8 @@
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Method, Request};
-use rusterisk_config::{Config, Protocol};
+use rusterisk_config::Protocol;
 use rusterisk_sip::{DialogRefer, Engine, Outbound, Output, ReferProgress, SipError, SipEvent};
 use std::net::SocketAddr;
+pub mod profiles;
 #[path = "refer_dialog/support.rs"]
 mod support;
 use support::{notifies, receipt, request, status};
@@ -16,15 +17,19 @@ struct Outgoing {
 
 impl Outgoing {
     fn new(protocol: Protocol, allow_transfer: bool) -> Result<Self, SipError> {
-        let (name, transport) = match protocol {
-            Protocol::Udp => ("udp", "UDP"),
-            Protocol::Tcp => ("tcp", "TCP"),
+        let transport = match protocol {
+            Protocol::Udp => "UDP",
+            Protocol::Tcp => "TCP",
             Protocol::Tls | Protocol::Ws | Protocol::Wss => return Err(SipError::Unsupported),
         };
-        let config = Config::parse(
-            "[general]\nbindaddr=127.0.0.1\n", "[app]\ntype=user\npassword=test\n",
-            &format!("[signaling]\ntype=transport\nprotocol={name}\nbind=127.0.0.1:5060\n[credential]\ntype=auth\nusername=local-phone\npassword=password\nrealm=pbx\n[configured]\ntype=aor\ncontact=sip:bob@127.0.0.1:5062\n[bob]\ntype=endpoint\ntransport=signaling\nauth=credential\noutbound_auth=credential\naors=configured\ncontext=callee\nallow=ulaw\nallow_transfer={}\n", if allow_transfer { "yes" } else { "no" }), "", "",
-        )?;
+        let mut config =
+            profiles::phone("bob", "credential", "configured", "local-phone", "password")?;
+        profiles::transport(&mut config, "signaling", protocol);
+        config.auth[0].realm = "pbx".into();
+        config.aors[0].contact = Some("sip:bob@127.0.0.1:5062".into());
+        config.endpoints[0].outbound_auth.push("credential".into());
+        config.endpoints[0].context = "callee".into();
+        config.endpoints[0].allow_transfer = allow_transfer;
         let mut engine = Engine::new(config, [19; 32]).with_transport(protocol);
         let offered = engine.originate(
             Outbound {

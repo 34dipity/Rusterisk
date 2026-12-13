@@ -1,7 +1,6 @@
 use super::ActivePair;
 use crate::control::{
-    CallKey, Control, ControlError, Effect, IncomingCall, IncomingTarget, Milestone, Outcome,
-    Signal,
+    CallKey, Control, ControlError, Effect, IncomingCall, Milestone, Outcome, Signal,
 };
 use rusterisk_api::{ChannelId, ChannelState};
 use rusterisk_core::{Call, CallEvent, OwnedCallPair};
@@ -13,9 +12,7 @@ fn participant(control: &mut Control, name: &str, bridge: u64) -> Result<CallKey
             id: id.clone(),
             endpoint: "phone".into(),
             caller: "100".into(),
-            context: "internal".into(),
             extension: "100".into(),
-            target: IncomingTarget::Dialplan,
         },
         "incoming",
     )?;
@@ -91,20 +88,19 @@ fn end(control: &mut Control, key: CallKey) -> Result<Outcome, ControlError> {
 }
 
 #[test]
-fn admitting_a_phone_uses_the_same_memory_with_one_or_4096_dialplan_steps(
-) -> Result<(), ControlError> {
+fn admitting_a_phone_uses_the_same_memory_with_one_or_4096_routes() -> Result<(), ControlError> {
     let measured = |count| -> Result<_, ControlError> {
-        let program = rusterisk_config::Dialplan {
-            steps: (0..count)
-                .map(|number| rusterisk_config::Step {
-                    context: "internal".into(),
-                    extension: format!("{number:04}"),
-                    priority: 1,
-                    application: rusterisk_config::Application::Hangup,
-                })
-                .collect(),
-        };
-        let mut control = Control::with_dialplan(2, program);
+        let mut settings = String::from(
+            "[extensions.101]\npassword = 'first'\n[extensions.102]\npassword = 'second'\n",
+        );
+        for number in 0..count {
+            settings.push_str(&format!(
+                "[[routes]]\nfrom = ['101']\nnumber = '8{number:04}'\ndestination = '102'\n"
+            ));
+        }
+        let config =
+            rusterisk_config::Config::from_toml(&settings).map_err(ControlError::Configuration)?;
+        let mut control = Control::with_configuration(2, &config);
         let mut result = Ok(());
         let allocation = allocation_counter::measure(|| {
             result = participant(&mut control, "phone", 1).map(|_| ());
@@ -162,6 +158,41 @@ fn a_full_table_waits_for_media_to_release_the_ended_call() -> Result<(), Contro
     assert_ne!(replacement.generation, ended.generation);
     assert!(!control.media_released(&ended));
     assert!(control.has_channel(&replacement));
+    Ok(())
+}
+
+#[test]
+fn the_old_pair_loses_connected_status_when_either_phone_moves() -> Result<(), ControlError> {
+    use rusterisk_api::calls::CallState;
+    for moved in [0, 1] {
+        let mut control = Control::new(4);
+        let members = pair(&mut control, 100)?;
+        for key in &members {
+            control.signal_at(
+                Signal::Milestone {
+                    key: key.clone(),
+                    milestone: Milestone::MediaConnected,
+                },
+                "media",
+                1,
+            )?;
+        }
+        for key in &members {
+            assert_eq!(
+                control.call_progress(key).map(|progress| progress.0),
+                Some(CallState::Connected)
+            );
+        }
+        let entry = control.channels.require_key_mut(&members[moved])?;
+        entry.call = entry.call.leave(100)?.join(200)?;
+        for key in &members {
+            assert_eq!(
+                control.call_progress(key).map(|progress| progress.0),
+                Some(CallState::Answered)
+            );
+        }
+        control.shutdown("stop")?;
+    }
     Ok(())
 }
 

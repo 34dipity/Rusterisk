@@ -62,15 +62,10 @@ repository = "https://github.com/P4suta/Rusterisk"
         "docs/rust-sdk.md",
         "mise.toml",
         ".cargo/config.toml",
-        "config/http.conf",
-        "config/ari.conf",
-        "config/pjsip.conf",
-        "config/rtp.conf",
-        "config/extensions.conf",
-        "config/test-line-pjsip.conf",
-        "config/test-line-extensions.conf",
-        "tests/interop/node-ari-client/eslint.config.mjs",
-        "tests/interop/node-ari-client/tsconfig.json",
+        "config/rusterisk.toml",
+        "examples/office/rusterisk.toml",
+        "tests/interop/node-calls/eslint.config.mjs",
+        "tests/interop/node-calls/tsconfig.json",
     ] {
         write(root, path, b"fixture")?;
     }
@@ -85,18 +80,14 @@ repository = "https://github.com/P4suta/Rusterisk"
         "style.css",
         "src/main.ts",
         "tests/call.spec.ts",
-        "config/http.conf",
-        "config/ari.conf",
-        "config/pjsip.conf",
-        "config/rtp.conf",
-        "config/extensions.conf",
+        "config/rusterisk.toml",
     ] {
         write(root, &format!("examples/browser/{path}"), b"fixture")?;
     }
     for file in ["package.json", "index.mjs", "index.ts"] {
         write(
             root,
-            &format!("tests/interop/node-ari-client/project-service-only/{file}"),
+            &format!("tests/interop/node-calls/project-service-only/{file}"),
             b"fixture",
         )?;
     }
@@ -109,7 +100,7 @@ repository = "https://github.com/P4suta/Rusterisk"
         );
         if package == "client" {
             manifest.push_str(
-                "exclude=['tests/**','examples/**']\n[dependencies]\nrusterisk-api={version='0.1.0',path='../api'}\nrusterisk-core={version='0.1.0',path='../core'}\n[dev-dependencies]\nrusterisk-server={path='../server'}\nrusterisk-config={path='../config'}\nrusterisk-media={path='../media'}\n",
+                "exclude=['tests/**','examples/**']\n[dependencies]\nrusterisk-api={version='0.1.0',path='../api'}\nrusterisk-core={version='0.1.0',path='../core'}\n[dev-dependencies]\nrusterisk-server={path='../server'}\nrusterisk-config={path='../config'}\n",
             );
         }
         write(

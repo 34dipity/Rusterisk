@@ -30,7 +30,6 @@ fn transfer_detaches_only_the_current_answered_pair_and_preserves_call_media() -
         assert_eq!(after.media(), before.media());
         assert_eq!(after.media_connection(), before.media_connection());
         assert_eq!(after.audio_gate(), before.audio_gate());
-        assert_eq!(after.stasis(), before.stasis());
     }
     assert_eq!(start.transfer.state(), TransferState::Proceeding);
     assert_eq!(
@@ -67,6 +66,56 @@ fn transfer_requires_distinct_live_participants_in_one_bridge() -> Result<(), St
             Err(TransferError::NotAnswered)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn a_failed_transfer_can_reconnect_the_original_legs_only_once() -> Result<(), String> {
+    let token = TransferToken::new(20);
+    let source = participant(11, 30)?
+        .connect_media()
+        .call()
+        .hold()
+        .map_err(|error| format!("{error:?}"))?;
+    let peer = participant(12, 30)?.connect_media().call();
+    let mut start = Transfer::begin(token, source, peer).map_err(|error| format!("{error:?}"))?;
+    let (left, right) = (start.transferor, start.transferee);
+    for (current, bridge, a, b) in [
+        (TransferToken::new(21), 31, left, right),
+        (token, 30, left, right),
+        (token, 31, right, left),
+        (token, 31, left.apply(CallEvent::Hangup).call(), right),
+        (token, 31, left, right.apply(CallEvent::Hangup).call()),
+        (
+            token,
+            31,
+            left,
+            participant(13, 32)?
+                .leave(32)
+                .map_err(|e| format!("{e:?}"))?,
+        ),
+        (token, 31, participant(11, 32)?, right),
+    ] {
+        assert_eq!(start.transfer.recover(current, bridge, a, b), None);
+        assert_eq!(start.transfer.state(), TransferState::Proceeding);
+    }
+    let (recovered, other) = start
+        .transfer
+        .recover(token, 31, left, right)
+        .ok_or("recovery refused")?;
+    assert_eq!(recovered.bridge(), Some(31));
+    assert_eq!(other.bridge(), Some(31));
+    assert_eq!(recovered.media(), source.media());
+    assert_eq!(other.media_connection(), peer.media_connection());
+    assert_eq!(
+        start.transfer.state(),
+        TransferState::Finished(TransferOutcome::Failed)
+    );
+    assert_eq!(start.transfer.recover(token, 32, left, right), None);
+    assert_eq!(
+        start.transfer.finish(token, TransferOutcome::Succeeded),
+        TransferDecision::Ignore
+    );
     Ok(())
 }
 

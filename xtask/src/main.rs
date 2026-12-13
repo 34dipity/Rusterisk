@@ -792,7 +792,7 @@ fn node_check_with(
         &[
             "ci",
             "--prefix",
-            "tests/interop/node-ari-client",
+            "tests/interop/node-calls",
             "--ignore-scripts",
             "--no-audit",
             "--no-fund",
@@ -800,9 +800,9 @@ fn node_check_with(
     )?;
     command(
         npm,
-        &["--prefix", "tests/interop/node-ari-client", "run", "check"],
+        &["--prefix", "tests/interop/node-calls", "run", "check"],
     )?;
-    command(npm, &["--prefix", "tests/interop/node-ari-client", "test"])
+    command(npm, &["--prefix", "tests/interop/node-calls", "test"])
 }
 
 fn execution_identity(execute: bool) -> Result<String, TaskError> {

@@ -1,51 +1,14 @@
-use super::{application_name, CallKey, Control, ControlError, Effect, MediaOwner, Outcome};
+use super::{CallKey, Control, ControlError, Effect, MediaOwner, Outcome};
 use crate::media::RecordingEnd;
-use rusterisk_api::{ChannelId, EventKind, LiveRecording, RecordingOptions, RecordingState};
-use rusterisk_core::{
-    MediaTaskKind, MediaTaskToken, RecordingControl, RecordingGate, StasisApplication,
-    StasisMembership,
-};
-
-#[derive(Clone, Copy)]
-enum Phase {
-    Pending,
-    Active,
-    Ending(RecordingEnd),
-}
+use rusterisk_api::ChannelId;
+use rusterisk_core::{CallHandle, MediaTaskKind, MediaTaskToken, RecordingSession};
 
 pub(super) struct RecordingEntry {
     owner: MediaOwner,
+    root: CallKey,
     token: MediaTaskToken,
     name: ChannelId,
-    phase: Phase,
-    gate: RecordingGate,
-    application: Option<StasisApplication>,
-}
-
-impl RecordingEntry {
-    fn snapshot(&self) -> LiveRecording {
-        LiveRecording {
-            name: self.name.to_string(),
-            format: "wav".into(),
-            state: match self.phase {
-                Phase::Pending => RecordingState::Queued,
-                Phase::Active => match self.gate {
-                    RecordingGate::Open | RecordingGate::Silent => RecordingState::Recording,
-                    RecordingGate::Paused | RecordingGate::PausedSilent => RecordingState::Paused,
-                },
-                Phase::Ending(RecordingEnd::Finish) => RecordingState::Done,
-                Phase::Ending(RecordingEnd::Cancel) => RecordingState::Canceled,
-            },
-            target_uri: match &self.owner {
-                MediaOwner::Channel(key) => format!("channel:{}", key.id),
-                MediaOwner::Bridge { id, .. } => format!("bridge:{id}"),
-            },
-            duration: None,
-            talking_duration: None,
-            silence_duration: None,
-            cause: None,
-        }
-    }
+    session: RecordingSession,
 }
 
 impl Control {
@@ -61,132 +24,73 @@ impl Control {
         else {
             return Ok(Outcome::empty());
         };
-        if matches!(entry.phase, Phase::Ending(_)) {
+        if entry.session.ending() {
             return Ok(Outcome::empty());
         }
         let name = entry.name.clone();
         self.end_recording(&name, RecordingEnd::Cancel)
     }
 
-    fn recording_event(
-        &self,
-        entry: &RecordingEntry,
-        timestamp: &str,
-        kind: EventKind,
-        outcome: &mut Outcome,
-    ) -> Result<(), ControlError> {
-        outcome.media_notice(&entry.owner, timestamp, &kind);
-        match &entry.owner {
-            MediaOwner::Channel(key) => {
-                let live = self
-                    .channels
-                    .by_handle(key.handle())
-                    .filter(|channel| channel.call.generation() == key.generation);
-                let application = if let Some(channel) = live {
-                    application_name(&self.applications, channel.call.stasis())?
-                } else {
-                    entry.application.and_then(|expected| {
-                        self.applications.iter().find_map(|(name, current)| {
-                            (*current == expected).then_some(name.as_str())
-                        })
-                    })
-                };
-                outcome.optional_event(application, timestamp, kind);
-            }
-            MediaOwner::Bridge { .. } => {
-                for application in self.applications.keys() {
-                    outcome.event(application, timestamp, kind.clone());
-                }
-            }
-        }
-        Ok(())
+    pub(super) fn has_pending_recording(&self, root: &CallKey) -> bool {
+        self.recordings
+            .values()
+            .any(|entry| entry.root == *root && entry.session.pending())
     }
 
-    pub(super) fn record_channel(
+    pub(crate) fn record_pair(
         &mut self,
-        channel: ChannelId,
+        root: &CallKey,
+        recipient: CallHandle,
         name: ChannelId,
-        options: RecordingOptions,
     ) -> Result<Outcome, ControlError> {
-        let entry = self
-            .channels
-            .get(&channel)
-            .ok_or(ControlError::NotFound("Channel not found"))?;
-        let StasisMembership::Entered(application) = entry.call.stasis() else {
-            return Err(ControlError::Conflict("Channel not in Stasis application"));
-        };
-        let owner = MediaOwner::Channel(CallKey {
-            id: channel,
-            generation: entry.call.generation(),
-        });
-        self.enqueue_recording(owner, name, options, Some(application))
-    }
-
-    pub(super) fn record_bridge(
-        &mut self,
-        bridge: ChannelId,
-        name: ChannelId,
-        options: RecordingOptions,
-    ) -> Result<Outcome, ControlError> {
-        let entry = self
-            .bridges
-            .get(&bridge)
-            .ok_or(ControlError::NotFound("Bridge not found"))?;
-        self.enqueue_recording(
-            MediaOwner::Bridge {
-                id: bridge,
-                generation: entry.token,
-            },
-            name,
-            options,
-            None,
-        )
-    }
-
-    fn enqueue_recording(
-        &mut self,
-        owner: MediaOwner,
-        name: ChannelId,
-        options: RecordingOptions,
-        application: Option<StasisApplication>,
-    ) -> Result<Outcome, ControlError> {
+        let generation = self
+            .talking_bridge(root)
+            .ok_or(ControlError::Conflict("Call has no answering phone"))?;
         if self.recordings.contains_key(&name) {
             return Err(ControlError::Conflict("Recording already exists"));
         }
         if self.recordings.len() >= 64 {
             return Err(ControlError::Capacity);
         }
-        let tasks = self.media_tasks(&owner)?;
+        let tasks = self.media_tasks(root)?;
         let token = tasks.reserve(MediaTaskKind::Recording)?;
         tasks.start(token)?;
+        let owner = MediaOwner::Bridge {
+            id: root.id.clone(),
+            generation,
+        };
         let entry = RecordingEntry {
+            root: root.clone(),
             owner: owner.clone(),
             token,
             name: name.clone(),
-            phase: Phase::Pending,
-            gate: RecordingGate::Open,
-            application,
+            session: RecordingSession::new(recipient),
         };
-        let mut outcome = Outcome::json(entry.snapshot())?;
-        outcome.status = 201;
-        outcome.location = Some(format!("/ari/recordings/live/{name}"));
+        let mut outcome = Outcome::empty();
         outcome.effects.push(Effect::RecordMedia {
             owner,
             token,
             name: name.clone(),
-            options,
+            options: Default::default(),
         });
         self.recordings.insert(name, entry);
         Ok(outcome)
     }
 
-    pub(super) fn get_recording(&self, name: &ChannelId) -> Result<Outcome, ControlError> {
-        Outcome::json(
-            self.recordings
-                .get(name)
-                .ok_or(ControlError::NotFound("Recording not found"))?
-                .snapshot(),
-        )
+    pub(crate) fn stop_recording_pair(
+        &mut self,
+        root: &CallKey,
+        name: &ChannelId,
+    ) -> Result<Outcome, ControlError> {
+        let live = self.talking_bridge(root);
+        let matches = self.recordings.get(name).is_some_and(|entry| {
+            &entry.root == root
+                && matches!(&entry.owner, MediaOwner::Bridge { generation, .. } if live == Some(*generation))
+        });
+        if !matches {
+            return Err(ControlError::NotFound("Recording not found"));
+        }
+        self.end_recording(name, RecordingEnd::Finish)
     }
 
     pub(super) fn recording_admitted(
@@ -194,63 +98,19 @@ impl Control {
         owner: &MediaOwner,
         token: MediaTaskToken,
         result: Result<(), ControlError>,
-        timestamp: &str,
     ) -> Result<Outcome, ControlError> {
-        if let Err(error) = result {
-            return self.finish_recording(owner, token, Err(error), timestamp);
-        }
-        let mut outcome = Outcome::empty();
         if let Some(entry) = self
             .recordings
             .values_mut()
             .find(|entry| entry.owner == *owner && entry.token == token)
         {
-            if matches!(entry.phase, Phase::Pending) {
-                entry.phase = Phase::Active;
-                let name = entry.name.clone();
-                let snapshot = entry.snapshot();
-                self.recording_event(
-                    self.recordings.get(&name).ok_or(ControlError::Capacity)?,
-                    timestamp,
-                    EventKind::RecordingStarted {
-                        recording: snapshot,
-                    },
-                    &mut outcome,
-                )?;
+            if result.is_ok() {
+                entry.session.admit();
+            } else if entry.session.accepts_refusal() {
+                return self.finish_recording(owner, token, false);
             }
         }
-        Ok(outcome)
-    }
-
-    pub(super) fn control_recording(
-        &mut self,
-        name: &ChannelId,
-        operation: RecordingControl,
-    ) -> Result<Outcome, ControlError> {
-        let entry = self
-            .recordings
-            .get(name)
-            .ok_or(ControlError::NotFound("Recording not found"))?;
-        if !matches!(entry.phase, Phase::Active) {
-            return Err(ControlError::Conflict("Recording not in session"));
-        }
-        let owner = entry.owner.clone();
-        let token = entry.token;
-        match operation {
-            RecordingControl::Pause => self.media_tasks(&owner)?.pause(token)?,
-            RecordingControl::Resume => self.media_tasks(&owner)?.resume(token)?,
-            RecordingControl::Mute | RecordingControl::Unmute => {}
-        }
-        let entry = self
-            .recordings
-            .get_mut(name)
-            .ok_or(ControlError::NotFound("Recording not found"))?;
-        entry.gate = entry.gate.apply(operation);
-        let mut outcome = Outcome::empty();
-        outcome
-            .effects
-            .push(Effect::ControlRecording { token, operation });
-        Ok(outcome)
+        Ok(Outcome::empty())
     }
 
     pub(super) fn end_recording(
@@ -262,10 +122,9 @@ impl Control {
             .recordings
             .get_mut(name)
             .ok_or(ControlError::NotFound("Recording not found"))?;
-        if matches!(entry.phase, Phase::Ending(_)) {
+        if !entry.session.end(mode) {
             return Err(ControlError::Conflict("Recording not in session"));
         }
-        entry.phase = Phase::Ending(mode);
         let mut outcome = Outcome::empty();
         outcome.effects.push(Effect::EndRecording {
             owner: entry.owner.clone(),
@@ -275,15 +134,13 @@ impl Control {
         Ok(outcome)
     }
 
-    pub(super) fn finish_owner_recordings(&mut self, owner: &MediaOwner) {
+    pub(super) fn finish_call_recordings(&mut self, key: &CallKey) {
         for entry in self
             .recordings
             .values_mut()
-            .filter(|entry| entry.owner == *owner)
+            .filter(|entry| entry.root == *key)
         {
-            if !matches!(entry.phase, Phase::Ending(_)) {
-                entry.phase = Phase::Ending(RecordingEnd::Finish);
-            }
+            entry.session.release();
         }
     }
 
@@ -291,15 +148,15 @@ impl Control {
         &mut self,
         owner: &MediaOwner,
         token: MediaTaskToken,
-        result: Result<(), ControlError>,
-        timestamp: &str,
+        stored: bool,
     ) -> Result<Outcome, ControlError> {
-        let Some(name) = self.recordings.values().find_map(|entry| {
-            (entry.owner == *owner && entry.token == token).then_some(entry.name.clone())
+        let Some((name, root)) = self.recordings.values().find_map(|entry| {
+            (entry.owner == *owner && entry.token == token)
+                .then(|| (entry.name.clone(), entry.root.clone()))
         }) else {
             return Ok(Outcome::empty());
         };
-        match self.media_tasks(owner) {
+        match self.media_tasks(&root) {
             Ok(tasks) => {
                 if !tasks.finish(token) {
                     return Err(ControlError::Conflict("Recording completion changed"));
@@ -312,28 +169,14 @@ impl Control {
             .recordings
             .remove(&name)
             .ok_or(ControlError::NotFound("Recording not found"))?;
-        let mut snapshot = entry.snapshot();
-        let kind = match result {
-            Ok(()) => {
-                snapshot.state = if matches!(entry.phase, Phase::Ending(RecordingEnd::Cancel)) {
-                    RecordingState::Canceled
-                } else {
-                    RecordingState::Done
-                };
-                EventKind::RecordingFinished {
-                    recording: snapshot,
-                }
-            }
-            Err(error) => {
-                snapshot.state = RecordingState::Failed;
-                snapshot.cause = Some(error.to_string());
-                EventKind::RecordingFailed {
-                    recording: snapshot,
-                }
-            }
-        };
         let mut outcome = Outcome::empty();
-        self.recording_event(&entry, timestamp, kind, &mut outcome)?;
+        if let Some(recipient) = entry.session.finish() {
+            outcome.updates.push(super::CallUpdate::RecordingFinished {
+                recipient,
+                name,
+                stored,
+            });
+        }
         Ok(outcome)
     }
 }

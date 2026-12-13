@@ -28,7 +28,7 @@ impl ClosureLatch {
 
     pub(super) fn notice(&self) -> ClosureNotice {
         ClosureNotice {
-            latch: self.clone(),
+            latch: Some(self.clone()),
         }
     }
 
@@ -50,12 +50,20 @@ impl ClosureLatch {
 
 // Drop this notice after the state whose closure the runner scans.
 pub(crate) struct ClosureNotice {
-    latch: ClosureLatch,
+    latch: Option<ClosureLatch>,
+}
+
+impl ClosureNotice {
+    pub(super) fn dismiss(mut self) {
+        self.latch = None;
+    }
 }
 
 impl Drop for ClosureNotice {
     fn drop(&mut self) {
-        self.latch.set();
+        if let Some(latch) = &self.latch {
+            latch.set();
+        }
     }
 }
 

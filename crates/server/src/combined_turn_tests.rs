@@ -1,9 +1,7 @@
 // Measures one thread that owns the SIP engine and the control decisions.
 // Each turn takes one input through the engine, the control decision, and the engine work that the decision asks for.
 use crate::control::CallSettings;
-use crate::{
-    Action, CallKey, Control, ControlError, Effect, IncomingCall, IncomingTarget, Milestone, Signal,
-};
+use crate::{CallKey, Control, ControlError, Effect, IncomingCall, Milestone, Signal};
 use rsipstack::sip::{
     headers::{
         auth::{Algorithm, AuthQop},
@@ -19,30 +17,34 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 const CHANNELS: usize = 64;
+const PAIRS: usize = CHANNELS / 2;
 const STAMP: &str = "2026-11-24T00:00:00.000+0000";
 
 fn failure(error: impl std::fmt::Display) -> ControlError {
     ControlError::Adapter(error.to_string())
 }
 
-// One trusted calling endpoint and as many registering endpoints as the measurement has channels.
+// One trunk sends calls to distinct office numbers.
 fn configuration(revision: usize) -> Result<Config, ControlError> {
     let mut objects = String::from(
-        "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n[trunkauth]\ntype=auth\nusername=trunk\npassword=password\n[trunk]\ntype=aor\n[trunk]\ntype=endpoint\ntransport=udp\nauth=trunkauth\naors=trunk\ncontext=internal\nallow=ulaw\n",
+        "sip = '127.0.0.1:5060'
+        [trunks.trunk]
+        username = 'trunk'
+        password = 'password'
+        contact = 'sip:trunk@127.0.0.1:5090'
+",
     );
     for index in 0..CHANNELS {
+        let number = 100 + index;
         objects.push_str(&format!(
-            "[auth{index}]\ntype=auth\nusername=phone{index}\npassword=secret-{revision}\n[phone{index}]\ntype=aor\nmax_contacts=1\n[phone{index}]\ntype=endpoint\ntransport=udp\nauth=auth{index}\naors=phone{index}\ncontext=internal\nallow=ulaw\n"
+            "[extensions.{number}]\nusername = 'phone{index}'\npassword = 'secret-{revision}'\n[[routes]]\nfrom = ['trunk']\nnumber = '{number}'\ndestination = '{number}'\n"
         ));
     }
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test-password\n",
-        &objects,
-        "",
-        "[internal]\nexten => 100,1,Stasis(app)\n",
-    )
-    .map_err(failure)
+    let mut config = Config::from_toml(&objects).map_err(failure)?;
+    for (index, aor) in config.aors.iter_mut().take(CHANNELS).enumerate() {
+        aor.contact = Some(format!("sip:phone{index}@{}", peer(index + CHANNELS)?));
+    }
+    Ok(config)
 }
 
 fn peer(index: usize) -> Result<SocketAddr, ControlError> {
@@ -51,19 +53,20 @@ fn peer(index: usize) -> Result<SocketAddr, ControlError> {
 }
 
 fn invite(index: usize, peer: SocketAddr, sequence: u32, authorization: &str) -> String {
+    let number = 100 + index;
     let body = format!("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=call\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio {} RTP/AVP 0\r\na=sendrecv\r\n", 30_000 + index * 2);
-    format!("INVITE sip:100@localhost SIP/2.0\r\nVia: SIP/2.0/UDP {peer};branch=z9hG4bK-invite-{index}-{sequence};rport\r\nFrom: <sip:caller{index}@localhost>;tag=caller-{index}\r\nTo: <sip:100@localhost>\r\nCall-ID: combined-{index}\r\nCSeq: {sequence} INVITE\r\nContact: <sip:caller{index}@{peer}>\r\nMax-Forwards: 70\r\n{authorization}Content-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{body}", body.len())
+    format!("INVITE sip:{number}@localhost SIP/2.0\r\nVia: SIP/2.0/UDP {peer};branch=z9hG4bK-invite-{index}-{sequence};rport\r\nFrom: <sip:caller{index}@localhost>;tag=caller-{index}\r\nTo: <sip:{number}@localhost>\r\nCall-ID: combined-{index}\r\nCSeq: {sequence} INVITE\r\nContact: <sip:caller{index}@{peer}>\r\nMax-Forwards: 70\r\n{authorization}Content-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{body}", body.len())
 }
 
 // The digest answer of the calling endpoint to a challenge.
-fn authorization(challenge: &[u8]) -> Result<String, ControlError> {
+fn authorization(challenge: &[u8], number: usize) -> Result<String, ControlError> {
     let challenge = std::str::from_utf8(challenge)
         .map_err(failure)?
         .lines()
         .find_map(|line| line.strip_prefix("WWW-Authenticate: "))
         .ok_or(ControlError::Invalid("The engine sent no challenge header"))?;
     let challenge = WwwAuthenticate::parse(challenge).map_err(failure)?;
-    let uri = Uri::try_from("sip:100@localhost").map_err(failure)?;
+    let uri = Uri::try_from(format!("sip:{number}@localhost")).map_err(failure)?;
     let qop = AuthQop::Auth {
         cnonce: "combined".into(),
         nc: 1,
@@ -79,7 +82,7 @@ fn authorization(challenge: &[u8]) -> Result<String, ControlError> {
         algorithm: Algorithm::Md5,
     }
     .compute();
-    Ok(format!("Authorization: Digest username=\"trunk\", realm=\"{}\", nonce=\"{}\", uri=\"sip:100@localhost\", response=\"{digest}\", algorithm=MD5, qop=auth, cnonce=\"combined\", nc=00000001\r\n", challenge.realm, challenge.nonce))
+    Ok(format!("Authorization: Digest username=\"trunk\", realm=\"{}\", nonce=\"{}\", uri=\"sip:{number}@localhost\", response=\"{digest}\", algorithm=MD5, qop=auth, cnonce=\"combined\", nc=00000001\r\n", challenge.realm, challenge.nonce))
 }
 
 // A request inside the dialog that the answer established.
@@ -88,6 +91,7 @@ fn in_dialog(
     method: &str,
     sequence: u32,
     peer: SocketAddr,
+    number: usize,
 ) -> Result<Vec<u8>, ControlError> {
     let answer = std::str::from_utf8(answer).map_err(failure)?;
     let header = |name: &str| {
@@ -96,7 +100,38 @@ fn in_dialog(
             .find_map(|line| line.strip_prefix(name))
             .ok_or(ControlError::Invalid("The answer lacks a dialog header"))
     };
-    Ok(format!("{method} sip:100@127.0.0.1:5060 SIP/2.0\r\nVia: SIP/2.0/UDP {peer};branch=z9hG4bK-{method}-{sequence}-{};rport\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {sequence} {method}\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n", peer.port(), header("From: ")?, header("To: ")?, header("Call-ID: ")?).into_bytes())
+    Ok(format!("{method} sip:{number}@127.0.0.1:5060 SIP/2.0\r\nVia: SIP/2.0/UDP {peer};branch=z9hG4bK-{method}-{sequence}-{};rport\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {sequence} {method}\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n", peer.port(), header("From: ")?, header("To: ")?, header("Call-ID: ")?).into_bytes())
+}
+
+fn peer_answer(packet: &rusterisk_sip::Datagram, index: usize) -> Result<String, ControlError> {
+    use rsipstack::sip::{HeadersExt, SipMessage};
+    let SipMessage::Request(invite) =
+        SipMessage::try_from(packet.bytes.as_slice()).map_err(failure)?
+    else {
+        return Err(ControlError::Invalid("Expected the destination INVITE"));
+    };
+    let body = rusterisk_sip::Session::parse(
+        std::str::from_utf8(&invite.body).map_err(failure)?,
+        &[rusterisk_config::Codec::Pcmu],
+    )
+    .map_err(failure)?
+    .answer(
+        SocketAddr::new(
+            packet.peer.ip(),
+            u16::try_from(32_000 + index * 2).map_err(failure)?,
+        ),
+        1,
+    )
+    .map_err(failure)?;
+    Ok(format!(
+        "SIP/2.0 200 OK\r\nVia: {}\r\nFrom: {}\r\nTo: {};tag=phone\r\nCall-ID: {}\r\nCSeq: {}\r\nContact: <sip:phone@{}>\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{body}",
+        invite.top_via_header().map_err(failure)?.value(),
+        invite.from_header().map_err(failure)?.value(),
+        invite.to_header().map_err(failure)?.value(),
+        invite.call_id_header().map_err(failure)?.value(),
+        invite.cseq_header().map_err(failure)?.value(),
+        packet.peer, body.len()
+    ))
 }
 
 struct Call {
@@ -121,10 +156,8 @@ impl Combined {
         let config = configuration(1)?;
         let mut engine = Engine::new(config.clone(), [7; 32]);
         let mut control = Control::with_configuration(CHANNELS, &config);
-        control.subscribe("app")?;
-        let mut calls = Vec::with_capacity(CHANNELS);
-        let mut keys = Vec::with_capacity(CHANNELS);
-        for index in 0..CHANNELS {
+        let mut calls = Vec::with_capacity(PAIRS);
+        for index in 0..PAIRS {
             let peer = peer(index)?;
             let now = u64::try_from(index).map_err(failure)?;
             let initial = invite(index, peer, 1, "");
@@ -140,13 +173,14 @@ impl Combined {
                 .datagrams
                 .first()
                 .ok_or(ControlError::Invalid("The engine sent no challenge"))?;
-            let authorization = authorization(&challenge.bytes)?;
-            let acknowledged = std::str::from_utf8(&in_dialog(&challenge.bytes, "ACK", 1, peer)?)
-                .map_err(failure)?
-                .replace(
-                    &format!("z9hG4bK-ACK-1-{}", peer.port()),
-                    &format!("z9hG4bK-invite-{index}-1"),
-                );
+            let authorization = authorization(&challenge.bytes, 100 + index)?;
+            let acknowledged =
+                std::str::from_utf8(&in_dialog(&challenge.bytes, "ACK", 1, peer, 100 + index)?)
+                    .map_err(failure)?
+                    .replace(
+                        &format!("z9hG4bK-ACK-1-{}", peer.port()),
+                        &format!("z9hG4bK-invite-{index}-1"),
+                    );
             let started = Instant::now();
             engine
                 .receive(acknowledged.as_bytes(), peer, now)
@@ -164,7 +198,6 @@ impl Combined {
                 id,
                 endpoint,
                 caller,
-                context,
                 extension,
                 ..
             }) = offered.events.into_iter().next()
@@ -172,31 +205,72 @@ impl Combined {
                 return Err(ControlError::Invalid("The engine refused an invitation"));
             };
             let id = ChannelId::try_from(id)?;
+            let route = config
+                .phone_routes()
+                .lookup(&endpoint, &extension)
+                .ok_or(ControlError::Invalid("Missing incoming number"))?;
             control.incoming(
                 IncomingCall {
                     id: id.clone(),
                     endpoint,
                     caller,
-                    context,
                     extension,
-                    target: IncomingTarget::Stasis {
-                        application: "app".into(),
-                        arguments: Vec::new(),
-                    },
                 },
                 STAMP,
             )?;
-            turns.push(Turn {
-                input: "invitation",
-                elapsed: started.elapsed(),
-            });
             let key = control.key(&id)?;
             let local = SocketAddr::from((
                 [127, 0, 0, 1],
                 u16::try_from(40_000 + index * 2).map_err(failure)?,
             ));
+            let dial = control.ring_number(&key, route.destination, now, STAMP)?;
+            let [Effect::Start {
+                key: destination,
+                caller,
+                endpoint,
+                ..
+            }] = dial.effects.as_slice()
+            else {
+                return Err(ControlError::Invalid("Expected one destination"));
+            };
+            let outgoing = engine
+                .originate(
+                    rusterisk_sip::Outbound {
+                        id: destination.id.to_string(),
+                        generation: destination.generation,
+                        endpoint: endpoint.clone(),
+                        caller: caller.clone(),
+                        local_rtp: SocketAddr::new(
+                            local.ip(),
+                            u16::try_from(42_000 + index * 2).map_err(failure)?,
+                        ),
+                    },
+                    now,
+                )
+                .map_err(failure)?;
+            turns.push(Turn {
+                input: "invitation and dial",
+                elapsed: started.elapsed(),
+            });
+            let packet = outgoing.datagrams.first().ok_or(ControlError::Capacity)?;
+            let response = peer_answer(packet, index)?;
             let started = Instant::now();
-            let outcome = control.apply(Action::Answer(id), STAMP, now)?;
+            let accepted = engine
+                .receive(response.as_bytes(), packet.peer, now)
+                .map_err(failure)?;
+            let [SipEvent::Answered { id, generation, .. }] = accepted.events.as_slice() else {
+                return Err(ControlError::Invalid("Expected the phone to answer"));
+            };
+            assert_eq!(id, destination.id.as_str());
+            assert_eq!(*generation, destination.generation);
+            let outcome = control.signal_at(
+                Signal::Milestone {
+                    key: destination.clone(),
+                    milestone: Milestone::Answered,
+                },
+                STAMP,
+                now,
+            )?;
             let [Effect::Answer { key: requested }] = outcome.effects.as_slice() else {
                 return Err(ControlError::Invalid("Control did not request an answer"));
             };
@@ -245,12 +319,13 @@ impl Combined {
                 STAMP,
             )?;
             turns.push(Turn {
-                input: "answer",
+                input: "answer and bridge",
                 elapsed: started.elapsed(),
             });
+            assert!(control.talking_bridge(&key).is_some());
             assert_eq!(
-                control.channel(&key.id)?.state,
-                rusterisk_api::ChannelState::Up
+                control.talking_bridge(&key),
+                control.talking_bridge(destination)
             );
             let answer = answered
                 .datagrams
@@ -258,7 +333,7 @@ impl Combined {
                 .ok_or(ControlError::Invalid("The engine sent no answer"))?
                 .bytes
                 .clone();
-            let acknowledged = in_dialog(&answer, "ACK", 2, peer)?;
+            let acknowledged = in_dialog(&answer, "ACK", 2, peer, 100 + index)?;
             let started = Instant::now();
             let acknowledgment = engine.receive(&acknowledged, peer, now).map_err(failure)?;
             turns.push(Turn {
@@ -268,37 +343,13 @@ impl Combined {
             assert!(acknowledgment.events.is_empty());
             calls.push(Call {
                 peer,
-                bye: in_dialog(&answer, "BYE", 3, peer)?,
-            });
-            keys.push(key);
-        }
-        for (index, pair) in keys.chunks(2).enumerate() {
-            let bridge = ChannelId::try_from(format!("bridge-{index}"))?;
-            let create = Action::CreateBridge {
-                id: bridge.clone(),
-                name: String::new(),
-            };
-            let started = Instant::now();
-            control.apply(create, STAMP, 100)?;
-            turns.push(Turn {
-                input: "create bridge",
-                elapsed: started.elapsed(),
-            });
-            let members = pair.iter().map(|key| key.id.clone()).collect();
-            let started = Instant::now();
-            control.apply(
-                Action::AddChannels {
-                    bridge,
-                    channels: members,
-                },
-                STAMP,
-                100,
-            )?;
-            turns.push(Turn {
-                input: "bridge",
-                elapsed: started.elapsed(),
+                bye: in_dialog(&answer, "BYE", 3, peer, 100 + index)?,
             });
         }
+        assert_eq!(
+            control.call_slots().active,
+            u64::try_from(CHANNELS).map_err(failure)?
+        );
         Ok(Self {
             engine,
             control,
@@ -306,7 +357,7 @@ impl Combined {
         })
     }
 
-    // The peer hangs up: the engine ends the dialog, control ends the channel, and the engine releases it.
+    // One incoming hangup releases both dialogs.
     fn hangup(&mut self, index: usize, now: u64) -> Result<Turn, ControlError> {
         let call = self.calls.get(index).ok_or(ControlError::Capacity)?;
         let started = Instant::now();
@@ -340,9 +391,9 @@ impl Combined {
             }
         }
         let elapsed = started.elapsed();
-        if ended != 1 {
+        if ended != 2 {
             return Err(ControlError::Invalid(
-                "A hangup did not release its channel",
+                "A hangup did not release both channels",
             ));
         }
         Ok(Turn {
@@ -402,7 +453,6 @@ impl Combined {
             ("reload", started)
         };
         self.control.commit_configuration(candidate)?;
-        self.control.configuration_published(STAMP.into());
         self.engine.publish_configuration(prepared);
         turns.push(Turn {
             input,
@@ -417,10 +467,10 @@ impl Combined {
 // The first group reloads halfway through individual hangups.
 // The second group completes a reload with every call active and shuts down during the next reload.
 fn trial() -> Result<Vec<Turn>, ControlError> {
-    let mut turns = Vec::with_capacity(CHANNELS * 13 + 5);
+    let mut turns = Vec::with_capacity(PAIRS * 11 + 4);
     let mut combined = Combined::established(&mut turns)?;
-    for index in 0..CHANNELS {
-        if index == CHANNELS / 2 {
+    for index in 0..PAIRS {
+        if index == PAIRS / 2 {
             combined.reload(2, None, &mut turns)?;
         }
         turns.push(combined.hangup(index, 1000)?);
@@ -451,14 +501,12 @@ fn median(mut values: Vec<Duration>) -> Option<Duration> {
 fn a_trial_times_each_input_and_shuts_down_during_a_staged_reload() -> Result<(), ControlError> {
     let turns = trial()?;
     for (input, count) in [
-        ("challenge", CHANNELS * 2),
-        ("challenge acknowledgment", CHANNELS * 2),
-        ("invitation", CHANNELS * 2),
-        ("answer", CHANNELS * 2),
-        ("answer acknowledgment", CHANNELS * 2),
-        ("create bridge", CHANNELS),
-        ("bridge", CHANNELS),
-        ("hangup", CHANNELS),
+        ("challenge", PAIRS * 2),
+        ("challenge acknowledgment", PAIRS * 2),
+        ("invitation and dial", PAIRS * 2),
+        ("answer and bridge", PAIRS * 2),
+        ("answer acknowledgment", PAIRS * 2),
+        ("hangup", PAIRS),
         ("reload", 2),
         ("stage reload", 1),
         ("publish reload", 1),

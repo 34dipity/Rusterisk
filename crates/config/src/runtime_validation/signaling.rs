@@ -4,7 +4,7 @@ use crate::{
     MAX_SECTIONS, MAX_TRANSPORTS,
 };
 
-const FILE: &str = "pjsip.conf";
+use crate::FILE;
 
 fn transport(config: &Config, transport: &Transport) -> Result<(), ConfigError> {
     match transport.protocol {

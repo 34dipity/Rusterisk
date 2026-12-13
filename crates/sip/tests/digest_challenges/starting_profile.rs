@@ -6,24 +6,53 @@ use rusterisk_sip::{
 };
 
 const TARGET: &str = "sip:starting-user@127.0.0.1:5061";
-const CHANGED_ENDPOINT: &str = "[phone]\ntype=endpoint\ntransport=signaling\nauth=incoming\noutbound_auth=remote\naors=phone\ncontext=replacement-context\nallow=alaw\nallow_transfer=no\nrefer_blind_progress=no\n";
-
-fn configuration(pjsip: &str) -> Result<Config, SipError> {
-    Ok(Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=sample\n",
-        pjsip,
-        "",
-        "",
-    )?)
-}
-
 fn starting_configuration() -> Result<Config, SipError> {
-    configuration(&format!("[signaling]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n[incoming]\ntype=auth\nusername=inbound-only\npassword=inbound-password\n[remote]\ntype=auth\nusername=starting-auth\npassword=starting-password\nrealm=provider.example\n[phone]\ntype=aor\ncontact={TARGET}\n[phone]\ntype=endpoint\ntransport=signaling\nauth=incoming\noutbound_auth=remote\naors=phone\ncontext=starting-context\nallow=ulaw\nallow_transfer=yes\nrefer_blind_progress=yes\n"))
+    let mut config = crate::profiles::phone(
+        "phone",
+        "incoming",
+        "phone",
+        "inbound-only",
+        "inbound-password",
+    )?;
+    crate::profiles::transport(&mut config, "signaling", Protocol::Udp);
+    crate::profiles::outbound(
+        &mut config,
+        "starting-auth",
+        "starting-password",
+        "provider.example",
+    )?;
+    config.aors[0].contact = Some(TARGET.into());
+    config.endpoints[0].context = "starting-context".into();
+    Ok(config)
 }
 
-fn replacement_configuration(endpoint: &str) -> Result<Config, SipError> {
-    configuration(&format!("[signaling]\ntype=transport\nprotocol=tcp\nbind=127.0.0.1:5090\n[incoming]\ntype=auth\nusername=replacement-inbound\npassword=replacement-inbound-password\n[remote]\ntype=auth\nusername=replacement-auth\npassword=replacement-password\nrealm=provider.example\n[phone]\ntype=aor\ncontact=sip:replacement-user@127.0.0.1:5091\n{endpoint}"))
+fn replacement_configuration(keep_endpoint: bool) -> Result<Config, SipError> {
+    let mut config = crate::profiles::phone(
+        "phone",
+        "incoming",
+        "phone",
+        "replacement-inbound",
+        "replacement-inbound-password",
+    )?;
+    crate::profiles::transport(&mut config, "signaling", Protocol::Tcp);
+    config.transports[0].bind.set_port(5090);
+    crate::profiles::outbound(
+        &mut config,
+        "replacement-auth",
+        "replacement-password",
+        "provider.example",
+    )?;
+    config.aors[0].contact = Some("sip:replacement-user@127.0.0.1:5091".into());
+    if keep_endpoint {
+        let endpoint = &mut config.endpoints[0];
+        endpoint.context = "replacement-context".into();
+        endpoint.codecs = Vec::from([rusterisk_config::Codec::Pcma]);
+        endpoint.allow_transfer = false;
+        endpoint.refer_blind_progress = false;
+    } else {
+        config.endpoints.clear();
+    }
+    Ok(config)
 }
 
 fn assert_starting_invite(invite: &Request) -> Result<(), SipError> {
@@ -191,10 +220,10 @@ fn bound_profile_addresses_refuse_mismatched_requests_and_unusable_ports() -> Re
 
 #[test]
 fn a_captured_outbound_profile_survives_endpoint_removal() -> Result<(), SipError> {
-    assert_captured_profile(replacement_configuration("")?)
+    assert_captured_profile(replacement_configuration(false)?)
 }
 
 #[test]
 fn a_captured_outbound_profile_ignores_same_name_replacements() -> Result<(), SipError> {
-    assert_captured_profile(replacement_configuration(CHANGED_ENDPOINT)?)
+    assert_captured_profile(replacement_configuration(true)?)
 }

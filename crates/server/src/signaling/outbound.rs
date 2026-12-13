@@ -93,11 +93,7 @@ impl Signaling {
     ) -> Result<(), ControlError> {
         if self.records.iter(calls::NATIVE).count() >= 16
             || self.native_jobs.len() >= 16
-            || self.records.iter(calls::ACTIVE).count()
-                + self.records.iter(calls::EXTERNAL).count()
-                + self.records.iter(calls::STREAM).count()
-                + self.records.iter(calls::WEBSOCKET).count()
-                + self.records.iter(calls::NATIVE).count()
+            || self.records.iter(calls::ACTIVE).count() + self.records.iter(calls::NATIVE).count()
                 >= 64
             || self.records.get(calls::NATIVE, &key).is_some()
             || self.records.get(calls::ACTIVE, &key).is_some()
@@ -105,7 +101,7 @@ impl Signaling {
             return Err(ControlError::Capacity);
         }
         let profile = profile.bind(&self.startup_native_profiles)?;
-        if endpoint.strip_prefix("PJSIP/") != Some(profile.endpoint.as_str()) {
+        if endpoint != profile.endpoint {
             return Err(ControlError::Invalid("Captured endpoint changed"));
         }
         let listener = profile.binding.listener();

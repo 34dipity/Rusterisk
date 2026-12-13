@@ -5,10 +5,10 @@ use std::{
 };
 
 const MAX_SOURCE_FILES: usize = 2048;
-const SHARED_ADAPTER: &str = "tests/interop/node-ari-client/project-service-only";
+const SHARED_ADAPTER: &str = "tests/interop/node-calls/project-service-only";
 const SHARED_ADAPTER_FILES: [&str; 3] = ["package.json", "index.mjs", "index.ts"];
 
-const BROWSER_FILES: [&str; 13] = [
+const BROWSER_FILES: [&str; 9] = [
     "package.json",
     "package-lock.json",
     "tsconfig.json",
@@ -17,11 +17,7 @@ const BROWSER_FILES: [&str; 13] = [
     "playwright.config.ts",
     "index.html",
     "style.css",
-    "config/http.conf",
-    "config/ari.conf",
-    "config/pjsip.conf",
-    "config/rtp.conf",
-    "config/extensions.conf",
+    "config/rusterisk.toml",
 ];
 
 #[derive(Debug)]
@@ -344,6 +340,8 @@ impl SourceSnapshot {
             "xtask/fuzz/fuzz_targets",
             "tests/interop/asterisk",
             "tests/interop/asterisk-browser",
+            "tests/interop/asterisk-office",
+            "tests/interop/sipp",
         ] {
             optional_walk(root, Path::new(path), &mut files)?;
         }
@@ -351,8 +349,8 @@ impl SourceSnapshot {
         browser(&root.join("examples/browser"), &mut files)?;
         shared_adapter(root, &mut files)?;
         for relative in [
-            "tests/interop/node-ari-client/eslint.config.mjs",
-            "tests/interop/node-ari-client/tsconfig.json",
+            "tests/interop/node-calls/eslint.config.mjs",
+            "tests/interop/node-calls/tsconfig.json",
         ] {
             let path = Path::new(relative);
             parents(root, path)?;

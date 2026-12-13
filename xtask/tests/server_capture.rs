@@ -21,7 +21,7 @@ fn server_capture_owns_build_inputs_configuration_and_distribution_readme(
         assert_eq!(capture.name().version(), "0.1.0");
         assert_eq!(capture.name().target(), ServerTarget::MacOsArm64);
         assert_eq!(capture.source_digest().len(), 64);
-        write(root, "config/http.conf", b"changed live configuration")?;
+        write(root, "config/rusterisk.toml", b"changed live configuration")?;
         write(
             root,
             "docs/server-distribution.md",
@@ -30,7 +30,10 @@ fn server_capture_owns_build_inputs_configuration_and_distribution_readme(
         let source = parent.join("source");
         let state = parent.join("state");
         capture.write(&source, &state).map_err(io::Error::other)?;
-        assert_eq!(std::fs::read(source.join("config/http.conf"))?, b"fixture");
+        assert_eq!(
+            std::fs::read(source.join("config/rusterisk.toml"))?,
+            b"fixture"
+        );
         assert_eq!(
             std::fs::read(source.join("docs/server-distribution.md"))?,
             b"Captured startup instructions.\n"
@@ -39,9 +42,12 @@ fn server_capture_owns_build_inputs_configuration_and_distribution_readme(
         std::fs::write(source.join("docs/server-distribution.md"), b"tampered")?;
         assert!(capture.check(&source).is_err());
         assert!(capture.write(&source, &state).is_err());
-        assert!(capture
-            .files()
-            .any(|(path, bytes)| path == Path::new("config/http.conf") && bytes == b"fixture"));
+        assert!(
+            capture
+                .files()
+                .any(|(path, bytes)| path == Path::new("config/rusterisk.toml")
+                    && bytes == b"fixture")
+        );
         Ok(())
     })
 }

@@ -1,12 +1,12 @@
 use super::{
-    validate_results, CapturedCoreProofs, CoreProofPlan, ProofError, HARNESSES, RESULTS_BYTE_LIMIT,
+    CapturedCoreProofs, CoreProofPlan, ProofError, ProofSuite, HARNESSES, RESULTS_BYTE_LIMIT,
 };
 use crate::process::{CommandSupervisor, ProcessError};
 use std::{
     io::{self, Read},
     path::{Path, PathBuf},
     process::Command,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Clone, Copy)]
@@ -121,17 +121,20 @@ fn reserve(parent: &Path, identity: &str) -> Result<(String, PathBuf), ProofErro
 }
 
 fn print(plan: &CoreProofPlan) {
-    let step = plan.run();
+    let steps = ProofSuite::ALL.map(|suite| plan.step(suite));
     println!(
-        "Kani 0.68.0: {} harnesses; snapshot the production core; temporary source <= 8 MiB; native export <= 128 MiB; accepted report <= {} MiB",
+        "Kani 0.68.0: {} harnesses; snapshot the production core; temporary source <= 8 MiB; native export <= 128 MiB; each accepted report <= {} MiB; total budget={}s, limited by remaining whole seconds",
         HARNESSES.len(),
-        RESULTS_BYTE_LIMIT / (1024 * 1024)
+        RESULTS_BYTE_LIMIT / (1024 * 1024),
+        CoreProofPlan::TOTAL.as_secs()
     );
-    println!(
-        "budget={}s docker {}",
-        step.budget.as_secs(),
-        step.arguments.join(" ")
-    );
+    for step in steps {
+        println!(
+            "maximum budget={}s docker {}",
+            step.budget.as_secs(),
+            step.arguments.join(" ")
+        );
+    }
     let cleanup = plan.cleanup();
     println!(
         "interruption cleanup: budget={}s docker {}",
@@ -140,28 +143,65 @@ fn print(plan: &CoreProofPlan) {
     );
 }
 
-fn native_bytes(path: &Path) -> Result<Vec<u8>, ProofError> {
-    let metadata = std::fs::symlink_metadata(path)?;
-    if !metadata.is_file() || metadata.len() > RESULTS_BYTE_LIMIT as u64 {
+fn native_bytes(
+    captured: &CapturedCoreProofs,
+    results: &Path,
+    suite: ProofSuite,
+) -> Result<Vec<u8>, ProofError> {
+    let directory = results.join(suite.directory());
+    if !std::fs::symlink_metadata(&directory)?.is_dir() {
         return Err(ProofError::Results);
     }
+    let path = directory.join("kani.json");
+    let metadata = std::fs::symlink_metadata(&path)?;
+    if !metadata.is_file() {
+        return Err(ProofError::Results);
+    }
+    super::validate_size(metadata.len())?;
     let mut bytes = Vec::new();
     std::fs::File::open(path)?
         .take(RESULTS_BYTE_LIMIT as u64 + 1)
         .read_to_end(&mut bytes)?;
-    validate_results(&bytes)?;
+    let results = super::validate_selected(&bytes, suite.harnesses())?;
+    super::conditions::validate(&captured.contracts, &results)?;
     Ok(bytes)
 }
 
-fn native(path: &Path) -> Result<(), ProofError> {
-    native_bytes(path).map(|_| ())
+fn native(captured: &CapturedCoreProofs, results: &Path) -> Result<(), ProofError> {
+    for suite in ProofSuite::ALL {
+        native_bytes(captured, results, suite)?;
+    }
+    Ok(())
 }
 
 fn perform_plan(
     plan: &CoreProofPlan,
+    captured: &CapturedCoreProofs,
+    source: &Path,
     perform: &mut impl FnMut(&mut Command, Duration, CommandMode) -> Result<(), ProcessError>,
 ) -> Result<(), ProofError> {
-    let step = plan.run();
+    let results = Path::new(&plan.results);
+    let started = Instant::now();
+    for suite in ProofSuite::ALL {
+        std::fs::create_dir(results.join(suite.directory()))?;
+        follow(
+            perform_suite(plan, suite, started.elapsed(), perform),
+            captured.check(source),
+            "captured proof source check failed",
+        )?;
+        native_bytes(captured, results, suite)?;
+    }
+    Ok(())
+}
+
+fn perform_suite(
+    plan: &CoreProofPlan,
+    suite: ProofSuite,
+    elapsed: Duration,
+    perform: &mut impl FnMut(&mut Command, Duration, CommandMode) -> Result<(), ProcessError>,
+) -> Result<(), ProofError> {
+    let step = plan.step_after(suite, elapsed)?;
+    println!("{} budget={}s", suite.directory(), step.budget.as_secs());
     let result = perform(
         Command::new("docker").args(&step.arguments),
         step.budget,
@@ -225,7 +265,7 @@ impl RetainedProof {
     pub(crate) fn check(&self) -> Result<(), ProofError> {
         follow(
             self.checked.captured.check(&self.source),
-            native(&self.results.join("kani.json")),
+            native(&self.checked.captured, &self.results),
             "retained proof output check failed",
         )
     }
@@ -237,13 +277,17 @@ impl RetainedProof {
             .write(&directory.join("core-source"))?;
         let results = directory.join("results");
         std::fs::create_dir(&results)?;
-        let bytes = native_bytes(&self.results.join("kani.json"))?;
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(results.join("kani.json"))?;
-        file.write_all(&bytes)?;
-        file.flush()?;
+        for suite in ProofSuite::ALL {
+            let bytes = native_bytes(&self.checked.captured, &self.results, suite)?;
+            let directory = results.join(suite.directory());
+            std::fs::create_dir(&directory)?;
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(directory.join("kani.json"))?;
+            file.write_all(&bytes)?;
+            file.flush()?;
+        }
         Ok(())
     }
 
@@ -257,7 +301,7 @@ impl RetainedProof {
     pub(crate) fn check_preserved(&self, directory: &Path) -> Result<(), ProofError> {
         follow(
             self.checked.captured.check(&directory.join("core-source")),
-            native(&directory.join("results/kani.json")),
+            native(&self.checked.captured, &directory.join("results")),
             "preserved proof output check failed",
         )
     }
@@ -285,12 +329,7 @@ pub(crate) fn verify_retained(
     captured.write(&source)?;
     std::fs::create_dir(&results)?;
     print(&plan);
-    follow(
-        perform_plan(&plan, &mut perform),
-        captured.check(&source),
-        "captured proof source check failed",
-    )?;
-    native(&results.join("kani.json"))?;
+    perform_plan(&plan, &captured, &source, &mut perform)?;
     Ok(RetainedProof {
         checked: CheckedProof { captured, plan },
         source,
@@ -307,7 +346,7 @@ pub(crate) fn read_retained(
 ) -> Result<CoreProofOutcome, ProofError> {
     follow(
         captured.check(source),
-        native(&results.join("kani.json")),
+        native(&captured, results),
         "retained proof output check failed",
     )?;
     Ok(CoreProofOutcome { captured, plan })
@@ -341,12 +380,7 @@ fn verify_with(
             image,
         )?;
         print(&plan);
-        follow(
-            perform_plan(&plan, &mut perform),
-            captured.check(&source),
-            "captured proof source check failed",
-        )?;
-        native(&results.join("kani.json"))?;
+        perform_plan(&plan, &captured, &source, &mut perform)?;
         Ok(plan)
     })();
     combine(

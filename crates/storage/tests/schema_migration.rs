@@ -164,7 +164,7 @@ fn every_released_format_converges_on_the_fresh_schema_and_preserves_existing_ca
         assert_eq!(expected.get_or_insert_with(|| schema.clone()), &schema);
         assert_eq!(
             db.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))?,
-            5
+            7
         );
         if version != 0 {
             let records = store.history_page(1, None)?.records;
@@ -293,5 +293,49 @@ fn database_constraints_reject_invalid_generations_channels_and_journal_states(
     }
     assert!(db.execute("INSERT INTO calls(id,channel,generation,started_at,outcome) VALUES ('binary',X'61',X'31','start','active')", []).is_err());
     assert!(db.execute("INSERT INTO recording_operations(name,operation,phase) VALUES ('invalid','append','deleting')", []).is_err());
+    Ok(())
+}
+
+#[test]
+fn each_database_has_one_persistent_phone_realm() -> Result<(), StorageError> {
+    let read = |directory: &std::path::Path| -> Result<[u8; 16], StorageError> {
+        let store = Store::open(directory)?;
+        let db = Connection::open(directory.join("calls.sqlite3"))?;
+        let realm = store.phone_realm_id()?;
+        assert!(db
+            .execute("INSERT INTO phone_realm VALUES (2, randomblob(16))", [])
+            .is_err());
+        assert!(db
+            .execute("UPDATE phone_realm SET identifier=randomblob(15)", [])
+            .is_err());
+        assert!(db
+            .execute("UPDATE phone_realm SET identifier='abcdefghijklmnop'", [])
+            .is_err());
+        Ok(realm)
+    };
+    let first = tempfile::tempdir()?;
+    let second = tempfile::tempdir()?;
+    let realm = read(first.path())?;
+    assert_ne!(realm, read(second.path())?);
+    assert_eq!(realm, read(first.path())?);
+    Ok(())
+}
+
+#[test]
+fn upgrading_a_moved_store_preserves_its_recording_name_rules() -> Result<(), StorageError> {
+    let root = tempfile::tempdir()?;
+    drop(Store::open(root.path())?);
+    let db = Connection::open(root.path().join("calls.sqlite3"))?;
+    let sensitivity = || {
+        db.query_row(
+            "SELECT case_sensitive FROM recording_name_comparison",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+    };
+    let on_disk = sensitivity()?;
+    db.execute_batch("DROP TABLE phone_realm; DROP TABLE application_calls; PRAGMA user_version=5; UPDATE recording_name_comparison SET case_sensitive = 1-case_sensitive;")?;
+    drop(Store::open(root.path())?);
+    assert_eq!(sensitivity()?, on_disk);
     Ok(())
 }

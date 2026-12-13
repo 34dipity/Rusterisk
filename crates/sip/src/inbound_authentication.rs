@@ -151,7 +151,10 @@ impl Engine {
             }
         }
         if profiles.is_empty() {
-            profiles.push(ChallengeProfile::new("asterisk", DigestAlgorithm::Md5));
+            profiles.push(ChallengeProfile::new(
+                Auth::DEFAULT_INBOUND_REALM,
+                DigestAlgorithm::Md5,
+            ));
         }
         if self
             .nonces

@@ -7,7 +7,6 @@ use crate::{
     rtp::SocketPair,
     CallKey, ControlError, Signal,
 };
-use rusterisk_core::MediaTaskToken;
 use rusterisk_media::MediaError;
 use rusterisk_sip::{Session, SessionSecurity, WebRtcDescription};
 
@@ -131,7 +130,6 @@ impl Signaling {
     pub(super) fn start_early_media(
         &mut self,
         key: &CallKey,
-        token: MediaTaskToken,
         now: u64,
     ) -> Result<bool, ControlError> {
         let call = self
@@ -153,7 +151,6 @@ impl Signaling {
             Waiting::Early {
                 release,
                 listener,
-                token,
                 answer,
             },
             now,

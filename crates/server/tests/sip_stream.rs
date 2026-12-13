@@ -1,3 +1,4 @@
+use axum::{body::Body, http::Request};
 use rsipstack::sip::{
     headers::{
         auth::{Algorithm, AuthQop},
@@ -6,10 +7,10 @@ use rsipstack::sip::{
     services::DigestGenerator,
     HeadersExt, Method, SipMessage, Uri,
 };
-use rusterisk_api::{Endpoint, EndpointState};
+use rusterisk_api::diagnosis::{EndpointDiagnosis, Registration};
 use rusterisk_config::Config;
 use rusterisk_server::{
-    media::MediaHub, signaling::Signaling, Action, ControlError, Controller, Credentials,
+    http::router, media::MediaHub, signaling::Signaling, ControlError, Controller,
 };
 use rusterisk_sip::{SipStreamDecoder, StreamItem};
 use rusterisk_test_support::Wait;
@@ -18,13 +19,28 @@ use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
 };
+use tower::ServiceExt;
 
 fn failure(error: impl std::fmt::Display) -> ControlError {
     ControlError::Adapter(error.to_string())
 }
 
 fn configuration() -> Result<Config, ControlError> {
-    Config::parse("[general]\nbindaddr=127.0.0.1\n", "[app]\ntype=user\npassword=test-password\n", "[stream]\ntype=transport\nprotocol=tcp\nbind=127.0.0.1:0\n[auth]\ntype=auth\nusername=phone\npassword=test-password\n[phone]\ntype=aor\nmax_contacts=1\n[phone]\ntype=endpoint\ntransport=stream\nauth=auth\naors=phone\ncontext=internal\nallow=ulaw\n", "", "[internal]\nexten => 100,1,Stasis(calls)\n").map_err(failure)
+    let mut config = Config::from_toml(
+        r#"
+sip = "127.0.0.1:0"
+[management]
+username = "reader"
+password = "password"
+read_only = true
+[extensions.101]
+username = "phone"
+password = "test-password"
+"#,
+    )
+    .map_err(failure)?;
+    config.transports[0].protocol = rusterisk_config::Protocol::Tcp;
+    Ok(config)
 }
 
 async fn receive(
@@ -108,23 +124,23 @@ async fn registered(
     Ok(())
 }
 
-async fn state(controller: &Controller, expected: EndpointState) -> Result<(), ControlError> {
+async fn state(controller: &Controller, expected: Registration) -> Result<(), ControlError> {
     Wait::Ready
         .bounded(async {
             loop {
-                let response = controller
-                    .execute(
-                        Credentials::new("app".into(), "test-password".into())?,
-                        None,
-                        Action::GetEndpoint {
-                            technology: "PJSIP".into(),
-                            resource: "phone".into(),
-                        },
-                    )
-                    .await?;
-                let endpoint: Endpoint =
-                    serde_json::from_value(response.body.ok_or(ControlError::Capacity)?)?;
-                if endpoint.state == Some(expected) {
+                let request = Request::get("/rusterisk/diagnostics/endpoints/101")
+                    .header("authorization", "Basic cmVhZGVyOnBhc3N3b3Jk")
+                    .body(Body::empty())
+                    .map_err(failure)?;
+                let response = router(controller.clone())
+                    .oneshot(request)
+                    .await
+                    .unwrap_or_else(|never| match never {});
+                let bytes = axum::body::to_bytes(response.into_body(), 4096)
+                    .await
+                    .map_err(failure)?;
+                let endpoint: EndpointDiagnosis = serde_json::from_slice(&bytes)?;
+                if endpoint.registration == expected {
                     return Ok::<(), ControlError>(());
                 }
             }
@@ -147,7 +163,7 @@ async fn tcp_registration_uses_fragmented_messages_and_disconnect_releases_prese
         let mut peer = TcpStream::connect(address).await.map_err(failure)?;
         let mut decoder = SipStreamDecoder::new();
         registered(&mut peer, address, &mut decoder).await?;
-        state(&controller, EndpointState::Online).await?;
+        state(&controller, Registration::Present).await?;
         peer.write_all(b"\r\n\r\n").await.map_err(failure)?;
         let mut pong = [0; 2];
         Wait::Ready
@@ -157,7 +173,7 @@ async fn tcp_registration_uses_fragmented_messages_and_disconnect_releases_prese
             .map_err(failure)?;
         assert_eq!(pong, *b"\r\n");
         drop(peer);
-        state(&controller, EndpointState::Offline).await?;
+        state(&controller, Registration::Absent).await?;
         Ok(())
     }
     .await;

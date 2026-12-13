@@ -8,8 +8,7 @@ use tokio_tungstenite::tungstenite::{Error, Message};
 async fn signaling_upgrades_reject_untrusted_origins_and_missing_sip_subprotocol(
 ) -> Result<(), ControlError> {
     let directory = tempfile::tempdir().map_err(failure)?;
-    let mut config = configuration("ws", "")?;
-    config.http.bind.set_port(0);
+    let config = configuration("")?;
     let server = Server::bind(config, 4, directory.path().join("server")).await?;
     let address = server.local_addr()?;
     let controller = server.controller();
@@ -40,8 +39,7 @@ async fn fragmented_websocket_frames_preserve_one_sip_message_and_joined_message
         Frame,
     };
     let directory = tempfile::tempdir().map_err(failure)?;
-    let mut config = configuration("ws", "")?;
-    config.http.bind.set_port(0);
+    let config = configuration("")?;
     let server = Server::bind(config, 4, directory.path().join("server")).await?;
     let address = server.local_addr()?;
     let controller = server.controller();
@@ -70,8 +68,7 @@ async fn fragmented_websocket_frames_preserve_one_sip_message_and_joined_message
 async fn upgrade_capacity_includes_active_sip_websockets_and_resumes_after_close(
 ) -> Result<(), ControlError> {
     let directory = tempfile::tempdir().map_err(failure)?;
-    let mut config = configuration("ws", "")?;
-    config.http.bind.set_port(0);
+    let config = configuration("")?;
     let server = Server::bind(config, 4, directory.path().join("server")).await?;
     let address = server.local_addr()?;
     let controller = server.controller();

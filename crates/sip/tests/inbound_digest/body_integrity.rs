@@ -45,13 +45,9 @@ fn acknowledge(
 fn integrity_authentication_binds_nonempty_initial_invite_bodies_without_consuming_bad_counts(
 ) -> Result<(), SipError> {
     for algorithm in ["MD5", "SHA-256", "SHA-512-256"] {
-        let mut engine = configured(
-            "",
-            algorithm,
-            "alice",
-            "sample",
-            "context=internal\nallow=ulaw\n",
-        )?;
+        let mut engine = configured(algorithm, "alice", "sample", |config| {
+            config.endpoints[0].context = "internal".into();
+        })?;
         let peer = "127.0.0.1:5098".parse()?;
         let challenge = engine.receive(invitation(1, "", BODY).as_bytes(), peer, 0)?;
         assert_eq!(response(&challenge)?.status_code.code(), 401);

@@ -567,6 +567,7 @@ mod tests {
         let (_stop, stop) = watch::channel(false);
         let (wake, mut wakes) = mpsc::channel(1);
         let port = StoragePort {
+            phone_realm_id: [0; 16],
             commands,
             stored,
             stop,
@@ -739,6 +740,7 @@ mod tests {
             .try_reserve_owned()
             .map_err(|_| WorkerError::Capacity)?;
         let port = StoragePort {
+            phone_realm_id: [0; 16],
             commands,
             stored,
             stop: stopped,

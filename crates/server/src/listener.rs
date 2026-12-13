@@ -17,9 +17,9 @@ use tower_http::timeout::TimeoutLayer;
 pub(crate) mod reload;
 
 pub struct HttpServer {
-    listener: TcpListener,
+    listener: Option<TcpListener>,
     requested_bind: SocketAddr,
-    application: Router,
+    demo: Option<Router>,
     encryption: Option<TlsContext>,
     controller: Controller,
     media: Option<crate::media::MediaPort>,
@@ -102,6 +102,19 @@ async fn connection<I: AsyncRead + AsyncWrite + Send + Unpin + 'static>(
 }
 
 impl HttpServer {
+    pub(crate) fn offline(config: &Http, controller: Controller) -> Self {
+        Self {
+            listener: None,
+            requested_bind: config.bind,
+            demo: None,
+            encryption: None,
+            controller,
+            media: None,
+            signaling: None,
+            publication: None,
+        }
+    }
+
     pub async fn bind(config: &Http, controller: Controller) -> Result<Self, ControlError> {
         if !config.bind.ip().is_loopback() && config.tls.is_none() {
             return Err(ControlError::Forbidden);
@@ -111,18 +124,10 @@ impl HttpServer {
             None => None,
         };
         let listener = TcpListener::bind(config.bind).await.map_err(failure)?;
-        let scheme = match &encryption {
-            Some(_) => http::HttpScheme::Https,
-            None => http::HttpScheme::Http,
-        };
-        let application = http::router_for_scheme(controller.clone(), scheme).layer(
-            TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, Duration::from_secs(10)),
-        );
-        let application = http::with_management(application, controller.clone(), None);
         Ok(Self {
-            listener,
+            listener: Some(listener),
             requested_bind: config.bind,
-            application,
+            demo: None,
             encryption,
             controller,
             media: None,
@@ -132,47 +137,57 @@ impl HttpServer {
     }
 
     pub fn local_addr(&self) -> Result<SocketAddr, ControlError> {
-        self.listener.local_addr().map_err(failure)
+        self.listener
+            .as_ref()
+            .ok_or(ControlError::Unsupported)?
+            .local_addr()
+            .map_err(failure)
+    }
+
+    pub(crate) fn add_demo(&mut self, demo: crate::demo::Demo, address: SocketAddr) {
+        self.demo = Some(demo.router(address));
     }
 
     pub fn with_media(mut self, media: crate::media::MediaPort) -> Self {
         self.media = Some(media);
-        self.application();
         self
     }
 
     pub fn with_signaling(mut self, signaling: crate::signaling::SipWebSocketPort) -> Self {
         self.signaling = Some(signaling);
-        self.application();
         self
     }
 
-    fn application(&mut self) {
+    fn application(&mut self) -> Router {
+        if self.listener.is_none() {
+            return Router::new();
+        }
         let scheme = match &self.encryption {
             Some(_) => http::HttpScheme::Https,
             None => http::HttpScheme::Http,
         };
-        let application = match &self.media {
-            Some(media) => {
-                http::router_with_media_for_scheme(self.controller.clone(), media.clone(), scheme)
-            }
-            None => http::router_for_scheme(self.controller.clone(), scheme),
-        };
-        let application = match &self.signaling {
+        let application = axum::Router::new();
+        let application = match self.signaling.take() {
             Some(signaling) => {
-                crate::signaling::sip_websocket::router(application, signaling.clone(), scheme)
+                crate::signaling::sip_websocket::router(application, signaling, scheme)
             }
             None => application,
         };
-        let application = application.layer(TimeoutLayer::with_status_code(
-            StatusCode::REQUEST_TIMEOUT,
-            Duration::from_secs(10),
-        ));
-        self.application =
-            http::with_management(application, self.controller.clone(), self.media.clone());
+        let application =
+            http::with_management(application, self.controller.clone(), self.media.take()).layer(
+                TimeoutLayer::with_status_code(
+                    StatusCode::REQUEST_TIMEOUT,
+                    Duration::from_secs(10),
+                ),
+            );
+        match self.demo.take() {
+            Some(demo) => application.merge(demo),
+            None => application,
+        }
     }
 
     pub async fn run(mut self) -> Result<(), ControlError> {
+        let application = self.application();
         let mut stopped = self.controller.shutdown_signal();
         let publication_stopped = stopped.clone();
         let mut connections = JoinSet::new();
@@ -193,11 +208,16 @@ impl HttpServer {
                         Err(error) => break Err(error),
                     }
                 }
-                accepted = self.listener.accept(), if connections.len() < 64
+                accepted = async {
+                    match &self.listener {
+                        Some(listener) => listener.accept().await,
+                        None => std::future::pending().await,
+                    }
+                }, if connections.len() < 64
                     && self.publication.as_ref().is_none_or(reload::HttpPublication::admitting) => {
                     let (stream, peer) = match accepted { Ok(accepted) => accepted, Err(error) => break Err(failure(error)) };
                     let encryption = self.encryption.clone();
-                    let application = self.application.clone();
+                    let application = application.clone();
                     let stop = self.controller.shutdown_signal();
                     connections.spawn(async move {
                         let result = match encryption {

@@ -1,8 +1,9 @@
+#[path = "rtp/pcmu.rs"]
+mod pcmu;
 use rusterisk_api::ChannelId;
 use rusterisk_core::{DtmfDigit, DtmfTone, PeerMediaDirection};
 use rusterisk_media::{
-    mulaw_decode, AudioFormat, Frame, MediaError, RtpPacket, RtpSender, TelephoneEvent,
-    TelephoneFormat,
+    AudioFormat, Frame, MediaError, RtpPacket, RtpSender, TelephoneEvent, TelephoneFormat,
 };
 use rusterisk_server::media::{MediaHub, MediaNotice};
 use rusterisk_server::rtp::{RtpSession, SocketPair};
@@ -27,12 +28,7 @@ async fn receives(peer: &SocketPair, expected: i32) -> Result<(), MediaError> {
             for _ in 0..100 {
                 let (size, _) = peer.data().recv_from(&mut bytes).await.map_err(failure)?;
                 let packet = RtpPacket::parse(&bytes[..size])?;
-                if packet.payload().len() == 160
-                    && packet
-                        .payload()
-                        .iter()
-                        .all(|byte| (i32::from(mulaw_decode(*byte)) - expected).abs() < 300)
-                {
+                if pcmu::matches(&packet, &[expected; 160], 300) {
                     return Ok(());
                 }
             }
@@ -40,6 +36,30 @@ async fn receives(peer: &SocketPair, expected: i32) -> Result<(), MediaError> {
         })
         .await
         .map_err(failure)?
+}
+
+#[tokio::test]
+async fn a_bridge_signal_in_another_format_does_not_count_as_phone_audio() -> Result<(), MediaError>
+{
+    let peer = SocketPair::bind(Ipv4Addr::LOCALHOST.into(), 0, 0).map_err(failure)?;
+    let target = peer.local_addr().map_err(failure)?;
+    for sequence in 0..100 {
+        let bytes = RtpPacket::new(
+            8,
+            sequence,
+            u32::from(sequence) * 160,
+            7,
+            &[rusterisk_media::mulaw_encode(-7000); 160],
+        )?
+        .encode()?;
+        peer.data().send_to(&bytes, target).await.map_err(failure)?;
+    }
+    let result = receives(&peer, -7000).await;
+    assert!(
+        matches!(result, Err(MediaError::InvalidFrame)),
+        "{result:?}"
+    );
+    Ok(())
 }
 
 #[tokio::test]

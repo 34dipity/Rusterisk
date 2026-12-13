@@ -6,7 +6,7 @@ use crate::storage::StorageWorker;
 use crate::{ControlError, Controller};
 use rusterisk_config::Config;
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 use tokio::task::JoinSet;
 
@@ -34,6 +34,7 @@ pub struct Server {
 }
 
 struct StartupConfiguration {
+    demo: Option<crate::demo::Demo>,
     config: Config,
     directory: Option<PathBuf>,
 }
@@ -53,13 +54,9 @@ async fn close_startup(storage: StorageWorker, primary: ControlError) -> Control
 
 impl Server {
     pub async fn validate(config: &Config) -> Result<(), ControlError> {
-        Self::validate_with_data_directory(config, Path::new("data")).await
-    }
-
-    pub async fn validate_with_data_directory(
-        config: &Config,
-        data_directory: &Path,
-    ) -> Result<(), ControlError> {
+        config
+            .validate_runtime()
+            .map_err(ControlError::Configuration)?;
         if let Some(files) = &config.http.tls {
             TlsContext::load(files).await?;
         }
@@ -74,21 +71,27 @@ impl Server {
             .iter()
             .filter(|transport| transport.protocol == rusterisk_config::Protocol::Tls)
             .map(|transport| transport.ca_list_file.as_deref());
-        let media_roots = config
-            .websocket
-            .clients
-            .iter()
-            .filter(|client| client.requires_tls())
-            .map(|client| client.ca_list_file.as_deref());
-        for roots in signaling_roots.chain(media_roots) {
+        for roots in signaling_roots {
             if roots.is_some() || !native_roots_loaded {
                 TlsClientContext::load(roots)?;
                 native_roots_loaded |= roots.is_none();
             }
         }
-        crate::storage::check_music(data_directory, config.music_on_hold.clone())
-            .map_err(failure)?;
         Ok(())
+    }
+
+    pub async fn demo(data_directory: PathBuf) -> Result<Self, ControlError> {
+        let (config, demo) = crate::demo::Demo::new()?;
+        Self::bind_with_source(
+            Ok(StartupConfiguration {
+                config,
+                directory: None,
+                demo: Some(demo),
+            }),
+            8,
+            data_directory,
+        )
+        .await
     }
 
     pub fn bind(
@@ -99,6 +102,7 @@ impl Server {
         Self::bind_with_source(
             Ok(StartupConfiguration {
                 config,
+                demo: None,
                 directory: None,
             }),
             capacity,
@@ -116,6 +120,7 @@ impl Server {
             let directory = std::fs::canonicalize(directory).map_err(failure)?;
             Ok(StartupConfiguration {
                 config,
+                demo: None,
                 directory: Some(directory),
             })
         })();
@@ -130,37 +135,40 @@ impl Server {
         let StartupConfiguration {
             mut config,
             directory,
+            demo,
         } = startup?;
+        config
+            .validate_runtime()
+            .map_err(ControlError::Configuration)?;
         let (storage_port, storage) = StorageWorker::start(data_directory)
             .await
             .map_err(failure)?;
+        config.bind_phone_realm(storage_port.phone_realm_id());
         let (controller, control, _effects) = Controller::new(config.clone(), capacity);
         let (media_port, mut media, notices) = MediaHub::new(capacity);
         media.activity = controller.activity.media.clone();
-        let music = match storage_port
-            .prepare_music(config.music_on_hold.clone())
-            .await
-        {
-            Ok(music) => music,
-            Err(primary) => return Err(close_startup(storage, failure(primary)).await),
-        };
-        let control = match control
-            .with_music(music)
-            .and_then(|control| control.with_storage(storage_port.clone()))
-        {
+        let control = match control.with_storage(storage_port.clone()) {
             Ok(control) => control,
             Err(primary) => return Err(close_startup(storage, primary).await),
         };
-        let http = match HttpServer::bind(&config.http, controller.clone()).await {
-            Ok(http) => http.with_media(media_port.clone()),
-            Err(primary) => return Err(close_startup(storage, primary).await),
-        };
-        config.http.bind = match http.local_addr() {
-            Ok(address) => address,
-            Err(primary) => {
-                drop(http);
-                return Err(close_startup(storage, primary).await);
+        let http = if config.http_enabled() {
+            let http = match HttpServer::bind(&config.http, controller.clone()).await {
+                Ok(http) => http.with_media(media_port.clone()),
+                Err(primary) => return Err(close_startup(storage, primary).await),
+            };
+            config.http.bind = match http.local_addr() {
+                Ok(address) => address,
+                Err(primary) => {
+                    drop(http);
+                    return Err(close_startup(storage, primary).await);
+                }
+            };
+            if demo.is_some() {
+                config.origins.push(format!("http://{}", config.http.bind));
             }
+            http
+        } else {
+            HttpServer::offline(&config.http, controller.clone())
         };
         let signaling = match Signaling::bind(
             config.clone(),
@@ -192,7 +200,10 @@ impl Server {
         });
         let signaling = signaling.with_publication(native_receiver, generation);
         let http = http.with_signaling(signaling.websocket_port());
-        let http = http.with_publication(http_receiver, generation);
+        let mut http = http.with_publication(http_receiver, generation);
+        if let Some(phones) = demo {
+            http.add_demo(phones, config.http.bind);
+        }
         Ok(Self {
             controller,
             signaling,

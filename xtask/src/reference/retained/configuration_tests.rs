@@ -1,6 +1,5 @@
 use super::{
-    CaseContext, CaseRun, CaseRuntime, CleanupOutputs, ReferenceNativeContext, SippContext,
-    SippRun, ToolOutputs,
+    CaseContext, CaseRun, CleanupOutputs, ReferenceNativeContext, SippContext, SippRun, ToolOutputs,
 };
 use crate::{
     reference::{
@@ -16,7 +15,6 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const WEBSOCKET: &[u8] = b"[agent]\ntype=websocket_client\nconnection_type=per_call_config\nuri=ws://host.docker.internal:54323/agent?token=private-query\nprotocols=media\nusername=peer\npassword=test-password\nconnection_timeout=500\nreconnect_interval=500\nreconnect_attempts=4\n";
 const CARGO_PROGRESS: &[u8] = b"    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s\n     Running tests/reference.rs (target/debug/deps/reference-fixture)\n";
 const STATISTICS_HEADER: &str = "StartTime;LastResetTime;CurrentTime;ElapsedTime(P);ElapsedTime(C);TargetRate;CallRate(P);CallRate(C);IncomingCall(P);IncomingCall(C);OutgoingCall(P);OutgoingCall(C);TotalCallCreated;CurrentCall;SuccessfulCall(P);SuccessfulCall(C);FailedCall(P);FailedCall(C);FailedCannotSendMessage(P);FailedCannotSendMessage(C);FailedMaxUDPRetrans(P);FailedMaxUDPRetrans(C);FailedTcpConnect(P);FailedTcpConnect(C);FailedTcpClosed(P);FailedTcpClosed(C);FailedUnexpectedMessage(P);FailedUnexpectedMessage(C);FailedCallRejected(P);FailedCallRejected(C);FailedCmdNotSent(P);FailedCmdNotSent(C);FailedRegexpDoesntMatch(P);FailedRegexpDoesntMatch(C);FailedRegexpShouldntMatch(P);FailedRegexpShouldntMatch(C);FailedRegexpHdrNotFound(P);FailedRegexpHdrNotFound(C);FailedOutboundCongestion(P);FailedOutboundCongestion(C);FailedTimeoutOnRecv(P);FailedTimeoutOnRecv(C);FailedTimeoutOnSend(P);FailedTimeoutOnSend(C);FailedTestDoesntMatch(P);FailedTestDoesntMatch(C);FailedTestShouldntMatch(P);FailedTestShouldntMatch(C);FailedStrcmpDoesntMatch(P);FailedStrcmpDoesntMatch(C);FailedStrcmpShouldntMatch(P);FailedStrcmpShouldntMatch(C);OutOfCallMsgs(P);OutOfCallMsgs(C);DeadCallMsgs(P);DeadCallMsgs(C);Retransmissions(P);Retransmissions(C);AutoAnswered(P);AutoAnswered(C);Warnings(P);Warnings(C);FatalErrors(P);FatalErrors(C);WatchdogMajor(P);WatchdogMajor(C);WatchdogMinor(P);WatchdogMinor(C);CallLength(P);CallLength(C);CallLengthStDev(P);CallLengthStDev(C);";
 
@@ -51,13 +49,12 @@ fn context(configuration: PathBuf, directory: PathBuf) -> ReferenceNativeContext
                 media_output: 4,
                 callback_output: 5,
                 tools: tools(),
-                cases: [6, 7, 8, 9, 10, 11],
-                runtime: None,
+                cases: [6, 7, 8, 9, 10],
             },
             cleanup: CleanupOutputs {
-                inspection: 12,
-                removal: 13,
-                absence: 14,
+                inspection: 11,
+                removal: 12,
+                absence: 13,
             },
         },
         sipp: SippContext {
@@ -79,27 +76,6 @@ fn context(configuration: PathBuf, directory: PathBuf) -> ReferenceNativeContext
             cleanup: cleanup(),
         },
     }
-}
-
-fn prepare_case_runtime(configuration: &Path) -> io::Result<()> {
-    let bytes = fs::read(configuration.join("moh/default/known.wav"))?;
-    for root in [configuration.to_owned(), configuration.join("native/data")] {
-        for name in [
-            "en/rusterisk-position.wav",
-            "en/digits/rusterisk-one.wav",
-            "ja/digits/rusterisk-one.wav",
-            "en/rusterisk-welcome.wav",
-        ] {
-            let path = root.join("sounds").join(name);
-            fs::create_dir_all(
-                path.parent()
-                    .ok_or_else(|| io::Error::other("sound parent missing"))?,
-            )?;
-            write(&path, &bytes)?;
-        }
-    }
-    write(&configuration.join("native/data/.rusterisk.lock"), b"")?;
-    fs::create_dir(configuration.join("native/data/recordings"))
 }
 
 fn prepare_sipp(captured: &Path, directory: &Path, context: &SippRun) -> io::Result<()> {
@@ -278,20 +254,7 @@ fn prepare(root: &Path) -> io::Result<ConfigurationFixture> {
     let comparisons = state.join("reference-comparisons");
     fs::create_dir(&comparisons)?;
     super::preserve_initial(&configuration, &comparisons)?;
-    fs::write(configuration.join("websocket_client.conf"), WEBSOCKET)?;
-    for name in ["calls.sqlite3", "calls.sqlite3-wal", "calls.sqlite3-shm"] {
-        write(
-            &configuration.join("native/data").join(name),
-            b"mutable native storage fixture",
-        )?;
-    }
-    prepare_case_runtime(&configuration)?;
     let mut context = context(configuration, state.join("sipp"));
-    context.cases.run.runtime = Some(CaseRuntime::capture(
-        &captured,
-        &context.cases.run.configuration,
-        context.cases.run.callback,
-    )?);
     prepare_sipp(&captured, &state.join("sipp"), &context.sipp.run)?;
     let image = ReferenceImage::parse_inspection(&format!("sha256:{}\n", "c".repeat(64)))
         .map_err(io::Error::other)?;
@@ -349,21 +312,13 @@ fn reject_changes(fixture: &ConfigurationFixture) -> io::Result<()> {
         .check_configuration(retained, captured)
         .is_err());
     fs::remove_file(retained.join("case-configuration/unknown.conf"))?;
-    let altered = std::str::from_utf8(WEBSOCKET)
-        .map_err(io::Error::other)?
-        .replace(":54323/", ":54324/");
-    fs::write(
-        retained.join("case-configuration/websocket_client.conf"),
-        altered,
-    )?;
+    let injected = retained.join("case-configuration/websocket_client.conf");
+    fs::write(&injected, b"unexpected client")?;
     assert!(fixture
         .context
         .check_configuration(retained, captured)
         .is_err());
-    fs::write(
-        retained.join("case-configuration/websocket_client.conf"),
-        WEBSOCKET,
-    )?;
+    fs::remove_file(injected)?;
     fs::write(
         retained.join("case-configuration/ari.conf"),
         b"changed static configuration",
@@ -376,28 +331,17 @@ fn reject_changes(fixture: &ConfigurationFixture) -> io::Result<()> {
 }
 
 #[test]
-fn retained_case_configuration_keeps_runtime_websocket_settings_and_excludes_generated_databases(
-) -> io::Result<()> {
+fn retained_phone_settings_must_match_the_original_after_each_comparison() -> io::Result<()> {
     using_fixture(|fixture| {
         let context = &fixture.context;
         let retained = fixture.retained.as_path();
         let captured = fixture.captured.as_path();
-        let websocket = WEBSOCKET;
         context.check_configuration(retained, captured)?;
-        for name in ["calls.sqlite3", "calls.sqlite3-wal", "calls.sqlite3-shm"] {
-            assert!(!retained
-                .join("case-configuration/native/data")
-                .join(name)
-                .exists());
-        }
+        assert!(!retained.join("case-configuration/native").exists());
         assert!(!retained.join("sipp/native/data").exists());
         assert_eq!(
-            fs::read(retained.join("case-configuration/websocket_client.conf"))?,
-            websocket
-        );
-        assert_eq!(
-            fs::read(retained.join("case-configuration/native/data/moh/default/known.wav"))?,
-            fs::read(retained.join("case-configuration/moh/default/known.wav"))?
+            fs::read(retained.join("case-configuration/pjsip-scenario-fixture.conf"))?,
+            fs::read(captured.join("tests/interop/asterisk/pjsip.conf"))?
         );
         reject_changes(fixture)
     })

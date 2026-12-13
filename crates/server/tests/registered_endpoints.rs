@@ -1,9 +1,8 @@
 use rsipstack::sip::SipMessage;
-use rusterisk_api::{Endpoint, EndpointState};
+use rusterisk_api::diagnosis::Registration;
+use rusterisk_client::Client;
 use rusterisk_config::Config;
-use rusterisk_server::{
-    media::MediaHub, signaling::Signaling, Action, ControlError, Controller, Credentials,
-};
+use rusterisk_server::{runtime::Server, ControlError};
 use rusterisk_test_support::Wait;
 use std::net::SocketAddr;
 use tokio::net::UdpSocket;
@@ -46,23 +45,19 @@ async fn register(
     .await
 }
 
-async fn wait_state(controller: &Controller, expected: EndpointState) -> Result<(), ControlError> {
+async fn wait_state(client: &Client, expected: Registration) -> Result<(), ControlError> {
     Wait::Ready
         .bounded(async {
             loop {
-                let outcome = controller
-                    .execute(
-                        Credentials::new("app".into(), "test-password".into())?,
-                        None,
-                        Action::GetEndpoint {
-                            technology: "PJSIP".into(),
-                            resource: "phone".into(),
-                        },
-                    )
-                    .await?;
-                let endpoint: Endpoint =
-                    serde_json::from_value(outcome.body.ok_or(ControlError::Capacity)?)?;
-                if endpoint.state == Some(expected) {
+                let route = client
+                    .diagnose_extension("102", "101")
+                    .await
+                    .map_err(failure)?;
+                let [phone] = &route.destinations[..] else {
+                    return Err(ControlError::Invalid("Expected one extension"));
+                };
+                if phone.registration == expected {
+                    assert_eq!(phone.available, Some(expected == Registration::Present));
                     return Ok(());
                 }
             }
@@ -72,41 +67,57 @@ async fn wait_state(controller: &Controller, expected: EndpointState) -> Result<
 }
 
 #[tokio::test]
-async fn actual_registration_removal_and_expiration_reach_endpoint_queries(
+async fn actual_registration_removal_and_expiration_reach_route_diagnostics(
 ) -> Result<(), ControlError> {
-    let config = Config::parse("[general]\nbindaddr=127.0.0.1\n", "[app]\ntype=user\npassword=test-password\n", "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n[auth]\ntype=auth\nusername=phone\npassword=test-password\n[phone]\ntype=aor\nmax_contacts=2\nminimum_expiration=1\n[phone]\ntype=endpoint\ntransport=udp\nauth=auth\naors=phone\nallow=ulaw\n", "", "").map_err(failure)?;
-    let (controller, runner, _effects) = Controller::new(config.clone(), 4);
-    let (media, hub, notices) = MediaHub::new(4);
-    let signaling = Signaling::bind(config, controller.clone(), runner, media, notices).await?;
-    let target = signaling
-        .listeners()?
-        .first()
-        .ok_or(ControlError::Capacity)?
-        .1;
-    let signal_stop = controller.shutdown_signal();
-    let media_stop = controller.shutdown_signal();
-    let hub = tokio::spawn(hub.run(media_stop));
-    let signaling = tokio::spawn(signaling.run(signal_stop));
+    let mut config = Config::from_toml(
+        r#"
+sip = "127.0.0.1:0"
+http = "127.0.0.1:0"
+[management]
+username = "reader"
+password = "read-password"
+read_only = true
+[extensions.101]
+username = "phone"
+password = "test-password"
+[extensions.102]
+password = "other-password"
+"#,
+    )
+    .map_err(failure)?;
+    config.aors[0].max_contacts = 2;
+    config.aors[0].minimum_expiration = 1;
+    config.aors[0].remove_existing = false;
+    let data = tempfile::tempdir().map_err(failure)?;
+    let server = Server::bind(config, 4, data.path().into()).await?;
+    let client = Client::new(
+        &format!("http://{}", server.local_addr()?),
+        "reader",
+        "read-password",
+    )
+    .map_err(failure)?;
+    let target = server.sip_listeners()?[0].1;
+    let controller = server.controller();
+    let task = tokio::spawn(server.run());
     let result = async {
         let phone = UdpSocket::bind("127.0.0.1:0").await.map_err(failure)?;
         let second = UdpSocket::bind("127.0.0.1:0").await.map_err(failure)?;
-        wait_state(&controller, EndpointState::Offline).await?;
+        wait_state(&client, Registration::Absent).await?;
         assert_eq!(register(&phone, target, 1, 20).await?, 1);
-        wait_state(&controller, EndpointState::Online).await?;
+        wait_state(&client, Registration::Present).await?;
         assert_eq!(register(&second, target, 2, 20).await?, 2);
-        wait_state(&controller, EndpointState::Online).await?;
+        wait_state(&client, Registration::Present).await?;
         assert_eq!(register(&phone, target, 3, 0).await?, 1);
-        wait_state(&controller, EndpointState::Online).await?;
+        wait_state(&client, Registration::Present).await?;
         assert_eq!(register(&second, target, 4, 0).await?, 0);
-        wait_state(&controller, EndpointState::Offline).await?;
+        wait_state(&client, Registration::Absent).await?;
         assert_eq!(register(&phone, target, 5, 1).await?, 1);
-        wait_state(&controller, EndpointState::Online).await?;
-        wait_state(&controller, EndpointState::Offline).await?;
+        wait_state(&client, Registration::Present).await?;
+        wait_state(&client, Registration::Absent).await?;
         Ok(())
     }
     .await;
     controller.shutdown();
-    signaling.await.map_err(failure)??;
-    hub.await.map_err(failure)?.map_err(failure)?;
+    task.await.map_err(failure)??;
     result
 }

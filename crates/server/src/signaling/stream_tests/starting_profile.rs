@@ -1,10 +1,12 @@
-use super::{configuration, credentials, failure};
+use super::failure;
 use crate::signaling::calls;
+use crate::signaling::test_phone::{self, credentials};
 use crate::{
     media::MediaHub,
     rtp::SocketPair,
+    runner::AppStream,
     signaling::{cleanup::combine, transport::Input, Signaling},
-    CallKey, ControlError, Controller, Effect, Subscription,
+    CallKey, ControlError, Controller, Effect,
 };
 use rsipstack::sip::{
     headers::{
@@ -38,7 +40,7 @@ fn require(condition: bool, message: &'static str) -> Result<(), ControlError> {
 struct Fixture {
     signaling: Signaling,
     hub: JoinHandle<Result<(), rusterisk_media::MediaError>>,
-    subscription: Option<Subscription>,
+    subscription: Option<AppStream>,
     peer: UdpSocket,
     audio: SocketPair,
     original: Option<SocketPair>,
@@ -56,7 +58,7 @@ impl Fixture {
         let original = SocketPair::bind(ip, 0, 0).map_err(failure)?;
         let replacement = SocketPair::bind(ip, 0, 0).map_err(failure)?;
         let media = original.local_addr().map_err(failure)?;
-        let mut config = configuration("udp", "")?;
+        let mut config = test_phone::configuration(rusterisk_config::Protocol::Udp, None)?;
         config.rtp.start = media.port();
         config.rtp.end = original.control_addr().map_err(failure)?.port();
         config
@@ -101,11 +103,10 @@ impl Fixture {
         let controller = self.signaling.controller.clone();
         self.subscription = Some(
             rusterisk_test_support::Wait::Ready
-                .bounded(self.signaling.control_until(controller.subscribe(
-                    credentials()?,
-                    None,
-                    "calls".into(),
-                )))
+                .bounded(
+                    self.signaling
+                        .control_until(controller.app_events(credentials()?)),
+                )
                 .await
                 .map_err(failure)???,
         );
@@ -199,7 +200,7 @@ impl Fixture {
         )?;
         let digest = DigestGenerator {
             username: "phone",
-            password: "test-password",
+            password: "password",
             nonce: &challenge.nonce,
             uri: &uri,
             realm: &challenge.realm,
@@ -370,9 +371,10 @@ async fn exercise(admission: Admission) -> Result<(), ControlError> {
                 let progress = match admission {
                     Admission::Early => {
                         phase = "early transport from the admitted profile";
-                        let mut tasks = rusterisk_core::MediaTasks::new(key.generation);
-                        let token = tasks.reserve(rusterisk_core::MediaTaskKind::Playback)?;
-                        fixture.signaling.start_early_media(&key, token, 10)?;
+                        fixture
+                            .signaling
+                            .effect(crate::Effect::PrepareEarlyMedia { key: key.clone() }, 10)
+                            .await?;
                         fixture.signaling.media_answers_for_test(10).await?;
                         let progress = fixture.response(183).await?;
                         fixture.starting_media(&progress)?;
@@ -470,9 +472,7 @@ async fn an_early_attachment_that_completes_after_a_cancel_releases_its_media(
         Wait::Scenario.bounded(async {
             let key = fixture.admit().await?;
             fixture.replace_current_settings()?;
-            let mut tasks = rusterisk_core::MediaTasks::new(key.generation);
-            let token = tasks.reserve(rusterisk_core::MediaTaskKind::Playback)?;
-            fixture.signaling.start_early_media(&key, token, 10)?;
+            fixture.signaling.effect(crate::Effect::PrepareEarlyMedia { key: key.clone() }, 10).await?;
             let peer = fixture.peer.local_addr().map_err(failure)?;
             let cancel = format!("CANCEL sip:100@{} SIP/2.0\r\nVia: SIP/2.0/UDP {peer};branch=z9hG4bK-incoming-profile-2;rport\r\nFrom: <sip:phone@localhost>;tag=starting-peer\r\nTo: <sip:100@localhost>\r\nCall-ID: incoming-starting-profile\r\nCSeq: 2 CANCEL\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n", fixture.local);
             fixture.send(cancel.as_bytes(), 11).await?;

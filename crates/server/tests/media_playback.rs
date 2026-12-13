@@ -1,10 +1,10 @@
 use rusterisk_api::ChannelId;
 use rusterisk_core::{MediaTaskKind, MediaTasks};
-use rusterisk_media::{mulaw_decode, AudioFormat, AudioTarget, Frame, MediaError, RtpPacket};
+use rusterisk_media::{AudioFormat, AudioTarget, Frame, MediaError, RtpPacket};
 use rusterisk_server::media::{MediaHub, RecordingEnd, RecordingTarget};
 use rusterisk_server::rtp::{RtpSession, SocketPair};
 use rusterisk_server::storage::{PlaybackMedia, StorageWorker};
-use rusterisk_server::CallKey;
+use rusterisk_server::{CallKey, ControlError};
 use rusterisk_storage::{Recorder, WaveReader};
 use rusterisk_test_support::Wait;
 use std::net::{IpAddr, Ipv4Addr};
@@ -16,32 +16,34 @@ fn id(value: &str) -> Result<ChannelId, MediaError> {
     ChannelId::try_from(value.to_owned()).map_err(failure)
 }
 
-async fn received(peer: &SocketPair) -> Result<(), MediaError> {
-    Wait::Ready
-        .bounded(async {
-            let mut bytes = [0; 1501];
-            let mut consecutive = 0;
-            for _ in 0..100 {
-                let (size, _) = peer.data().recv_from(&mut bytes).await.map_err(failure)?;
-                let packet = RtpPacket::parse(&bytes[..size])?;
-                if packet.payload_type() == 0
-                    && packet
-                        .payload()
-                        .iter()
-                        .all(|sample| (i32::from(mulaw_decode(*sample)) - 4000).abs() < 300)
-                {
-                    consecutive += 1;
-                    if consecutive == 6 {
-                        return Ok(());
-                    }
-                } else {
-                    consecutive = 0;
-                }
-            }
-            Err(MediaError::InvalidFrame)
-        })
-        .await
-        .map_err(failure)?
+#[path = "rtp/received_pcmu.rs"]
+mod received_pcmu;
+
+async fn received(peer: &SocketPair) -> Result<(), ControlError> {
+    received_pcmu::receive_six_frames(peer, 4000, 100).await
+}
+
+#[tokio::test]
+async fn one_sample_per_frame_cannot_confirm_sound_playback() -> Result<(), MediaError> {
+    let peer = SocketPair::bind(Ipv4Addr::LOCALHOST.into(), 0, 0).map_err(failure)?;
+    let target = peer.local_addr().map_err(failure)?;
+    for sequence in 0..100 {
+        let bytes = RtpPacket::new(
+            0,
+            sequence,
+            u32::from(sequence) * 160,
+            7,
+            &[rusterisk_media::mulaw_encode(4000)],
+        )?
+        .encode()?;
+        peer.data().send_to(&bytes, target).await.map_err(failure)?;
+    }
+    let result = received(&peer).await;
+    assert!(
+        matches!(result, Err(ControlError::Invalid(_))),
+        "{result:?}"
+    );
+    Ok(())
 }
 
 #[tokio::test]
@@ -114,7 +116,7 @@ async fn bridge_playback_reaches_every_peer_and_is_included_in_its_recording(
                     .map_err(failure)?,
             )
             .await?;
-        tokio::try_join!(received(&alice), received(&bob))?;
+        tokio::try_join!(received(&alice), received(&bob)).map_err(failure)?;
         Wait::Ready
             .bounded(completed)
             .await

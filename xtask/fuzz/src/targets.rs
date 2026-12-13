@@ -39,11 +39,11 @@ impl Target {
     pub fn seeds(self) -> &'static [Seed] {
         match self {
             Self::Settings => &[
-                Seed { name: "http", bytes: b"[general]\nbindaddr=127.0.0.1\n", valid: true },
-                Seed { name: "ari", bytes: b"[fuzzer]\ntype=user\npassword=fuzz-password\n", valid: true },
-                Seed { name: "dialplan", bytes: b"[phone]\nexten => 100,1,Answer()\nsame => n,Stasis(fuzzer)\n", valid: true },
-                Seed { name: "websocket", bytes: b"[global]\ncontrol_message_format=json\n", valid: true },
-                Seed { name: "directive", bytes: b"#include missing.conf\n", valid: false },
+                Seed { name: "extension", bytes: b"[extensions.101]\npassword='sample'\n", valid: true },
+                Seed { name: "group", bytes: b"[extensions.101]\npassword='sample'\n[groups.600]\nmembers=['101']\n", valid: true },
+                Seed { name: "trunk", bytes: b"[extensions.101]\npassword='sample'\n[trunks.provider]\nusername='account'\npassword='test'\ncontact='sip:line@127.0.0.1:5070'\n[[routes]]\nfrom=['101']\nnumber='901'\ntrunk='provider'\nsend='5550101'\n", valid: true },
+                Seed { name: "unknown-member", bytes: b"[extensions.101]\npassword='sample'\n[groups.600]\nmembers=['102']\n", valid: false },
+                Seed { name: "forwarding-loop", bytes: b"[extensions.101]\npassword='sample'\nbusy='102'\n[extensions.102]\npassword='test'\nno_answer='101'\n", valid: false },
                 Seed { name: "line-capacity", bytes: &[b'x'; 4097], valid: false },
                 Seed { name: "invalid-utf8", bytes: b"\xff\0", valid: false },
             ],

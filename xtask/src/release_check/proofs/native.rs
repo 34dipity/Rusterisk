@@ -1,5 +1,7 @@
 use crate::{
-    core_proofs::{self, CapturedCoreProofs, CoreProofOutcome, CoreProofPlan, ProofError},
+    core_proofs::{
+        self, CapturedCoreProofs, CoreProofOutcome, CoreProofPlan, ProofError, ProofSuite,
+    },
     process::{CommandSupervisor, ProcessError},
     release_check::{
         native_artifacts::{
@@ -11,6 +13,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     fs,
     io::{self, Write},
     path::{Component, Path, PathBuf},
@@ -19,7 +22,7 @@ use std::{
 };
 
 const METADATA: &str = "native-check.toml";
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 5;
 
 #[cfg(test)]
 mod capture_tests;
@@ -52,7 +55,8 @@ struct Metadata {
     format: u32,
     kind: String,
     image: String,
-    solver: String,
+    solvers: BTreeMap<String, core_proofs::Solver>,
+    workers: BTreeMap<String, u8>,
     scratch_mount: String,
     source_root: PathBuf,
     results_root: PathBuf,
@@ -121,11 +125,19 @@ fn original_path(path: &Path) -> Result<(), ProofError> {
     Ok(())
 }
 
+fn by_suite<T>(setting: impl Fn(ProofSuite) -> T) -> BTreeMap<String, T> {
+    ProofSuite::ALL
+        .into_iter()
+        .map(|suite| (suite.directory().to_owned(), setting(suite)))
+        .collect()
+}
+
 fn original_plan(metadata: &Metadata, image: &str) -> Result<CoreProofPlan, ProofError> {
     if metadata.format != FORMAT
         || metadata.kind != "core-proofs"
         || metadata.image != image
-        || metadata.solver != core_proofs::SOLVER
+        || metadata.solvers != by_suite(ProofSuite::solver)
+        || metadata.workers != by_suite(ProofSuite::workers)
         || metadata.scratch_mount != core_proofs::SCRATCH_MOUNT
     {
         return Err(invalid(
@@ -348,7 +360,8 @@ fn execute_with(
             format: FORMAT,
             kind: "core-proofs".to_owned(),
             image: image.to_owned(),
-            solver: core_proofs::SOLVER.to_owned(),
+            solvers: by_suite(ProofSuite::solver),
+            workers: by_suite(ProofSuite::workers),
             scratch_mount: core_proofs::SCRATCH_MOUNT.to_owned(),
             source_root: proof.source_root().to_owned(),
             results_root: proof.results_root().to_owned(),

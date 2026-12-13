@@ -2,9 +2,9 @@ mod core_contract;
 
 fn main() -> Result<(), std::io::Error> {
     core_contract::verify()?;
-    let identifier = rusterisk_api::ChannelId::try_from("candidate-consumer".to_owned())
+    let identifier = rusterisk_api::calls::CallId::try_from("candidate-consumer".to_owned())
         .map_err(std::io::Error::other)?;
-    let reexport: &rusterisk_client::api::ChannelId = &identifier;
+    let reexport: &rusterisk_client::CallId = &identifier;
     if reexport.as_str() != "candidate-consumer" {
         return Err(std::io::Error::other(
             "SDK resource reexport contract failed",

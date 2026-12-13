@@ -13,6 +13,12 @@ pub(super) fn check(log: &[u8], config: &Config) -> Result<(), ControlError> {
                 .auth
                 .iter()
                 .map(|auth| (&auth.username, &auth.password)),
+        )
+        .chain(
+            config
+                .phone_routes()
+                .apps()
+                .map(|(name, app)| (name, &app.password)),
         );
     for (name, password) in accounts {
         let password = password.expose();
@@ -63,12 +69,17 @@ pub(super) fn files(directory: &std::path::Path, config: &Config) -> Result<(), 
 
 #[test]
 fn normal_logs_reject_credentials_and_received_audio() -> Result<(), ControlError> {
-    let config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[operator]\ntype=user\npassword=log-test-pass\n",
-        "",
-        "",
-        "",
+    let config = Config::from_toml(
+        r#"
+[management]
+username = "operator"
+password = "log-test-pass"
+[extensions.101]
+password = "phone-password"
+[applications.reception]
+password = "app-password"
+destinations = ["101"]
+"#,
     )
     .map_err(failure)?;
     assert!(check(b"server ready", &config).is_ok());
@@ -76,6 +87,9 @@ fn normal_logs_reject_credentials_and_received_audio() -> Result<(), ControlErro
     for log in [
         b"log-test-pass".as_slice(),
         STANDARD.encode("operator:log-test-pass").as_bytes(),
+        b"app-password",
+        STANDARD.encode("reception:app-password").as_bytes(),
+        STANDARD.encode("101:phone-password").as_bytes(),
         &payload,
         STANDARD.encode(payload).as_bytes(),
         format!("{payload:?}").as_bytes(),

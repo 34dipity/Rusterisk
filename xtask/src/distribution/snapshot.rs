@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const EXTRA: [&str; 20] = [
+const EXTRA: [&str; 15] = [
     "LICENSE-MIT",
     "LICENSE-APACHE",
     "docs/rust-sdk.md",
@@ -20,13 +20,8 @@ const EXTRA: [&str; 20] = [
     "crates/core/proofs/Cargo.toml",
     "mise.toml",
     ".cargo/config.toml",
-    "config/http.conf",
-    "config/ari.conf",
-    "config/pjsip.conf",
-    "config/rtp.conf",
-    "config/extensions.conf",
-    "config/test-line-pjsip.conf",
-    "config/test-line-extensions.conf",
+    "config/rusterisk.toml",
+    "examples/office/rusterisk.toml",
 ];
 
 #[derive(Debug)]

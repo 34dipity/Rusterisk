@@ -66,11 +66,10 @@ struct Problem {
     message: String,
 }
 
-#[derive(Deserialize)]
-struct Ping {
-    ping: String,
-    timestamp: String,
-    asterisk_id: String,
+#[derive(Deserialize, serde::Serialize)]
+pub(super) struct Server {
+    pub version: String,
+    pub startup_time: String,
 }
 
 pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -172,10 +171,7 @@ impl<'a> Remote<'a> {
         seconds: u16,
     ) -> Result<T, Error> {
         let mut request = self
-            .builder(
-                Method::POST,
-                &["rusterisk", "test-calls", "PJSIP", endpoint],
-            )?
+            .builder(Method::POST, &["rusterisk", "test-calls", endpoint])?
             .timeout(Duration::from_secs(u64::from(seconds) + 10))
             .build()?;
         request
@@ -214,7 +210,15 @@ impl<'a> Remote<'a> {
             .request(Method::GET, path, StatusCode::OK, REQUEST_TIMEOUT)
             .await?;
         serde_json::from_slice(&body(response).await?)
-            .map_err(|_| Error::Response("Invalid ARI response"))
+            .map_err(|_| Error::Response("Invalid server response"))
+    }
+
+    pub(super) async fn status(&self) -> Result<Server, Error> {
+        let server: Server = self.get(&["rusterisk", "diagnostics", "runtime"]).await?;
+        if server.version.is_empty() || server.startup_time.is_empty() {
+            return Err(Error::Response("Missing server version or startup time"));
+        }
+        Ok(server)
     }
 
     pub(super) async fn control(&self, operation: Operation) -> Result<&'static str, Error> {
@@ -230,10 +234,7 @@ impl<'a> Remote<'a> {
                 Ok("Configuration reloaded.")
             }
             Operation::Ping => {
-                let ping: Ping = self.get(&["ari", "asterisk", "ping"]).await?;
-                if ping.ping != "pong" || ping.timestamp.is_empty() || ping.asterisk_id.is_empty() {
-                    return Err(Error::Response("Invalid ARI ping response"));
-                }
+                self.status().await?;
                 Ok("pong")
             }
         }

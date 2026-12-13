@@ -1,5 +1,6 @@
 use rsipstack::sip::Method;
 use rusterisk_sip::{DatagramOrigin, ReferProgress, SipError};
+pub mod profiles;
 #[path = "refer_dialog/support.rs"]
 mod support;
 use support::{notifies, receipt, refer, status, Fixture};

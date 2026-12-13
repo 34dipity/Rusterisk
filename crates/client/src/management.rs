@@ -149,19 +149,19 @@ impl Client {
 
     pub async fn diagnose_extension(
         &self,
-        context: &str,
-        extension: &str,
+        from: &str,
+        number: &str,
     ) -> Result<api::diagnosis::RouteDiagnosis, Error> {
         let response = self
             .prepare_management_request(
                 api::ManagementOperation::DiagnoseExtension,
-                &[context, extension],
+                &[from, number],
             )?
             .send()
             .await?;
         let result: api::diagnosis::RouteDiagnosis = Self::decode_response(response).await?;
-        if result.context != context || result.extension != extension {
-            return Err(Error::Invalid("unexpected diagnosis location"));
+        if result.from != from || result.number != number {
+            return Err(Error::Invalid("unexpected phone route"));
         }
         Ok(result)
     }
@@ -172,13 +172,13 @@ impl Client {
         deadline_seconds: u16,
     ) -> Result<api::test_call::TestCallResult, Error> {
         if !api::is_valid_resource_id(endpoint) {
-            return Err(Error::Invalid("invalid PJSIP test endpoint"));
+            return Err(Error::Invalid("invalid echo extension"));
         }
         if !(1..=api::test_call::MAX_SECONDS).contains(&deadline_seconds) {
             return Err(Error::Invalid("invalid test call deadline"));
         }
         let mut request = self
-            .prepare_management_request(api::ManagementOperation::TestCall, &["PJSIP", endpoint])?
+            .prepare_management_request(api::ManagementOperation::TestCall, &[endpoint])?
             .timeout(Duration::from_secs(u64::from(deadline_seconds) + 10))
             .build()?;
         request
@@ -200,8 +200,11 @@ mod tests {
         use std::future::IntoFuture;
         for measured in [false, true] {
             let activity = api::diagnosis::LoopActivity::default();
-            let mut body =
-                serde_json::json!({"control": activity, "signaling": activity, "media": activity});
+            let mut body = serde_json::json!({
+                "version": "0.2.0",
+                "startup_time": "2026-12-12T00:00:00Z",
+                "control": activity, "signaling": activity, "media": activity
+            });
             if measured {
                 body["call_slots"] = serde_json::json!(api::diagnosis::CallSlots::default());
                 body["storage"] = serde_json::json!(api::diagnosis::StorageObservation::default());
@@ -221,6 +224,8 @@ mod tests {
                 Err(_) => return Err(Error::Closed),
             }
             let observed = observed?;
+            assert_eq!(observed.version, "0.2.0");
+            assert_eq!(observed.startup_time, "2026-12-12T00:00:00Z");
             assert_eq!(
                 observed.call_slots.map(|slots| slots.active),
                 measured.then_some(0)
@@ -281,7 +286,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
         let server = Router::new().route(
-            "/rusterisk/test-calls/PJSIP/echo",
+            "/rusterisk/test-calls/101",
             post(
                 |uri: OriginalUri, headers: axum::http::HeaderMap| async move {
                     assert_eq!(uri.0.query(), Some("deadline_seconds=17"));
@@ -295,7 +300,7 @@ mod tests {
         );
         let task = tokio::spawn(axum::serve(listener, server).into_future());
         let client = Client::new(&format!("http://{address}"), "app", "password")?;
-        let result = client.test_call("echo", 17).await;
+        let result = client.test_call("101", 17).await;
         task.abort();
         match task.await {
             Err(error) if error.is_cancelled() => {}
@@ -307,7 +312,7 @@ mod tests {
         assert_eq!(result.outcome, api::test_call::TestCallOutcome::Verified);
         for invalid in [0, api::test_call::MAX_SECONDS + 1] {
             assert!(matches!(
-                client.test_call("echo", invalid).await,
+                client.test_call("101", invalid).await,
                 Err(Error::Invalid(_))
             ));
         }
@@ -319,8 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn reload_request_overrides_the_inherited_timeout_without_changing_ari_requests(
-    ) -> Result<(), Error> {
+    fn reload_request_has_a_longer_deadline_than_a_runtime_query() -> Result<(), Error> {
         let client = Client::new("http://127.0.0.1:9", "app", "password")?;
         let operation = api::ManagementOperation::ReloadConfiguration;
         let request = client.prepare_management_request(operation, &[])?.build()?;
@@ -332,9 +336,11 @@ mod tests {
         assert_eq!(request.url().path(), operation.metadata().path);
         assert!(request.url().query().is_none());
         assert!(request.body().is_none());
-        let ordinary = client.prepare_request("asterisk.ping", &[], &[])?.build()?;
-        assert!(ordinary.timeout().is_none());
-        assert_eq!(ordinary.url().path(), "/ari/asterisk/ping");
+        let ordinary = client
+            .prepare_management_request(api::ManagementOperation::DiagnoseRuntime, &[])?
+            .build()?;
+        assert_eq!(ordinary.timeout(), Some(&Duration::from_secs(10)));
+        assert_eq!(ordinary.url().path(), "/rusterisk/diagnostics/runtime");
         Ok(())
     }
 }

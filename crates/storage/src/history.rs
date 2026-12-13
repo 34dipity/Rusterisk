@@ -62,6 +62,19 @@ fn record(row: &rusqlite::Row<'_>) -> Result<CallRecord, StorageError> {
 }
 
 impl Store {
+    pub fn reserve_call(
+        &self,
+        application: &str,
+        id: &rusterisk_api::calls::CallId,
+    ) -> Result<bool, StorageError> {
+        let inserted = self.connection.execute(
+            "INSERT INTO application_calls(application,call_id) VALUES (?1,?2)
+             ON CONFLICT(application,call_id) DO NOTHING",
+            [application, id.as_str()],
+        )?;
+        Ok(inserted == 1)
+    }
+
     pub fn apply_history(&mut self, changes: &[CallHistoryChange]) -> Result<(), StorageError> {
         if changes.len() > 128 {
             return Err(StorageError::Capacity);

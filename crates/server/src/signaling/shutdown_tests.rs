@@ -1,25 +1,14 @@
+use super::test_phone;
 use super::{cleanup::combine, failure, Signaling};
 use crate::media::MediaHub;
-use crate::{ControlError, Controller, Credentials};
-use rusterisk_config::Config;
+use crate::{ControlError, Controller};
 use rusterisk_test_support::Wait;
-
-fn configuration() -> Result<Config, ControlError> {
-    Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        "",
-        "",
-        "",
-    )
-    .map_err(failure)
-}
 
 // The composed task ends its signaling before it waits for the call decisions' settings loader.
 #[tokio::test]
 async fn shutdown_ends_signaling_and_refuses_requests_while_a_settings_loader_runs(
 ) -> Result<(), ControlError> {
-    let config = configuration()?;
+    let config = test_phone::configuration(rusterisk_config::Protocol::Udp, None)?;
     let (controller, runner, _effects) = Controller::new(config.clone(), 4);
     let (media, _hub, notices) = MediaHub::new(4);
     let mut signaling =
@@ -53,9 +42,9 @@ async fn shutdown_ends_signaling_and_refuses_requests_while_a_settings_loader_ru
         .await
         .map_err(|_| ControlError::Invalid("Signaling waited for the settings loader"));
     // A request that arrives while the call decisions wait for the loader fails at once.
-    let credentials = Credentials::new("app".into(), "test".into())?;
+    let credentials = test_phone::credentials()?;
     let refused = match Wait::Ready
-        .bounded(controller.subscribe(credentials, None, "app".into()))
+        .bounded(controller.app_events(credentials))
         .await
     {
         Ok(Err(_)) => Ok(()),

@@ -47,42 +47,24 @@ fn bounded_text(path: &Path) -> Result<String, TaskError> {
     Ok(text)
 }
 
-fn legacy(root: &Path) -> Result<(), TaskError> {
-    let fixture = Path::new("tests/interop/node-ari-client");
+fn audit_node_calls(root: &Path) -> Result<(), TaskError> {
+    let fixture = Path::new("tests/interop/node-calls");
     let path = root.join("node-audit.json");
     let output = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&path)?;
     let npm = if cfg!(windows) { "npm.cmd" } else { "npm" };
-    println!("check: npm --prefix tests/interop/node-ari-client audit --json");
-    let findings = match xtask::process::run(
+    println!("check: npm --prefix tests/interop/node-calls audit --json");
+    xtask::process::run(
         Command::new(npm)
-            .args([
-                "--prefix",
-                "tests/interop/node-ari-client",
-                "audit",
-                "--json",
-            ])
+            .args(["--prefix", "tests/interop/node-calls", "audit", "--json"])
             .stdout(output),
         Duration::from_secs(120),
-    ) {
-        Ok(()) => false,
-        Err(xtask::process::ProcessError::Status(status)) if status.code() == Some(1) => true,
-        Err(error) => return Err(TaskError::Process(error)),
-    };
-    let assessment = xtask::legacy_audit::assess_fixture(fixture, &bounded_text(&path)?)
-        .map_err(|error| TaskError::Contract(error.to_string()))?;
-    if findings != (assessment.packages > 0) {
-        return Err(TaskError::Contract(
-            "dependency audit status doesn't match its findings".into(),
-        ));
-    }
-    println!(
-        "legacy audit: {} scoped advisories in {} private fixture dependencies",
-        assessment.advisories, assessment.packages
-    );
-    Ok(())
+    )
+    .map_err(TaskError::Process)?;
+    xtask::javascript_audit::assess_fixture(fixture, &bounded_text(&path)?)
+        .map_err(|error| TaskError::Contract(error.to_string()))
 }
 
 fn snapshot(root: &Path) -> Result<(), TaskError> {
@@ -161,8 +143,8 @@ fn snapshot(root: &Path) -> Result<(), TaskError> {
             "--hide-inclusion-graph",
         ])?;
     }
-    legacy(root)?;
-    xtask::legacy_audit::check_browser_fixture(Path::new("examples/browser"))
+    audit_node_calls(root)?;
+    xtask::javascript_audit::check_browser_fixture(Path::new("examples/browser"))
         .map_err(|error| TaskError::Contract(error.to_string()))?;
     let npm = if cfg!(windows) { "npm.cmd" } else { "npm" };
     println!("check: npm --prefix examples/browser audit --audit-level=low");

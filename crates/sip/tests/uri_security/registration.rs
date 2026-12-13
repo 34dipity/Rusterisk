@@ -1,21 +1,16 @@
-use rusterisk_config::{Config, Registration, RegistrationAddress};
+use rusterisk_config::{Protocol, Registration, RegistrationAddress};
 use rusterisk_sip::{
     RegistrationIdentity, RegistrationTransaction, RegistrationTransactionEvent, SipError,
 };
 
 fn settings(scheme: &str) -> Result<Registration, SipError> {
-    let config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        &format!("[native]\ntype=transport\nprotocol=tls\nbind=127.0.0.1:5061\ncert_file=certificate.pem\npriv_key_file=private.pem\n[auth]\ntype=auth\nusername=account\npassword=sample\n[provider]\ntype=registration\ntransport=native\noutbound_auth=auth\nserver_uri={scheme}:provider.example\nclient_uri={scheme}:account@provider.example\ncontact_user=line\n"),
-        "",
-        "",
+    let mut registration = crate::profiles::registration(
+        Protocol::Tls,
+        &format!("{scheme}:provider.example"),
+        &format!("{scheme}:account@provider.example"),
     )?;
-    config
-        .registrations
-        .into_iter()
-        .next()
-        .ok_or(SipError::InvalidPacket)
+    registration.contact_user = "line".into();
+    Ok(registration)
 }
 
 #[test]

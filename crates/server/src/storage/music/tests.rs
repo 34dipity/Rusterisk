@@ -3,7 +3,7 @@ use super::{
     MusicPreparationError, PreparationCheckpoint, PreparedMusic,
 };
 use crate::storage::{StorageWorker, WorkerError};
-use rusterisk_config::{Config, MusicOnHold};
+use rusterisk_config::MusicOnHold;
 use rusterisk_media::Frame;
 use rusterisk_storage::{Recorder, StorageError, WaveReader};
 use std::fs::OpenOptions;
@@ -132,7 +132,7 @@ fn every_configured_class_must_pass_before_any_catalog_is_returned() -> Result<(
         std::fs::create_dir_all(root.join("music/second"))?;
         std::fs::write(root.join("music/second/bad.wav"), b"invalid audio")?;
         let classes = settings(&[("first", "music/first"), ("second", "music/second")])?;
-        rejected(prepare(root, classes.clone(), || Ok(())), 6, "wave")?;
+        rejected(prepare(root, classes.clone(), || Ok(())), 2, "wave")?;
         std::fs::remove_file(root.join("music/second/bad.wav"))?;
         wave(root, "music/second/repaired.wav", 8000, -2345)?;
         let catalog = prepared(root, classes)?;
@@ -152,26 +152,26 @@ fn missing_empty_nonregular_and_invalid_wave_assets_keep_the_configuration_posit
 ) -> Result<(), StorageError> {
     fixture(|root| {
         let classes = settings(&[("default", "music")])?;
-        rejected(prepare(root, classes.clone(), || Ok(())), 3, "directory")?;
+        rejected(prepare(root, classes.clone(), || Ok(())), 1, "directory")?;
         std::fs::create_dir(root.join("music"))?;
-        rejected(prepare(root, classes.clone(), || Ok(())), 3, "empty")?;
+        rejected(prepare(root, classes.clone(), || Ok(())), 1, "empty")?;
         std::fs::create_dir(root.join("music/not-regular.wav"))?;
-        rejected(prepare(root, classes.clone(), || Ok(())), 3, "regular")?;
+        rejected(prepare(root, classes.clone(), || Ok(())), 1, "regular")?;
         std::fs::remove_dir(root.join("music/not-regular.wav"))?;
         let path = wave(root, "music/empty.wav", 8000, 1234)?;
         resize_wave(&path, 44)?;
-        rejected(prepare(root, classes.clone(), || Ok(())), 3, "empty")?;
+        rejected(prepare(root, classes.clone(), || Ok(())), 1, "empty")?;
         std::fs::remove_file(path)?;
         let path = wave(root, "music/truncated.wav", 8000, 1234)?;
         OpenOptions::new().write(true).open(&path)?.set_len(46)?;
-        rejected(prepare(root, classes.clone(), || Ok(())), 3, "wave")?;
+        rejected(prepare(root, classes.clone(), || Ok(())), 1, "wave")?;
         std::fs::remove_file(path)?;
         let path = wave(root, "music/non-pcm.wav", 8000, 1234)?;
         let mut file = OpenOptions::new().write(true).open(path)?;
         file.seek(SeekFrom::Start(20))?;
         file.write_all(&3u16.to_le_bytes())?;
         drop(file);
-        rejected(prepare(root, classes, || Ok(())), 3, "wave")
+        rejected(prepare(root, classes, || Ok(())), 1, "wave")
     })
 }
 
@@ -186,7 +186,7 @@ fn ordering_rejects_case_ambiguous_names_independently_of_host_case_sensitivity(
         class.tracks[1].name = "FIRST.wav".into();
         rejected(
             order_tracks(&class.definition, &mut class.tracks),
-            3,
+            1,
             "case",
         )
     })
@@ -205,7 +205,7 @@ fn a_class_accepts_sixty_four_wavs_and_rejects_the_sixty_fifth() -> Result<(), S
             "class truncated its exact track capacity",
         )?;
         wave(root, "music/overflow.wav", 8000, -2345)?;
-        rejected(prepare(root, classes, || Ok(())), 3, "64")
+        rejected(prepare(root, classes, || Ok(())), 1, "64")
     })
 }
 
@@ -238,7 +238,7 @@ fn total_track_capacity_counts_repeated_class_references() -> Result<(), Storage
             ("fourth", "music"),
             ("fifth", "music"),
         ])?;
-        rejected(prepare(root, classes, || Ok(())), 15, "256")
+        rejected(prepare(root, classes, || Ok(())), 5, "256")
     })
 }
 
@@ -256,7 +256,7 @@ fn entry_capacity_counts_hidden_and_non_audio_names_before_filtering() -> Result
             "entry budget changed the filtered inventory",
         )?;
         std::fs::write(root.join("music/overflow.txt"), [])?;
-        rejected(prepare(root, classes, || Ok(())), 3, "512")
+        rejected(prepare(root, classes, || Ok(())), 1, "512")
     })
 }
 
@@ -274,7 +274,7 @@ fn encoded_file_capacity_includes_the_header_and_accepts_its_exact_boundary(
             "encoded file capacity omitted the header",
         )?;
         resize_wave(&path, maximum + 2)?;
-        rejected(prepare(root, classes, || Ok(())), 3, "16 MiB")
+        rejected(prepare(root, classes, || Ok(())), 1, "16 MiB")
     })
 }
 
@@ -302,7 +302,7 @@ fn encoded_total_capacity_counts_every_class_reference_and_includes_headers(
             ("fourth", "music"),
             ("fifth", "music"),
         ])?;
-        rejected(prepare(root, classes, || Ok(())), 15, "64 MiB")
+        rejected(prepare(root, classes, || Ok(())), 5, "64 MiB")
     })
 }
 
@@ -337,7 +337,7 @@ fn truncating_a_validated_track_is_rejected_before_catalog_publication() -> Resu
             },
         );
         mutation_succeeded(mutation)?;
-        rejected(result, 3, "changed")
+        rejected(result, 1, "changed")
     })
 }
 
@@ -375,7 +375,7 @@ fn replacing_a_validated_track_is_rejected_before_catalog_publication() -> Resul
             },
         );
         mutation_succeeded(mutation)?;
-        rejected(result, 3, "changed")
+        rejected(result, 1, "changed")
     })
 }
 
@@ -413,7 +413,7 @@ fn replacing_the_root_with_unchanged_audio_is_rejected_before_publication(
             },
         );
         mutation_succeeded(mutation)?;
-        rejected(result, 3, "changed")
+        rejected(result, 1, "changed")
     })
 }
 
@@ -469,7 +469,7 @@ fn replacing_an_ancestor_with_unchanged_audio_is_rejected_before_publication(
             },
         );
         mutation_succeeded(mutation)?;
-        rejected(result, 3, "changed")
+        rejected(result, 1, "changed")
     })
 }
 
@@ -507,14 +507,14 @@ fn preparation_rejects_linked_roots_ancestors_and_wave_candidates() -> Result<()
                     settings(&[("default", "music")])?,
                     || Ok(()),
                 ),
-                3,
+                1,
                 "link",
             )?;
             std::fs::create_dir(root.join("music"))?;
             directory_link(&outside.join("music"), &root.join("music/linked"))?;
             rejected(
                 prepare(root, settings(&[("default", "music/linked")])?, || Ok(())),
-                3,
+                1,
                 "link",
             )?;
             std::fs::create_dir(root.join("candidates"))?;
@@ -524,7 +524,7 @@ fn preparation_rejects_linked_roots_ancestors_and_wave_candidates() -> Result<()
             )?;
             rejected(
                 prepare(root, settings(&[("default", "candidates")])?, || Ok(())),
-                3,
+                1,
                 "link",
             )?;
             verify(
@@ -579,7 +579,7 @@ async fn failed_preparation_preserves_worker_service_and_releases_every_owned_ha
         }
     };
     let result = async {
-        rejected(port.prepare_music(classes.clone()).await, 3, "wave")?;
+        rejected(port.prepare_music(classes.clone()).await, 1, "wave")?;
         verify(
             port.recordings().await.map_err(fixture_error)?.is_empty(),
             "music failure stopped ordinary storage service",
@@ -636,20 +636,7 @@ fn inventory(catalog: PreparedMusic) -> Result<MusicInventory, StorageError> {
 }
 
 fn settings(classes: &[(&str, &str)]) -> Result<MusicOnHold, StorageError> {
-    let mut source = String::new();
-    for (name, directory) in classes {
-        source.push_str(&format!("[{name}]\nmode=files\ndirectory={directory}\n"));
-    }
-    let config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test-password\n",
-        "",
-        "",
-        "",
-    )
-    .and_then(|config| config.with_music_on_hold_configuration(&source))
-    .map_err(fixture_error)?;
-    Ok(config.music_on_hold)
+    MusicOnHold::from_directories(classes).map_err(fixture_error)
 }
 
 fn wave(root: &Path, relative: &str, rate: u32, sample: i16) -> Result<PathBuf, StorageError> {
@@ -731,14 +718,14 @@ fn rejected<T>(
 ) -> Result<(), StorageError> {
     match result {
         Err(MusicPreparationError::Configuration(error)) => verify(
-            error.file == "musiconhold.conf" && error.line == line && error.reason.contains(reason),
+            error.file == "music" && error.line == line && error.reason.contains(reason),
             format!("asset failure lost its source position or reason: {error}"),
         ),
         Err(error) => Err(fixture_error(format!(
             "expected positioned asset rejection, received {error}"
         ))),
         Ok(_) => Err(fixture_error(format!(
-            "expected musiconhold.conf:{line} rejection containing {reason}"
+            "expected music:{line} rejection containing {reason}"
         ))),
     }
 }

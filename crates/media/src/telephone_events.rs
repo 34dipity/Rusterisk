@@ -451,16 +451,20 @@ impl TelephoneSender {
                 index += 1;
                 continue;
             }
-            let next = now.checked_add(20).ok_or(MediaError::Capacity)?;
+            let next = if self.endings[index].remaining > 1 {
+                Some(now.checked_add(20).ok_or(MediaError::Capacity)?)
+            } else {
+                None
+            };
             let timestamp = self.endings[index].timestamp;
             let payload = self.endings[index].payload;
             packets.push(self.packet(audio, timestamp, false, &payload)?);
-            self.endings[index].remaining -= 1;
-            self.endings[index].next = next;
-            if self.endings[index].remaining == 0 {
-                self.endings.remove(index);
-            } else {
+            if let Some(next) = next {
+                self.endings[index].remaining -= 1;
+                self.endings[index].next = next;
                 index += 1;
+            } else {
+                self.endings.remove(index);
             }
         }
         let Some(mut active) = self.active.take() else {
@@ -492,7 +496,8 @@ impl TelephoneSender {
         if ended {
             self.repeat_report(payload, timestamp, next)?;
         } else {
-            active.next = next;
+            let end = active.started + u64::from(active.tone.duration_ms);
+            active.next = next.min(end);
             active.first = false;
             self.active = Some(active);
         }

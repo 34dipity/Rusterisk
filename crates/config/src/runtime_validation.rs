@@ -1,7 +1,8 @@
-use crate::{valid_name, valid_origin, Config, ConfigError, RegistrationUriError, MAX_SECTIONS};
+use crate::{
+    valid_name, valid_origin, Config, ConfigError, RegistrationUriError, FILE, MAX_SECTIONS,
+};
 use std::collections::BTreeSet;
 
-mod dialplan;
 mod signaling;
 
 const MAX_VALUE_BYTES: usize = 4096;
@@ -60,14 +61,6 @@ pub(super) fn valid_rtp_range(start: u16, end: u16) -> bool {
     start >= 1024 && start.is_multiple_of(2) && end > start
 }
 
-pub(super) fn valid_dial_destinations(destinations: &[String]) -> bool {
-    !destinations.is_empty()
-        && destinations.len() <= 16
-        && destinations
-            .iter()
-            .all(|value| value.starts_with("PJSIP/") && value.len() > 6)
-}
-
 pub(super) fn static_contact(
     config: &Config,
     name: &str,
@@ -91,28 +84,25 @@ pub(super) fn static_contact(
 
 fn access(config: &Config) -> Result<(), ConfigError> {
     if !config.http.bind.ip().is_loopback() && config.http.tls.is_none() {
-        return Err(invalid("http.conf", "public management requires TLS"));
+        return Err(invalid(FILE, "public management requires TLS"));
     }
     if let Some(files) = &config.http.tls {
-        required("http.conf", "tlscertfile", &files.certificate)?;
-        required("http.conf", "tlsprivatekey", &files.private_key)?;
-    }
-    if config.users.is_empty() {
-        return Err(invalid("ari.conf", "at least one user is required"));
+        required(FILE, "https.certificate", &files.certificate)?;
+        required(FILE, "https.private_key", &files.private_key)?;
     }
     names(
-        "ari.conf",
+        FILE,
         config.users.iter().map(|user| user.name.as_str()),
         MAX_SECTIONS,
     )?;
     for user in &config.users {
-        required("ari.conf", "password", user.password.expose())?;
+        required(FILE, "password", user.password.expose())?;
     }
-    list("ari.conf", config.origins.iter().map(String::as_str))?;
+    list(FILE, config.origins.iter().map(String::as_str))?;
     if config.origins.iter().any(|origin| !valid_origin(origin)) {
         return Err(invalid(
-            "ari.conf",
-            "allowed_origins requires exact secure or loopback origins",
+            FILE,
+            "origins requires exact secure or loopback origins",
         ));
     }
     Ok(())
@@ -121,16 +111,16 @@ fn access(config: &Config) -> Result<(), ConfigError> {
 fn media(config: &Config) -> Result<(), ConfigError> {
     let rtp = &config.rtp;
     if (rtp.start, rtp.end) != (0, 0) && !valid_rtp_range(rtp.start, rtp.end) {
-        return Err(invalid("rtp.conf", "invalid runtime RTP port range"));
+        return Err(invalid(FILE, "invalid runtime RTP port range"));
     }
     for text in [&rtp.stun, &rtp.turn, &rtp.turn_username]
         .into_iter()
         .flatten()
     {
-        value("rtp.conf", "media profile", text)?;
+        value(FILE, "media profile", text)?;
     }
     if let Some(password) = &rtp.turn_password {
-        value("rtp.conf", "turnpassword", password.expose())?;
+        value(FILE, "turnpassword", password.expose())?;
     }
     Ok(())
 }
@@ -141,8 +131,6 @@ impl Config {
     pub fn validate_runtime(&self) -> Result<(), ConfigError> {
         access(self)?;
         signaling::validate(self)?;
-        self.websocket.validate_runtime()?;
-        media(self)?;
-        dialplan::validate(&self.dialplan)
+        media(self)
     }
 }

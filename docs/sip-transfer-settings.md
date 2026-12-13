@@ -1,10 +1,11 @@
-# Endpoint transfer settings
+# Transfer permissions
 
-Endpoint sections accept `allow_transfer` and `refer_blind_progress` in `pjsip.conf`.
-Both flags default to `yes`, matching [Asterisk 22.9.0](https://github.com/asterisk/asterisk/blob/22.9.0/res/res_pjsip/pjsip_configuration.c#L2152-L2198).
-Explicit `yes` and `no` values preserve independent endpoint policy.
-Invalid values report the setting's file and line.
+An extension can request a transfer.
+A trunk can't request one.
+The server uses the authenticated extension and the number on the transfer request to select a [route](phone-settings.md).
+An outside destination needs an explicit route for the transferring extension.
+The displayed caller number grants no permission.
 
-The endpoint record retains transfer permission and progress policy with its authentication references and routing context.
-The [transfer decision](adr/keep-transfer-progress-independent-of-call-teardown.md) defines the pending signaling and lifetime behavior.
-Configuration support doesn't establish working `REFER` handling or transferred audio.
+The server keeps the call's starting settings through a reload.
+The phone receives progress while the transfer is pending.
+See [transfer and recovery](blind-transfer.md) for the conditions that let a phone resume a held call.

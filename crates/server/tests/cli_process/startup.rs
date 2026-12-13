@@ -9,16 +9,16 @@ use std::{
 #[derive(Clone, Copy)]
 enum Settings {
     Http,
-    Ari,
+    Phone,
     MissingDirectory,
 }
 
 impl Settings {
     const fn position(self) -> (&'static str, usize) {
         match self {
-            Self::Http => ("http.conf", 4),
-            Self::Ari => ("ari.conf", 4),
-            Self::MissingDirectory => ("http.conf", 0),
+            Self::Http => ("rusterisk.toml", 1),
+            Self::Phone => ("rusterisk.toml", 5),
+            Self::MissingDirectory => ("rusterisk.toml", 0),
         }
     }
 }
@@ -50,20 +50,6 @@ fn absent(path: &Path) -> io::Result<()> {
     }
 }
 
-fn configuration(directory: &Path, http: &str, ari: &str, sip: &str) -> io::Result<()> {
-    fs::create_dir(directory)?;
-    for (name, source) in [
-        ("http.conf", http),
-        ("ari.conf", ari),
-        ("pjsip.conf", sip),
-        ("rtp.conf", ""),
-        ("extensions.conf", ""),
-    ] {
-        fs::write(directory.join(name), source)?;
-    }
-    Ok(())
-}
-
 fn check(root: &Path, settings: Settings) -> io::Result<()> {
     let selected = root.join("settings with spaces");
     let data = root.join("data");
@@ -72,20 +58,15 @@ fn check(root: &Path, settings: Settings) -> io::Result<()> {
     let http_address = http.local_addr()?;
     let sip_address = sip.local_addr()?;
     let primary = (|| {
-        let http = format!(
-            "[general]\nbindaddr=127.0.0.1\nbindport={}\n",
-            http_address.port()
-        );
-        let ari = "[app]\ntype=user\npassword=startup-private-password\n";
-        let sip = format!("[udp]\ntype=transport\nprotocol=udp\nbind={sip_address}\n");
+        let mut source = format!("http = \"{http_address}\"\nsip = \"{sip_address}\"\n[extensions.101]\npassword = \"startup-private-password\"\n");
         match settings {
-            Settings::Http => {
-                configuration(&selected, &format!("{http}unexpected=yes\n"), ari, &sip)?
-            }
-            Settings::Ari => {
-                configuration(&selected, &http, &format!("{ari}unexpected=yes\n"), &sip)?
-            }
+            Settings::Http => source = source.replace(&http_address.to_string(), "invalid"),
+            Settings::Phone => source.push_str("unexpected = true\n"),
             Settings::MissingDirectory => absent(&selected)?,
+        }
+        if !matches!(settings, Settings::MissingDirectory) {
+            fs::create_dir(&selected)?;
+            fs::write(selected.join("rusterisk.toml"), source)?;
         }
         let rejected = run(
             root,
@@ -121,8 +102,8 @@ fn check(root: &Path, settings: Settings) -> io::Result<()> {
             format!("Run settings rejection lost its position or reason: {diagnostic}"),
         )?;
         match settings {
-            Settings::Http | Settings::Ari => verify(
-                diagnostic.contains("unsupported option unexpected"),
+            Settings::Http | Settings::Phone => verify(
+                diagnostic.contains("invalid TOML or unsupported setting"),
                 "Run settings rejection lost its parser reason",
             ),
             Settings::MissingDirectory => absent(&selected),
@@ -144,8 +125,8 @@ fn fixture(settings: Settings) -> io::Result<()> {
 }
 
 #[test]
-fn run_rejects_malformed_http_and_ari_settings_before_opening_storage() -> io::Result<()> {
-    for settings in [Settings::Http, Settings::Ari] {
+fn run_rejects_malformed_http_and_phone_settings_before_opening_storage() -> io::Result<()> {
+    for settings in [Settings::Http, Settings::Phone] {
         fixture(settings)?;
     }
     Ok(())

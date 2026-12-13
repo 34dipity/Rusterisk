@@ -10,7 +10,6 @@ mod comparison;
 mod comparison_tests;
 mod configuration;
 mod interop;
-mod music;
 #[cfg(unix)]
 mod resources;
 #[cfg(unix)]
@@ -29,7 +28,6 @@ pub use interop::{
     callback_address, media_address, published_address, CallbackHost, Interop, SipTransferCase,
     SippAdapter,
 };
-pub use music::{prepare_music_fixture, ReferenceMusicFixture};
 #[cfg(unix)]
 pub(crate) use retained::ReferenceNativeContext;
 pub(crate) use runner::ReferenceRunner;

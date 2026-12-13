@@ -18,7 +18,7 @@ fn forged_nonce_contexts_reject_registration_without_consuming_the_outstanding_n
         Mismatch::PeerPort,
         Mismatch::CallId,
     ] {
-        let mut engine = engine("", "SHA-256")?;
+        let mut engine = engine("SHA-256")?;
         let peer = "127.0.0.1:5098".parse()?;
         let challenge = response(&engine.receive(packet(1, "").as_bytes(), peer, 0)?)?;
         let offered = offer(&challenge, "SHA-256")?;
@@ -54,7 +54,7 @@ fn forged_nonce_contexts_reject_registration_without_consuming_the_outstanding_n
 #[test]
 fn nonce_expiration_ends_at_the_exact_sixty_second_boundary() -> Result<(), SipError> {
     for (now, expected) in [(59_999, 200), (60_000, 401)] {
-        let mut engine = engine("", "SHA-256")?;
+        let mut engine = engine("SHA-256")?;
         let peer = "127.0.0.1:5098".parse()?;
         let challenge = response(&engine.receive(packet(1, "").as_bytes(), peer, 0)?)?;
         let signed = authorization(
@@ -77,7 +77,7 @@ fn nonce_expiration_ends_at_the_exact_sixty_second_boundary() -> Result<(), SipE
 
 #[test]
 fn rejecting_an_expired_nonce_preserves_another_unexpired_nonce() -> Result<(), SipError> {
-    let mut engine = engine("", "SHA-256")?;
+    let mut engine = engine("SHA-256")?;
     let peer = "127.0.0.1:5098".parse()?;
     let old = response(&engine.receive(packet(1, "").as_bytes(), peer, 0)?)?;
     let fresh = response(&engine.receive(packet(2, "").as_bytes(), peer, 1000)?)?;

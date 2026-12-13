@@ -1,0 +1,80 @@
+header {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	align-items: baseline;
+	gap: 0.5rem;
+	padding-block-end: 0.75rem;
+	border-bottom: 2px solid black;
+}
+
+header strong {
+	font-size: 1.25rem;
+}
+
+h1 {
+	font-size: clamp(2rem, 9vw, 3.5rem);
+	margin-block: 1.5rem 0;
+	font-variant-numeric: tabular-nums;
+}
+
+#connection-status {
+	margin-block: 0 1.5rem;
+	font-weight: 600;
+}
+
+#open-peer {
+	margin-block: 0;
+}
+
+[data-phone="102"] #open-peer {
+	display: none;
+}
+
+a {
+	display: inline-flex;
+	min-inline-size: 3rem;
+	min-block-size: 3rem;
+	align-items: center;
+	gap: 0.5rem;
+	color: black;
+	text-decoration: none;
+	font-weight: 600;
+}
+
+a span {
+	text-decoration: underline;
+	text-underline-offset: 0.2em;
+}
+
+a:hover span {
+	text-decoration-thickness: 0.15em;
+}
+
+section {
+	border-top: 2px solid black;
+}
+
+h2 {
+	font-size: 1.5rem;
+	line-height: 1.35;
+	margin-block: 1rem;
+}
+
+.actions button {
+	flex: 1 1 auto;
+	min-inline-size: 3rem;
+	flex-wrap: wrap;
+}
+
+button:enabled:hover,
+button:enabled:active {
+	text-decoration: underline;
+	text-underline-offset: 0.2em;
+}
+
+#problem {
+	border: 2px solid black;
+	padding: 1rem;
+	font-weight: 600;
+}

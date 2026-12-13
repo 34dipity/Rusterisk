@@ -9,16 +9,16 @@ fn failure(error: impl std::fmt::Display) -> ControlError {
 }
 
 fn configuration() -> Result<Config, ControlError> {
-    let mut config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=idle-password\n",
-        "[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:0\n",
-        "",
-        "",
+    Config::from_toml(
+        "http = '127.0.0.1:0'
+        sip = '127.0.0.1:0'
+        [management]
+        username = 'app'
+        password = 'idle-password'
+        [extensions.101]
+        password = 'test'",
     )
-    .map_err(failure)?;
-    config.http.bind.set_port(0);
-    Ok(config)
+    .map_err(failure)
 }
 
 // The server starts on real time because its storage worker is a thread.

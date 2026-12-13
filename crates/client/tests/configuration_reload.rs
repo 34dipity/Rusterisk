@@ -73,9 +73,10 @@ async fn exchange(reply: ReloadReply) -> Result<ReloadExchange, Error> {
                 Ok(()) => "reload completed".to_owned(),
                 Err(error) => error.to_string(),
             };
-            return Err(Error::Cleanup(format!(
+            return Err(std::io::Error::other(format!(
                 "reload: {primary}; fixture cleanup: {cleanup:?}"
-            )));
+            ))
+            .into());
         }
     }
     Ok(ReloadExchange {
@@ -122,9 +123,10 @@ async fn accepted_reload_does_not_report_applied_configuration() -> Result<(), E
 #[tokio::test]
 async fn reload_preserves_remote_status_and_api_error_message() -> Result<(), Error> {
     for (status, expected) in [
+        (StatusCode::BAD_REQUEST, "Invalid reload request"),
         (
-            StatusCode::BAD_REQUEST,
-            "pjsip.conf:9: missing endpoint auth",
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "rusterisk.toml:9: invalid password",
         ),
         (StatusCode::UNAUTHORIZED, "Authentication required"),
         (StatusCode::FORBIDDEN, "Read-only user"),

@@ -167,6 +167,10 @@ impl NativeProfileCatalog {
         }
     }
 
+    pub(crate) fn phone_routes(&self) -> &rusterisk_config::PhoneRoutes {
+        self.config.phone_routes()
+    }
+
     pub(crate) fn is_bound_to(&self, bindings: &BoundNativeProfiles) -> Result<bool, ControlError> {
         if self.config.transports.len() != bindings.bindings.len() {
             return Err(ControlError::Conflict(
@@ -196,9 +200,6 @@ impl NativeProfileCatalog {
     }
 
     pub(crate) fn capture(&self, endpoint: &str) -> Result<NativeCallProfile, ControlError> {
-        let endpoint = endpoint
-            .strip_prefix("PJSIP/")
-            .ok_or(ControlError::Unsupported)?;
         NativeCallProfile::capture(&self.config, self.bindings.as_ref(), endpoint)
     }
 }
@@ -273,7 +274,7 @@ impl NativeCallProfile {
         endpoint: &str,
     ) -> Result<Self, ControlError> {
         let dial = rusterisk_sip::DialResource::parse(endpoint)
-            .map_err(|_| ControlError::Invalid("Invalid PJSIP dial resource"))?;
+            .map_err(|_| ControlError::Invalid("Invalid phone destination"))?;
         let media = NativeMediaProfile::requested(config, dial.endpoint())?;
         let sip = OutboundProfile::for_resource(config, dial)
             .map_err(|error| ControlError::Adapter(error.to_string()))?;

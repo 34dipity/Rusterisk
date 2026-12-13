@@ -1,16 +1,20 @@
 #![no_std]
 
 mod attended_transfer;
+mod call_binding;
 mod call_table;
+mod destination_wait;
+pub use call_binding::CallBinding;
 pub use call_table::{CallHandle, CallTable, Teardown, TeardownStep};
+pub use destination_wait::{DestinationAction, DestinationEvent, DestinationWait};
 mod dial_failure;
 mod dial_fork;
-mod dialplan;
-mod dialplan_answer;
 mod digit_admission;
 mod digit_sequence;
 mod digits;
+mod forward_wait;
 mod media_tasks;
+mod origin_admission;
 mod owned_call_pair;
 mod owned_progress;
 mod peer_media;
@@ -18,40 +22,35 @@ mod peer_media;
 mod proofs;
 mod recording_clock;
 mod recording_gate;
+mod recording_session;
 mod recording_silence;
 mod recording_stop_keys;
-mod resource_subscriptions;
 mod settings_lifetimes;
-mod stasis;
 mod transfer;
 mod wake;
 pub use attended_transfer::{AttendedStart, AttendedTransfer};
 pub use dial_failure::DialFailure;
-pub use dial_fork::{DialFork, DialForkDecision, DialForkError, DialForkOutcome, DialForkState};
-pub use dialplan::{
-    DialplanContinuation, DialplanDispatch, DialplanError, DialplanExecution, DialplanInstruction,
-    DialplanMachine, DialplanState, DialplanToken,
+pub use dial_fork::{
+    DialFork, DialForkDecision, DialForkError, DialForkOutcome, DialForkState, DialToken,
 };
-pub use dialplan_answer::{AnswerProgress, AnswerStatus};
 pub use digit_admission::{DtmfCommand, DtmfOutbox, DtmfToken};
 pub use digit_sequence::{DtmfError, DtmfSequence, DtmfTiming, DtmfTone};
 pub use digits::DtmfDigit;
+pub use forward_wait::{ForwardAction, ForwardWait};
 pub use media_tasks::{MediaTaskError, MediaTaskKind, MediaTaskState, MediaTaskToken, MediaTasks};
+pub use origin_admission::{OriginAction, OriginPermit, OriginRecord, OriginReservation};
 pub use owned_call_pair::{CallPairDecision, CallPairError, CallPairState, OwnedCallPair};
 pub use owned_progress::{CallCompletion, CallMilestone, OwnedCallProgress};
 pub use peer_media::PeerMediaDirection;
 pub use recording_clock::RecordingClock;
 pub use recording_gate::{RecordingControl, RecordingGate};
-pub use recording_silence::RecordingSilence;
+pub use recording_session::{RecordingEnd, RecordingSession};
+pub use recording_silence::{RecordingSilence, RecordingTail};
 pub use recording_stop_keys::RecordingStopKey;
-pub use resource_subscriptions::{
-    ResourceKind, ResourceSource, ResourceSubscriptions, SubscriptionError,
-};
 pub use settings_lifetimes::{
     SettingsCandidate, SettingsError, SettingsGeneration, SettingsLifetimes, SettingsPublication,
     SettingsReference, SettingsSlot,
 };
-pub use stasis::{StasisApplication, StasisMembership};
 pub use transfer::{
     Transfer, TransferDecision, TransferError, TransferOutcome, TransferStart, TransferState,
     TransferToken,
@@ -96,6 +95,7 @@ pub enum ConnectionClaim {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum MuteDirection {
     Incoming,
     Outgoing,
@@ -139,6 +139,7 @@ impl AudioGate {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum CallEvent {
     Ring,
     Answer,
@@ -164,9 +165,6 @@ pub enum CoreError {
     NotHeld,
     AlreadyBridged,
     WrongBridge,
-    StasisConflict,
-    WrongStasisApplication,
-    NotInStasis,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,7 +177,6 @@ pub struct Call {
     mute: AudioGate,
     peer_direction: PeerMediaDirection,
     bridge: Option<u64>,
-    stasis: StasisMembership,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,7 +210,6 @@ impl Call {
             mute: AudioGate::Open,
             peer_direction: PeerMediaDirection::SendReceive,
             bridge: None,
-            stasis: StasisMembership::Outside,
         }
     }
 
@@ -290,6 +286,12 @@ impl Call {
         self.connection
     }
 
+    pub fn shares_connected_bridge(self, peer: Self, bridge: u64) -> bool {
+        self.connection == MediaConnection::Connected
+            && peer.connection == MediaConnection::Connected
+            && OwnedCallPair::new(self, peer).is_ok_and(|pair| pair.bridge() == bridge)
+    }
+
     pub const fn connection_claim(self) -> ConnectionClaim {
         self.connection_claim
     }
@@ -347,7 +349,6 @@ impl Call {
                 self.connection_claim = ConnectionClaim::Released;
                 self.mute = AudioGate::Closed;
                 self.bridge = None;
-                self.stasis = StasisMembership::Released;
                 Transition::Release
             }
             (CallState::Down, CallEvent::Ring) => {

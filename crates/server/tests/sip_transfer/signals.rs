@@ -101,16 +101,25 @@ impl TransferSignals {
     }
 
     pub(super) fn new(answer: &Response, requests: RequestRoute) -> Result<Self, ControlError> {
+        let remote = answer
+            .contact_header()
+            .map_err(failure)?
+            .typed()
+            .map_err(failure)?
+            .uri;
+        Self::in_dialog(answer, remote, requests)
+    }
+
+    pub(super) fn in_dialog(
+        local: &impl HeadersExt,
+        remote: Uri,
+        requests: RequestRoute,
+    ) -> Result<Self, ControlError> {
         Ok(Self {
-            from: answer.to_header().map_err(failure)?.value().into(),
-            to: answer.from_header().map_err(failure)?.value().into(),
-            call_id: answer.call_id_header().map_err(failure)?.value().into(),
-            remote: answer
-                .contact_header()
-                .map_err(failure)?
-                .typed()
-                .map_err(failure)?
-                .uri,
+            from: local.to_header().map_err(failure)?.value().into(),
+            to: local.from_header().map_err(failure)?.value().into(),
+            call_id: local.call_id_header().map_err(failure)?.value().into(),
+            remote,
             requests,
             event: None,
             response: None,
@@ -310,22 +319,15 @@ impl TransferSignals {
         }
     }
 
-    pub(super) async fn source_ended(
+    pub(super) async fn awaiting_answer(
         &mut self,
         socket: &UdpSocket,
         target: SocketAddr,
     ) -> Result<(), ControlError> {
-        self.until(socket, target, |state| state.initial && state.ended)
-            .await
-            .map_err(|error| {
-                failure(format!(
-                    "{error}; initial_notify={}, source_bye={}, final_notify={}, event={:?}",
-                    self.initial, self.ended, self.completed, self.event
-                ))
-            })?;
-        if self.completed {
+        self.until(socket, target, |state| state.initial).await?;
+        if self.ended || self.completed {
             return Err(ControlError::Invalid(
-                "Transfer completed before its target answered",
+                "Transfer ended before its target answered",
             ));
         }
         Ok(())

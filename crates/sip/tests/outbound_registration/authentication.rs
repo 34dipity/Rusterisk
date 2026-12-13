@@ -2,20 +2,18 @@ use super::{
     responses::{final_response, response},
     settings, transaction, transmitted,
 };
-use rusterisk_config::{Auth, Config, Protocol, RegistrarUri};
+use rusterisk_config::{Auth, Protocol, RegistrarUri};
 use rusterisk_sip::{
     Datagram, RegistrationIdentity, RegistrationResponse, RegistrationTransaction, SipError,
 };
 use sha2::{Digest, Sha256, Sha512_256};
 
 pub(super) fn credentials() -> Result<Vec<Auth>, SipError> {
-    Ok(Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=sample\n",
-        "[wildcard]\ntype=auth\nusername=account\npassword=wrong\nrealm=*\n[exact]\ntype=auth\nusername=account\npassword=sample\nrealm=provider.example\n[proxy]\ntype=auth\nusername=proxy\npassword=sample\nrealm=proxy.example\n",
-        "",
-        "",
-    )?.auth)
+    Ok(Vec::from([
+        crate::profiles::auth("wildcard", "account", "wrong", "*")?,
+        crate::profiles::auth("exact", "account", "sample", "provider.example")?,
+        crate::profiles::auth("proxy", "proxy", "sample", "proxy.example")?,
+    ]))
 }
 
 fn challenge(offer: &str) -> Result<RegistrationResponse, SipError> {
@@ -40,7 +38,7 @@ pub(super) fn hash<D: Digest>(source: &str) -> String {
 
 #[test]
 fn sha512_integrity_uses_the_actual_register_uri_and_empty_entity_hash() -> Result<(), SipError> {
-    let mut settings = settings("udp", "")?;
+    let mut settings = settings("udp", 3600)?;
     let uri = "SIP:Provider.Example:05060;transport=UDP;extension=%61b";
     settings.server_uri =
         RegistrarUri::parse(Protocol::Udp, uri).map_err(|_| SipError::InvalidPacket)?;

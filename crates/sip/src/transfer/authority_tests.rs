@@ -9,12 +9,17 @@ fn configuration(
     context: &str,
     allowed: bool,
 ) -> Result<(Endpoint, Auth), String> {
-    let config = Config::parse(
-        "[general]\nbindaddr=127.0.0.1\n",
-        "[app]\ntype=user\npassword=test\n",
-        &format!("[udp]\ntype=transport\nprotocol=udp\nbind=127.0.0.1:5060\n[{profile}]\ntype=auth\nusername={username}\npassword=test-password\nrealm={realm}\n[aor]\ntype=aor\n[desk]\ntype=endpoint\ntransport=udp\nauth={profile}\naors=aor\ncontext={context}\nallow=ulaw\nallow_transfer={}\n", if allowed { "yes" } else { "no" }),
-        "", "",
-    ).map_err(|error| error.to_string())?;
+    let mut config = Config::from_toml("[extensions.101]\npassword='test-password'")
+        .map_err(|error| error.to_string())?;
+    let endpoint = &mut config.endpoints[0];
+    endpoint.name = "desk".into();
+    endpoint.auth = profile.into();
+    endpoint.context = context.into();
+    endpoint.allow_transfer = allowed;
+    let auth = &mut config.auth[0];
+    auth.name = profile.into();
+    auth.username = username.into();
+    auth.realm = realm.into();
     Ok((
         config
             .endpoints
@@ -91,7 +96,8 @@ fn configured_peers_do_not_become_authenticated_replacement_principals() -> Resu
 #[test]
 fn realm_snapshots_use_the_actual_inbound_challenge_realm() -> Result<(), String> {
     let (source, implicit) = configuration("credential", "", "phone", "internal", true)?;
-    let (consulted, explicit) = configuration("credential", "asterisk", "phone", "internal", true)?;
+    let (consulted, explicit) =
+        configuration("credential", "rusterisk", "phone", "internal", true)?;
     assert_eq!(
         ReferAuthority::authenticated(&source, &implicit)
             .replacement_authority(&ReferAuthority::authenticated(&consulted, &explicit)),
