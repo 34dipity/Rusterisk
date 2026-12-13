@@ -106,7 +106,10 @@ impl DtmfOutbox {
         issued: u64,
     ) -> Result<Self, DtmfError> {
         match Self::with_call(call, events) {
-            Ok(empty) => Ok(Self { issued, ..empty }),
+            Ok(mut empty) => {
+                empty.issued = issued;
+                Ok(empty)
+            }
             Err(error) => Err(error),
         }
     }
