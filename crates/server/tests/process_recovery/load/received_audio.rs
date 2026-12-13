@@ -70,20 +70,22 @@ fn a_burst_or_an_audio_gap_cannot_validate_a_second_of_load() -> Result<(), Cont
     Ok(())
 }
 
+fn sample_audio(
+    headers: impl Fn(u16) -> (u16, u32, u32),
+) -> Result<Option<Duration>, ControlError> {
+    let mut audio = ReceivedAudio::default();
+    let payload = [rusterisk_media::mulaw_encode(4000); 160];
+    for n in 1..=55_u16 {
+        let (sequence, timestamp, source) = headers(n);
+        let packet = rusterisk_media::RtpPacket::new(0, sequence, timestamp, source, &payload)?;
+        audio.observe(Duration::from_millis(u64::from(n) * 20), &packet, 4000)?;
+    }
+    Ok(audio.first_if_continuous(Duration::from_millis(1100)))
+}
+
 #[test]
 fn a_repeated_packet_cannot_extend_the_measured_audio_interval() -> Result<(), ControlError> {
-    let mut audio = ReceivedAudio::default();
-    let packet = rusterisk_media::RtpPacket::new(
-        0,
-        3,
-        160,
-        11,
-        &[rusterisk_media::mulaw_encode(4000); 160],
-    )?;
-    for n in 1..=55 {
-        audio.observe(Duration::from_millis(n * 20), &packet, 4000)?;
-    }
-    assert_eq!(audio.first_if_continuous(Duration::from_millis(1100)), None);
+    assert_eq!(sample_audio(|_| (3, 160, 11))?, None);
     Ok(())
 }
 
@@ -100,21 +102,13 @@ fn backward_packet_or_shutdown_timestamps_reject_the_load_sample() -> Result<(),
 
 #[test]
 fn fresh_audio_can_span_both_packet_counter_rollovers() -> Result<(), ControlError> {
-    let mut audio = ReceivedAudio::default();
-    let payload = [rusterisk_media::mulaw_encode(4000); 160];
-    for n in 1..=55_u16 {
-        let packet = rusterisk_media::RtpPacket::new(
-            0,
+    let first = sample_audio(|n| {
+        (
             (u16::MAX - 30).wrapping_add(n),
             (u32::MAX - 3200).wrapping_add(u32::from(n) * 160),
             72,
-            &payload,
-        )?;
-        audio.observe(Duration::from_millis(u64::from(n) * 20), &packet, 4000)?;
-    }
-    assert_eq!(
-        audio.first_if_continuous(Duration::from_millis(1100)),
-        Some(Duration::from_millis(20))
-    );
+        )
+    })?;
+    assert_eq!(first, Some(Duration::from_millis(20)));
     Ok(())
 }
