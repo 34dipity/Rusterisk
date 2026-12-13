@@ -20,19 +20,24 @@ const REPLAY_LIMIT: usize = 1024;
 pub(super) struct Applications {
     streams: BTreeMap<String, mpsc::Sender<CallEvent>>,
     active: BTreeMap<(String, CallId), LiveCall>,
+    preparing: BTreeMap<(String, CallId), watch::Sender<bool>>,
     saved: VecDeque<(String, SavedOrigin)>,
 }
 
 pub(crate) enum CallCommand {
     Get,
     Originate(CallRequest),
-    Replay(CallRequest),
+    Reserved {
+        request: CallRequest,
+        reservation: OriginReservation,
+        cancelled: watch::Receiver<bool>,
+    },
     Choose(String),
 }
 
 pub(super) enum CallPreparation {
     Replay(CallSnapshot),
-    Reserve(Option<super::StoragePort>),
+    Reserve(Option<super::StoragePort>, watch::Receiver<bool>),
 }
 
 struct LiveCall {
@@ -102,6 +107,29 @@ impl SavedOrigin {
 }
 
 impl Applications {
+    fn prepare_origin(
+        &mut self,
+        key: (String, CallId),
+        limit: usize,
+    ) -> Result<watch::Receiver<bool>, ControlError> {
+        self.preparing.retain(|_, cancel| !cancel.is_closed());
+        if let Some(cancel) = self.preparing.get(&key) {
+            return Ok(cancel.subscribe());
+        }
+        if self.preparing.len() >= limit {
+            return Err(ControlError::Capacity);
+        }
+        let (cancel, cancelled) = watch::channel(false);
+        self.preparing.insert(key, cancel);
+        Ok(cancelled)
+    }
+
+    fn cancel_preparation(&mut self, key: &(String, CallId)) {
+        if let Some(cancel) = self.preparing.remove(key) {
+            cancel.send_replace(true);
+        }
+    }
+
     fn saved(&self, id: &(String, CallId)) -> Option<&SavedOrigin> {
         self.saved
             .iter()
@@ -319,9 +347,8 @@ impl Controller {
         id: CallId,
         command: CallCommand,
     ) -> Result<CallSnapshot, ControlError> {
-        let mut command = command;
         let reserve = || self.requests.try_reserve().map_err(ControlError::queue);
-        let slot = if let CallCommand::Originate(request) = &command {
+        let (slot, command) = if let CallCommand::Originate(request) = command {
             let (reply, receiver) = oneshot::channel();
             self.requests
                 .try_send(Request::PrepareCall {
@@ -331,23 +358,31 @@ impl Controller {
                     reply,
                 })
                 .map_err(ControlError::queue)?;
-            let storage = match self.receive(receiver).await? {
+            let (storage, cancelled) = match self.receive(receiver).await? {
                 CallPreparation::Replay(call) => return Ok(call),
-                CallPreparation::Reserve(storage) => storage,
+                CallPreparation::Reserve(storage, cancelled) => (storage, cancelled),
             };
             let slot = reserve()?;
+            let mut reservation = OriginReservation::New;
             if let Some(port) = storage {
                 if !port
                     .reserve_call(credentials.username.clone(), id.clone())
                     .await
                     .map_err(super::stored_recording_error)?
                 {
-                    command = CallCommand::Replay(request.clone());
+                    reservation = OriginReservation::Existing;
                 }
             }
-            slot
+            (
+                slot,
+                CallCommand::Reserved {
+                    request,
+                    reservation,
+                    cancelled,
+                },
+            )
         } else {
-            reserve()?
+            (reserve()?, command)
         };
         let (reply, receiver) = oneshot::channel();
         slot.send(Request::AppCall {
@@ -400,6 +435,7 @@ impl Runner {
         self.authorize_app(credentials)?;
         let key = (credentials.username.clone(), id);
         let Some(call) = self.apps.active.get(&key) else {
+            self.apps.cancel_preparation(&key);
             self.apps.forget_deferred(&key);
             return Ok(());
         };
@@ -409,6 +445,7 @@ impl Runner {
         let mut outcome = self
             .control
             .hangup(call.binding.current(), &super::timestamp(), now)?;
+        self.apps.cancel_preparation(&key);
         self.publish(&mut outcome, now)
     }
 
@@ -455,6 +492,8 @@ impl Runner {
         }
         Ok(CallPreparation::Reserve(
             self.storage.as_ref().map(|services| services.port.clone()),
+            self.apps
+                .prepare_origin(key, self.requests.max_capacity())?,
         ))
     }
 
@@ -467,10 +506,14 @@ impl Runner {
     ) -> Result<CallSnapshot, ControlError> {
         self.authorize_app(credentials)?;
         let id = (credentials.username.clone(), id);
-        let reservation = if matches!(command, CallCommand::Replay(_)) {
-            OriginReservation::Existing
-        } else {
-            OriginReservation::New
+        let reservation = match &command {
+            CallCommand::Reserved { cancelled, .. } if *cancelled.borrow() => {
+                OriginReservation::Cancelled
+            }
+            CallCommand::Reserved { reservation, .. } => *reservation,
+            CallCommand::Get | CallCommand::Choose(_) | CallCommand::Originate(_) => {
+                OriginReservation::New
+            }
         };
         match command {
             CallCommand::Get => {
@@ -484,9 +527,12 @@ impl Runner {
                 }
             }
             CallCommand::Choose(destination) => self.choose_destination(&id, destination, now)?,
-            CallCommand::Originate(request) | CallCommand::Replay(request) => {
+            CallCommand::Originate(request) | CallCommand::Reserved { request, .. } => {
                 match self.apps.origin_action(&id, &request, reservation) {
                     OriginAction::Replay(call) => return Ok(call.clone()),
+                    OriginAction::Conflict if reservation == OriginReservation::Cancelled => {
+                        return Err(ControlError::Conflict("Call cancelled before dialing"))
+                    }
                     OriginAction::Conflict => {
                         return Err(ControlError::Conflict("Call identifier already in use"))
                     }

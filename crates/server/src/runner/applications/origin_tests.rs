@@ -85,7 +85,17 @@ fn deleting_a_deferred_call_prevents_a_late_retry_from_ringing() -> Result<(), C
     for _ in 0..2 {
         runner.end_app_call(&account, id.clone(), 2)?;
     }
-    let delayed = runner.app_call(&account, id, CallCommand::Replay(request), 3);
+    let super::CallPreparation::Reserve(_, cancelled) =
+        runner.prepare_call(&account, id.clone(), &request)?
+    else {
+        return Err(ControlError::Invalid("Unexpected call result"));
+    };
+    let retry = CallCommand::Reserved {
+        request,
+        reservation: super::OriginReservation::Existing,
+        cancelled,
+    };
+    let delayed = runner.app_call(&account, id, retry, 3);
     assert!(
         matches!(delayed, Err(ControlError::Conflict(_))),
         "{delayed:?}"

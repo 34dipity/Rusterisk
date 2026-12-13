@@ -589,7 +589,7 @@ async fn a_slot_taken_during_storage_delays_a_reserved_call_without_losing_it(
         from: "101".into(),
         number: "102".into(),
     };
-    let super::applications::CallPreparation::Reserve(Some(port)) =
+    let super::applications::CallPreparation::Reserve(Some(port), cancelled) =
         runner.prepare_call(&account, id.clone(), &request)?
     else {
         return Err(ControlError::Invalid("Missing call store"));
@@ -604,8 +604,16 @@ async fn a_slot_taken_during_storage_delays_a_reserved_call_without_losing_it(
         .ok_or(ControlError::Invalid("Missing ringing peer"))?
         .0;
     let place = |runner: &mut Runner, command| runner.app_call(&account, id.clone(), command, 5);
+    let reserved = |request, reservation| CallCommand::Reserved {
+        request,
+        reservation,
+        cancelled: cancelled.clone(),
+    };
     assert!(matches!(
-        place(&mut runner, CallCommand::Originate(request.clone())),
+        place(
+            &mut runner,
+            reserved(request.clone(), rusterisk_core::OriginReservation::New)
+        ),
         Err(ControlError::Capacity)
     ));
     runner.apply_signal(
@@ -627,12 +635,13 @@ async fn a_slot_taken_during_storage_delays_a_reserved_call_without_losing_it(
         number: "103".into(),
         ..request.clone()
     };
+    let retry = |request| reserved(request, rusterisk_core::OriginReservation::Existing);
     assert!(matches!(
-        place(&mut runner, CallCommand::Replay(different)),
+        place(&mut runner, retry(different)),
         Err(ControlError::Conflict(_))
     ));
-    let first = place(&mut runner, CallCommand::Replay(request.clone()));
-    let second = place(&mut runner, CallCommand::Replay(request));
+    let first = place(&mut runner, retry(request.clone()));
+    let second = place(&mut runner, retry(request));
     let invitations = starts(&mut runner);
     runner.close().await?;
     worker
