@@ -5,6 +5,7 @@ use rusterisk_core::ContactPresence;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
+mod audio_formats;
 mod configuration;
 mod contact;
 mod destination;
@@ -149,22 +150,27 @@ pub struct Session {
 
 impl Session {
     pub fn parse(source: &str, allowed: &[Codec]) -> Result<Self, SipError> {
-        if source.len() > MAX_MESSAGE {
-            return Err(SipError::Capacity);
+        let formats = audio_formats::AudioFormats::parse(source)?;
+        let security = match formats.protocol {
+            "RTP/AVP" | "RTP/AVPF" => SessionSecurity::Rtp,
+            "UDP/TLS/RTP/SAVPF" => SessionSecurity::WebRtc(WebRtcDescription::parse(source)?),
+            _ => return Err(SipError::Unsupported),
+        };
+        let port = formats
+            .port
+            .parse::<u16>()
+            .map_err(|_| SipError::InvalidPacket)?;
+        if port == 0 {
+            return Err(SipError::InvalidPacket);
         }
+        let mut media = false;
         let mut session_address = None;
         let mut media_address = None;
-        let mut port = None;
-        let mut payloads: Vec<u8> = Vec::new();
-        let mut mappings = BTreeMap::new();
-        mappings.insert(0, Codec::Pcmu);
-        mappings.insert(8, Codec::Pcma);
         let mut session_direction = None;
         let mut media_direction = None;
-        let mut security = SessionSecurity::Rtp;
         for line in source.lines().map(str::trim) {
             if let Some(connection) = line.strip_prefix("c=") {
-                let scope = if port.is_some() {
+                let scope = if media {
                     &mut media_address
                 } else {
                     &mut session_address
@@ -175,55 +181,10 @@ impl Session {
                 {
                     return Err(SipError::InvalidPacket);
                 }
-            } else if let Some(media) = line.strip_prefix("m=") {
-                if port.is_some() {
-                    return Err(SipError::Unsupported);
-                }
-                let parts: Vec<&str> = media.split_whitespace().collect();
-                let ["audio", number, protocol, formats @ ..] = parts.as_slice() else {
-                    return Err(SipError::Unsupported);
-                };
-                security = match *protocol {
-                    "RTP/AVP" | "RTP/AVPF" => SessionSecurity::Rtp,
-                    "UDP/TLS/RTP/SAVPF" => {
-                        SessionSecurity::WebRtc(WebRtcDescription::parse(source)?)
-                    }
-                    _ => return Err(SipError::Unsupported),
-                };
-                if formats.is_empty() || formats.len() > 16 {
-                    return Err(SipError::InvalidPacket);
-                }
-                port = Some(number.parse::<u16>().map_err(|_| SipError::InvalidPacket)?);
-                for format in formats {
-                    let payload = format.parse::<u8>().map_err(|_| SipError::InvalidPacket)?;
-                    if payload > 127 {
-                        return Err(SipError::InvalidPacket);
-                    }
-                    payloads.push(payload);
-                }
-            } else if let Some(mapping) = line.strip_prefix("a=rtpmap:") {
-                let (payload, format) = mapping.split_once(' ').ok_or(SipError::InvalidPacket)?;
-                let payload: u8 = payload.parse().map_err(|_| SipError::InvalidPacket)?;
-                if payload > 127 {
-                    return Err(SipError::InvalidPacket);
-                }
-                let lower = format.to_ascii_lowercase();
-                match lower.as_str() {
-                    "pcmu/8000" | "pcmu/8000/1" => {
-                        mappings.insert(payload, Codec::Pcmu);
-                    }
-                    "pcma/8000" | "pcma/8000/1" => {
-                        mappings.insert(payload, Codec::Pcma);
-                    }
-                    "opus/48000/2" => {
-                        mappings.insert(payload, Codec::Opus);
-                    }
-                    _ => {
-                        mappings.remove(&payload);
-                    }
-                }
+            } else if line.starts_with("m=") {
+                media = true;
             } else if let Some(direction) = Direction::parse_attribute(line)? {
-                let scope = if port.is_some() {
+                let scope = if media {
                     &mut media_direction
                 } else {
                     &mut session_direction
@@ -236,40 +197,31 @@ impl Session {
         let remote = media_address
             .or(session_address)
             .ok_or(SipError::InvalidPacket)?
-            .remote(
-                port.filter(|port| *port != 0)
-                    .ok_or(SipError::InvalidPacket)?,
-                &security,
-            )?;
-        let formats = DtmfFormat::parse_all(source)?;
+            .remote(port, &security)?;
         for codec in allowed {
-            if let Some(payload_type) = payloads
-                .iter()
-                .find(|payload| mappings.get(payload) == Some(codec))
+            if let Some(&(payload_type, _)) =
+                formats.speech.iter().find(|(_, offered)| offered == codec)
             {
                 let rate = match codec {
                     Codec::Pcmu | Codec::Pcma => 8000,
                     Codec::Opus => 48000,
                 };
                 let telephone = formats
+                    .telephone
                     .iter()
-                    .filter(|format| format.payload_type() != *payload_type)
                     .find(|format| format.rate() == rate)
                     .or_else(|| {
-                        formats.iter().find(|format| {
-                            format.payload_type() != *payload_type && format.rate() == 8000
-                        })
-                    })
-                    .or_else(|| {
                         formats
+                            .telephone
                             .iter()
-                            .find(|format| format.payload_type() != *payload_type)
+                            .find(|format| format.rate() == 8000)
                     })
+                    .or_else(|| formats.telephone.first())
                     .copied();
                 return Ok(Self {
                     remote,
                     codec: *codec,
-                    payload_type: *payload_type,
+                    payload_type,
                     telephone,
                     direction: media_direction
                         .or(session_direction)
