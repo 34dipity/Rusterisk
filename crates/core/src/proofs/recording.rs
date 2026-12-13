@@ -302,3 +302,59 @@ fn recording_results_follow_admission_and_the_first_stop() {
     kani::cover!(state == Discarding && event == Cancel);
     kani::cover!(state == Discarding && event == Release);
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn only_nonempty_voice_resets_a_live_silence_interval() {
+    use crate::RecordingTail;
+    let seconds: u32 = kani::any();
+    let before: u64 = kani::any();
+    let voice: u64 = kani::any();
+    let after: u64 = kani::any();
+    let paused: bool = kani::any();
+    let enabled = seconds != 0;
+    let cutoff = (u64::from(seconds) * 1000 + 1) * 8;
+    let mut tail = RecordingTail::new(seconds);
+    let stopped = tail.observe(before, true, gate(false, kani::any()));
+    assert!(stopped == (enabled && before >= cutoff));
+    let saved = tail;
+    assert!(tail.observe(voice, false, gate(paused, kani::any())) == stopped);
+    let reset = voice != 0 && !stopped;
+    assert!(
+        tail == if reset {
+            RecordingTail::new(seconds)
+        } else {
+            saved
+        }
+    );
+
+    let expired = tail.observe(after, true, gate(false, kani::any()));
+    let span = if !enabled {
+        0
+    } else if stopped {
+        u128::from(before)
+    } else if reset {
+        u128::from(after)
+    } else {
+        u128::from(before) + u128::from(after)
+    };
+    assert!(expired == (span >= u128::from(cutoff)));
+    let samples = span.min(u128::from(u64::MAX)) as u64;
+    assert!(tail.trim_milliseconds() == (samples / 8).saturating_sub(200));
+    if expired {
+        let frozen = tail;
+        assert!(tail.observe(kani::any(), kani::any(), gate(kani::any(), kani::any())));
+        assert!(tail == frozen);
+    }
+    kani::cover!(seconds == 1 && before == 8007 && voice == 0 && after == 1 && expired);
+    kani::cover!(seconds == 1 && before == 8007 && voice == 1 && after == 1 && !expired);
+    kani::cover!(paused && reset && before > 1607 && after == 0);
+    kani::cover!(!paused && reset && before > 1607 && after == cutoff);
+    kani::cover!(stopped && voice > 0 && after == u64::MAX);
+    kani::cover!(enabled && !stopped && voice == 0 && span > u128::from(u64::MAX));
+    kani::cover!(!enabled && before == u64::MAX && voice == u64::MAX && after == u64::MAX);
+    kani::cover!(seconds == u32::MAX && reset && after == cutoff - 1);
+    kani::cover!(enabled && voice == 0 && before == 1600 && after == 7);
+    kani::cover!(enabled && voice == 0 && before == 1607 && after == 1);
+    kani::cover!(enabled && reset && before == cutoff - 1 && after == 1608);
+}
