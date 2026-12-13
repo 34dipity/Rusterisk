@@ -6,7 +6,10 @@ use std::collections::BTreeMap;
 
 pub(crate) const CAPACITY: usize = 64;
 pub(crate) const LIFETIME_SECONDS: u32 = 600;
-pub(crate) const TRANSACTION: u64 = 32_000;
+const T1: u64 = 500;
+pub(crate) const TRANSACTION: u64 = 64 * T1;
+// Reserve one round trip for the final reply before the default Timer F.
+pub(crate) const ADMISSION: u64 = TRANSACTION - T1;
 
 pub(crate) enum PendingReply {
     Waiting { received: u64 },
@@ -27,7 +30,7 @@ impl Pending {
     pub fn wake(&self) -> u64 {
         match self.reply {
             // Timer E reaches T2 after the first three retransmission intervals.
-            PendingReply::Waiting { received } => received.saturating_add(500 + 1000 + 2000),
+            PendingReply::Waiting { received } => received.saturating_add((1 + 2 + 4) * T1),
             PendingReply::Trying(_) => self.deadline,
         }
     }

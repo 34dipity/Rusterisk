@@ -273,6 +273,40 @@ fn late_trying_copies_the_origin_timestamp_and_replays_the_actual_delay() -> Res
 }
 
 #[test]
+fn admission_times_out_before_timer_f_without_reviving_on_late_progress() -> Result<(), SipError> {
+    let target = "Refer-To: <sip:200@target.invalid>\r\n";
+    // Leave one T1 for the last reply before the default 32-second Timer F.
+    for (now, expected) in [(31504, 200), (31505, 503), (32005, 503)] {
+        for timer_first in [false, true] {
+            let mut fixture = Fixture::new(true, true)?;
+            let key = refer(fixture.receive("REFER", 3, target, 5)?)?.key();
+            assert!(status(&fixture.engine.tick(3505)?, 100));
+            if timer_first {
+                let due = fixture.engine.tick(now)?;
+                assert_eq!(status(&due, 503), expected == 503);
+            }
+            let result = fixture
+                .engine
+                .refer_progress(key, ReferProgress::Answered, now)?;
+            if timer_first && expected == 503 {
+                assert!(result.datagrams.is_empty());
+            } else {
+                assert!(status(&result, expected), "{now}");
+            }
+            if expected == 503 {
+                assert!(notifies(&result)?.is_empty());
+                assert!(fixture.engine.refer_identity(key).is_none());
+            }
+            let replay = fixture.receive("REFER", 3, target, now + 1)?;
+            assert!(status(&replay, expected));
+            assert!(replay.events.is_empty());
+            assert!(notifies(&replay)?.is_empty());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn pending_deadline_and_peer_close_have_explicit_cleanup() -> Result<(), SipError> {
     let mut fixture = Fixture::new(true, true)?;
     let pending =

@@ -90,7 +90,7 @@ impl Engine {
             return self.cache_reply(identity, request, route, now, bytes, Vec::new());
         }
         let Some(deadline) = now
-            .checked_add(owners::TRANSACTION)
+            .checked_add(owners::ADMISSION)
             .filter(|_| self.refers.len() < owners::CAPACITY)
         else {
             let bytes = response(&request, 503, "Service Unavailable", "", "")?;
@@ -221,7 +221,12 @@ impl Engine {
     ) -> Result<Output, SipError> {
         let mut output = empty();
         if let Some(pending) = self.refers.pending.remove(&key) {
-            match progress.reply(pending.subscription) {
+            let reply = if now >= pending.deadline {
+                TransferReply::Refuse(ReferFailure::Unavailable)
+            } else {
+                progress.reply(pending.subscription)
+            };
+            match reply {
                 TransferReply::Wait => {
                     self.refers.pending.insert(key, pending);
                     return Ok(output);
