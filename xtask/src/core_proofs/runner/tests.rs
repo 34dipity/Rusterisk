@@ -264,7 +264,14 @@ fn reject_earlier_report(before: &str, after: &str) -> io::Result<()> {
         let checked = verify_with(capture, IMAGE, |command, budget, mode| {
             fixture.perform(command, budget, mode)
         });
-        assert!(matches!(checked, Err(ProofError::Results)));
+        let message = checked
+            .err()
+            .ok_or_else(|| io::Error::other("A stale Kani report passed"))?
+            .to_string();
+        assert!(
+            message.contains("proofs::connection_claims_are_exclusive"),
+            "{message}"
+        );
         assert_eq!(fixture.runs, 1);
         assert!(!fixture.working()?.exists());
         Ok(())
