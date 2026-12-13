@@ -10,6 +10,7 @@ enum Invariant {
     Fallback,
     FallbackDispatch,
     StreamWake,
+    StreamClosure,
     Bridge,
     ConnectedMedia,
     MediaTasks,
@@ -32,13 +33,14 @@ enum Invariant {
 }
 
 impl Invariant {
-    const ALL: [Self; 25] = [
+    const ALL: [Self; 26] = [
         Self::Terminal,
         Self::Connection,
         Self::Destination,
         Self::Fallback,
         Self::FallbackDispatch,
         Self::StreamWake,
+        Self::StreamClosure,
         Self::Bridge,
         Self::ConnectedMedia,
         Self::MediaTasks,
@@ -72,6 +74,9 @@ impl Invariant {
             }
             ("src/destination_wait.rs", "DestinationWait::wake_for_stream") => {
                 Some(Self::StreamWake)
+            }
+            ("src/destination_wait.rs", "DestinationWait::queue_for_closed_stream") => {
+                Some(Self::StreamClosure)
             }
             (
                 "src/destination_wait.rs",
@@ -197,6 +202,7 @@ impl Invariant {
             Self::Fallback => "queued fallback",
             Self::FallbackDispatch => "fallback dispatch",
             Self::StreamWake => "app stream wake",
+            Self::StreamClosure => "app stream closure",
             Self::Bridge => "bridge exclusivity",
             Self::ConnectedMedia => "connected media",
             Self::MediaTasks => "media ownership",
