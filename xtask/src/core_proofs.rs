@@ -289,6 +289,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::origination::reordered_reservations_cannot_place_the_same_call_twice",
         12,
     ),
+    (
+        "proofs::forwarding::crossed_answers_keep_the_first_winner_until_hangup",
+        11,
+    ),
 ];
 
 pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {

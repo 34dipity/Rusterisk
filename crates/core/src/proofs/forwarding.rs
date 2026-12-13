@@ -477,3 +477,90 @@ fn only_a_matching_stream_closure_can_queue_a_pending_offer_once() {
     kani::cover!(cancelled && expired && first != app && second == app);
     kani::cover!(end > u128::from(u64::MAX) && announced && loss == u64::MAX);
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn crossed_answers_keep_the_first_winner_until_hangup() {
+    use crate::{DialFork, DialForkOutcome as Outcome, DialForkState as State, DialToken};
+    let count = 1 + kani::any::<u8>() % 16;
+    let first = kani::any::<u8>().min(count - 1);
+    let second = kani::any::<u8>().min(count - 1);
+    let token = DialToken::new(kani::any(), kani::any());
+    let timeout: u32 = kani::any();
+    let start = kani::any::<u64>().min(u64::MAX - u64::from(timeout));
+    let expires = start + u64::from(timeout);
+    let earlier = start.max(kani::any());
+    let later = earlier.max(kani::any());
+    let hung_up: bool = kani::any();
+    let Ok(mut group) = DialFork::new(token, count, start, Some(timeout)) else {
+        assert!(false, "the group and deadline fit");
+        return;
+    };
+    let Ok(answer) = group.answer(token, first, earlier) else {
+        assert!(false, "the first phone belongs to the group");
+        return;
+    };
+    let won = earlier < expires;
+    let winner = State::Bridged { winner: first };
+    let owned = if won { 1_u16 << first } else { 0 };
+    let all = ((1_u32 << count) - 1) as u16;
+    assert!(
+        answer.outcome
+            == if won {
+                Outcome::Connect { winner: first }
+            } else {
+                Outcome::Continue
+            }
+    );
+    assert!(answer.release == all ^ owned);
+    let interim = if hung_up {
+        group.cancel()
+    } else {
+        group.tick(later)
+    };
+    let connected = won && !hung_up;
+    assert!(
+        interim.outcome
+            == if won && hung_up {
+                Outcome::End
+            } else {
+                Outcome::Pending
+            }
+    );
+    assert!(interim.release == if hung_up { owned } else { 0 });
+    let before = group;
+    let Ok(late) = group.answer(token, second, later) else {
+        assert!(false, "late answers still identify a group member");
+        return;
+    };
+    assert!(group == before && group.wake() == Wake::Idle);
+    assert!(group.state() == if connected { winner } else { State::Ended });
+    assert!(late.outcome == Outcome::Pending);
+    let duplicate = connected && second == first;
+    assert!(late.release == if duplicate { 0 } else { 1_u16 << second });
+
+    let end = group.cancel();
+    assert!(end.release == if connected { owned } else { 0 });
+    assert!(
+        end.outcome
+            == if connected {
+                Outcome::End
+            } else {
+                Outcome::Pending
+            }
+    );
+    assert!(late.release & end.release == 0);
+    assert!(answer.release | interim.release | end.release == all);
+    assert!(group.state() == State::Ended && group.cancel().release == 0);
+    kani::cover!(connected && count == 16 && first == 0 && second == 15 && earlier == later);
+    kani::cover!(connected && count == 16 && first == 15 && second == 0 && later > expires);
+    kani::cover!(duplicate && count == 1 && later == expires);
+    kani::cover!(duplicate && count == 16 && first == 15 && later == u64::MAX);
+    kani::cover!(won && hung_up && first == second && later < expires);
+    kani::cover!(won && hung_up && first != second && earlier == later);
+    kani::cover!(earlier == expires && first != second && !hung_up);
+    kani::cover!(earlier > expires && first == second && hung_up);
+    kani::cover!(timeout == 0 && earlier == start && later == start);
+    kani::cover!(timeout == u32::MAX && connected && later == u64::MAX);
+    kani::cover!(connected && earlier + 1 == expires && later == expires && first != second);
+}
