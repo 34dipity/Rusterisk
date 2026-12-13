@@ -102,7 +102,7 @@ fn native_proofs_require_the_fallback_time_and_single_dispatch() -> Result<(), P
         "proofs::forwarding::fallback_dispatch_keeps_the_first_due_time_and_runs_at_most_once";
     requires(&[name])?;
     assert!(ProofSuite::Phone.harnesses().contains(&name));
-    assert!(HARNESS_COVERS.contains(&(name, 9)));
+    assert!(HARNESS_COVERS.contains(&(name, 13)));
     Ok(())
 }
 
