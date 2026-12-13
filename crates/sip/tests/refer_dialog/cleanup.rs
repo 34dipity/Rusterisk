@@ -420,6 +420,55 @@ fn refresh_must_arrive_before_expiry_even_without_a_timer_turn() -> Result<(), S
 }
 
 #[test]
+fn expiry_precedes_late_results_and_reports_only_known_progress() -> Result<(), SipError> {
+    for last in [None, Some(ReferProgress::Ringing)] {
+        for after in [
+            None,
+            Some(ReferProgress::Answered),
+            Some(ReferProgress::Ringing),
+        ] {
+            let (mut fixture, key) = short_subscription()?;
+            if let Some(progress) = last {
+                let waiting = fixture.engine.refer_progress(key, progress, 10)?;
+                assert!(waiting.datagrams.is_empty());
+            }
+            let closed = match after {
+                Some(progress) => fixture.engine.refer_progress(key, progress, 1008)?,
+                None => fixture.engine.tick(1008)?,
+            };
+            let notices = notifies(&closed)?;
+            let [notice] = notices.as_slice() else {
+                return Err(SipError::InvalidPacket);
+            };
+            let expected: &[u8] = if last.is_some() {
+                b"SIP/2.0 180 Ringing\r\n"
+            } else {
+                b"SIP/2.0 100 Trying\r\n"
+            };
+            assert_eq!(notice.body, expected, "{last:?} then {after:?}");
+            assert!(notice.headers.iter().any(|header| header
+                .name()
+                .eq_ignore_ascii_case("Subscription-State")
+                && header.value() == "terminated;reason=noresource"));
+            assert!(no_call_end(&closed));
+            let repeated = fixture.engine.tick(1009)?;
+            // The unanswered authentication challenge can still retry.
+            assert!(repeated
+                .datagrams
+                .iter()
+                .all(|packet| packet.bytes.starts_with(b"SIP/2.0 401 ")));
+            assert!(no_call_end(&repeated));
+            assert!(fixture
+                .engine
+                .refer_progress(key, ReferProgress::Answered, 1010)?
+                .datagrams
+                .is_empty());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn malformed_or_unmatched_refreshes_preserve_the_subscription() -> Result<(), SipError> {
     use RefreshRejection::{Packet, Response};
     let mut fixture = Fixture::new(true, true)?;

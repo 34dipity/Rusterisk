@@ -332,11 +332,15 @@ impl Engine {
         else {
             return Ok(Vec::new());
         };
-        let final_status = match progress.report(owner.dialog.authority.tracking) {
-            TransferReport::Unchanged => return Ok(Vec::new()),
-            TransferReport::Succeeded => Some(Status::Succeeded),
-            TransferReport::Failed(failure) => Some(Status::Failed(failure)),
-            TransferReport::Ringing => None,
+        let final_status = if now >= owner.expires {
+            Some(Status::Provisional(pending.unwrap_or(*last)))
+        } else {
+            match progress.report(owner.dialog.authority.tracking) {
+                TransferReport::Unchanged => return Ok(Vec::new()),
+                TransferReport::Succeeded => Some(Status::Succeeded),
+                TransferReport::Failed(failure) => Some(Status::Failed(failure)),
+                TransferReport::Ringing => None,
+            }
         };
         if let Some(status) = final_status {
             let deadline = now
@@ -412,22 +416,13 @@ impl Engine {
                         .push(SipEvent::ReferSubscriptionEnded { refer: key });
                     continue;
                 }
-                State::Active { last, .. } if owner.expires <= now => {
-                    let deadline = now
-                        .checked_add(owners::TRANSACTION)
-                        .ok_or(SipError::Capacity)?;
-                    let packet = self.refer_notification(
+                State::Active { .. } if owner.expires <= now => {
+                    output.datagrams.extend(self.update_refer(
                         key,
-                        &owner.dialog,
-                        Notification {
-                            refer_sequence: owner.sequence,
-                            status: Status::Provisional(last),
-                            state: notify::State::Terminated,
-                        },
-                    )?;
-                    let sequence = notification_sequence(&packet)?;
-                    output.datagrams.push(packet);
-                    owner.state = State::Terminal { deadline, sequence };
+                        &mut owner,
+                        ReferProgress::Trying,
+                        now,
+                    )?);
                 }
                 State::Active {
                     pending: Some(Provisional::Ringing),
