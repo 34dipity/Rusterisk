@@ -86,6 +86,7 @@ pub(super) fn prepare_sound(directory: &std::path::Path) -> Result<(), ControlEr
         ("details", -10000),
         ("closing", 11000),
         ("goodbye", -4000),
+        ("reminder", 9000),
     ] {
         let mut recording =
             rusterisk_storage::Recorder::create(directory, name, 8000).map_err(failure)?;
