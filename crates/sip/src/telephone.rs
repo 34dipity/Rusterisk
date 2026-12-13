@@ -24,7 +24,14 @@ impl DtmfFormat {
         })
     }
 
-    pub(super) fn common(self, other: Self) -> Option<Self> {
+    pub fn negotiate(offered: &[Self], answered: &[Self]) -> Vec<Self> {
+        answered
+            .iter()
+            .filter_map(|&answer| offered.iter().find_map(|offer| offer.common(answer)))
+            .collect()
+    }
+
+    fn common(self, other: Self) -> Option<Self> {
         let events = self.events & other.events;
         (self.payload_type == other.payload_type && self.rate == other.rate && events != 0)
             .then_some(Self { events, ..self })

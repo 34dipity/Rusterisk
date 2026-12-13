@@ -45,6 +45,38 @@ async fn secure_audio_negotiates_telephone_events_at_the_audio_clock() -> Result
 }
 
 #[tokio::test]
+async fn an_answer_cannot_assign_new_bidirectional_keypad_payloads() -> Result<(), MediaError> {
+    let socket = sockets()?;
+    let local = socket.local_addr().map_err(failure)?;
+    let offer = WebRtcOffer::new(socket, local, &[Codec::Pcmu], Instant::now())?;
+    let socket = sockets()?;
+    let local = socket.local_addr().map_err(failure)?;
+    let (_, answer) = WebRtcSession::answer(
+        socket,
+        local,
+        offer.description(),
+        &[Codec::Pcmu],
+        Instant::now(),
+    )?;
+    let mut remapped = String::new();
+    for line in answer.lines() {
+        if line.starts_with("m=audio ")
+            || line.starts_with("a=rtpmap:")
+            || line.starts_with("a=fmtp:")
+        {
+            remapped.push_str(&line.replace("101", "111").replace("102", "112"));
+        } else {
+            remapped.push_str(line);
+        }
+        remapped.push_str("\r\n");
+    }
+    assert!(remapped.contains("a=rtpmap:111 "));
+    let transport = offer.accept_answer(&remapped)?;
+    assert_eq!(transport.telephone(), None);
+    Ok(())
+}
+
+#[tokio::test]
 async fn sparse_event_sets_survive_the_media_adapter_without_widening_the_answer(
 ) -> Result<(), MediaError> {
     let socket = sockets()?;
