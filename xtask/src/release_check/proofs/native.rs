@@ -125,17 +125,10 @@ fn original_path(path: &Path) -> Result<(), ProofError> {
     Ok(())
 }
 
-fn suite_solvers() -> BTreeMap<String, core_proofs::Solver> {
+fn by_suite<T>(setting: impl Fn(ProofSuite) -> T) -> BTreeMap<String, T> {
     ProofSuite::ALL
         .into_iter()
-        .map(|suite| (suite.directory().to_owned(), suite.solver()))
-        .collect()
-}
-
-fn suite_workers() -> BTreeMap<String, u8> {
-    ProofSuite::ALL
-        .into_iter()
-        .map(|suite| (suite.directory().to_owned(), suite.workers()))
+        .map(|suite| (suite.directory().to_owned(), setting(suite)))
         .collect()
 }
 
@@ -143,8 +136,8 @@ fn original_plan(metadata: &Metadata, image: &str) -> Result<CoreProofPlan, Proo
     if metadata.format != FORMAT
         || metadata.kind != "core-proofs"
         || metadata.image != image
-        || metadata.solvers != suite_solvers()
-        || metadata.workers != suite_workers()
+        || metadata.solvers != by_suite(ProofSuite::solver)
+        || metadata.workers != by_suite(ProofSuite::workers)
         || metadata.scratch_mount != core_proofs::SCRATCH_MOUNT
     {
         return Err(invalid(
@@ -367,8 +360,8 @@ fn execute_with(
             format: FORMAT,
             kind: "core-proofs".to_owned(),
             image: image.to_owned(),
-            solvers: suite_solvers(),
-            workers: suite_workers(),
+            solvers: by_suite(ProofSuite::solver),
+            workers: by_suite(ProofSuite::workers),
             scratch_mount: core_proofs::SCRATCH_MOUNT.to_owned(),
             source_root: proof.source_root().to_owned(),
             results_root: proof.results_root().to_owned(),
