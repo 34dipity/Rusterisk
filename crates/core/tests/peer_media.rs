@@ -17,6 +17,19 @@ fn permissions(gate: AudioGate) -> (bool, bool) {
 }
 
 #[test]
+fn each_reoffer_respects_the_local_limit_in_the_peers_frame_of_reference() {
+    for (offered, sends, receives) in DIRECTIONS {
+        for (limit, may_send, may_receive) in DIRECTIONS {
+            let agreed = offered.intersection(limit);
+            assert_eq!(agreed.can_send(), sends && may_send);
+            assert_eq!(agreed.can_receive(), receives && may_receive);
+            assert!(offered.allows_answer(agreed.reciprocal()));
+            assert_eq!(agreed, limit.intersection(offered));
+        }
+    }
+}
+
+#[test]
 fn permitted_answers_include_every_restriction_of_the_reciprocal_direction() {
     use PeerMediaDirection::{Inactive, ReceiveOnly, SendOnly, SendReceive};
 

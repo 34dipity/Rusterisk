@@ -18,6 +18,19 @@ impl PeerMediaDirection {
         }
     }
 
+    /// Both directions describe the same endpoint.
+    pub const fn intersection(self, other: Self) -> Self {
+        match (
+            self.can_send() && other.can_send(),
+            self.can_receive() && other.can_receive(),
+        ) {
+            (true, true) => Self::SendReceive,
+            (true, false) => Self::SendOnly,
+            (false, true) => Self::ReceiveOnly,
+            (false, false) => Self::Inactive,
+        }
+    }
+
     pub const fn allows_answer(self, answer: Self) -> bool {
         (!answer.can_send() || self.can_receive()) && (!answer.can_receive() || self.can_send())
     }
