@@ -163,7 +163,7 @@ fn native_bytes(
         .take(RESULTS_BYTE_LIMIT as u64 + 1)
         .read_to_end(&mut bytes)?;
     let results = super::validate_selected(&bytes, suite.harnesses())?;
-    super::conditions::validate(&captured.goals, &results)?;
+    super::conditions::validate(&captured.contracts, &results)?;
     Ok(bytes)
 }
 

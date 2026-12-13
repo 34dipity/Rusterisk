@@ -1,4 +1,4 @@
-use super::{conditions, harness_goals, validate_manifest, ProofError};
+use super::{conditions, harness_contracts, validate_manifest, ProofError};
 use std::{
     fs,
     io::{Read, Write},
@@ -118,7 +118,7 @@ fn validate_root(source: &str) -> Result<(), ProofError> {
 
 pub struct CapturedCoreProofs {
     files: Vec<InputFile>,
-    pub(super) goals: conditions::Goals,
+    pub(super) contracts: conditions::Contracts,
 }
 
 impl CapturedCoreProofs {
@@ -167,10 +167,10 @@ impl CapturedCoreProofs {
         validate_manifest(text("crates/core/proofs/Cargo.toml")?)?;
         validate_root(text("crates/core/src/lib.rs")?)?;
         production::validate(&files)?;
-        let goals = harness_goals(text("crates/core/src/proofs.rs")?, |name| {
+        let contracts = harness_contracts(text("crates/core/src/proofs.rs")?, |name| {
             text(&format!("crates/core/src/proofs/{name}.rs"))
         })?;
-        Ok(Self { files, goals })
+        Ok(Self { files, contracts })
     }
 
     pub fn inputs(&self) -> impl ExactSizeIterator<Item = (&Path, &[u8])> {

@@ -794,11 +794,7 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<Vec<HarnessResul
             ..PropertyCounts::default()
         };
         let mut assertion = false;
-        let (module, _) = result
-            .harness_id
-            .rsplit_once("::")
-            .ok_or(ProofError::Results)?;
-        let file = format!("../src/{}.rs", module.replace("::", "/"));
+        let file = conditions::harness_file(&result.harness_id)?;
         let mut covered = std::collections::BTreeSet::new();
         for (index, check) in result.checks.iter().enumerate() {
             if check.id != index + 1 {
@@ -868,9 +864,8 @@ fn kani_attribute(attribute: &syn::Attribute, name: &str) -> bool {
 
 #[derive(Default)]
 struct HarnessBody {
-    assertions: usize,
     covers: Vec<syn::Expr>,
-    goals: Vec<conditions::Condition>,
+    contract: conditions::Contract,
     forbidden: bool,
 }
 
@@ -954,7 +949,9 @@ impl<'ast> syn::visit::Visit<'ast> for HarnessBody {
 
     fn visit_macro(&mut self, value: &'ast syn::Macro) {
         if checks_a_value(value) {
-            self.assertions += 1;
+            self.contract
+                .assertions
+                .push(conditions::Condition::from_macro(value));
         }
         if value.path.segments.len() == 2
             && value.path.segments[0].ident == "kani"
@@ -965,7 +962,9 @@ impl<'ast> syn::visit::Visit<'ast> for HarnessBody {
                     if !boolean_literal(&condition) && !self.covers.contains(&condition) =>
                 {
                     self.covers.push(condition);
-                    self.goals.push(conditions::Condition::from_macro(value));
+                    self.contract
+                        .covers
+                        .push(conditions::Condition::from_macro(value));
                 }
                 _ => self.forbidden = true,
             }
@@ -979,14 +978,14 @@ pub fn validate_harnesses<S: AsRef<str>>(
     source: &str,
     read: impl Fn(&str) -> Result<S, ProofError>,
 ) -> Result<(), ProofError> {
-    harness_goals(source, read).map(drop)
+    harness_contracts(source, read).map(drop)
 }
 
-fn harness_goals<S: AsRef<str>>(
+fn harness_contracts<S: AsRef<str>>(
     source: &str,
     read: impl Fn(&str) -> Result<S, ProofError>,
-) -> Result<conditions::Goals, ProofError> {
-    let mut names = conditions::Goals::new();
+) -> Result<conditions::Contracts, ProofError> {
+    let mut names = conditions::Contracts::new();
     for item in syn::parse_file(source).map_err(ProofError::Syntax)?.items {
         if let syn::Item::Mod(module) = item {
             if !module.attrs.is_empty() || module.content.is_some() {
@@ -1015,7 +1014,7 @@ fn harness_goals<S: AsRef<str>>(
 fn validate_item(
     prefix: &str,
     item: &syn::Item,
-    names: &mut conditions::Goals,
+    names: &mut conditions::Contracts,
 ) -> Result<(), ProofError> {
     use syn::visit::Visit;
     let mut all = HarnessBody::default();
@@ -1057,13 +1056,13 @@ fn validate_item(
             && bounds.next().is_none();
         let mut body = HarnessBody::default();
         body.visit_block(&function.block);
-        if body.assertions == 0 {
+        if body.contract.assertions.is_empty() {
             return Err(ProofError::MissingAssertion(name));
         }
         if !bounded
             || body.covers.is_empty()
             || Some(body.covers.len()) != cover_count(&name)
-            || names.insert(name, body.goals).is_some()
+            || names.insert(name, body.contract).is_some()
         {
             return Err(ProofError::Harnesses);
         }

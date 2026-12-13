@@ -1,7 +1,13 @@
 use super::{Check, ProofError};
 use std::collections::BTreeMap;
 
-pub(super) type Goals = BTreeMap<String, Vec<Condition>>;
+pub(super) type Contracts = BTreeMap<String, Contract>;
+
+#[derive(Default)]
+pub(super) struct Contract {
+    pub covers: Vec<Condition>,
+    pub assertions: Vec<Condition>,
+}
 
 pub(super) struct Condition {
     pub line: usize,
@@ -20,7 +26,7 @@ impl Condition {
         }
     }
 
-    pub fn matches(&self, check: &Check) -> bool {
+    fn matches(&self, check: &Check, prefix: &str) -> bool {
         let Some(location) = &check.location else {
             return false;
         };
@@ -32,7 +38,7 @@ impl Condition {
         let Some(reported) = check
             .description
             .as_deref()
-            .and_then(|text| text.strip_prefix("cover condition: "))
+            .and_then(|text| text.strip_prefix(prefix))
         else {
             return false;
         };
@@ -46,14 +52,40 @@ impl Condition {
     }
 }
 
-pub(super) fn validate(goals: &Goals, results: &[super::HarnessResult]) -> Result<(), ProofError> {
+pub(super) fn validate(
+    contracts: &Contracts,
+    results: &[super::HarnessResult],
+) -> Result<(), ProofError> {
     for result in results {
-        let expected = goals.get(&result.harness_id).ok_or(ProofError::Harnesses)?;
+        let expected = contracts
+            .get(&result.harness_id)
+            .ok_or(ProofError::Harnesses)?;
+        let file = harness_file(&result.harness_id)?;
+        let mut asserted = false;
         for check in &result.checks {
-            if check.category == "cover" && !expected.iter().any(|goal| goal.matches(check)) {
+            if check.category == "cover"
+                && !expected
+                    .covers
+                    .iter()
+                    .any(|goal| goal.matches(check, "cover condition: "))
+            {
                 return Err(ProofError::Results);
             }
+            if !asserted && check.reports_condition(&result.harness_id, &file) {
+                asserted = expected
+                    .assertions
+                    .iter()
+                    .any(|test| test.matches(check, "assertion failed: "));
+            }
+        }
+        if !asserted {
+            return Err(ProofError::Results);
         }
     }
     Ok(())
+}
+
+pub(super) fn harness_file(harness: &str) -> Result<String, ProofError> {
+    let (module, _) = harness.rsplit_once("::").ok_or(ProofError::Results)?;
+    Ok(format!("../src/{}.rs", module.replace("::", "/")))
 }

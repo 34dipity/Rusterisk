@@ -51,12 +51,19 @@ fn native_result(suite: ProofSuite) -> io::Result<Vec<u8>> {
     let baseline = CapturedCoreProofs::read(project).map_err(io::Error::other)?;
     let mut report = export::report(&selected);
     for (index, (name, _)) in selected.iter().enumerate() {
-        let goals = baseline
-            .goals
+        let contract = baseline
+            .contracts
             .get(*name)
             .ok_or_else(|| io::Error::other("missing goals"))?;
         let checks = &mut report["verification_results"]["results"][index]["checks"];
-        for (number, goal) in goals.iter().enumerate() {
+        let assertion = contract
+            .assertions
+            .first()
+            .ok_or_else(|| io::Error::other("missing assertion"))?;
+        checks[0]["location"]["line"] = assertion.line.to_string().into();
+        checks[0]["location"]["column"] = assertion.column.to_string().into();
+        checks[0]["description"] = format!("assertion failed: {}", assertion.expression).into();
+        for (number, goal) in contract.covers.iter().enumerate() {
             let check = &mut checks[number + 1];
             check["location"]["line"] = goal.line.to_string().into();
             check["location"]["column"] = goal.column.to_string().into();
