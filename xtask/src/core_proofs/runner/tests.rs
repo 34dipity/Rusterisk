@@ -85,6 +85,41 @@ fn the_next_container_gets_only_whole_seconds_left_before_the_shared_deadline(
 }
 
 #[test]
+fn unsupported_kani_references_report_the_first_token_in_the_core_source() -> io::Result<()> {
+    using_fixture(|fixture| {
+        let relative = "crates/core/src/digit_admission.rs";
+        let path = fixture.root.join(relative);
+        let source = std::fs::read_to_string(&path)?;
+        let line = source.lines().count() + 1;
+        for (extra, column) in [
+            ("#[cfg(any(test, kani))]\nimpl DtmfToken {}", 17),
+            (
+                "#[cfg_attr(any(test, kani), derive(PartialEq))]\nstruct Probe;",
+                22,
+            ),
+            ("const ACTIVE: bool = cfg!(any(test, r#kani));", 37),
+            ("const LABEL: &str = stringify!(\"é\", (kani), kani);", 38),
+            ("const VALUE: u64 = kani::any();", 20),
+        ] {
+            std::fs::write(&path, format!("{}\n{extra}\n", source.trim_end()))?;
+            let Err(error) = CapturedCoreProofs::read(&fixture.root) else {
+                return Err(io::Error::other(
+                    "The production core accepted a Kani reference",
+                ));
+            };
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "{relative}:{line}:{column}: unsupported use of `kani` in the production core"
+                ),
+                "{extra}"
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn the_production_core_keeps_its_layout_and_decisions_under_kani() -> io::Result<()> {
     using_fixture(|fixture| {
         let path = fixture.root.join("crates/core/src/settings_lifetimes.rs");
