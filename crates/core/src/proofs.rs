@@ -1892,11 +1892,26 @@ fn branch_failures_have_an_order_independent_outcome() {
 fn terminal_release_is_absorbing() {
     let generation: u64 = kani::any();
     let transition_mode: bool = kani::any();
-    if transition_mode {
-        let mut call = Call::outgoing(generation);
-        for operation in kani::any::<[Input; 4]>() {
-            call = input(call, operation);
+    let initial = if transition_mode {
+        Call::outgoing(generation)
+    } else {
+        let direction = kani::any::<SymbolicPeerDirection>().value();
+        let Ok(call) = Call::outgoing(generation).with_peer_direction(direction) else {
+            assert!(false, "symbolic peer direction failed");
+            return;
+        };
+        let ended = call.apply(kani::any::<Terminal>().event()).call();
+        assert_terminal_release(ended, generation);
+        ended
+    };
+    let mut call = initial;
+    for operation in kani::any::<[Input; 4]>() {
+        call = input(call, operation);
+        if !transition_mode {
+            assert!(call == initial);
         }
+    }
+    if transition_mode {
         let before = call.state();
         let media_before = call.media();
         let terminal: Terminal = kani::any();
@@ -1915,18 +1930,6 @@ fn terminal_release_is_absorbing() {
         kani::cover!(before == CallState::Ended);
         kani::cover!(media_before == MediaState::Early);
     } else {
-        let direction = kani::any::<SymbolicPeerDirection>().value();
-        let Ok(call) = Call::outgoing(generation).with_peer_direction(direction) else {
-            assert!(false, "symbolic peer direction failed");
-            return;
-        };
-        let mut call = call.apply(kani::any::<Terminal>().event()).call();
-        assert_terminal_release(call, generation);
-        let ended = call;
-        for operation in kani::any::<[Input; 4]>() {
-            call = input(call, operation);
-            assert!(call == ended);
-        }
         assert_eq!(call.connect_media().transition(), Transition::Ignore);
     }
     kani::cover!(transition_mode);
