@@ -16,13 +16,22 @@ mod origin_tests;
 
 const REPLAY_LIMIT: usize = 1024;
 
-type CallPermit = OriginPermit<(String, CallId), CallRequest>;
+struct PreparedCall {
+    permit: OriginPermit<(String, CallId), CallRequest>,
+    lifetime: watch::Sender<()>,
+}
+
+impl PreparedCall {
+    fn is_for(&self, key: &(String, CallId)) -> bool {
+        matches!(&self.permit, OriginPermit::Prepared { key: owner, .. } if owner == key)
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Applications {
     streams: BTreeMap<String, mpsc::Sender<CallEvent>>,
     active: BTreeMap<(String, CallId), LiveCall>,
-    preparing: BTreeMap<(String, CallId), watch::Sender<CallPermit>>,
+    preparing: Vec<PreparedCall>,
     saved: VecDeque<(String, SavedOrigin)>,
 }
 
@@ -32,14 +41,14 @@ pub(crate) enum CallCommand {
     Reserved {
         request: CallRequest,
         reservation: OriginReservation,
-        permit: watch::Receiver<CallPermit>,
+        permit: watch::Receiver<()>,
     },
     Choose(String),
 }
 
 pub(super) enum CallPreparation {
     Replay(CallSnapshot),
-    Reserve(Option<super::StoragePort>, watch::Receiver<CallPermit>),
+    Reserve(Option<super::StoragePort>, watch::Receiver<()>),
 }
 
 struct LiveCall {
@@ -110,7 +119,11 @@ impl SavedOrigin {
 
 impl Applications {
     pub(super) fn release_abandoned_preparations(&mut self) {
-        self.preparing.retain(|_, cancel| !cancel.is_closed());
+        self.preparing.retain(|call| !call.lifetime.is_closed());
+    }
+
+    fn preparation(&self, key: &(String, CallId)) -> Option<&PreparedCall> {
+        self.preparing.iter().find(|call| call.is_for(key))
     }
 
     fn prepare_origin(
@@ -118,31 +131,27 @@ impl Applications {
         key: (String, CallId),
         request: &CallRequest,
         limit: usize,
-    ) -> Result<watch::Receiver<CallPermit>, ControlError> {
-        if let Some(cancel) = self.preparing.get(&key) {
-            return Ok(cancel.subscribe());
-        }
+    ) -> Result<watch::Receiver<()>, ControlError> {
         if self.preparing.len() >= limit {
             return Err(ControlError::Capacity);
         }
-        let (cancel, permit) = watch::channel(OriginPermit::Prepared {
-            key: key.clone(),
-            request: request.clone(),
+        let (lifetime, receipt) = watch::channel(());
+        self.preparing.push(PreparedCall {
+            permit: OriginPermit::Prepared {
+                key,
+                request: request.clone(),
+            },
+            lifetime,
         });
-        self.preparing.insert(key, cancel);
-        Ok(permit)
+        Ok(receipt)
     }
 
     fn cancel_preparation(&mut self, key: &(String, CallId)) {
-        if let Some(cancel) = self.preparing.remove(key) {
-            cancel.send_replace(OriginPermit::Cancelled);
-        }
+        self.preparing.retain(|call| !call.is_for(key));
     }
 
     pub(super) fn cancel_preparations(&mut self) {
-        for cancel in std::mem::take(&mut self.preparing).into_values() {
-            cancel.send_replace(OriginPermit::Cancelled);
-        }
+        self.preparing.clear();
     }
 
     fn saved(&self, id: &(String, CallId)) -> Option<&SavedOrigin> {
@@ -496,15 +505,11 @@ impl Runner {
         self.authorize_app(credentials)?;
         let key = (credentials.username.clone(), id);
         self.apps.release_abandoned_preparations();
-        let reservation = self
-            .apps
-            .preparing
-            .get(&key)
-            .map_or(OriginReservation::New, |permit| {
-                permit
-                    .borrow()
-                    .resolve(&key, request, OriginReservation::New)
-            });
+        let pending = self.apps.preparation(&key);
+        let reservation = pending.map_or(OriginReservation::New, |call| {
+            call.permit.resolve(&key, request, OriginReservation::New)
+        });
+        let existing = pending.map(|call| call.lifetime.subscribe());
         match self.apps.origin_action(&key, request, reservation) {
             OriginAction::Conflict => {
                 return Err(ControlError::Conflict("Call identifier already in use"))
@@ -515,10 +520,15 @@ impl Runner {
                 self.require_origin_room(&destination)?;
             }
         }
+        let permit = match existing {
+            Some(permit) => permit,
+            None => self
+                .apps
+                .prepare_origin(key, request, self.requests.max_capacity())?,
+        };
         Ok(CallPreparation::Reserve(
             self.storage.as_ref().map(|services| services.port.clone()),
-            self.apps
-                .prepare_origin(key, request, self.requests.max_capacity())?,
+            permit,
         ))
     }
 
@@ -553,12 +563,11 @@ impl Runner {
                 reservation,
                 permit,
             } => {
-                let result = match self.apps.preparing.get(&id) {
-                    Some(sender) if permit.same_channel(&sender.subscribe()) => {
-                        permit.borrow().resolve(&id, &request, reservation)
-                    }
-                    Some(_) | None => OriginReservation::Cancelled,
+                let permission = match self.apps.preparation(&id) {
+                    Some(call) if permit.same_channel(&call.lifetime.subscribe()) => &call.permit,
+                    Some(_) | None => &OriginPermit::Cancelled,
                 };
+                let result = permission.resolve(&id, &request, reservation);
                 Some((request, result))
             }
         };
