@@ -97,3 +97,34 @@ impl DtmfOutbox {
         self.sequences.fill(None);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{CallHandle, DtmfDigit, DtmfError, DtmfOutbox, DtmfTiming};
+
+    #[test]
+    fn a_drained_outbox_matches_completed_commands() -> Result<(), DtmfError> {
+        let timing = DtmfTiming::new(0, 0, 100, 0)?;
+        for call in [
+            None,
+            Some(CallHandle::new(0)),
+            Some(CallHandle::new(u64::MAX)),
+        ] {
+            let mut actual = match call {
+                Some(handle) => DtmfOutbox::for_call(handle, 1)?,
+                None => DtmfOutbox::new(1)?,
+            };
+            for completed in 0..=16 {
+                let mut restored = DtmfOutbox::after_completions(call, 1, completed)?;
+                assert!(actual == restored);
+                let next = actual.admit(&[DtmfDigit::Zero], timing)?;
+                assert_eq!(next.token.parts(), (call, completed + 1));
+                assert_eq!(restored.admit(&[DtmfDigit::Zero], timing)?, next);
+                assert!(actual.finish(next.token));
+                assert!(restored.finish(next.token));
+                assert!(actual == restored);
+            }
+        }
+        Ok(())
+    }
+}
