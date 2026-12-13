@@ -323,7 +323,7 @@ fn each_report_requires_exactly_the_expected_solver() -> Result<(), ProofError> 
     }
     for solver in [external, previous] {
         let mut swapped = native.clone();
-        swapped["tools"]["solvers"] = serde_json::json!([solver]);
+        swapped["tools"]["solvers"] = serde_json::to_value([&solver]).map_err(ProofError::Json)?;
         for harness in swapped["cbmc"].as_array_mut().ok_or(ProofError::Results)? {
             harness["configuration"]["solver"] = solver["name"].clone();
         }
