@@ -23,6 +23,11 @@ A complete check needs all four reports and every registered cover goal.
 The runner compares each goal with the [expression at its position in the captured harness](adr/match-kani-conditions-to-the-verified-source.md).
 Two goals in one harness must occupy different positions.
 
+The media run checks the recording and playback histories before the five checks over eight slots.
+Running playback last exhausted the 2 GiB memory allowance.
+The pinned verifier reads the [harnesses](../crates/core/src/proofs/media.rs) in reverse definition order.
+Check the order again when changing Kani.
+
 The [slot checks](adr/check-call-slots-with-the-bundled-cadical-solver.md) use CaDiCaL in C Bounded Model Checker (CBMC) 6.11.0.
 The other three runs use Kissat 4.0.1.
 The runner checks the compiler revision and the solver for each group.
