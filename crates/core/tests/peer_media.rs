@@ -17,6 +17,37 @@ fn permissions(gate: AudioGate) -> (bool, bool) {
 }
 
 #[test]
+fn permitted_answers_include_every_restriction_of_the_reciprocal_direction() {
+    use PeerMediaDirection::{Inactive, ReceiveOnly, SendOnly, SendReceive};
+
+    // RFC 3264 section 6.1 gives the answerer's permitted choices for each offer.
+    let choices: [(
+        PeerMediaDirection,
+        PeerMediaDirection,
+        &[PeerMediaDirection],
+    ); 4] = [
+        (
+            SendReceive,
+            SendReceive,
+            &[SendReceive, SendOnly, ReceiveOnly, Inactive],
+        ),
+        (SendOnly, ReceiveOnly, &[ReceiveOnly, Inactive]),
+        (ReceiveOnly, SendOnly, &[SendOnly, Inactive]),
+        (Inactive, Inactive, &[Inactive]),
+    ];
+    for (offer, full, allowed) in choices {
+        assert_eq!(offer.reciprocal(), full);
+        for (answer, _, _) in DIRECTIONS {
+            assert_eq!(
+                offer.allows_answer(answer),
+                allowed.contains(&answer),
+                "offer {offer:?} and answer {answer:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn peer_media_permissions_intersect_local_controls_without_replacing_them() -> Result<(), CoreError>
 {
     let answered = Call::incoming(7).apply(CallEvent::Answer).call();

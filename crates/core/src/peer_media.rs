@@ -9,6 +9,19 @@ pub enum PeerMediaDirection {
 }
 
 impl PeerMediaDirection {
+    pub const fn reciprocal(self) -> Self {
+        match self {
+            Self::SendReceive => Self::SendReceive,
+            Self::SendOnly => Self::ReceiveOnly,
+            Self::ReceiveOnly => Self::SendOnly,
+            Self::Inactive => Self::Inactive,
+        }
+    }
+
+    pub const fn allows_answer(self, answer: Self) -> bool {
+        (!answer.can_send() || self.can_receive()) && (!answer.can_receive() || self.can_send())
+    }
+
     pub const fn can_send(self) -> bool {
         match self {
             Self::SendReceive | Self::SendOnly => true,
