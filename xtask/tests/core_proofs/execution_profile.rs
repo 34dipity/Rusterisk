@@ -193,6 +193,21 @@ fn the_memory_intensive_terminal_harness_is_defined_last_for_kani() -> Result<()
 }
 
 #[test]
+fn the_media_traces_run_before_the_symbolic_slot_checks() -> Result<(), ProofError> {
+    let source = include_str!("../../../crates/core/src/proofs/media.rs");
+    let order = reverse_proof_order(source)?;
+    let traces = [
+        "recording_is_exclusive_during_playback_until_it_finishes",
+        "slot_reuse_cannot_move_new_playback_ahead_of_the_queue",
+    ];
+    assert_eq!(
+        order.iter().take(2).map(String::as_str).collect::<Vec<_>>(),
+        traces
+    );
+    Ok(())
+}
+
+#[test]
 fn solver_profile_accepts_native_configuration_for_every_harness() -> Result<(), ProofError> {
     super::validate_results(&serde_json::to_vec(&complete()).map_err(ProofError::Json)?)
 }
