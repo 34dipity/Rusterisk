@@ -589,7 +589,7 @@ async fn a_slot_taken_during_storage_delays_a_reserved_call_without_losing_it(
         from: "101".into(),
         number: "102".into(),
     };
-    let super::applications::CallPreparation::Reserve(Some(port), cancelled) =
+    let super::applications::CallPreparation::Reserve(Some(port), permit) =
         runner.prepare_call(&account, id.clone(), &request)?
     else {
         return Err(ControlError::Invalid("Missing call store"));
@@ -607,7 +607,7 @@ async fn a_slot_taken_during_storage_delays_a_reserved_call_without_losing_it(
     let reserved = |request, reservation| CallCommand::Reserved {
         request,
         reservation,
-        cancelled: cancelled.clone(),
+        permit: permit.clone(),
     };
     assert!(matches!(
         place(

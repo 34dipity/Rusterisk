@@ -29,7 +29,7 @@ originate_from = ["101"]
         number: "102".into(),
     };
     for (app, id) in [(&desk, other), (&support, original.clone())] {
-        let super::CallPreparation::Reserve(_, cancelled) =
+        let super::CallPreparation::Reserve(_, permit) =
             runner.prepare_call(&desk, original.clone(), &request)?
         else {
             return Err(ControlError::Invalid("Unexpected call result"));
@@ -37,7 +37,7 @@ originate_from = ["101"]
         let reserved = CallCommand::Reserved {
             request: request.clone(),
             reservation: super::OriginReservation::New,
-            cancelled,
+            permit,
         };
         let result = runner.app_call(app, id, reserved, 1);
         assert!(
@@ -61,16 +61,18 @@ async fn shutdown_cancels_all_prepared_calls_without_another_turn() -> Result<()
     let mut pending = Vec::new();
     for label in ["first", "second", "first"] {
         let id = CallId::try_from(label.to_owned())?;
-        let super::CallPreparation::Reserve(_, cancelled) =
+        let super::CallPreparation::Reserve(_, permit) =
             runner.prepare_call(&account, id, &request)?
         else {
             return Err(ControlError::Invalid("Unexpected call result"));
         };
-        assert!(!*cancelled.borrow());
-        pending.push(cancelled);
+        assert!(matches!(*permit.borrow(), super::OriginPermit::Prepared(_)));
+        pending.push(permit);
     }
     runner.close().await?;
-    assert!(pending.iter().all(|cancelled| *cancelled.borrow()));
+    assert!(pending
+        .iter()
+        .all(|permit| matches!(*permit.borrow(), super::OriginPermit::Cancelled)));
     assert!(runner.apps.preparing.is_empty());
     assert!(starts(&mut runner).is_empty());
     Ok(())
@@ -178,7 +180,7 @@ fn deleting_a_deferred_call_prevents_a_late_retry_from_ringing() -> Result<(), C
     for _ in 0..2 {
         runner.end_app_call(&account, id.clone(), 2)?;
     }
-    let super::CallPreparation::Reserve(_, cancelled) =
+    let super::CallPreparation::Reserve(_, permit) =
         runner.prepare_call(&account, id.clone(), &request)?
     else {
         return Err(ControlError::Invalid("Unexpected call result"));
@@ -186,7 +188,7 @@ fn deleting_a_deferred_call_prevents_a_late_retry_from_ringing() -> Result<(), C
     let retry = CallCommand::Reserved {
         request,
         reservation: super::OriginReservation::Existing,
-        cancelled,
+        permit,
     };
     let delayed = runner.app_call(&account, id, retry, 3);
     assert!(

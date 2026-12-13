@@ -3,8 +3,8 @@ use crate::{CallKey, ControlError, Outcome};
 use rusterisk_api::calls::{CallEvent, CallId, CallRequest, CallSnapshot, CallState};
 use rusterisk_config::{AppPermissions, CallRoute, Destination};
 use rusterisk_core::{
-    CallBinding, DestinationAction, DestinationEvent, DestinationWait, OriginAction, OriginRecord,
-    OriginReservation, Wake,
+    CallBinding, DestinationAction, DestinationEvent, DestinationWait, OriginAction, OriginPermit,
+    OriginRecord, OriginReservation, Wake,
 };
 use std::collections::{BTreeMap, VecDeque};
 use subtle::ConstantTimeEq;
@@ -16,11 +16,13 @@ mod origin_tests;
 
 const REPLAY_LIMIT: usize = 1024;
 
+type CallPermit = OriginPermit<(String, CallId)>;
+
 #[derive(Default)]
 pub(super) struct Applications {
     streams: BTreeMap<String, mpsc::Sender<CallEvent>>,
     active: BTreeMap<(String, CallId), LiveCall>,
-    preparing: BTreeMap<(String, CallId), watch::Sender<bool>>,
+    preparing: BTreeMap<(String, CallId), watch::Sender<CallPermit>>,
     saved: VecDeque<(String, SavedOrigin)>,
 }
 
@@ -30,14 +32,14 @@ pub(crate) enum CallCommand {
     Reserved {
         request: CallRequest,
         reservation: OriginReservation,
-        cancelled: watch::Receiver<bool>,
+        permit: watch::Receiver<CallPermit>,
     },
     Choose(String),
 }
 
 pub(super) enum CallPreparation {
     Replay(CallSnapshot),
-    Reserve(Option<super::StoragePort>, watch::Receiver<bool>),
+    Reserve(Option<super::StoragePort>, watch::Receiver<CallPermit>),
 }
 
 struct LiveCall {
@@ -115,7 +117,7 @@ impl Applications {
         &mut self,
         key: (String, CallId),
         limit: usize,
-    ) -> Result<watch::Receiver<bool>, ControlError> {
+    ) -> Result<watch::Receiver<CallPermit>, ControlError> {
         self.release_abandoned_preparations();
         if let Some(cancel) = self.preparing.get(&key) {
             return Ok(cancel.subscribe());
@@ -123,20 +125,20 @@ impl Applications {
         if self.preparing.len() >= limit {
             return Err(ControlError::Capacity);
         }
-        let (cancel, cancelled) = watch::channel(false);
+        let (cancel, permit) = watch::channel(OriginPermit::Prepared(key.clone()));
         self.preparing.insert(key, cancel);
-        Ok(cancelled)
+        Ok(permit)
     }
 
     fn cancel_preparation(&mut self, key: &(String, CallId)) {
         if let Some(cancel) = self.preparing.remove(key) {
-            cancel.send_replace(true);
+            cancel.send_replace(OriginPermit::Cancelled);
         }
     }
 
     pub(super) fn cancel_preparations(&mut self) {
         for cancel in std::mem::take(&mut self.preparing).into_values() {
-            cancel.send_replace(true);
+            cancel.send_replace(OriginPermit::Cancelled);
         }
     }
 
@@ -368,9 +370,9 @@ impl Controller {
                     reply,
                 })
                 .map_err(ControlError::queue)?;
-            let (storage, cancelled) = match self.receive(receiver).await? {
+            let (storage, permit) = match self.receive(receiver).await? {
                 CallPreparation::Replay(call) => return Ok(call),
-                CallPreparation::Reserve(storage, cancelled) => (storage, cancelled),
+                CallPreparation::Reserve(storage, permit) => (storage, permit),
             };
             let slot = reserve()?;
             let mut reservation = OriginReservation::New;
@@ -388,7 +390,7 @@ impl Controller {
                 CallCommand::Reserved {
                     request,
                     reservation,
-                    cancelled,
+                    permit,
                 },
             )
         } else {
@@ -517,10 +519,11 @@ impl Runner {
         self.authorize_app(credentials)?;
         let id = (credentials.username.clone(), id);
         let reservation = match &command {
-            CallCommand::Reserved { cancelled, .. } if *cancelled.borrow() => {
-                OriginReservation::Cancelled
-            }
-            CallCommand::Reserved { reservation, .. } => *reservation,
+            CallCommand::Reserved {
+                reservation,
+                permit,
+                ..
+            } => permit.borrow().resolve(&id, *reservation),
             CallCommand::Get | CallCommand::Choose(_) | CallCommand::Originate(_) => {
                 OriginReservation::New
             }
