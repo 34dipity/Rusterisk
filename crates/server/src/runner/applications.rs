@@ -676,7 +676,7 @@ impl Runner {
         Ok(())
     }
 
-    fn queue_disconnected_offers(&mut self, now: u64) {
+    pub(super) fn queue_disconnected_offers(&mut self, now: u64) {
         for ((app, _), call) in &mut self.apps.active {
             let AppRoute::Waiting(pending) = &mut call.route else {
                 continue;

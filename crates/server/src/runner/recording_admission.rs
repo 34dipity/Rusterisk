@@ -109,6 +109,7 @@ impl Runner {
             }
         }
         self.expire_recording_admissions(now)?;
+        self.queue_disconnected_offers(now);
         Ok(())
     }
 
