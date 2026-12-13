@@ -50,6 +50,8 @@ Check that each goal reaches a meaningful case.
 For example, a failed transfer can restore a pair whose generation numbers run in descending order.
 An unreachable goal leaves the check incomplete even if every assertion passed.
 
+### App decisions and forwarding
+
 The [call reservation checks](../crates/core/src/proofs/origination.rs) represent the app, call ID, source, and number with independent 64-bit values.
 Only equality matters to the [decision](../crates/core/src/origin_admission.rs).
 A matching pending request can dial.
@@ -63,6 +65,11 @@ The proof takes cancellation and the database result as inputs.
 The [runner](../crates/server/src/runner/applications.rs) treats a missing preparation or a receiver from a [different channel](https://docs.rs/tokio/latest/tokio/sync/watch/struct.Receiver.html#method.same_channel) as cancellation.
 The [server tests](../crates/server/src/runner/turn_capacity_tests.rs) exercise actual storage and a competing incoming call.
 The [retry tests](../crates/server/src/runner/applications/origin_tests.rs) cover delivery, cancellation at full capacity, receipts from a different runner, and cache eviction.
+
+The retry proof assumes that storage reports one new reservation and one existing reservation for a single app and call ID.
+It checks both delivery orders, a changed request, a capacity delay, eviction, and hangup before or between replies.
+After one successful start, the second decision can replay the result or reject the request.
+Database uniqueness remains an assumption.
 
 The [fallback checks](../crates/core/src/proofs/forwarding.rs) follow two offers on one app stream.
 Each offer has its own start time and timeout.
@@ -93,11 +100,43 @@ It follows the admitted group through an answer and cancellation.
 On cancellation, the checks account for each phone exactly once across the answer and cleanup.
 The [turn tests](../crates/server/src/runner/turn_capacity_tests.rs) check the server's actual queue limits.
 
+The answer proof admits groups of one to sixteen phones.
+Two phones can answer at the same time.
+One phone can send both replies.
+An answer at the deadline loses to expiry.
+A later reply leaves the winner or the completed call unchanged.
+
+The failure proof starts with two phones.
+One fails before the deadline and sends a late answer.
+When the second phone also fails, expiry or failure advances the call exactly once unless the caller has hung up.
+The proof supplies a distinct token for the next attempt.
+The next group rejects both replies from the previous attempt.
+
+### Calls and transfers
+
+The [lifecycle proof](../crates/core/src/proofs/calls.rs) checks both call constructors.
+It then examines every combination of fields allowed by the call invariant.
+For example, only answered calls may belong to a bridge.
+Each signaling event and each accepted control preserves the invariant and the call generation.
+An ended call stays unchanged.
+The base case and the single step extend by induction to any finite sequence of the modeled operations on one call.
+The transfer checks examine histories with two or four calls.
+
 The [connection check](../crates/core/src/proofs/calls.rs) varies two call generations, their media states, and the expected bridge.
 It compares both call orders with the [connection rule](adr/check-both-phones-on-the-current-bridge.md).
 It then moves the connected phones in turn.
 Moving both phones to a different bridge leaves the original bridge disconnected.
 The server tests cover [dialed calls](../crates/server/src/control/attended_tests/handoff.rs) and [transferred pairs](../crates/server/src/control/call_pairs/tests.rs).
+
+The [transfer checks](../crates/core/src/proofs/transfer.rs) compare the reasons for rejecting a transfer with the requirements for sharing a bridge.
+Either phone can be on hold during a failed transfer.
+The proof varies the negotiated media direction while the phones have no bridge.
+Resuming the call preserves each phone's local audio restrictions and applies the negotiated direction.
+
+The attended transfer proof uses two original bridges, one replacement bridge, and a fourth bridge for a possible later move.
+It varies all four call generations and which surviving phone ends the call.
+The two retired phones leave the replacement pair intact.
+After a move, ending the original pair releases the bridge and leaves the surviving call alone.
 
 The [handoff proof](../crates/core/src/proofs/calls.rs) models each phone with two independent 64-bit values for its name and channel generation.
 The [call binding](../crates/core/src/call_binding.rs) compares the entire key for equality.
@@ -105,6 +144,8 @@ The proof checks a handoff, a second request, and an optional rollback.
 It varies the three [media settings](adr/keep-app-media-settings-through-call-handoffs.md) and checks the original recipient of an admitted recording.
 The [server tests](../crates/server/src/runner/app_tests/media_settings.rs) check all eight combinations with actual phone settings.
 The [transfer test](../crates/server/tests/sip_transfer/recording_handoff.rs) reloads settings before a consultation and checks the recording request after a second transfer.
+
+### Media and phone commands
 
 The [media checks](../crates/core/src/proofs/media.rs) vary all eight slots on one channel.
 The earliest queued sound can start when no sound is playing or paused on the channel.
