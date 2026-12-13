@@ -19,7 +19,7 @@ pub enum DestinationAction {
 #[derive(Debug)]
 enum Decision {
     Waiting { deadline: u64 },
-    FallbackQueued,
+    FallbackQueued { since: u64 },
     Complete,
 }
 
@@ -39,7 +39,7 @@ impl DestinationWait {
     pub fn wake(&self) -> Wake {
         match self.decision {
             Decision::Waiting { deadline } => Wake::At(deadline),
-            Decision::FallbackQueued => Wake::Now,
+            Decision::FallbackQueued { .. } => Wake::Now,
             Decision::Complete => Wake::Idle,
         }
     }
@@ -47,14 +47,22 @@ impl DestinationWait {
     pub fn queue_fallback_if_due(&mut self, now_ms: u64, connected: bool) -> bool {
         if let Decision::Waiting { deadline } = self.decision {
             if !connected || now_ms >= deadline {
-                self.decision = Decision::FallbackQueued;
+                self.decision = Decision::FallbackQueued { since: now_ms };
             }
         }
         self.fallback_queued()
     }
 
     pub const fn fallback_queued(&self) -> bool {
-        matches!(self.decision, Decision::FallbackQueued)
+        matches!(self.decision, Decision::FallbackQueued { .. })
+    }
+
+    pub fn take_fallback(&mut self) -> Option<u64> {
+        let Decision::FallbackQueued { since } = self.decision else {
+            return None;
+        };
+        self.decision = Decision::Complete;
+        Some(since)
     }
 
     pub fn observe(&mut self, now_ms: u64, event: DestinationEvent) -> DestinationAction {
