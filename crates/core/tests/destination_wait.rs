@@ -84,6 +84,21 @@ fn a_lost_stream_needs_one_turn_even_when_dispatch_must_wait() {
 }
 
 #[test]
+fn a_stream_closure_selects_only_the_matching_apps_pending_offer() {
+    let mut wait = DestinationWait::new(12, 5);
+    assert!(!wait.queue_for_closed_stream(40, "desk", "support"));
+    assert_eq!(wait.wake(), Wake::At(5_012));
+    assert!(wait.queue_for_closed_stream(44, "desk", "desk"));
+    assert_eq!(wait.take_fallback(), Some(44));
+    assert!(!wait.queue_for_closed_stream(45, "desk", "desk"));
+    let mut due = DestinationWait::new(12, 5);
+    assert!(!due.queue_for_closed_stream(5_012, "desk", "support"));
+    assert_eq!(due.take_fallback(), None);
+    assert!(due.queue_for_closed_stream(5_013, "desk", "desk"));
+    assert_eq!(due.take_fallback(), Some(5_012));
+}
+
+#[test]
 fn dispatch_takes_the_first_disconnect_time_once() {
     let mut wait = DestinationWait::new(23, 5);
     assert_eq!(wait.take_fallback(), None);
