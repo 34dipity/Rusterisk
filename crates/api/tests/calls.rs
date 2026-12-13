@@ -58,7 +58,8 @@ fn call_conflicts_describe_the_json_error_that_explains_the_refusal() {
         );
     }
     let error = &document["components"]["schemas"]["ApiError"];
-    assert_eq!(error["required"], serde_json::json!(["message"]));
+    assert_eq!(error["required"].as_array().map(Vec::len), Some(1));
+    assert_eq!(error["required"][0], "message");
     assert_eq!(error["properties"]["message"]["type"], "string");
 }
 
