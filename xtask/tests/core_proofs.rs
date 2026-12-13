@@ -119,6 +119,11 @@ fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofErro
             "proofs::forwarding::two_failed_phones_advance_once_unless_the_caller_hangs_up",
             11,
         ),
+        (
+            ProofSuite::Phone,
+            "proofs::recording::only_nonempty_voice_resets_a_live_silence_interval",
+            11,
+        ),
     ];
     for (suite, name, covers) in sequences {
         requires(&[name])?;
