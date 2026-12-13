@@ -309,8 +309,8 @@ impl TransferSignals {
         self.until(socket, target, |state| state.response.is_some())
             .await?;
         match self.response {
-            Some(202) => Ok(()),
-            Some(code) => Err(failure(format!("Expected SIP 202, received {code}"))),
+            Some(200..=299) => Ok(()),
+            Some(code) => Err(failure(format!("REFER failed with SIP {code}"))),
             None => Err(ControlError::Invalid("Missing REFER response")),
         }
     }
