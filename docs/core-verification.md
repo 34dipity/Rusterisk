@@ -85,6 +85,8 @@ It calculates the next number in a wider integer type.
 A full queue, an exhausted counter, or a second recording leaves every slot unchanged.
 The completion check assumes that at most one slot has the requested token.
 It follows a duplicate completion with cancellation of the remaining tasks.
+Reservation, start, pause, resume, and completion preserve the open channel generation.
+Cancellation closes the queue to new work.
 
 The transition checks inspect an arbitrary slot after each operation.
 The inputs include some arrangements that a real channel can't reach.
