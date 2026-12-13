@@ -129,6 +129,11 @@ fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofErro
             "proofs::calls::every_call_operation_preserves_the_lifecycle_invariant",
             14,
         ),
+        (
+            ProofSuite::Ownership,
+            "proofs::digits::a_drained_outbox_issues_each_token_once_until_exhaustion",
+            9,
+        ),
     ];
     for (suite, name, covers) in sequences {
         requires(&[name])?;
