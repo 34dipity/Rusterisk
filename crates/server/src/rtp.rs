@@ -539,6 +539,11 @@ impl RtpLeg {
         }
     }
 
+    // A placeholder address supplies no destination for speech or telephone events.
+    fn may_send_rtp(&self) -> bool {
+        self.direction.can_receive() && !self.session.remote.ip().is_unspecified()
+    }
+
     // Advances telephone events, digit commands, and control reports to this turn, and takes the next received frame.
     pub fn advance(
         &mut self,
@@ -546,6 +551,7 @@ impl RtpLeg {
         finished: &mut Vec<DtmfToken>,
     ) -> Result<Option<rusterisk_media::Frame>, MediaError> {
         let mut frame = None;
+        let may_send = self.may_send_rtp();
         if self.digits.idle() && self.telephone.is_some() {
             if let Some(command) = self.commands.pop_front() {
                 self.digits.admit(command)?;
@@ -560,7 +566,7 @@ impl RtpLeg {
                 }
             }
             for packet in telephone.sender.poll(now, &mut self.sender)? {
-                if !self.direction.can_receive() {
+                if !may_send {
                     continue;
                 }
                 if transmit(&self.data, &packet.encode()?, self.session.remote)? {
@@ -603,7 +609,7 @@ impl RtpLeg {
 
     // Sends one mixed frame as the next audio packet.
     pub fn send(&mut self, frame: rusterisk_media::Frame) -> Result<(), MediaError> {
-        if !self.direction.can_receive() || self.session.remote.ip().is_unspecified() {
+        if !self.may_send_rtp() {
             return Ok(());
         }
         let sampled = Instant::now();
