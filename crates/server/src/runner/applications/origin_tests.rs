@@ -111,6 +111,48 @@ async fn shutdown_cancels_all_prepared_calls_without_another_turn() -> Result<()
 }
 
 #[test]
+fn cancelling_one_of_a_full_set_of_preparations_only_releases_its_slot() -> Result<(), ControlError>
+{
+    let mut runner = office()?;
+    let account = desk()?;
+    let request = from_101("102");
+    let limit = runner.requests.max_capacity();
+    let id = |n| CallId::try_from(format!("pending-{n}"));
+    let mut permits = Vec::new();
+    for n in 0..limit {
+        let super::CallPreparation::Reserve(_, permit) =
+            runner.prepare_call(&account, id(n)?, &request)?
+        else {
+            return Err(ControlError::Invalid("Expected a pending call"));
+        };
+        permits.push(permit);
+    }
+    let middle = limit / 2;
+    let retry = runner.prepare_call(&account, id(middle)?, &request)?;
+    assert!(matches!(
+        runner.prepare_call(&account, id(limit)?, &request),
+        Err(ControlError::Capacity)
+    ));
+    runner.end_app_call(&account, id(middle)?, 1)?;
+    let replacement = runner.prepare_call(&account, id(limit)?, &request)?;
+    for (n, permit) in permits.iter().enumerate() {
+        assert_eq!(
+            matches!(*permit.borrow(), super::OriginPermit::Cancelled),
+            n == middle
+        );
+    }
+    assert!(matches!(retry, super::CallPreparation::Reserve(_, permit)
+        if matches!(*permit.borrow(), super::OriginPermit::Cancelled)));
+    assert!(
+        matches!(replacement, super::CallPreparation::Reserve(_, permit)
+        if matches!(*permit.borrow(), super::OriginPermit::Prepared { .. }))
+    );
+    assert_eq!(runner.apps.preparing.len(), limit);
+    assert!(starts(&mut runner).is_empty());
+    Ok(())
+}
+
+#[test]
 fn the_last_abandoned_attempt_releases_its_preparation_on_the_next_turn() -> Result<(), ControlError>
 {
     let mut runner = office()?;
