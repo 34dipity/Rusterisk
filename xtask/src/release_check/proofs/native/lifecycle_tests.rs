@@ -106,11 +106,11 @@ fn release_source() -> io::Result<CapturedReleaseSource> {
 
 fn cleaned(fixture: &Fixture, observed: &Observed) -> io::Result<()> {
     require(
-        fixture.runs == 3 && fixture.cleanups == 0 && observed.finishes == 1,
-        "Proof model did not complete all three suites before finishing",
+        fixture.runs == 4 && fixture.cleanups == 0 && observed.finishes == 1,
+        "Proof model did not complete all four suites before finishing",
     )?;
     require(
-        observed.native.len() == 3,
+        observed.native.len() == 4,
         "A native proof suite is missing",
     )?;
     for (suite, bytes) in &observed.native {
@@ -250,7 +250,7 @@ fn reject_incompatible_profiles(
         )
     };
     check_rejection(&legacy)?;
-    for suite in ["ownership", "slots", "phone"] {
+    for suite in ["ownership", "slots", "media", "phone"] {
         let mut changed = metadata.clone();
         changed["solvers"][suite] = if solvers[suite].as_str() == Some("cadical") {
             "kissat".into()
