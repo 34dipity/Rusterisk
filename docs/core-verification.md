@@ -14,11 +14,13 @@ mise x -- just core-proofs --dry-run --image "$proof_image"
 mise x -- just core-proofs --run --image "$proof_image"
 ```
 
-The [runner](../xtask/src/core_proofs/runner.rs) checks ownership, call slots, [media tasks](adr/check-media-tasks-in-a-separate-kani-run.md), and phone behavior in sequence.
+The [runner](../xtask/src/core_proofs/runner.rs) checks ownership, slot reuse, [media tasks](adr/check-media-tasks-in-a-separate-kani-run.md), and phone behavior in sequence.
 The four runs use one snapshot of the production core and [share a 900-second deadline](adr/share-the-kani-deadline-across-proof-runs.md).
 The preview shows the limits of 510 seconds and 2 GiB of memory per run.
 At launch the runner limits the allowance to the remaining whole seconds and reserves 20 seconds for shutdown.
 Each harness has 120 seconds.
+Kani [checks up to two harnesses at a time](adr/limit-parallel-kani-checks-to-ownership-and-phone-calls.md) in the ownership and phone runs.
+The slot and media runs check one harness at a time.
 A complete check needs all four reports and every registered cover goal.
 The runner compares each goal with the [expression at its position in the captured harness](adr/match-kani-conditions-to-the-verified-source.md).
 Two goals in one harness must occupy different positions.
@@ -29,11 +31,13 @@ The pinned verifier reads the [harnesses](../crates/core/src/proofs/media.rs) in
 Check the order again when changing Kani.
 
 The [call and settings slot checks](adr/check-call-and-settings-slots-with-minisat.md) use MiniSat in C Bounded Model Checker (CBMC) 6.11.0.
+The same run checks that a late tone completion leaves a [reused tone slot](../crates/core/src/proofs/digits.rs) intact.
 The other three runs use Kissat 4.0.1.
 The runner checks the compiler revision and the solver for each group.
 Kani reports a null solver version for MiniSat because the solver runs inside CBMC.
 A missing version field invalidates the report.
-Repeat a saved check if it lacks a report or a solver assignment.
+The [reader](../xtask/src/release_check/proofs/native.rs) checks the saved solver and worker count for each run.
+Repeat a saved check if a report or setting differs or is missing.
 
 The [source check](../xtask/src/core_proofs/capture/production.rs) rejects unsupported references to `kani` in the production core before starting a container.
 For a [method shared by unit tests and Kani](../crates/core/src/digit_admission.rs), put `#[cfg(any(test, kani))]` on the `pub(crate) const fn` method.
@@ -126,8 +130,12 @@ For example, only answered calls may belong to a bridge.
 Each signaling event and each accepted control preserves the invariant and the call generation.
 An ended call stays unchanged.
 The base case and the single step extend by induction to any finite sequence of the modeled operations on one call.
-The transfer checks examine histories with two or four calls.
 
+The [terminal proof](adr/separate-terminal-prefix-from-closure-proofs.md) checks four arbitrary operations before a terminal event or four after it.
+Both cases use one loop.
+The first case checks complete cleanup and the second compares the whole call after every operation.
+
+The transfer checks examine histories with two or four calls.
 The [connection check](../crates/core/src/proofs/calls.rs) varies two call generations, their media states, and the expected bridge.
 It compares both call orders with the [connection rule](adr/check-both-phones-on-the-current-bridge.md).
 It then moves the connected phones in turn.
