@@ -656,6 +656,36 @@ async fn a_slot_taken_during_storage_delays_a_reserved_call_without_losing_it(
 }
 
 #[test]
+fn a_full_turn_cannot_mask_a_conflict_with_a_prepared_number() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let active = runner.incoming_call(call("101", "102")?, 0)??;
+    assert_eq!(starts(&mut runner).len(), 1);
+    let account = desk()?;
+    let id = CallId::try_from("before-storage".to_owned())?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    let pending = runner.prepare_call(&account, id.clone(), &request)?;
+    fill(&mut runner, &active, TURN_EFFECTS)?;
+    let competing = CallRequest {
+        number: "103".into(),
+        ..request.clone()
+    };
+    assert!(matches!(
+        runner.prepare_call(&account, id.clone(), &competing),
+        Err(ControlError::Conflict(_))
+    ));
+    assert!(matches!(
+        runner.prepare_call(&account, id, &request),
+        Err(ControlError::Capacity)
+    ));
+    drop(pending);
+    assert!(starts(&mut runner).is_empty());
+    Ok(())
+}
+
+#[test]
 fn a_full_turn_refuses_only_new_permitted_requests_before_storage() -> Result<(), ControlError> {
     let mut runner = office()?;
     let live = runner.incoming_call(call("101", "102")?, 0)??;
