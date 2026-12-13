@@ -14,7 +14,7 @@ fn expiration(request: &Request) -> Result<u32, SipError> {
         .iter()
         .filter(|header| header.name().eq_ignore_ascii_case("Expires"));
     let Some(value) = values.next() else {
-        return Ok(600);
+        return Ok(owners::LIFETIME_SECONDS);
     };
     if values.next().is_some() {
         return Err(SipError::InvalidPacket);
@@ -26,7 +26,7 @@ fn expiration(request: &Request) -> Result<u32, SipError> {
     Ok(value
         .parse::<u32>()
         .map_err(|_| SipError::InvalidPacket)?
-        .min(600))
+        .min(owners::LIFETIME_SECONDS))
 }
 
 impl Engine {
@@ -74,8 +74,7 @@ impl Engine {
             (owner.dialog.route == route
                 && owner.dialog.wire == dialog.wire
                 && owner.sequence == sequence
-                && now < owner.expires
-                && matches!(owner.state, State::Active { .. }))
+                && matches!(owner.state, State::Active(schedule) if schedule.live(now)))
             .then_some(*key)
         });
         let Some(key) = key else {
@@ -106,47 +105,40 @@ impl Engine {
             .subscriptions
             .remove(&key)
             .ok_or(SipError::InvalidPacket)?;
-        let State::Active { last, pending, .. } = owner.state else {
+        let State::Active(schedule) = owner.state else {
             return Err(SipError::InvalidPacket);
         };
-        let current = pending.unwrap_or(last);
         let updated: Result<crate::Datagram, SipError> = (|| {
-            let expires = now
-                .checked_add(u64::from(duration) * 1000)
-                .ok_or(SipError::Capacity)?;
-            let state = if duration == 0 {
-                super::notify::State::Terminated
+            let (state, renewed) = if duration == 0 {
+                (super::notify::State::Terminated, None)
             } else {
-                super::notify::State::Active {
-                    remaining: duration,
-                }
+                let next = schedule.refresh(now, duration).ok_or(SipError::Capacity)?;
+                (
+                    super::notify::State::Active {
+                        remaining: duration,
+                    },
+                    Some(next),
+                )
             };
             let packet = self.refer_notification_to(
                 key,
                 &owner.dialog,
                 Notification {
                     refer_sequence: owner.sequence,
-                    status: Status::Provisional(current),
+                    status: Status::Provisional(schedule.current()),
                     state,
                 },
                 Some(&target),
             )?;
-            let notification_sequence = notification_sequence(&packet)?;
-            owner.state = if duration == 0 {
-                State::Terminal {
+            owner.state = match renewed {
+                Some(next) => State::Active(next),
+                None => State::Terminal {
                     deadline: now
                         .checked_add(owners::TRANSACTION)
                         .ok_or(SipError::Capacity)?,
-                    sequence: notification_sequence,
-                }
-            } else {
-                State::Active {
-                    last: current,
-                    sent: now,
-                    pending: None,
-                }
+                    sequence: notification_sequence(&packet)?,
+                },
             };
-            owner.expires = expires;
             Ok(packet)
         })();
         self.refers.subscriptions.insert(key, owner);

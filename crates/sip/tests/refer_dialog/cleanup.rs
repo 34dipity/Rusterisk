@@ -469,6 +469,44 @@ fn expiry_precedes_late_results_and_reports_only_known_progress() -> Result<(), 
 }
 
 #[test]
+fn due_ringing_survives_a_progress_turn_before_the_timer() -> Result<(), SipError> {
+    let mut fixture = Fixture::new(true, true)?;
+    let request =
+        refer(fixture.receive("REFER", 3, "Refer-To: <sip:200@target.invalid>\r\n", 5)?)?;
+    let key = request.key();
+    let accepted = fixture
+        .engine
+        .refer_progress(key, ReferProgress::Trying, 6)?;
+    let initial = notifies(&accepted)?.pop().ok_or(SipError::InvalidPacket)?;
+    fixture
+        .engine
+        .receive(&receipt(&initial, 200)?, fixture.peer, 7)?;
+    assert!(fixture
+        .engine
+        .refer_progress(key, ReferProgress::Ringing, 8)?
+        .datagrams
+        .is_empty());
+    assert!(fixture
+        .engine
+        .refer_progress(key, ReferProgress::Ringing, 1005)?
+        .datagrams
+        .is_empty());
+    let due = fixture
+        .engine
+        .refer_progress(key, ReferProgress::Trying, 1006)?;
+    let notices = notifies(&due)?;
+    assert_eq!(notices.len(), 1);
+    let notice = notices.first().ok_or(SipError::InvalidPacket)?;
+    assert_eq!(notice.body, b"SIP/2.0 180 Ringing\r\n");
+    assert!(notice.headers.iter().any(|header| header
+        .name()
+        .eq_ignore_ascii_case("Subscription-State")
+        && header.value() == "active;expires=599"));
+    assert!(notifies(&fixture.engine.tick(1006)?)?.is_empty());
+    Ok(())
+}
+
+#[test]
 fn malformed_or_unmatched_refreshes_preserve_the_subscription() -> Result<(), SipError> {
     use RefreshRejection::{Packet, Response};
     let mut fixture = Fixture::new(true, true)?;

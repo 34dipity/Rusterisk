@@ -11,7 +11,7 @@ use crate::{
     SipEvent,
 };
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Request};
-use rusterisk_core::{TransferReply, TransferReport};
+use rusterisk_core::{TransferNotice, TransferReply, TransferReport, TransferSchedule};
 
 fn empty() -> Output {
     Output {
@@ -205,14 +205,16 @@ impl Engine {
                 }
                 TransferReply::Subscribe => {}
             }
-            let Some(expires) = now.checked_add(owners::LIFETIME) else {
+            let Some(schedule) = TransferSchedule::start(now, owners::LIFETIME_SECONDS) else {
                 self.refers.pending.insert(key, pending);
                 return Err(SipError::Capacity);
             };
             let notification = Notification {
                 refer_sequence: pending.sequence,
                 status: Status::Provisional(Provisional::Trying),
-                state: notify::State::Active { remaining: 600 },
+                state: notify::State::Active {
+                    remaining: owners::LIFETIME_SECONDS,
+                },
             };
             let packet = match self.refer_notification(key, &pending.dialog, notification) {
                 Ok(packet) => packet,
@@ -231,12 +233,7 @@ impl Engine {
             let owner = Subscription {
                 dialog: pending.dialog,
                 sequence: pending.sequence,
-                expires,
-                state: State::Active {
-                    last: Provisional::Trying,
-                    sent: now,
-                    pending: None,
-                },
+                state: State::Active(schedule),
             };
             output = self.cache_reply(
                 pending.identity,
@@ -252,7 +249,8 @@ impl Engine {
         let Some(mut owner) = self.refers.subscriptions.remove(&key) else {
             return Ok(output);
         };
-        let updated = self.update_refer(key, &mut owner, progress, now);
+        let report = progress.report(owner.dialog.authority.tracking);
+        let updated = self.update_refer(key, &mut owner, report, now);
         self.refers.subscriptions.insert(key, owner);
         output.datagrams.extend(updated?);
         Ok(output)
@@ -321,70 +319,53 @@ impl Engine {
         &mut self,
         key: ReferKey,
         owner: &mut Subscription,
-        progress: ReferProgress,
+        report: TransferReport<ReferFailure>,
         now: u64,
-    ) -> Result<Vec<Datagram>, SipError> {
-        let State::Active {
-            last,
-            sent,
-            pending,
-        } = &mut owner.state
-        else {
-            return Ok(Vec::new());
+    ) -> Result<Option<Datagram>, SipError> {
+        let State::Active(schedule) = owner.state else {
+            return Ok(None);
         };
-        let final_status = if now >= owner.expires {
-            Some(Status::Provisional(pending.unwrap_or(*last)))
-        } else {
-            match progress.report(owner.dialog.authority.tracking) {
-                TransferReport::Unchanged => return Ok(Vec::new()),
-                TransferReport::Succeeded => Some(Status::Succeeded),
-                TransferReport::Failed(failure) => Some(Status::Failed(failure)),
-                TransferReport::Ringing => None,
+        let status = match schedule.advance(now, report) {
+            TransferNotice::Wait(next) => {
+                owner.state = State::Active(next);
+                return Ok(None);
             }
+            TransferNotice::Ringing { next, remaining_ms } => {
+                let remaining = remaining_ms
+                    .div_ceil(1000)
+                    .try_into()
+                    .map_err(|_| SipError::Capacity)?;
+                let packet = self.refer_notification(
+                    key,
+                    &owner.dialog,
+                    Notification {
+                        refer_sequence: owner.sequence,
+                        status: Status::Provisional(Provisional::Ringing),
+                        state: notify::State::Active { remaining },
+                    },
+                )?;
+                owner.state = State::Active(next);
+                return Ok(Some(packet));
+            }
+            TransferNotice::Succeeded => Status::Succeeded,
+            TransferNotice::Failed(failure) => Status::Failed(failure),
+            TransferNotice::Expired(current) => Status::Provisional(current),
         };
-        if let Some(status) = final_status {
-            let deadline = now
-                .checked_add(owners::TRANSACTION)
-                .ok_or(SipError::Capacity)?;
-            let packet = self.refer_notification(
-                key,
-                &owner.dialog,
-                Notification {
-                    refer_sequence: owner.sequence,
-                    status,
-                    state: notify::State::Terminated,
-                },
-            )?;
-            let sequence = notification_sequence(&packet)?;
-            owner.state = State::Terminal { deadline, sequence };
-            return Ok([packet].into_iter().collect());
-        }
-        if *last == Provisional::Ringing {
-            return Ok(Vec::new());
-        }
-        if now.saturating_sub(*sent) < owners::RINGING_INTERVAL {
-            *pending = Some(Provisional::Ringing);
-            return Ok(Vec::new());
-        }
-        let remaining = owner
-            .expires
-            .saturating_sub(now)
-            .div_ceil(1000)
-            .try_into()
-            .map_err(|_| SipError::Capacity)?;
+        let deadline = now
+            .checked_add(owners::TRANSACTION)
+            .ok_or(SipError::Capacity)?;
         let packet = self.refer_notification(
             key,
             &owner.dialog,
             Notification {
                 refer_sequence: owner.sequence,
-                status: Status::Provisional(Provisional::Ringing),
-                state: notify::State::Active { remaining },
+                status,
+                state: notify::State::Terminated,
             },
         )?;
-        *last = Provisional::Ringing;
-        *sent = now;
-        *pending = None;
-        Ok([packet].into_iter().collect())
+        let sequence = notification_sequence(&packet)?;
+        owner.state = State::Terminal { deadline, sequence };
+        Ok(Some(packet))
     }
 
     pub(crate) fn refer_tick(&mut self, now: u64) -> Result<Output, SipError> {
@@ -409,37 +390,15 @@ impl Engine {
             let Some(mut owner) = self.refers.subscriptions.remove(&key) else {
                 continue;
             };
-            match owner.state {
-                State::Terminal { deadline, .. } if deadline <= now => {
-                    output
-                        .events
-                        .push(SipEvent::ReferSubscriptionEnded { refer: key });
-                    continue;
-                }
-                State::Active { .. } if owner.expires <= now => {
-                    output.datagrams.extend(self.update_refer(
-                        key,
-                        &mut owner,
-                        ReferProgress::Trying,
-                        now,
-                    )?);
-                }
-                State::Active {
-                    pending: Some(Provisional::Ringing),
-                    ..
-                } => output.datagrams.extend(self.update_refer(
-                    key,
-                    &mut owner,
-                    ReferProgress::Ringing,
-                    now,
-                )?),
-                State::Active {
-                    pending: None | Some(Provisional::Trying),
-                    ..
-                }
-                | State::Terminal { .. } => {}
+            if matches!(owner.state, State::Terminal { deadline, .. } if deadline <= now) {
+                output
+                    .events
+                    .push(SipEvent::ReferSubscriptionEnded { refer: key });
+                continue;
             }
+            let updated = self.update_refer(key, &mut owner, TransferReport::Unchanged, now);
             self.refers.subscriptions.insert(key, owner);
+            output.datagrams.extend(updated?);
         }
         Ok(output)
     }
