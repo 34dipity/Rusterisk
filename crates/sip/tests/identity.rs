@@ -308,10 +308,12 @@ fn direction_offer(
     direction: &str,
 ) -> Result<String, SipError> {
     let tag = response_tag(answer)?.ok_or(SipError::InvalidPacket)?;
-    let offered = tagged_invitation(wire, &tag, sequence)?
+    let invitation = tagged_invitation(wire, &tag, sequence)?;
+    let mut offered = request(invitation.as_bytes())?;
+    offered.body = std::str::from_utf8(&offered.body)?
         .replace("o=- 1 1 IN", &format!("o=- 1 {version} IN"))
-        .replace("a=sendrecv", &format!("a={direction}"));
-    let mut offered = request(offered.as_bytes())?;
+        .replace("a=sendrecv", &format!("a={direction}"))
+        .into_bytes();
     offered
         .headers
         .unique_push(rsipstack::sip::Header::ContentLength(
@@ -397,6 +399,63 @@ fn incoming_direction_updates_preserve_the_dialog_and_repeat_answers_until_ack(
     )?;
     assert!(
         matches!(&ended.events[..], [SipEvent::Ended { id: actual, generation: 7, .. }] if actual == &id)
+    );
+    Ok(())
+}
+
+#[test]
+fn duplicate_direction_cannot_unhold_a_call_or_consume_the_offer_version() -> Result<(), SipError> {
+    use rusterisk_sip::Direction;
+    let mut engine = Engine::new(config()?, [7; 32]);
+    let peer = "127.0.0.1:5061".parse()?;
+    let (incoming, wire, _) = authenticated_invite(&mut engine)?;
+    let id = incoming_id(&incoming)?;
+    let answer = engine.answer(&id, 7, "127.0.0.1:10000".parse()?, 3)?;
+    let original = &answer
+        .datagrams
+        .first()
+        .ok_or(SipError::InvalidPacket)?
+        .bytes;
+    engine.receive(&incoming_request(original, "ACK", 2)?, peer, 4)?;
+    let held = direction_offer(&wire, original, 3, 2, "inactive")?;
+    let hold = engine.receive(held.as_bytes(), peer, 5)?;
+    let confirmed = &hold.datagrams.first().ok_or(SipError::InvalidPacket)?.bytes;
+    assert!(confirmed.starts_with(b"SIP/2.0 200 "));
+    engine.receive(&incoming_request(confirmed, "ACK", 3)?, peer, 6)?;
+    let invalid = direction_offer(&wire, original, 4, 3, "inactive\r\na=sendrecv")?;
+    assert!(invalid.contains("a=inactive\r\na=sendrecv\r\n"));
+    let rejection = engine.receive(invalid.as_bytes(), peer, 7)?;
+    let refused = &rejection
+        .datagrams
+        .first()
+        .ok_or(SipError::InvalidPacket)?
+        .bytes;
+    assert!(refused.starts_with(b"SIP/2.0 488 "));
+    assert!(rejection.events.is_empty());
+    assert_eq!(
+        engine
+            .active_session(&id, 7)
+            .ok_or(SipError::InvalidPacket)?
+            .direction,
+        Direction::Inactive
+    );
+    let ack = incoming_request(refused, "ACK", 4)?;
+    let ack = std::str::from_utf8(&ack)?.replace("z9hG4bK-ACK-4", "z9hG4bK-update-4");
+    engine.receive(ack.as_bytes(), peer, 8)?;
+    let valid = direction_offer(&wire, original, 5, 3, "sendrecv")?;
+    let resumed = engine.receive(valid.as_bytes(), peer, 9)?;
+    assert!(resumed
+        .datagrams
+        .first()
+        .ok_or(SipError::InvalidPacket)?
+        .bytes
+        .starts_with(b"SIP/2.0 200 "));
+    assert_eq!(
+        engine
+            .active_session(&id, 7)
+            .ok_or(SipError::InvalidPacket)?
+            .direction,
+        Direction::SendRecv
     );
     Ok(())
 }

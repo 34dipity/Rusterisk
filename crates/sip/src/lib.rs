@@ -157,7 +157,8 @@ impl Session {
         let mut mappings = BTreeMap::new();
         mappings.insert(0, Codec::Pcmu);
         mappings.insert(8, Codec::Pcma);
-        let mut direction = Direction::SendRecv;
+        let mut session_direction = None;
+        let mut media_direction = None;
         let mut security = SessionSecurity::Rtp;
         for line in source.lines().map(str::trim) {
             if let Some(connection) = line
@@ -211,12 +212,20 @@ impl Session {
                     _ => {}
                 }
             } else {
-                match line {
-                    "a=sendrecv" => direction = Direction::SendRecv,
-                    "a=sendonly" => direction = Direction::SendOnly,
-                    "a=recvonly" => direction = Direction::RecvOnly,
-                    "a=inactive" => direction = Direction::Inactive,
-                    _ => {}
+                let direction = match line {
+                    "a=sendrecv" => Direction::SendRecv,
+                    "a=sendonly" => Direction::SendOnly,
+                    "a=recvonly" => Direction::RecvOnly,
+                    "a=inactive" => Direction::Inactive,
+                    _ => continue,
+                };
+                let scope = if port.is_some() {
+                    &mut media_direction
+                } else {
+                    &mut session_direction
+                };
+                if scope.replace(direction).is_some() {
+                    return Err(SipError::InvalidPacket);
                 }
             }
         }
@@ -255,7 +264,9 @@ impl Session {
                     codec: *codec,
                     payload_type: *payload_type,
                     telephone,
-                    direction,
+                    direction: media_direction
+                        .or(session_direction)
+                        .unwrap_or(Direction::SendRecv),
                     security,
                 });
             }
