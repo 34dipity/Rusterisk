@@ -62,6 +62,21 @@ fn requires(contracts: &[&str]) -> Result<(), ProofError> {
 }
 
 #[test]
+fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofError> {
+    let sequences = [(
+        ProofSuite::Phone,
+        "proofs::transfer::failed_transfers_keep_audio_controls_through_resume",
+        10,
+    )];
+    for (suite, name, covers) in sequences {
+        requires(&[name])?;
+        assert!(suite.harnesses().contains(&name), "{name}");
+        assert!(HARNESS_COVERS.contains(&(name, covers)), "{name}");
+    }
+    Ok(())
+}
+
+#[test]
 fn native_proofs_cover_app_handoffs_under_all_media_settings() -> Result<(), ProofError> {
     let name = "proofs::calls::app_handoffs_preserve_the_first_channel_and_media_setting";
     requires(&[name])?;
