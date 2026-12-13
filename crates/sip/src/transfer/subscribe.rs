@@ -6,7 +6,7 @@ use super::{
     wire,
 };
 use crate::{response, Engine, Output, RequestIdentity, SignalingRoute, SipError};
-use rsipstack::sip::Request;
+use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Request};
 
 fn expiration(request: &Request) -> Result<u32, SipError> {
     let mut values = request
@@ -42,7 +42,8 @@ impl Engine {
             context => context,
         };
         let dialog = match context {
-            Ok(dialog) => dialog,
+            Ok(dialog) => Some(dialog),
+            Err(MatchError::Missing) if request.to_header()?.typed()?.tag().is_none() => None,
             Err(MatchError::Missing) => {
                 return Ok(Output::response(
                     route,
@@ -57,18 +58,15 @@ impl Engine {
             }
             Err(MatchError::Packet(error)) => return Err(error),
         };
-        let sequence = match wire::event(&request) {
-            Ok(wire::Event::Refer(Some(sequence))) => sequence,
-            Ok(wire::Event::Unsupported) => {
-                let bytes = response(&request, 489, "Bad Event", "", "")?;
-                return self.cache_reply(identity, request, route, now, bytes, Vec::new());
-            }
-            Ok(wire::Event::Refer(None)) => {
-                let bytes = response(&request, 481, "Call/Transaction Does Not Exist", "", "")?;
-                return self.cache_reply(identity, request, route, now, bytes, Vec::new());
-            }
-            Err(_) => {
-                let bytes = response(&request, 400, "Bad Request", "", "")?;
+        let (dialog, sequence) = match (dialog, wire::event(&request)) {
+            (Some(dialog), Ok(wire::Event::Refer(Some(sequence)))) => (dialog, sequence),
+            (_, event) => {
+                let (code, phrase) = match event {
+                    Ok(wire::Event::Refer(_)) => (403, "Forbidden"),
+                    Ok(wire::Event::Unsupported) => (489, "Bad Event"),
+                    Err(_) => (400, "Bad Request"),
+                };
+                let bytes = self.render_response(&request, code, phrase, "", "")?;
                 return self.cache_reply(identity, request, route, now, bytes, Vec::new());
             }
         };
@@ -80,7 +78,7 @@ impl Engine {
             .then_some(*key)
         });
         let Some(key) = key else {
-            let bytes = response(&request, 481, "Call/Transaction Does Not Exist", "", "")?;
+            let bytes = response(&request, 403, "Forbidden", "", "")?;
             return self.cache_reply(identity, request, route, now, bytes, Vec::new());
         };
         let duration = match expiration(&request) {

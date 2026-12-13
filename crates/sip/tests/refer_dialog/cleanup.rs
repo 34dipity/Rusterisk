@@ -323,6 +323,32 @@ fn notify_error_codes_preserve_other_dialog_usages_and_keep_non_terminating_erro
 }
 
 #[test]
+fn subscribe_cannot_create_a_refer_usage_in_a_new_or_existing_dialog() -> Result<(), SipError> {
+    // RFC 3515 section 2.4.4 reserves creation for REFER.
+    for (recipient, expected) in [
+        (Some("<sip:100@localhost>"), 403),
+        (Some("<sip:100@localhost>;tag=unknown"), 481),
+        (None, 403),
+    ] {
+        let mut fixture = Fixture::new(true, true)?;
+        let packet = fixture.packet("SUBSCRIBE", 3, "Event: refer;id=99\r\nExpires: 120\r\n")?;
+        let mut wire = std::str::from_utf8(&packet)?.to_owned();
+        if let Some(recipient) = recipient {
+            wire = wire.replace(fixture.answer.to_header()?.value(), recipient);
+        }
+        let rejected = fixture.engine.receive(wire.as_bytes(), fixture.peer, 5)?;
+        assert!(status(&rejected, expected), "{recipient:?}");
+        assert!(notifies(&rejected)?.is_empty());
+        assert!(rejected.events.is_empty());
+        let replay = fixture.engine.receive(wire.as_bytes(), fixture.peer, 6)?;
+        assert!(status(&replay, expected));
+        assert!(replay.events.is_empty());
+        assert!(status(&fixture.receive("BYE", 4, "", 7)?, 200));
+    }
+    Ok(())
+}
+
+#[test]
 fn malformed_or_unmatched_refreshes_preserve_the_subscription() -> Result<(), SipError> {
     use RefreshRejection::{Packet, Response};
     let mut fixture = Fixture::new(true, true)?;
@@ -337,11 +363,11 @@ fn malformed_or_unmatched_refreshes_preserve_the_subscription() -> Result<(), Si
         .receive(&receipt(&notification, 200)?, fixture.peer, 7)?;
     for (offset, (headers, expected)) in [
         ("Event: presence\r\nExpires: 0\r\n", Response(489)),
-        ("Event: refer\r\nExpires: 0\r\n", Response(481)),
-        ("Event: refer;id=003\r\nExpires: 0\r\n", Response(481)),
+        ("Event: refer\r\nExpires: 0\r\n", Response(403)),
+        ("Event: refer;id=003\r\nExpires: 0\r\n", Response(403)),
         ("Event: refer;id=3;id=3\r\nExpires: 0\r\n", Response(400)),
         ("Event: refer;id=3;\r\nExpires: 0\r\n", Response(400)),
-        ("Event: refer;id=999\r\nExpires: 0\r\n", Response(481)),
+        ("Event: refer;id=999\r\nExpires: 0\r\n", Response(403)),
         (
             "Event: refer;id=3\r\nEvent: refer;id=3\r\nExpires: 0\r\n",
             Response(400),
