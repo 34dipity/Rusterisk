@@ -125,6 +125,36 @@ When the second phone also fails, expiry or failure advances the call exactly on
 The proof supplies a distinct token for the next attempt.
 The next group rejects both replies from the previous attempt.
 
+### Protocol decisions
+
+The [protocol guide](protocol-requirements.md) sets out the endpoint and message conditions for each decision.
+Kani checks the production core once an adapter has identified the request, matched the dialog, and supplied the inputs.
+The [wire tests](../crates/sip/tests/identity/invite_progress.rs) check message types, branch selection, and the bytes a phone receives.
+
+The [invitation proof](../crates/core/src/proofs/calls.rs) starts in any of five progress states.
+It supplies a cancellation or an arbitrary 16-bit code and repeats the input at a second clock value.
+Only the first eligible `180` can announce ringing.
+A pending cancellation waits for a provisional response.
+Sending the cancellation starts a 32-second wait that saturates at the largest clock value.
+
+The [direction proofs](../crates/core/src/proofs/audio.rs) compare all offer and answer pairs with the permitted choices for a unicast stream.
+They vary local audio restrictions and check the effect of a later offer.
+A reciprocal answer permits a peer to resume.
+A stricter answer limits the directions the peer can restore.
+
+The [transfer proofs](../crates/core/src/proofs/transfer.rs) vary the progress event, notification choice, and point of completion.
+They use arbitrary 16-bit values for failure information and check that a refusal or report carries the original value.
+The admission proof varies the receipt and observation times across the entire 64-bit clock range.
+A deadline that would overflow prevents admission.
+The reply schedule distinguishes the first provisional response from the final deadline.
+
+The subscription checks vary the start time and duration.
+One check attempts a refresh after an optional ringing report.
+Another selects a report at or after an earlier observation and checks the earliest wake time.
+Expiry takes precedence over a late result and a live final result takes precedence over queued ringing.
+The checks cover individual decisions and short histories.
+Network delivery and audible speech need [separate comparisons](reference-comparisons.md).
+
 ### Calls and transfers
 
 The [lifecycle proof](../crates/core/src/proofs/calls.rs) checks both call constructors.
@@ -244,6 +274,9 @@ Repeated builds use an [anonymous volume](adr/build-core-mutants-in-a-container-
 Docker removes the volume on exit.
 The runner requests its removal after an interruption.
 Every [required behavior](../xtask/src/core_assurance/mutation.rs) needs a change that builds and causes a test to fail.
+The inventory distinguishes invitation progress, peer audio permissions, transfer request deadlines, and transfer notification timing.
+A detected change in one group covers only that group.
+
 A build failure earns no credit.
 A missed change or a timeout leaves the check incomplete.
 
