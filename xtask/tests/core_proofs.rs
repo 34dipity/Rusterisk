@@ -99,6 +99,11 @@ fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofErro
             "proofs::forwarding::crossed_answers_keep_the_first_winner_until_hangup",
             11,
         ),
+        (
+            ProofSuite::Slots,
+            "proofs::slots::overlapping_teardowns_wait_for_their_own_media_before_reuse",
+            9,
+        ),
     ];
     for (suite, name, covers) in sequences {
         requires(&[name])?;
