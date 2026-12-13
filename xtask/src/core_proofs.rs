@@ -326,6 +326,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         12,
     ),
     (
+        "proofs::transfer::queued_ringing_yields_to_expiry_and_final_results",
+        14,
+    ),
+    (
         "proofs::recording::only_nonempty_voice_resets_a_live_silence_interval",
         11,
     ),

@@ -66,6 +66,11 @@ fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofErro
     let sequences = [
         (
             ProofSuite::Phone,
+            "proofs::transfer::queued_ringing_yields_to_expiry_and_final_results",
+            14,
+        ),
+        (
+            ProofSuite::Phone,
             "proofs::transfer::a_refresh_preserves_known_progress_only_within_the_live_interval",
             12,
         ),

@@ -420,3 +420,89 @@ fn a_refresh_preserves_known_progress_only_within_the_live_interval() {
     kani::cover!(now + delta == u64::MAX);
     kani::cover!(now + delta < expires);
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn queued_ringing_yields_to_expiry_and_final_results() {
+    use crate::{
+        TransferNotice as Notice, TransferProvisional as Stage, TransferReport as Report,
+        TransferSchedule, Wake,
+    };
+
+    let start: u64 = kani::any();
+    let seconds: u32 = kani::any();
+    let Some(initial) = TransferSchedule::start(start, seconds) else {
+        return;
+    };
+    let expires = start + u64::from(seconds) * 1000;
+    let due = start + 1000;
+    let prior = kani::any::<u64>().max(start).min(expires - 1);
+    let known: bool = kani::any();
+    let sent = known && prior >= due;
+    let queued = known && prior < due;
+    let schedule = if known {
+        match initial.advance(prior, Report::<u16>::Ringing) {
+            Notice::Wait(schedule) => {
+                assert!(queued);
+                schedule
+            }
+            Notice::Ringing { next, remaining_ms } => {
+                assert!(sent && remaining_ms == expires - prior);
+                next
+            }
+            Notice::Succeeded | Notice::Failed(_) | Notice::Expired(_) => {
+                assert!(false, "live ringing cannot close the subscription");
+                return;
+            }
+        }
+    } else {
+        initial
+    };
+    let current = if known { Stage::Ringing } else { Stage::Trying };
+    assert!(schedule.current() == current);
+    assert!(schedule.wake() == Wake::At(if queued { due } else { expires }));
+
+    let now = kani::any::<u64>().max(prior);
+    let report: Report<u16> = kani::any();
+    let outcome = schedule.advance(now, report);
+    let ended = now >= expires;
+    let provisional = matches!(report, Report::Unchanged | Report::Ringing);
+    let pending = !sent && (queued || report == Report::Ringing);
+    let announce = !ended && provisional && pending && now >= due;
+    assert!(matches!(outcome, Notice::Ringing { .. }) == announce);
+    assert!(matches!(outcome, Notice::Wait(_)) == (!ended && provisional && !announce));
+    if ended {
+        assert!(outcome == Notice::Expired(current));
+    } else if let Report::Failed(reason) = report {
+        assert!(outcome == Notice::Failed(reason));
+    } else if report == Report::Succeeded {
+        assert!(outcome == Notice::Succeeded);
+    }
+    match outcome {
+        Notice::Ringing { next, remaining_ms } => {
+            assert!(remaining_ms == expires - now && remaining_ms > 0);
+            assert!(next.current() == Stage::Ringing && next.wake() == Wake::At(expires));
+            let again = kani::any::<u64>().max(now).min(expires - 1);
+            assert!(next.advance(again, Report::<u16>::Ringing) == Notice::Wait(next));
+        }
+        Notice::Wait(next) => {
+            assert!((next.current() == Stage::Ringing) == (sent || pending));
+            assert!(next.wake() == Wake::At(if pending { due } else { expires }));
+        }
+        Notice::Expired(_) | Notice::Failed(_) | Notice::Succeeded => {}
+    }
+    kani::cover!(queued && now == due && announce);
+    kani::cover!(queued && now == due && ended);
+    kani::cover!(queued && now == due - 1 && report == Report::Ringing);
+    kani::cover!(queued && now > due && report == Report::Unchanged && announce);
+    kani::cover!(queued && !ended && now >= due && report == Report::Succeeded);
+    kani::cover!(queued && !ended && now >= due && matches!(report, Report::Failed(_)));
+    kani::cover!(sent && !ended && report == Report::Ringing);
+    kani::cover!(!known && announce && now == expires - 1);
+    kani::cover!(!known && now == start && report == Report::Ringing);
+    kani::cover!(!known && now == expires && report == Report::Ringing);
+    kani::cover!(sent && now == expires && report == Report::Succeeded);
+    kani::cover!(queued && now > expires && matches!(report, Report::Failed(_)));
+    kani::cover!(expires == u64::MAX && announce);
+    kani::cover!(seconds == u32::MAX && ended && sent);
+}

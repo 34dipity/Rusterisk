@@ -34,6 +34,7 @@ pub enum TransferTracking {
 
 #[must_use]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum TransferReport<F> {
     Unchanged,
     Ringing,
