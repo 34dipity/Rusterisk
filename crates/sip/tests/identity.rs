@@ -471,6 +471,28 @@ fn incoming_direction_updates_preserve_the_dialog_and_repeat_answers_until_ack(
 }
 
 #[test]
+fn a_non_session_reoffer_preserves_incoming_audio() -> Result<(), SipError> {
+    let mut engine = Engine::new(config()?, [7; 32]);
+    let peer = "127.0.0.1:5061".parse()?;
+    let (incoming, wire, _) = authenticated_invite(&mut engine)?;
+    let id = incoming_id(&incoming)?;
+    let answer = engine.answer(&id, 7, "127.0.0.1:10000".parse()?, 3)?;
+    let original = &answer.datagrams[0].bytes;
+    engine.receive(&incoming_request(original, "ACK", 2)?, peer, 4)?;
+    let before = engine
+        .active_session(&id, 7)
+        .cloned()
+        .ok_or(SipError::InvalidPacket)?;
+    let request = direction_offer(&wire, original, 3, 2, "inactive")?
+        .replace("Content-Type: application/sdp", "Content-Type: text/plain");
+    let output = engine.receive(request.as_bytes(), peer, 5)?;
+    assert!(output.datagrams[0].bytes.starts_with(b"SIP/2.0 415 "));
+    assert!(output.events.is_empty());
+    assert_eq!(engine.active_session(&id, 7), Some(&before));
+    Ok(())
+}
+
+#[test]
 fn duplicate_direction_cannot_unhold_a_call_or_consume_the_offer_version() -> Result<(), SipError> {
     use rusterisk_sip::Direction;
     let mut engine = Engine::new(config()?, [7; 32]);

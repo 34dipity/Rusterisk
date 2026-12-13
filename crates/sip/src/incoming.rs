@@ -705,6 +705,11 @@ impl Engine {
                     )?)));
                 }
             };
+            if let Some((code, phrase, extra)) = crate::session_body::rejection(request) {
+                return Ok(Some(DialogReply::response(crate::response(
+                    request, code, phrase, extra, "",
+                )?)));
+            }
             let updated = match crate::media_direction::update(
                 &dialog.offer,
                 &request.body,

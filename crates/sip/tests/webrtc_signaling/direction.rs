@@ -634,6 +634,25 @@ fn reoffer(invitation: &Request, body: &str, sequence: u32) -> Result<String, Si
 }
 
 #[test]
+fn a_non_session_reoffer_preserves_outgoing_audio() -> Result<(), SipError> {
+    let (mut engine, invite, _) = outgoing_dialog()?;
+    let before = engine
+        .active_session("browser-call", 7)
+        .cloned()
+        .ok_or(SipError::InvalidPacket)?;
+    let body = peer_offer()
+        .replace("o=- 1 1 IN", "o=- 1 2 IN")
+        .replace("a=sendrecv", "a=inactive");
+    let request = reoffer(&invite, &body, 1)?
+        .replace("Content-Type: application/sdp", "Content-Type: text/plain");
+    let output = engine.receive(request.as_bytes(), "127.0.0.1:5061".parse()?, 2)?;
+    assert_eq!(response(&output)?.status_code.code(), 415);
+    assert!(output.events.is_empty());
+    assert_eq!(engine.active_session("browser-call", 7), Some(&before));
+    Ok(())
+}
+
+#[test]
 fn outgoing_direction_answers_keep_local_security_and_established_roles() -> Result<(), SipError> {
     let (mut engine, invitation, _) = outgoing_dialog()?;
     for (sequence, direction, expected, peer_direction) in [
