@@ -144,6 +144,45 @@ fn an_answer_can_restrict_the_negotiated_peer_direction() -> Result<(), SipError
     Ok(())
 }
 
+fn refresh(
+    engine: &mut Engine,
+    initial: &Response,
+    body: &str,
+    sequence: u32,
+) -> Result<Output, SipError> {
+    let request = invite(body, "", sequence).replace(
+        "To: <sip:100@localhost>",
+        &format!("To: {}", initial.to_header()?.value()),
+    );
+    engine.receive(
+        request.as_bytes(),
+        "127.0.0.1:5061".parse()?,
+        u64::from(sequence) + 4,
+    )
+}
+
+#[test]
+fn repeating_an_answer_version_preserves_the_entire_description() -> Result<(), SipError> {
+    let mut engine = Engine::new(config(true)?, [7; 32]);
+    let body = peer_offer();
+    let incoming = authenticated(&mut engine, &body)?;
+    let [SipEvent::Incoming { id, .. }] = &incoming.events[..] else {
+        return Err(SipError::InvalidPacket);
+    };
+    let local = "127.0.0.1:10000".parse()?;
+    let answer = engine.answer_with_sdp(id, 7, local, &local_answer("sendrecv")?, 2)?;
+    let initial = response(&answer)?;
+    acknowledge(&mut engine, &initial, 2)?;
+    for sequence in [3, 4] {
+        let output = refresh(&mut engine, &initial, &body, sequence)?;
+        let repeated = assert_answer(&output, Direction::SendRecv, 9)?;
+        assert!(output.events.is_empty());
+        assert!(repeated.body == initial.body);
+        acknowledge(&mut engine, &repeated, sequence)?;
+    }
+    Ok(())
+}
+
 #[test]
 fn incoming_direction_answers_keep_local_security_and_established_roles() -> Result<(), SipError> {
     let mut engine = Engine::new(config(true)?, [7; 32]);
@@ -205,15 +244,7 @@ fn incoming_direction_answers_keep_local_security_and_established_roles() -> Res
             .replace("o=- 1 1 IN", &format!("o=- 1 {} IN", sequence - 1))
             .replace("a=sendrecv", &format!("a={direction}"))
             .replace("a=setup:actpass", &format!("a=setup:{setup}"));
-        let request = invite(&body, "", sequence).replace(
-            "To: <sip:100@localhost>",
-            &format!("To: {}", initial.to_header()?.value()),
-        );
-        let output = engine.receive(
-            request.as_bytes(),
-            "127.0.0.1:5061".parse()?,
-            u64::from(sequence),
-        )?;
+        let output = refresh(&mut engine, &initial, &body, sequence)?;
         let answered = assert_answer(&output, expected, u64::from(sequence + 7))?;
         assert!(
             matches!(output.events.as_slice(), [SipEvent::PeerDirection { id: actual, generation: 7, direction }] if actual == &id && *direction == peer_direction)

@@ -196,7 +196,11 @@ pub(super) fn answer(
         SessionSecurity::Rtp => return session.answer_with_version(address, session_id, version),
         SessionSecurity::WebRtc(description) => description,
     };
-    let ([user, id, network, family, host], _) = origin(description.as_str())?;
+    let ([user, id, network, family, host], original) = origin(description.as_str())?;
+    if version == original {
+        // RFC 3264 section 8 requires the entire description to match a reused version.
+        return Ok(description.as_str().to_owned());
+    }
     let mut source = String::with_capacity(description.as_str().len());
     for line in description.as_str().lines() {
         if line.starts_with("o=") {
