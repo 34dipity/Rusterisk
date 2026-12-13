@@ -60,8 +60,9 @@ The dispatch proof varies the prepared request, the request that reaches call co
 It checks both storage results for each of the four call records.
 A [hangup before dispatch](adr/cancel-prepared-calls-before-dialing.md) or a mismatch in any of the four fields prevents both dialing and replay.
 The proof takes cancellation and the database result as inputs.
+The [runner](../crates/server/src/runner/applications.rs) treats a missing preparation or a receiver from a [different channel](https://docs.rs/tokio/latest/tokio/sync/watch/struct.Receiver.html#method.same_channel) as cancellation.
 The [server tests](../crates/server/src/runner/turn_capacity_tests.rs) exercise actual storage and a competing incoming call.
-The [retry tests](../crates/server/src/runner/applications/origin_tests.rs) cover delivery, cancellation, and cache eviction.
+The [retry tests](../crates/server/src/runner/applications/origin_tests.rs) cover delivery, cancellation at full capacity, receipts from a different runner, and cache eviction.
 
 The [fallback checks](../crates/core/src/proofs/forwarding.rs) follow two offers on one app stream.
 Each offer has its own start time and timeout.
