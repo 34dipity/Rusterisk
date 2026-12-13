@@ -285,6 +285,14 @@ fn exchanging_the_positions_of_two_cover_goals_invalidates_the_report() -> io::R
 }
 
 #[test]
+fn a_changed_assertion_cannot_reuse_a_report_with_the_same_goals() -> io::Result<()> {
+    reject_earlier_report(
+        "assert!(claimed.claim_connection() == Err(CoreError::ConnectionClaimed));",
+        "assert!(claimed.claim_connection().is_err());",
+    )
+}
+
+#[test]
 fn captured_proof_input_changes_prevent_completion_even_with_a_valid_native_report(
 ) -> io::Result<()> {
     using_fixture(|fixture| {
