@@ -453,6 +453,26 @@ fn a_choice_cannot_win_after_another_offer_closes_the_stream() -> Result<(), Con
 }
 
 #[test]
+fn both_groups_expire_from_the_turn_that_closed_the_stream() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let (stream, _) = full_stream_with_two_offers(&mut runner)?;
+    runner.settle(5_000)?;
+    assert!(stream.is_closed());
+    assert_eq!(starts(&mut runner).len(), 2);
+    runner.settle(5_150)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    runner.settle(19_999)?;
+    assert!(starts(&mut runner).is_empty());
+    runner.settle(20_000)?;
+    let calls = starts(&mut runner);
+    assert_eq!(calls.len(), 2);
+    assert!(calls.iter().all(|(_, number)| number == "103"));
+    runner.settle(20_150)?;
+    assert!(starts(&mut runner).is_empty());
+    Ok(())
+}
+
+#[test]
 fn a_slow_app_cannot_block_an_ordinary_call_or_defer_the_fallback() -> Result<(), ControlError> {
     let mut runner = office()?;
     let mut stream = runner.open_app(&desk()?)?;
