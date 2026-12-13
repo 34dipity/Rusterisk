@@ -66,6 +66,11 @@ fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofErro
     let sequences = [
         (
             ProofSuite::Phone,
+            "proofs::audio::peer_reoffers_preserve_local_limits_and_allow_resume",
+            12,
+        ),
+        (
+            ProofSuite::Phone,
             "proofs::audio::answers_obey_the_unicast_direction_rules_and_local_mute",
             16,
         ),

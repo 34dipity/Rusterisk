@@ -334,6 +334,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         16,
     ),
     (
+        "proofs::audio::peer_reoffers_preserve_local_limits_and_allow_resume",
+        12,
+    ),
+    (
         "proofs::recording::only_nonempty_voice_resets_a_live_silence_interval",
         11,
     ),

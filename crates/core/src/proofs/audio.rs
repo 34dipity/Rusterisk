@@ -93,3 +93,52 @@ fn answers_obey_the_unicast_direction_rules_and_local_mute() {
     kani::cover!(offer == Inactive && answer == ReceiveOnly);
     kani::cover!(offer == Inactive && answer == Inactive);
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn peer_reoffers_preserve_local_limits_and_allow_resume() {
+    use PeerMediaDirection::{Inactive, ReceiveOnly, SendOnly, SendReceive};
+
+    let first = kani::any::<super::SymbolicPeerDirection>().value();
+    let answer = kani::any::<super::SymbolicPeerDirection>().value();
+    let offer = kani::any::<super::SymbolicPeerDirection>().value();
+    let limit = first.peer_limit_after_local_answer(answer);
+    assert_eq!(limit.is_some(), first.allows_answer(answer));
+    kani::cover!(first == SendOnly && limit.is_none());
+    kani::cover!(first == ReceiveOnly && limit.is_none());
+    kani::cover!(first == Inactive && limit.is_none());
+    let Some(limit) = limit else { return };
+    let initial = first.intersection(limit);
+    assert_eq!(initial, answer.reciprocal());
+    assert_eq!(initial.intersection(limit), initial);
+    let negotiated = offer.intersection(limit);
+    assert!(offer.allows_answer(negotiated.reciprocal()));
+    let local = arbitrary_call().mute;
+    assert_eq!(
+        negotiated.restrict(local),
+        limit.restrict(offer.restrict(local))
+    );
+    assert_eq!(negotiated, limit.intersection(offer));
+    if first == initial {
+        assert_eq!(negotiated, offer);
+    } else {
+        assert_eq!(
+            negotiated.can_send(),
+            offer.can_send() && answer.can_receive()
+        );
+        assert_eq!(
+            negotiated.can_receive(),
+            offer.can_receive() && answer.can_send()
+        );
+    }
+
+    kani::cover!(first == Inactive && negotiated == SendReceive);
+    kani::cover!(first == SendOnly && negotiated == SendReceive);
+    kani::cover!(first == ReceiveOnly && negotiated == SendReceive);
+    kani::cover!(first == SendReceive && answer == SendReceive && negotiated == Inactive);
+    kani::cover!(first == SendReceive && answer == SendOnly && negotiated == ReceiveOnly);
+    kani::cover!(first == SendReceive && answer == ReceiveOnly && negotiated == SendOnly);
+    kani::cover!(first == SendReceive && answer == Inactive && offer == SendReceive);
+    kani::cover!(first == SendOnly && answer == Inactive && offer == SendReceive);
+    kani::cover!(first == ReceiveOnly && answer == Inactive && offer == SendReceive);
+}
