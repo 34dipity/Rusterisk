@@ -67,6 +67,24 @@ fn a_disconnected_offer_waits_for_admission_and_only_rings_once() {
 }
 
 #[test]
+fn dispatch_takes_the_first_disconnect_time_once() {
+    let mut wait = DestinationWait::new(23, 5);
+    assert_eq!(wait.take_fallback(), None);
+    assert_eq!(wait.wake(), Wake::At(5_023));
+    assert!(wait.queue_fallback_if_due(25, false));
+    assert!(wait.queue_fallback_if_due(26, true));
+    assert!(wait.queue_fallback_if_due(6_000, false));
+    assert_eq!(wait.take_fallback(), Some(25));
+    assert_eq!(wait.wake(), Wake::Idle);
+    assert!(!wait.fallback_queued());
+    assert_eq!(wait.take_fallback(), None);
+    assert_eq!(
+        wait.observe(6_001, DestinationEvent::Choice),
+        DestinationAction::Ignore
+    );
+}
+
+#[test]
 fn expiry_commits_only_the_fallback_unless_the_caller_cancels() {
     for (event, expected) in [
         (DestinationEvent::Choice, DestinationAction::Fallback),
@@ -78,6 +96,7 @@ fn expiry_commits_only_the_fallback_unless_the_caller_cancels() {
         assert!(wait.queue_fallback_if_due(5_023, true));
         assert_eq!(wait.wake(), Wake::Now);
         assert_eq!(wait.observe(5_024, event), expected);
+        assert_eq!(wait.take_fallback(), None);
         assert_eq!(wait.wake(), Wake::Idle);
         assert!(!wait.queue_fallback_if_due(5_025, false));
     }
