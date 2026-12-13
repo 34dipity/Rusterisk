@@ -318,6 +318,7 @@ mod tests {
         let third = tasks.reserve(Playback)?;
         tasks.start(second)?;
         assert_eq!(tasks.issued(), 4);
+        assert_eq!(tasks.open_generation(), Some(27));
         assert_eq!(tasks.task_at(0), Some((third, Playback, Queued)));
         assert_eq!(tasks.task_at(1), Some((recording, Recording, Paused)));
         assert_eq!(tasks.task_at(2), Some((second, Playback, Active)));
@@ -326,6 +327,7 @@ mod tests {
         }
         tasks.cancel();
         assert_eq!(tasks.issued(), 4);
+        assert_eq!(tasks.open_generation(), None);
         for index in 0..8 {
             assert_eq!(tasks.task_at(index), None);
         }
