@@ -85,6 +85,23 @@ fn dispatch_takes_the_first_disconnect_time_once() {
 }
 
 #[test]
+fn a_late_wake_never_moves_the_fallback_past_the_app_deadline() {
+    for connected in [true, false] {
+        for now in [5_023, 5_024, u64::MAX] {
+            let mut wait = DestinationWait::new(23, 5);
+            assert!(!wait.queue_fallback_if_due(5_022, true));
+            assert!(wait.queue_fallback_if_due(now, connected));
+            assert_eq!(wait.take_fallback(), Some(5_023));
+            assert_eq!(wait.take_fallback(), None);
+        }
+    }
+    let mut wait = DestinationWait::new(u64::MAX - 1, 5);
+    assert!(!wait.queue_fallback_if_due(u64::MAX - 1, true));
+    assert!(wait.queue_fallback_if_due(u64::MAX, true));
+    assert_eq!(wait.take_fallback(), Some(u64::MAX));
+}
+
+#[test]
 fn expiry_commits_only_the_fallback_unless_the_caller_cancels() {
     for (event, expected) in [
         (DestinationEvent::Choice, DestinationAction::Fallback),
