@@ -14,16 +14,17 @@ mise x -- just core-proofs --dry-run --image "$proof_image"
 mise x -- just core-proofs --run --image "$proof_image"
 ```
 
-The [runner](../xtask/src/core_proofs/runner.rs) checks ownership, call slots, and phone behavior in sequence on one snapshot of the production core.
-The three runs [share a 900-second deadline](adr/share-the-kani-deadline-across-proof-runs.md).
+The [runner](../xtask/src/core_proofs/runner.rs) checks ownership, call slots, [media tasks](adr/check-media-tasks-in-a-separate-kani-run.md), and phone behavior in sequence.
+The four runs use one snapshot of the production core and [share a 900-second deadline](adr/share-the-kani-deadline-across-proof-runs.md).
 The preview shows the limits of 510 seconds and 2 GiB of memory per run.
 At launch the runner limits the allowance to the remaining whole seconds and reserves 20 seconds for shutdown.
 Each harness has 120 seconds.
-A complete check needs all three reports and every registered cover goal.
-The runner checks the function and source file for each goal and rejects repeated positions within a harness.
+A complete check needs all four reports and every registered cover goal.
+The runner compares each goal with the [expression at its position in the captured harness](adr/match-kani-conditions-to-the-verified-source.md).
+Two goals in one harness must occupy different positions.
 
 The [slot checks](adr/check-call-slots-with-the-bundled-cadical-solver.md) use CaDiCaL in C Bounded Model Checker (CBMC) 6.11.0.
-The ownership and phone checks use Kissat 4.0.1.
+The other three runs use Kissat 4.0.1.
 The runner checks the compiler revision and the solver for each group.
 Kani reports a null solver version for CaDiCaL because the solver runs inside CBMC.
 A missing version field invalidates the report.
@@ -32,6 +33,7 @@ Repeat a saved check if it lacks a report or a solver assignment.
 Include at least one [direct assertion](adr/require-an-assertion-from-each-proof.md) in each harness.
 Use `assert!(condition)` with a nonliteral expression and no custom message.
 Kani must report a successful assertion with a condition, the harness name, the source file, and a position.
+The condition must match the Rust expression at the reported position.
 The runner excludes overflow checks and comparisons attributed to the standard library from the count of direct assertions.
 Keep other comparisons and bounds checks in place.
 
