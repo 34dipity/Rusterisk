@@ -472,7 +472,7 @@ async fn a_reconnect_during_reload_never_reopens_a_disconnected_offer() -> Resul
         number_tests::{call, office, starts},
         CallCommand,
     };
-    use rusterisk_api::calls::CallEvent;
+    use rusterisk_api::calls::{CallEvent, CallState};
 
     for hangup in [false, true] {
         let mut runner = office()?;
@@ -485,10 +485,16 @@ async fn a_reconnect_during_reload_never_reopens_a_disconnected_offer() -> Resul
         let mut caller = pause_admissions(&mut runner);
         drop(events);
         let mut replacement = runner.open_app_at(&desk()?, 1)?;
-        assert!(matches!(
+        let routing = runner.app_call(&desk()?, call.id.clone(), CallCommand::Get, 1)?;
+        assert_eq!(routing.id, call.id);
+        assert_eq!(routing.state, CallState::Routing);
+        assert_eq!(routing.destination.as_deref(), Some("600"));
+        assert_eq!(
             replacement.try_recv(),
-            Ok(CallEvent::Snapshot { calls }) if matches!(calls.as_slice(), [current] if current.id == call.id)
-        ));
+            Ok(CallEvent::Snapshot {
+                calls: vec![routing],
+            })
+        );
         assert!(matches!(
             runner.app_call(&desk()?, call.id, CallCommand::Choose("102".into()), 2),
             Err(ControlError::Conflict(_))
