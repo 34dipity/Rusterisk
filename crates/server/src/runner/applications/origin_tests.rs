@@ -56,13 +56,13 @@ fn a_competing_number_cannot_take_a_call_id_during_storage() -> Result<(), Contr
     let id = CallId::try_from("preparing".to_owned())?;
     let request = from_101("102");
     let super::CallPreparation::Reserve(_, permit) =
-        runner.prepare_call(&account, id.clone(), &request)?
+        runner.prepare_call(account.clone(), id.clone(), request.clone())?
     else {
         return Err(ControlError::Invalid("Unexpected call result"));
     };
     let competing = from_101("103");
     assert!(matches!(
-        runner.prepare_call(&account, id.clone(), &competing),
+        runner.prepare_call(account.clone(), id.clone(), competing),
         Err(ControlError::Conflict(_))
     ));
     assert!(starts(&mut runner).is_empty());
@@ -85,11 +85,11 @@ fn only_the_runner_that_prepared_the_request_can_accept_its_receipt() -> Result<
     let id = CallId::try_from("identical".to_owned())?;
     let request = from_101("102");
     let super::CallPreparation::Reserve(_, permit) =
-        first.prepare_call(&account, id.clone(), &request)?
+        first.prepare_call(account.clone(), id.clone(), request.clone())?
     else {
         return Err(ControlError::Invalid("Expected a pending call"));
     };
-    let _local = second.prepare_call(&account, id.clone(), &request)?;
+    let _local = second.prepare_call(account.clone(), id.clone(), request.clone())?;
     let receipt = CallCommand::Reserved {
         request,
         reservation: super::OriginReservation::New,
@@ -126,7 +126,7 @@ originate_from = ["101"]
     let request = from_101("102");
     for (app, id) in [(&desk, other), (&support, original.clone())] {
         let super::CallPreparation::Reserve(_, permit) =
-            runner.prepare_call(&desk, original.clone(), &request)?
+            runner.prepare_call(desk.clone(), original.clone(), request.clone())?
         else {
             return Err(ControlError::Invalid("Unexpected call result"));
         };
@@ -155,7 +155,7 @@ async fn shutdown_cancels_all_prepared_calls_without_another_turn() -> Result<()
     for label in ["first", "second", "first"] {
         let id = CallId::try_from(label.to_owned())?;
         let super::CallPreparation::Reserve(_, permit) =
-            runner.prepare_call(&account, id, &request)?
+            runner.prepare_call(account.clone(), id, request.clone())?
         else {
             return Err(ControlError::Invalid("Unexpected call result"));
         };
@@ -180,20 +180,20 @@ fn cancelling_one_of_a_full_set_of_preparations_only_releases_its_slot() -> Resu
     let mut permits = Vec::new();
     for n in 0..limit {
         let super::CallPreparation::Reserve(_, permit) =
-            runner.prepare_call(&account, id(n)?, &request)?
+            runner.prepare_call(account.clone(), id(n)?, request.clone())?
         else {
             return Err(ControlError::Invalid("Expected a pending call"));
         };
         permits.push(permit);
     }
     let middle = limit / 2;
-    let retry = runner.prepare_call(&account, id(middle)?, &request)?;
+    let retry = runner.prepare_call(account.clone(), id(middle)?, request.clone())?;
     assert!(matches!(
-        runner.prepare_call(&account, id(limit)?, &request),
+        runner.prepare_call(account.clone(), id(limit)?, request.clone()),
         Err(ControlError::Capacity)
     ));
     runner.end_app_call(&account, id(middle)?, 1)?;
-    let replacement = runner.prepare_call(&account, id(limit)?, &request)?;
+    let replacement = runner.prepare_call(account, id(limit)?, request)?;
     for (n, permit) in permits.iter().enumerate() {
         assert_eq!(permit.is_closed(), n == middle);
     }
@@ -215,8 +215,8 @@ fn the_last_abandoned_attempt_releases_its_preparation_on_the_next_turn() -> Res
     let account = desk()?;
     let id = CallId::try_from("abandoned".to_owned())?;
     let request = from_101("102");
-    let first = runner.prepare_call(&account, id.clone(), &request)?;
-    let retry = runner.prepare_call(&account, id, &request)?;
+    let first = runner.prepare_call(account.clone(), id.clone(), request.clone())?;
+    let retry = runner.prepare_call(account, id, request)?;
     assert_eq!(runner.apps.preparing.len(), 1);
     drop(first);
     runner.settle(1)?;
@@ -307,7 +307,7 @@ fn deleting_a_deferred_call_prevents_a_late_retry_from_ringing() -> Result<(), C
         runner.end_app_call(&account, id.clone(), 2)?;
     }
     let super::CallPreparation::Reserve(_, permit) =
-        runner.prepare_call(&account, id.clone(), &request)?
+        runner.prepare_call(account.clone(), id.clone(), request.clone())?
     else {
         return Err(ControlError::Invalid("Unexpected call result"));
     };
@@ -337,7 +337,7 @@ fn conflicting_calls_stop_before_any_storage_request() -> Result<(), ControlErro
     assert_eq!(starts(&mut runner).len(), 1);
     for turn in 1..=2 {
         assert!(matches!(
-            runner.prepare_call(&account, id.clone(), &other),
+            runner.prepare_call(account.clone(), id.clone(), other.clone()),
             Err(ControlError::Conflict(_))
         ));
         runner.end_app_call(&account, id.clone(), turn)?;

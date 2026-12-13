@@ -233,7 +233,7 @@ fn calling_a_group_requires_room_for_the_source_and_every_member() -> Result<(),
         let config =
             rusterisk_config::Config::from_toml(&settings).map_err(ControlError::Configuration)?;
         let mut runner = crate::Controller::new(config, capacity).1.compose();
-        let prepared = runner.prepare_call(&account, id.clone(), &request);
+        let prepared = runner.prepare_call(account.clone(), id.clone(), request.clone());
         let placed = runner.app_call(
             &account,
             id.clone(),
@@ -590,7 +590,7 @@ async fn a_slot_taken_during_storage_delays_a_reserved_call_without_losing_it(
         number: "102".into(),
     };
     let super::applications::CallPreparation::Reserve(Some(port), permit) =
-        runner.prepare_call(&account, id.clone(), &request)?
+        runner.prepare_call(account.clone(), id.clone(), request.clone())?
     else {
         return Err(ControlError::Invalid("Missing call store"));
     };
@@ -666,18 +666,18 @@ fn a_full_turn_cannot_mask_a_conflict_with_a_prepared_number() -> Result<(), Con
         from: "101".into(),
         number: "102".into(),
     };
-    let pending = runner.prepare_call(&account, id.clone(), &request)?;
+    let pending = runner.prepare_call(account.clone(), id.clone(), request.clone())?;
     fill(&mut runner, &active, TURN_EFFECTS)?;
     let competing = CallRequest {
         number: "103".into(),
         ..request.clone()
     };
     assert!(matches!(
-        runner.prepare_call(&account, id.clone(), &competing),
+        runner.prepare_call(account.clone(), id.clone(), competing),
         Err(ControlError::Conflict(_))
     ));
     assert!(matches!(
-        runner.prepare_call(&account, id, &request),
+        runner.prepare_call(account, id, request),
         Err(ControlError::Capacity)
     ));
     drop(pending);
@@ -704,21 +704,23 @@ fn a_full_turn_refuses_only_new_permitted_requests_before_storage() -> Result<()
     )?;
     starts(&mut runner);
     fill(&mut runner, &live, TURN_EFFECTS)?;
-    assert!(runner.prepare_call(&account, current, &request).is_ok());
+    assert!(runner
+        .prepare_call(account.clone(), current, request.clone())
+        .is_ok());
     let forbidden = CallRequest {
         from: "101".into(),
         number: "900".into(),
     };
     assert!(matches!(
-        runner.prepare_call(&account, next.clone(), &forbidden),
+        runner.prepare_call(account.clone(), next.clone(), forbidden),
         Err(ControlError::Forbidden)
     ));
     assert!(matches!(
-        runner.prepare_call(&account, next.clone(), &request),
+        runner.prepare_call(account.clone(), next.clone(), request.clone()),
         Err(ControlError::Capacity)
     ));
     assert!(starts(&mut runner).is_empty());
-    assert!(runner.prepare_call(&account, next, &request).is_ok());
+    assert!(runner.prepare_call(account, next, request).is_ok());
     Ok(())
 }
 

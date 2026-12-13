@@ -412,13 +412,15 @@ async fn a_settings_barrier_blocks_storage_only_for_new_call_ids() -> Result<(),
     )?;
     assert_eq!(starts(&mut runner).len(), 1);
     let _caller = pause_admissions(&mut runner);
-    assert!(runner.prepare_call(&account, active, &request).is_ok());
+    assert!(runner
+        .prepare_call(account.clone(), active, request.clone())
+        .is_ok());
     assert!(matches!(
-        runner.prepare_call(&account, fresh.clone(), &request),
+        runner.prepare_call(account.clone(), fresh.clone(), request.clone()),
         Err(ControlError::Capacity)
     ));
     runner.reload.pending = None;
-    assert!(runner.prepare_call(&account, fresh, &request).is_ok());
+    assert!(runner.prepare_call(account, fresh, request).is_ok());
     assert!(starts(&mut runner).is_empty());
     Ok(())
 }

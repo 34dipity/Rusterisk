@@ -615,7 +615,7 @@ impl Runner {
                 reply,
             } => {
                 if reply
-                    .send(self.prepare_call(&credentials, id, &request))
+                    .send(self.prepare_call(credentials, id, request))
                     .is_err()
                 {
                     tracing::debug!("Call requester disconnected");

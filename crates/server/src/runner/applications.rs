@@ -129,7 +129,7 @@ impl Applications {
     fn prepare_origin(
         &mut self,
         key: (String, CallId),
-        request: &CallRequest,
+        request: CallRequest,
         limit: usize,
     ) -> Result<watch::Receiver<()>, ControlError> {
         if self.preparing.len() >= limit {
@@ -137,10 +137,7 @@ impl Applications {
         }
         let (lifetime, receipt) = watch::channel(());
         self.preparing.push(PreparedCall {
-            permit: OriginPermit::Prepared {
-                key,
-                request: request.clone(),
-            },
+            permit: OriginPermit::Prepared { key, request },
             lifetime,
         });
         Ok(receipt)
@@ -498,25 +495,25 @@ impl Runner {
 
     pub(super) fn prepare_call(
         &mut self,
-        credentials: &Credentials,
+        credentials: Credentials,
         id: CallId,
-        request: &CallRequest,
+        request: CallRequest,
     ) -> Result<CallPreparation, ControlError> {
-        self.authorize_app(credentials)?;
-        let key = (credentials.username.clone(), id);
+        self.authorize_app(&credentials)?;
+        let key = (credentials.username, id);
         self.apps.release_abandoned_preparations();
         let pending = self.apps.preparation(&key);
         let reservation = pending.map_or(OriginReservation::New, |call| {
-            call.permit.resolve(&key, request, OriginReservation::New)
+            call.permit.resolve(&key, &request, OriginReservation::New)
         });
         let existing = pending.map(|call| call.lifetime.subscribe());
-        match self.apps.origin_action(&key, request, reservation) {
+        match self.apps.origin_action(&key, &request, reservation) {
             OriginAction::Conflict => {
                 return Err(ControlError::Conflict("Call identifier already in use"))
             }
             OriginAction::Replay(call) => return Ok(CallPreparation::Replay(call.clone())),
             OriginAction::Dial => {
-                let (destination, _) = self.origin_route(&key.0, request)?;
+                let (destination, _) = self.origin_route(&key.0, &request)?;
                 self.require_origin_room(&destination)?;
             }
         }
