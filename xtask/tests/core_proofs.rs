@@ -256,7 +256,7 @@ fn native_proofs_check_which_media_task_can_pause_or_resume() -> Result<(), Proo
 fn native_proofs_check_media_completion_before_cancellation() -> Result<(), ProofError> {
     let name = "proofs::media::completion_and_cancellation_release_each_media_slot_once";
     requires(&[name])?;
-    assert!(HARNESS_COVERS.contains(&(name, 8)));
+    assert!(HARNESS_COVERS.contains(&(name, 9)));
     Ok(())
 }
 
