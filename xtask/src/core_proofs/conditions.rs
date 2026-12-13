@@ -86,13 +86,26 @@ pub(super) fn validate(
                     .iter()
                     .position(|test| test.matches(check, "assertion failed: "))
                 else {
-                    return Err(ProofError::MissingAssertion(result.harness_id.clone()));
+                    let (line, column) = check
+                        .location
+                        .as_ref()
+                        .ok_or(ProofError::Results)?
+                        .position()?;
+                    return Err(ProofError::AssertionMismatch {
+                        harness: result.harness_id.clone(),
+                        line: line.get() as usize,
+                        column: column.get() as usize,
+                    });
                 };
                 missing.swap_remove(index);
             }
         }
-        if !missing.is_empty() {
-            return Err(ProofError::MissingAssertion(result.harness_id.clone()));
+        if let Some(test) = missing.first() {
+            return Err(ProofError::AssertionMismatch {
+                harness: result.harness_id.clone(),
+                line: test.line,
+                column: test.column,
+            });
         }
     }
     Ok(())
