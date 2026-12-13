@@ -238,10 +238,7 @@ impl Applications {
             let AppRoute::Waiting(pending) = &mut call.route else {
                 continue;
             };
-            if name == app
-                && !pending.wait.fallback_queued()
-                && pending.wait.queue_fallback_if_due(now, false)
-            {
+            if pending.wait.queue_for_closed_stream(now, name.as_str(), app) {
                 call.snapshot.state = CallState::Routing;
                 call.snapshot.destination = Some(pending.fallback.clone());
             }
