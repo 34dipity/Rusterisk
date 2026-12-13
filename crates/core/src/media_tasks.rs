@@ -164,9 +164,7 @@ impl MediaTasks {
             match task.state {
                 MediaTaskState::Active | MediaTaskState::Paused => return None,
                 MediaTaskState::Queued => {
-                    if next.is_none_or(|token| task.token < token) {
-                        next = Some(task.token);
-                    }
+                    next = Some(next.map_or(task.token, |token| task.token.min(token)));
                 }
             }
         }
