@@ -318,6 +318,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         11,
     ),
     (
+        "proofs::transfer::transfer_admission_and_reports_distinguish_refusal_from_failure",
+        14,
+    ),
+    (
         "proofs::recording::only_nonempty_voice_resets_a_live_silence_interval",
         11,
     ),

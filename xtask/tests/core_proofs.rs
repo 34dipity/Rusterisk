@@ -66,6 +66,11 @@ fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofErro
     let sequences = [
         (
             ProofSuite::Phone,
+            "proofs::transfer::transfer_admission_and_reports_distinguish_refusal_from_failure",
+            14,
+        ),
+        (
+            ProofSuite::Phone,
             "proofs::transfer::failed_transfers_keep_audio_controls_through_resume",
             10,
         ),

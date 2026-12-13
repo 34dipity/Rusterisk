@@ -1,10 +1,12 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum TransferSubscription {
     Notify,
     Suppressed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum TransferProgress<F> {
     Rejected(F),
     Trying,
@@ -24,6 +26,7 @@ pub enum TransferReply<F> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum TransferTracking {
     UntilAnswer,
     UntilHandoff,

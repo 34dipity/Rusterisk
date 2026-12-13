@@ -303,3 +303,60 @@ fn retired_legs_cannot_end_an_attended_handoff() {
     kani::cover!(missing && !succeeded);
     kani::cover!(caller == u64::MAX && target == 1 && caller_left && current == Some(peer));
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn transfer_admission_and_reports_distinguish_refusal_from_failure() {
+    use crate::{
+        TransferProgress as Event, TransferReply as Reply, TransferReport as Report,
+        TransferSubscription as Subscription, TransferTracking as Tracking,
+    };
+
+    let event: Event<u16> = kani::any();
+    let subscription: Subscription = kani::any();
+    let tracking: Tracking = kani::any();
+    let reply = event.reply(subscription);
+    let report = event.report(tracking);
+
+    let subscribed = subscription == Subscription::Notify;
+    let rejected = matches!(event, Event::Rejected(_));
+    let failed = matches!(event, Event::Failed(_));
+    let trying = event == Event::Trying;
+    let handoff = event == Event::HandedOff;
+    let until_answer = tracking == Tracking::UntilAnswer;
+
+    // RFC 3515 sections 2.4.2 and 2.4.4 separate admission from the target result.
+    assert!(matches!(reply, Reply::Subscribe) == (subscribed && !rejected));
+    assert!(matches!(reply, Reply::Wait) == (!subscribed && trying));
+    assert!(matches!(reply, Reply::Refuse(_)) == (rejected || (!subscribed && failed)));
+    assert!(matches!(reply, Reply::Accept) == (!subscribed && !trying && !rejected && !failed));
+
+    assert!(matches!(report, Report::Unchanged) == (trying || (handoff && until_answer)));
+    assert!(
+        matches!(report, Report::Succeeded)
+            == (event == Event::Answered || (handoff && !until_answer))
+    );
+    assert!(matches!(report, Report::Ringing) == (event == Event::Ringing));
+    assert!(matches!(report, Report::Failed(_)) == (rejected || failed));
+    if let Event::Rejected(reason) | Event::Failed(reason) = event {
+        assert!(report == Report::Failed(reason));
+        if reply != Reply::Subscribe {
+            assert!(reply == Reply::Refuse(reason));
+        }
+    }
+
+    kani::cover!(subscribed && rejected);
+    kani::cover!(!subscribed && rejected);
+    kani::cover!(subscribed && failed);
+    kani::cover!(!subscribed && failed);
+    kani::cover!(subscribed && trying);
+    kani::cover!(!subscribed && trying);
+    kani::cover!(subscribed && handoff && until_answer);
+    kani::cover!(subscribed && handoff && !until_answer);
+    kani::cover!(!subscribed && handoff && until_answer);
+    kani::cover!(!subscribed && handoff && !until_answer);
+    kani::cover!(subscribed && event == Event::Ringing);
+    kani::cover!(!subscribed && event == Event::Ringing);
+    kani::cover!(subscribed && event == Event::Answered);
+    kani::cover!(!subscribed && event == Event::Answered);
+}
