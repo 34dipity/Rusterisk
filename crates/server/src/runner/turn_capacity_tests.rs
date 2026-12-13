@@ -602,6 +602,39 @@ destination = "101"
 }
 
 #[test]
+fn a_no_answer_update_can_close_the_stream_after_the_app_deadline_check() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let mut stream = runner.open_app(&desk()?)?;
+    assert!(matches!(stream.try_recv(), Ok(CallEvent::Snapshot { .. })));
+    runner.incoming_call(call("gateway", "5550100")?, 0)??;
+    assert!(matches!(stream.try_recv(), Ok(CallEvent::Incoming { .. })));
+    runner.settle(5_000)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    assert!(matches!(stream.try_recv(), Ok(CallEvent::Updated { .. })));
+    let mut later = call("gateway", "5550100")?;
+    later.id = "later".to_owned().try_into()?;
+    runner.incoming_call(later, 18_000)??;
+    let Ok(CallEvent::Incoming { call }) = stream.try_recv() else {
+        return Err(ControlError::Invalid("Missing later offer"));
+    };
+    for _ in 0..stream.max_capacity() {
+        assert!(runner
+            .apps
+            .send("reception", CallEvent::Snapshot { calls: Vec::new() }));
+    }
+    runner.settle(20_000)?;
+    assert!(stream.is_closed());
+    assert_eq!(starts(&mut runner).len(), 1);
+    let pending = runner.app_call(&desk()?, call.id, CallCommand::Get, 20_001)?;
+    assert_eq!(pending.state, CallState::Routing);
+    assert_eq!(pending.destination.as_deref(), Some("600"));
+    runner.settle(20_300)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(35_000));
+    Ok(())
+}
+
+#[test]
 fn a_slow_app_cannot_block_an_ordinary_call_or_defer_the_fallback() -> Result<(), ControlError> {
     let mut runner = office()?;
     let mut stream = runner.open_app(&desk()?)?;
