@@ -543,6 +543,28 @@ fn a_phone_hangup_keeps_the_first_lost_notification_time() -> Result<(), Control
 }
 
 #[test]
+fn an_outgoing_call_can_close_the_stream_for_pending_offers() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let (stream, second) = full_stream_with_two_offers(&mut runner)?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    let id = CallId::try_from("outgoing".to_owned())?;
+    let placed = runner.app_call(&desk()?, id, CallCommand::Originate(request), 2_000)?;
+    assert_eq!(placed.state, CallState::Calling);
+    assert!(stream.is_closed());
+    assert_eq!(starts(&mut runner).len(), 1);
+    let pending = runner.app_call(&desk()?, second, CallCommand::Get, 2_001)?;
+    assert_eq!(pending.state, CallState::Routing);
+    runner.settle(2_300)?;
+    assert_eq!(starts(&mut runner).len(), 4);
+    runner.settle(17_000)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    Ok(())
+}
+
+#[test]
 fn a_slow_app_cannot_block_an_ordinary_call_or_defer_the_fallback() -> Result<(), ControlError> {
     let mut runner = office()?;
     let mut stream = runner.open_app(&desk()?)?;
