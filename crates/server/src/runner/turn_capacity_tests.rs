@@ -497,6 +497,23 @@ fn an_accepted_choice_starts_the_other_calls_timeout_on_stream_loss() -> Result<
 }
 
 #[test]
+fn a_third_offer_releases_both_waiting_calls_when_the_stream_is_full() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let (stream, second) = full_stream_with_two_offers(&mut runner)?;
+    runner.incoming_call(call("gateway", "5550100")?, 2_000)??;
+    assert_eq!(starts(&mut runner).len(), 2);
+    assert!(stream.is_closed());
+    let fallback = runner.app_call(&desk()?, second, CallCommand::Get, 2_000)?;
+    assert_eq!(fallback.state, CallState::Routing);
+    assert_eq!(fallback.destination.as_deref(), Some("600"));
+    runner.settle(2_300)?;
+    assert_eq!(starts(&mut runner).len(), 4);
+    runner.settle(17_000)?;
+    assert_eq!(starts(&mut runner).len(), 3);
+    Ok(())
+}
+
+#[test]
 fn a_slow_app_cannot_block_an_ordinary_call_or_defer_the_fallback() -> Result<(), ControlError> {
     let mut runner = office()?;
     let mut stream = runner.open_app(&desk()?)?;
