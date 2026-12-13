@@ -6,6 +6,29 @@ use crate::runner::{
 use crate::ControlError;
 use rusterisk_api::calls::{CallId, CallRequest, CallState};
 
+#[test]
+fn the_last_abandoned_attempt_releases_its_preparation_on_the_next_turn() -> Result<(), ControlError>
+{
+    let mut runner = office()?;
+    let account = desk()?;
+    let id = CallId::try_from("abandoned".to_owned())?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    let first = runner.prepare_call(&account, id.clone(), &request)?;
+    let retry = runner.prepare_call(&account, id, &request)?;
+    assert_eq!(runner.apps.preparing.len(), 1);
+    drop(first);
+    runner.settle(1)?;
+    assert_eq!(runner.apps.preparing.len(), 1);
+    drop(retry);
+    runner.settle(2)?;
+    assert!(runner.apps.preparing.is_empty());
+    assert!(starts(&mut runner).is_empty());
+    Ok(())
+}
+
 #[tokio::test]
 async fn hangup_before_dispatch_cancels_a_call_already_reserved_in_storage(
 ) -> Result<(), ControlError> {
