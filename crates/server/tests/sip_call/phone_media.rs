@@ -122,7 +122,7 @@ pub(super) async fn play(
 }
 
 async fn hear_sound(socket: &crate::SocketPair, sample: i32) -> Result<(), ControlError> {
-    crate::receive_frames(socket, sample, 6)
+    crate::receive_six_frames(socket, sample, 150)
         .await
         .map_err(|error| failure(format!("Missing playback at level {sample} ({error})")))
 }

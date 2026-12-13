@@ -138,13 +138,17 @@ async fn answer_dialog_at(
     Ok((offered.remote, ack, acknowledgement))
 }
 
-async fn receive_frames(peer: &SocketPair, expected: i32, count: u8) -> Result<(), ControlError> {
+async fn receive_six_frames(
+    peer: &SocketPair,
+    expected: i32,
+    packet_limit: usize,
+) -> Result<(), ControlError> {
     Wait::Ready
         .bounded(async {
             let mut bytes = [0; 1501];
             let mut previous = None;
             let mut consecutive = 0;
-            for _ in 0..150 {
+            for _ in 0..packet_limit {
                 let (size, _) = peer.data().recv_from(&mut bytes).await.map_err(failure)?;
                 let packet = RtpPacket::parse(&bytes[..size]).map_err(failure)?;
                 if packet.payload_type() == 0
@@ -165,7 +169,7 @@ async fn receive_frames(peer: &SocketPair, expected: i32, count: u8) -> Result<(
                         packet.sequence().wrapping_add(1),
                         packet.timestamp().wrapping_add(160),
                     ));
-                    if consecutive == count {
+                    if consecutive == 6 {
                         return Ok(());
                     }
                 } else {
@@ -293,34 +297,7 @@ impl AudioPeer<'_> {
 }
 
 async fn stable_audio(peer: &SocketPair, expected: i32) -> Result<(), ControlError> {
-    let mut bytes = [0; 1501];
-    Wait::Ready
-        .bounded(async {
-            let mut consecutive = 0;
-            for _ in 0..100 {
-                let (size, _) = peer.data().recv_from(&mut bytes).await.map_err(failure)?;
-                let packet = RtpPacket::parse(&bytes[..size]).map_err(failure)?;
-                if packet.payload_type() == 0
-                    && packet.payload().len() == 160
-                    && packet
-                        .payload()
-                        .iter()
-                        .all(|sample| (i32::from(mulaw_decode(*sample)) - expected).abs() < 300)
-                {
-                    consecutive += 1;
-                    if consecutive == 6 {
-                        return Ok(());
-                    }
-                } else {
-                    consecutive = 0;
-                }
-            }
-            Err(ControlError::Invalid(
-                "Received audio did not stabilize at the expected signal",
-            ))
-        })
-        .await
-        .map_err(failure)?
+    receive_six_frames(peer, expected, 100).await
 }
 
 #[tokio::test]
