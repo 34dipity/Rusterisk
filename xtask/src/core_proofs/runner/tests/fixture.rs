@@ -73,6 +73,31 @@ fn native_result(suite: ProofSuite) -> io::Result<Vec<u8>> {
     serde_json::to_vec(&report).map_err(io::Error::other)
 }
 
+#[test]
+fn the_native_fixture_reports_both_bridge_assertions() -> io::Result<()> {
+    let suite = ProofSuite::Ownership;
+    let bytes = native_result(suite)?;
+    let results = crate::core_proofs::validate_selected(&bytes, suite.harnesses())
+        .map_err(io::Error::other)?;
+    let bridge = results
+        .iter()
+        .find(|result| result.harness_id == "proofs::bridge_membership_is_exclusive")
+        .ok_or_else(|| io::Error::other("missing bridge proof"))?;
+    for reason in ["AlreadyBridged", "WrongBridge"] {
+        assert!(
+            bridge.checks.iter().any(|check| {
+                check.category == "assertion"
+                    && check
+                        .description
+                        .as_ref()
+                        .is_some_and(|text| text.contains(reason))
+            }),
+            "{reason}"
+        );
+    }
+    Ok(())
+}
+
 impl Fixture {
     pub fn working(&self) -> io::Result<&Path> {
         self.temporary
