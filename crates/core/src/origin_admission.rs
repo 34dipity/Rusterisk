@@ -5,17 +5,25 @@ pub enum OriginReservation {
     Cancelled,
 }
 
-pub enum OriginPermit<K> {
-    Prepared(K),
+pub enum OriginPermit<K, R> {
+    Prepared { key: K, request: R },
     Cancelled,
 }
 
-impl<K: Eq> OriginPermit<K> {
+impl<K: Eq, R: Eq> OriginPermit<K, R> {
     #[must_use]
-    pub fn resolve(&self, key: &K, reservation: OriginReservation) -> OriginReservation {
+    pub fn resolve(
+        &self,
+        key: &K,
+        request: &R,
+        reservation: OriginReservation,
+    ) -> OriginReservation {
         match self {
-            Self::Prepared(expected) if expected == key => reservation,
-            Self::Prepared(_) | Self::Cancelled => OriginReservation::Cancelled,
+            Self::Prepared {
+                key: owner,
+                request: prepared,
+            } if owner == key && prepared == request => reservation,
+            Self::Prepared { .. } | Self::Cancelled => OriginReservation::Cancelled,
         }
     }
 }
