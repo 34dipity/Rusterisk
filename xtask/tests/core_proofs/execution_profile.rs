@@ -1,11 +1,13 @@
 use super::{complete, CoreProofPlan, ProofError, HARNESSES, IMAGE};
 
 #[test]
-fn settings_lifetimes_run_with_the_ownership_proofs() {
-    let settings = HARNESSES
+fn settings_references_and_candidates_stay_in_the_ownership_report() {
+    let names = HARNESSES
         .into_iter()
-        .filter(|name| name.starts_with("proofs::settings"));
-    for name in settings {
+        .filter(|name| name.starts_with("proofs::settings_"))
+        .collect::<Vec<_>>();
+    assert_eq!(names.len(), 4);
+    for name in names {
         assert!(
             super::ProofSuite::Ownership.harnesses().contains(&name),
             "{name}"
@@ -26,16 +28,25 @@ fn full_phone_commands_run_with_their_original_schedule_check() {
 }
 
 #[test]
-fn all_slot_harnesses_share_an_isolated_report() -> Result<(), ProofError> {
+fn call_and_settings_slots_share_one_report() -> Result<(), ProofError> {
     let slots = super::ProofSuite::ALL
         .into_iter()
         .find(|suite| suite.directory() == "slots")
         .ok_or(ProofError::Plan)?;
     let names = HARNESSES
         .into_iter()
-        .filter(|name| name.starts_with("proofs::slots::"))
+        .filter(|name| {
+            name.starts_with("proofs::slots::") || name.starts_with("proofs::settings::")
+        })
         .collect::<Vec<_>>();
-    assert_eq!(names.len(), 9);
+    assert_eq!(names.len(), 14);
+    assert_eq!(
+        names
+            .iter()
+            .filter(|n| n.starts_with("proofs::settings::"))
+            .count(),
+        5
+    );
     assert_eq!(slots.harnesses(), names);
     Ok(())
 }

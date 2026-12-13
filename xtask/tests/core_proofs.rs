@@ -90,7 +90,7 @@ fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofErro
             9,
         ),
         (
-            ProofSuite::Ownership,
+            ProofSuite::Slots,
             "proofs::settings::cancelled_reloads_never_reuse_a_generation_at_the_counter_limit",
             9,
         ),
