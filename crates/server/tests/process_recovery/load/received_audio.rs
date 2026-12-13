@@ -17,7 +17,9 @@ impl ReceivedAudio {
         packet: &rusterisk_media::RtpPacket,
         expected: i32,
     ) -> Result<(), ControlError> {
-        if self.sequence != Some(packet.sequence())
+        if self
+            .sequence
+            .is_none_or(|last| matches!(packet.sequence().wrapping_sub(last), 1..=0x7fff))
             && crate::pcmu::matches(packet, &[expected; 160], 300)
         {
             self.hear(at)?;
