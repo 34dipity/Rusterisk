@@ -2,6 +2,7 @@
 pub enum OriginReservation {
     New,
     Existing,
+    Cancelled,
 }
 
 pub enum OriginRecord<R, S> {
@@ -21,6 +22,9 @@ pub enum OriginAction<S> {
 
 impl<R: Eq, S> OriginRecord<R, S> {
     pub fn decide(self, request: R, reservation: OriginReservation) -> OriginAction<S> {
+        if reservation == OriginReservation::Cancelled {
+            return OriginAction::Conflict;
+        }
         match self {
             Self::Missing if reservation == OriginReservation::New => OriginAction::Dial,
             Self::Deferred(expected) if expected == request => OriginAction::Dial,
