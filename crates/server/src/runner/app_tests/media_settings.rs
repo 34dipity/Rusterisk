@@ -37,7 +37,7 @@ fn handoff(
     answer(&mut runner, &active, 5)?;
     let mut update = Outcome::empty();
     update.handoff(&initial, &active);
-    runner.publish(&mut update)?;
+    runner.publish(&mut update, 5)?;
     replace(&mut runner, current)?;
     Ok((runner, id, active))
 }

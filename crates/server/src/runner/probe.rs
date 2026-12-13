@@ -70,7 +70,7 @@ impl Runner {
                 .call_origin(&request, None, seconds, now, &timestamp())?;
         let (sender, progress) = watch::channel(ProbeState::Calling);
         self.records.insert(calls::PROBE, key.clone(), sender)?;
-        self.publish(&mut outcome)?;
+        self.publish(&mut outcome, now)?;
         Ok((key, progress))
     }
 
@@ -105,7 +105,7 @@ impl Runner {
             }
             self.records.remove(calls::PROBE, &key);
             let mut outcome = self.control.hangup(&key, &timestamp(), now)?;
-            self.publish(&mut outcome)?;
+            self.publish(&mut outcome, now)?;
         }
         Ok(())
     }

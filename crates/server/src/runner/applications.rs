@@ -370,9 +370,7 @@ impl Runner {
         let mut outcome = self
             .control
             .hangup(call.binding.current(), &super::timestamp(), now)?;
-        self.publish(&mut outcome)?;
-        self.queue_disconnected_offers(now);
-        Ok(())
+        self.publish(&mut outcome, now)
     }
 
     fn require_origin_room(&mut self, destination: &Destination) -> Result<(), ControlError> {
@@ -532,9 +530,7 @@ impl Runner {
             .snapshot
             .clone();
         self.apps.send(&id.0, CallEvent::Updated { call });
-        self.publish(&mut outcome)?;
-        self.queue_disconnected_offers(now);
-        Ok(())
+        self.publish(&mut outcome, now)
     }
 
     fn choose_destination(
@@ -560,9 +556,7 @@ impl Runner {
             return Err(ControlError::Forbidden);
         }
         self.settle_destinations(now)?;
-        self.resolve_destination(id, Some(destination), now)?;
-        self.queue_disconnected_offers(now);
-        Ok(())
+        self.resolve_destination(id, Some(destination), now)
     }
 
     fn app_snapshot(&self, credentials: &Credentials) -> Result<CallEvent, ControlError> {
@@ -668,13 +662,9 @@ impl Runner {
                     .then(|| id.clone())
             })
             .collect::<Vec<_>>();
-        if expired.is_empty() {
-            return Ok(());
-        }
         for id in expired {
             self.resolve_destination(&id, None, now)?;
         }
-        self.queue_disconnected_offers(now);
         Ok(())
     }
 
@@ -737,6 +727,7 @@ impl Runner {
                     call.snapshot.destination = Some(pending.fallback.clone());
                     let call = call.snapshot.clone();
                     self.apps.send(&id.0, CallEvent::Updated { call });
+                    self.queue_disconnected_offers(now);
                 }
                 return Ok(());
             }
@@ -757,6 +748,6 @@ impl Runner {
             &super::timestamp(),
             room,
         )?;
-        self.publish(&mut outcome)
+        self.publish(&mut outcome, now)
     }
 }

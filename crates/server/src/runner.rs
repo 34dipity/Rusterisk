@@ -470,7 +470,7 @@ impl Runner {
         Ok(())
     }
 
-    fn publish(&mut self, outcome: &mut Outcome) -> Result<(), ControlError> {
+    fn publish(&mut self, outcome: &mut Outcome, now: u64) -> Result<(), ControlError> {
         for update in outcome.updates.drain(..) {
             match update {
                 crate::control::CallUpdate::RecordingFinished {
@@ -486,6 +486,7 @@ impl Runner {
             }
         }
         self.apps.refresh(&self.control)?;
+        self.queue_disconnected_offers(now);
         self.publish_observations()?;
         self.publish_history(outcome)?;
         for effect in outcome.effects.drain(..) {
@@ -519,7 +520,7 @@ impl Runner {
         }
         match self.admit_incoming(call, now_ms) {
             Ok((key, mut outcome)) => {
-                self.publish(&mut outcome)?;
+                self.publish(&mut outcome, now_ms)?;
                 Ok(Ok(key))
             }
             Err(error) => Ok(Err(error)),
@@ -554,7 +555,7 @@ impl Runner {
                     | Effect::ReleaseBridge { .. }
                     | Effect::DialBridge { .. } => None,
                 });
-                if let Err(error) = self.publish(&mut outcome) {
+                if let Err(error) = self.publish(&mut outcome, now_ms) {
                     if reply.send(Err(error.clone())).is_err() {
                         tracing::debug!("control requester disconnected during overload");
                     }
@@ -725,7 +726,7 @@ impl Runner {
                 };
                 if let Err(Ok(key)) = reply.send(result) {
                     let mut cleanup = self.control.hangup(&key, &timestamp(), now_ms)?;
-                    self.publish(&mut cleanup)?;
+                    self.publish(&mut cleanup, now_ms)?;
                 }
             }
             Request::Authorize {
@@ -781,7 +782,7 @@ impl Runner {
             Ok(executed) => outcome.append(executed),
             Err(error) => {
                 outcome.append(self.control.hangup(&key, &timestamp, now_ms)?);
-                self.publish(&mut outcome)?;
+                self.publish(&mut outcome, now_ms)?;
                 return Err(error);
             }
         }
@@ -807,7 +808,7 @@ impl Runner {
     pub(crate) fn settle(&mut self, now: u64) -> Result<(), ControlError> {
         self.tick_reload()?;
         let mut outcome = self.control.expire(now, &timestamp())?;
-        self.publish(&mut outcome)?;
+        self.publish(&mut outcome, now)?;
         if self.effects_flowing() {
             self.settle_destinations(now)?;
         }
@@ -815,8 +816,7 @@ impl Runner {
             let mut outcome = self
                 .control
                 .tick_numbers(now, &timestamp(), self.effect_room())?;
-            self.publish(&mut outcome)?;
-            self.queue_disconnected_offers(now);
+            self.publish(&mut outcome, now)?;
         }
         self.expire_recording_admissions(now)?;
         self.release_probes(now)?;
@@ -916,7 +916,7 @@ impl Runner {
         let result = self
             .control
             .shutdown(&timestamp())
-            .and_then(|mut outcome| self.publish(&mut outcome));
+            .and_then(|mut outcome| self.publish(&mut outcome, self.clock.now_ms()?));
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         let mut cleanup = self.close_reload(deadline).await;
         if let Err(error) = self.drain_effects(deadline).await {

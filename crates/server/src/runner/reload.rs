@@ -337,6 +337,7 @@ impl Runner {
     pub(super) fn reject_new_transfer(
         &mut self,
         signal: &crate::Signal,
+        now: u64,
     ) -> Result<bool, ControlError> {
         if !self.admissions_paused() {
             return Ok(false);
@@ -357,7 +358,7 @@ impl Runner {
             refer,
             failure: rusterisk_sip::ReferFailure::Unavailable,
         });
-        self.publish(&mut outcome)?;
+        self.publish(&mut outcome, now)?;
         Ok(true)
     }
 

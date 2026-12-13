@@ -31,7 +31,7 @@ impl Pending {
 
 impl Runner {
     pub(crate) fn apply_signal(&mut self, signal: Signal, now: u64) -> Result<(), ControlError> {
-        if self.reject_new_transfer(&signal)? {
+        if self.reject_new_transfer(&signal, now)? {
             return Ok(());
         }
         if let Signal::RecordingAdmitted { token, .. } = &signal {
@@ -90,7 +90,7 @@ impl Runner {
         let mut outcome = self
             .control
             .signal_in_turn(signal, &timestamp(), now, room)?;
-        self.publish(&mut outcome)?;
+        self.publish(&mut outcome, now)?;
         if let Some((owner, token, result)) = completion {
             if self
                 .recording_admissions
@@ -104,12 +104,11 @@ impl Runner {
                 let reply = result.map(|()| pending.outcome);
                 if pending.reply.send(reply).is_err() {
                     let mut outcome = self.control.cancel_recording_admission(&owner, token)?;
-                    self.publish(&mut outcome)?;
+                    self.publish(&mut outcome, now)?;
                 }
             }
         }
         self.expire_recording_admissions(now)?;
-        self.queue_disconnected_offers(now);
         Ok(())
     }
 
@@ -272,7 +271,7 @@ mod tests {
         assert_eq!(runner.pending_effects.len(), limit);
         assert_eq!(runner.recording_admissions.len(), 31);
         let mut ended = runner.control.shutdown("stop")?;
-        runner.publish(&mut ended)?;
+        runner.publish(&mut ended, 6000)?;
         assert!(runner.pending_effects.len() <= MAX_PENDING_EFFECTS);
         assert_eq!(runner.control.call_slots().active, 0);
         let mut releases = 0;
@@ -376,7 +375,7 @@ mod tests {
             6001,
         )?;
         assert!(result.updates.is_empty());
-        runner.publish(&mut result)?;
+        runner.publish(&mut result, 6001)?;
         let _next = record(&mut runner, &id, 6002)?;
         assert!(
             matches!(runner.take_effect(),Some(Effect::RecordMedia{token:next,..}) if next!=token)
@@ -440,7 +439,7 @@ mod tests {
             1003,
         )?;
         assert!(result.updates.is_empty());
-        runner.publish(&mut result)?;
+        runner.publish(&mut result, 1003)?;
         assert!(runner.take_effect().is_none());
         Ok(())
     }
@@ -539,7 +538,7 @@ mod tests {
         };
         let mut first = runner.control.signal_at(finished(), "stored", 1003)?;
         assert_eq!(first.updates.len(), 1);
-        runner.publish(&mut first)?;
+        runner.publish(&mut first, 1003)?;
         assert!(first.updates.is_empty());
         let duplicate = runner.control.signal_at(finished(), "duplicate", 1004)?;
         assert!(duplicate.updates.is_empty());
