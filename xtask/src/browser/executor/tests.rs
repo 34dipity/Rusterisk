@@ -8,6 +8,12 @@ mod fixture;
 mod retained;
 use fixture::{using_fixture, Fault};
 
+#[test]
+fn browser_checks_reject_the_previous_node_and_npm_versions() {
+    assert!(super::version(Phase::NodeVersion, b"v26.13.1\n").is_err());
+    assert!(super::version(Phase::NpmVersion, b"11.20.0\n").is_err());
+}
+
 fn prepared_in_fixture(fixture: &fixture::Fixture) -> io::Result<PreparedBrowserRun> {
     let mut prepared =
         PreparedBrowserRun::read(&fixture.root, &fixture.image).map_err(io::Error::other)?;
