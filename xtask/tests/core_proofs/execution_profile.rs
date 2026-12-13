@@ -90,7 +90,7 @@ fn the_proof_suites_share_the_time_budget_and_isolate_their_outputs() -> Result<
 }
 
 #[test]
-fn call_slots_use_the_embedded_solver_exclusively() -> Result<(), ProofError> {
+fn only_the_slot_report_uses_minisat() -> Result<(), ProofError> {
     use super::ProofSuite;
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for suite in ProofSuite::ALL {
@@ -101,7 +101,7 @@ fn call_slots_use_the_embedded_solver_exclusively() -> Result<(), ProofError> {
             .filter_map(|arg| arg.strip_prefix("--solver="))
             .collect();
         let expected = match suite {
-            ProofSuite::Slots => "cadical",
+            ProofSuite::Slots => "minisat",
             ProofSuite::Ownership | ProofSuite::Media | ProofSuite::Phone => "kissat",
         };
         assert_eq!(solvers, [expected], "{suite:?}");
@@ -223,7 +223,7 @@ fn solver_profile_rejects_incomplete_foreign_or_different_native_configuration(
         .remove("cbmc")
         .ok_or(ProofError::Results)?;
     cases.push(missing);
-    for solver in [serde_json::json!("cadical"), serde_json::Value::Null] {
+    for solver in [serde_json::json!("minisat"), serde_json::Value::Null] {
         let mut changed = complete();
         changed["cbmc"][0]["configuration"]["solver"] = solver;
         cases.push(changed);
@@ -293,9 +293,10 @@ fn each_report_requires_exactly_the_expected_solver() -> Result<(), ProofError> 
     let suite = super::ProofSuite::Slots;
     let native: serde_json::Value =
         serde_json::from_slice(&super::report_for(suite.harnesses())?).map_err(ProofError::Json)?;
-    let built_in = serde_json::json!({"name":"cadical", "version": null});
+    let built_in = serde_json::json!({"name":"minisat", "version": null});
+    let previous = serde_json::json!({"name":"cadical", "version": null});
     let external = serde_json::json!({"name":"kissat", "version":"4.0.1"});
-    let wrong_version = serde_json::json!({"name":"cadical", "version":"6.11.0"});
+    let wrong_version = serde_json::json!({"name":"minisat", "version":"6.11.0"});
     for tools in [
         &[][..],
         &[&built_in, &built_in],
@@ -309,14 +310,16 @@ fn each_report_requires_exactly_the_expected_solver() -> Result<(), ProofError> 
             .validate(&serde_json::to_vec(&changed).map_err(ProofError::Json)?)
             .is_err());
     }
-    let mut swapped = native;
-    swapped["tools"]["solvers"] = serde_json::to_value([external]).map_err(ProofError::Json)?;
-    for harness in swapped["cbmc"].as_array_mut().ok_or(ProofError::Results)? {
-        harness["configuration"]["solver"] = "kissat".into();
+    for solver in [external, previous] {
+        let mut swapped = native.clone();
+        swapped["tools"]["solvers"] = serde_json::json!([solver]);
+        for harness in swapped["cbmc"].as_array_mut().ok_or(ProofError::Results)? {
+            harness["configuration"]["solver"] = solver["name"].clone();
+        }
+        assert!(suite
+            .validate(&serde_json::to_vec(&swapped).map_err(ProofError::Json)?)
+            .is_err());
     }
-    assert!(suite
-        .validate(&serde_json::to_vec(&swapped).map_err(ProofError::Json)?)
-        .is_err());
     Ok(())
 }
 

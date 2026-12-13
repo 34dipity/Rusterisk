@@ -26,7 +26,7 @@ fn proof_dry_runs_require_an_immutable_image_and_never_contact_the_daemon(
     for (run, suite) in runs.iter().zip(xtask::core_proofs::ProofSuite::ALL) {
         assert!(run.starts_with("maximum budget=510s "));
         let solver = if suite.directory() == "slots" {
-            "cadical"
+            "minisat"
         } else {
             "kissat"
         };

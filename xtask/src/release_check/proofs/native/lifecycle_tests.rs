@@ -166,6 +166,7 @@ fn modeled_retained_proofs_publish_after_finish_and_preserve_native_bytes() -> i
         require(
             metadata.get("format").and_then(toml::Value::as_integer) == Some(4)
                 && solvers.len() == observed.native.len()
+                && solvers.get("slots").and_then(toml::Value::as_str) == Some("minisat")
                 && metadata.get("scratch_mount").and_then(toml::Value::as_str)
                     == Some("type=volume,target=/tmp,volume-nocopy"),
             "Retained proof metadata omitted its solver or scratch boundary",
@@ -252,13 +253,16 @@ fn reject_incompatible_profiles(
     check_rejection(&legacy)?;
     for suite in ["ownership", "slots", "media", "phone"] {
         let mut changed = metadata.clone();
-        changed["solvers"][suite] = if solvers[suite].as_str() == Some("cadical") {
+        changed["solvers"][suite] = if solvers[suite].as_str() == Some("minisat") {
             "kissat".into()
         } else {
-            "cadical".into()
+            "minisat".into()
         };
         check_rejection(&changed)?;
     }
+    let mut previous = metadata.clone();
+    previous["solvers"]["slots"] = "cadical".into();
+    check_rejection(&previous)?;
     for value in [
         "type=tmpfs,target=/tmp",
         "type=bind,source=/foreign,target=/tmp",
