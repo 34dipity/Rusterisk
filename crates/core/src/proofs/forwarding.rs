@@ -265,11 +265,24 @@ fn fallback_dispatch_keeps_the_first_due_time_and_runs_at_most_once() {
 
     let first = start.saturating_add(kani::any());
     let online: bool = kani::any();
+    let read = wait.fallback_time(first, online);
+    let first_due = if first >= deadline {
+        Some(deadline)
+    } else if online {
+        None
+    } else {
+        Some(first)
+    };
+    assert!(read == first_due);
+    assert!(!wait.fallback_queued());
+    assert!(wait.wake() == Wake::At(deadline));
     let due = wait.queue_fallback_if_due(first, online);
     assert!(due == (!online || first >= deadline));
 
     let retry = first.saturating_add(kani::any());
     let connected: bool = kani::any();
+    let reread = wait.fallback_time(retry, connected);
+    assert!(wait.fallback_queued() == due);
     let queued = wait.queue_fallback_if_due(retry, connected);
     let expected = if !online && first < deadline {
         Some(first)
@@ -280,7 +293,11 @@ fn fallback_dispatch_keeps_the_first_due_time_and_runs_at_most_once() {
     } else {
         None
     };
+    assert!(reread == expected);
     assert!(queued == expected.is_some());
+    if queued {
+        assert!(wait.fallback_time(u64::MAX, kani::any()) == reread);
+    }
     assert_eq!(
         wait.wake(),
         if queued {
@@ -297,6 +314,9 @@ fn fallback_dispatch_keeps_the_first_due_time_and_runs_at_most_once() {
     }
     let dispatched = wait.take_fallback();
     assert!(dispatched == if cancelled { None } else { expected });
+    if cancelled || queued {
+        assert!(wait.fallback_time(u64::MAX, false).is_none());
+    }
     assert!(wait.take_fallback().is_none());
     assert!(!wait.fallback_queued());
     let idle = cancelled || queued;
@@ -319,6 +339,10 @@ fn fallback_dispatch_keeps_the_first_due_time_and_runs_at_most_once() {
     kani::cover!(choice == DestinationAction::Accept);
     kani::cover!(!online && first < deadline && connected && cancelled && queued);
     kani::cover!(online && !due && connected && cancelled && retry == deadline);
+    kani::cover!(online && first < deadline && read.is_none() && retry > deadline && connected);
+    kani::cover!(online && first == deadline && read == Some(first) && !cancelled);
+    kani::cover!(!online && first < deadline && retry > deadline && connected && reread == read);
+    kani::cover!(read.is_some() && reread.is_some() && cancelled && dispatched.is_none());
 }
 
 #[kani::proof]
