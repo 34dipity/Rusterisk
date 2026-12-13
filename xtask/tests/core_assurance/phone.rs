@@ -110,13 +110,15 @@ fn recording_silence_needs_a_caught_mutation_in_its_own_scope() -> Result<(), As
         ],
     )
 }
+const OFFER_RULES: &str = "DestinationWait::(new|wake|wake_for_stream|queue_fallback_if_due|queue_for_closed_stream|take_fallback|observe)";
+
 #[test]
 fn a_caught_choice_mutation_cannot_replace_a_queued_fallback() -> Result<(), AssuranceError> {
     require_scope(
         "src/destination_wait.rs",
         "DestinationWait::queue_fallback_if_due",
         "queued fallback",
-        &["DestinationWait::(new|wake|wake_for_stream|queue_fallback_if_due|take_fallback|observe)"],
+        &[OFFER_RULES],
     )
 }
 #[test]
@@ -125,7 +127,7 @@ fn queuing_a_fallback_cannot_replace_a_caught_dispatch_mutation() -> Result<(), 
         "src/destination_wait.rs",
         "DestinationWait::take_fallback",
         "fallback dispatch",
-        &["DestinationWait::(new|wake|wake_for_stream|queue_fallback_if_due|take_fallback|observe)"],
+        &[OFFER_RULES],
     )
 }
 
@@ -135,7 +137,7 @@ fn losing_the_stream_requires_a_caught_scheduling_mutation() -> Result<(), Assur
         "src/destination_wait.rs",
         "DestinationWait::wake_for_stream",
         "app stream wake",
-        &["DestinationWait::(new|wake|wake_for_stream|queue_fallback_if_due|take_fallback|observe)"],
+        &[OFFER_RULES],
     )
 }
 
@@ -145,7 +147,7 @@ fn a_closed_stream_requires_a_caught_app_selection_mutation() -> Result<(), Assu
         "src/destination_wait.rs",
         "DestinationWait::queue_for_closed_stream",
         "app stream closure",
-        &["DestinationWait::(new|wake|wake_for_stream|queue_fallback_if_due|queue_for_closed_stream|take_fallback|observe)"],
+        &[OFFER_RULES],
     )
 }
 
