@@ -1,4 +1,4 @@
-use crate::{OriginAction, OriginRecord, OriginReservation};
+use crate::{OriginAction, OriginPermit, OriginRecord, OriginReservation};
 
 #[derive(Clone, Copy, PartialEq, Eq, kani::Arbitrary)]
 enum History {
@@ -60,4 +60,79 @@ fn only_fresh_or_matching_deferred_requests_can_dial() {
     kani::cover!(history == History::Deferred && stored.0 == request.0 && stored.1 != request.1);
     kani::cover!(history == History::Placed && !fresh && same);
     kani::cover!(history == History::Placed && fresh && !same);
+}
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn dispatch_requires_a_live_permit_for_the_same_app_call_and_request() {
+    let prepared_key: (u64, u64) = kani::any();
+    let prepared_request: (u64, u64) = kani::any();
+    let key: (u64, u64) = kani::any();
+    let request: (u64, u64) = kani::any();
+    let recorded: (u64, u64) = kani::any();
+    let result: u64 = kani::any();
+    let cancelled: bool = kani::any();
+    let fresh: bool = kani::any();
+    let receipt = if fresh {
+        OriginReservation::New
+    } else {
+        OriginReservation::Existing
+    };
+    let mut permit = OriginPermit::Prepared {
+        key: prepared_key,
+        request: prepared_request,
+    };
+    assert!(permit.resolve(&prepared_key, &prepared_request, receipt) == receipt);
+    if cancelled {
+        permit = OriginPermit::Cancelled;
+    }
+    let reservation = permit.resolve(&key, &request, receipt);
+    let app = key.0 == prepared_key.0;
+    let id = key.1 == prepared_key.1;
+    let source = request.0 == prepared_request.0;
+    let number = request.1 == prepared_request.1;
+    let same = app && id && source && number;
+    let allowed = same && !cancelled;
+    assert!((reservation == receipt) == allowed);
+    assert!((reservation == OriginReservation::Cancelled) == !allowed);
+    assert!(permit.resolve(&prepared_key, &prepared_request, reservation) == reservation);
+
+    let history: History = kani::any();
+    let record = match history {
+        History::Unknown => OriginRecord::Missing,
+        History::Incoming => OriginRecord::Incoming,
+        History::Deferred => OriginRecord::Deferred(recorded),
+        History::Placed => OriginRecord::Started {
+            request: recorded,
+            result,
+        },
+    };
+    let action = record.decide(request, reservation);
+    let matching = recorded.0 == request.0 && recorded.1 == request.1;
+    let first = history == History::Unknown && fresh;
+    let retry = history == History::Deferred && matching;
+    let dial = allowed && (first || retry);
+    let replay = allowed && history == History::Placed && matching;
+    assert!((action == OriginAction::Dial) == dial);
+    assert!((action == OriginAction::Replay(result)) == replay);
+    assert!((action == OriginAction::Conflict) == (!dial && !replay));
+
+    kani::cover!(first && !cancelled && !app && id && source && number);
+    kani::cover!(first && !cancelled && app && !id && source && number);
+    kani::cover!(first && !cancelled && app && id && !source && number);
+    kani::cover!(first && !cancelled && app && id && source && !number);
+    kani::cover!(first && dial);
+    kani::cover!(allowed && history == History::Unknown && !fresh);
+    kani::cover!(retry && dial && !fresh);
+    kani::cover!(allowed && history == History::Deferred && !matching);
+    kani::cover!(replay && !fresh);
+    kani::cover!(allowed && history == History::Placed && !matching);
+    kani::cover!(allowed && history == History::Incoming);
+    kani::cover!(same && cancelled && first);
+    kani::cover!(same && cancelled && retry && !fresh);
+    kani::cover!(same && cancelled && history == History::Placed && matching);
+    kani::cover!(!cancelled && !app && id && source && number && retry && !fresh);
+    kani::cover!(
+        !cancelled && app && !id && source && number && history == History::Placed && matching
+    );
 }
