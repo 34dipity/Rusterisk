@@ -19,13 +19,13 @@ RUN timeout 180 apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 RUN case "$TARGETARCH" in \
-        amd64) node_arch=x64; node_digest=5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864; cmake_arch=x86_64; cmake_digest=81f0d5b0960fb6adc8197030ffc827fba937640d51e73e39e0e9e40d88c66f6f ;; \
-        arm64) node_arch=arm64; node_digest=89e1853138db51e8b82d3e98ba9c0d3f2956a28e5e55ea1b7e12d25aae92d5dd; cmake_arch=aarch64; cmake_digest=0c8447e7bba9701467b5ac6155d157aa9e309e71af4981f78bd4b9176107f553 ;; \
+        amd64) node_arch=x64; node_digest=8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6; cmake_arch=x86_64; cmake_digest=81f0d5b0960fb6adc8197030ffc827fba937640d51e73e39e0e9e40d88c66f6f ;; \
+        arm64) node_arch=arm64; node_digest=9e5b85bcf94d014fa1790a3215f9d72974ad5832fa9f9b9459fa01d415fd30af; cmake_arch=aarch64; cmake_digest=0c8447e7bba9701467b5ac6155d157aa9e309e71af4981f78bd4b9176107f553 ;; \
         *) exit 1 ;; \
     esac \
     && curl --fail --location --proto '=https' --tlsv1.2 --max-time 120 \
         --output /tmp/node.tar.xz \
-        "https://nodejs.org/download/release/v26.13.1/node-v26.13.1-linux-${node_arch}.tar.xz" \
+        "https://nodejs.org/download/release/v26.15.0/node-v26.15.0-linux-${node_arch}.tar.xz" \
     && printf '%s  %s\n' "$node_digest" /tmp/node.tar.xz | sha256sum --check --strict \
     && mkdir /opt/node \
     && tar --extract --xz --file /tmp/node.tar.xz --strip-components=1 --directory /opt/node \
@@ -39,7 +39,7 @@ RUN case "$TARGETARCH" in \
 
 ENV PATH="/opt/node/bin:/opt/cmake/bin:/usr/local/cargo/bin:${PATH}"
 
-RUN test "$(node --version)" = 'v26.13.1' \
+RUN test "$(node --version)" = 'v26.15.0' \
     && test "$(rustc --version | cut --delimiter=' ' --fields=2)" = '1.100.0' \
     && test "$(cmake --version | head -n 1)" = 'cmake version 4.5.0'
 
