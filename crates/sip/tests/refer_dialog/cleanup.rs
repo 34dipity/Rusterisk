@@ -249,6 +249,30 @@ fn delayed_refer_replays_trying_until_a_final_reply_replaces_it() -> Result<(), 
 }
 
 #[test]
+fn suppressed_progress_sends_due_trying_once_before_the_timer_turn() -> Result<(), SipError> {
+    let mut fixture = Fixture::new(true, true)?;
+    let target = "Refer-To: <sip:200@target.invalid>\r\nRefer-Sub: false\r\n";
+    let key = refer(fixture.receive("REFER", 3, target, 5)?)?.key();
+    for (now, due) in [(3504, false), (3505, true), (3506, false)] {
+        let result = fixture
+            .engine
+            .refer_progress(key, ReferProgress::Trying, now)?;
+        assert_eq!(status(&result, 100), due);
+        assert!(notifies(&result)?.is_empty());
+    }
+    assert!(!status(&fixture.engine.tick(3507)?, 100));
+    let retry = fixture.receive("REFER", 3, target, 3508)?;
+    assert!(status(&retry, 100));
+    let result = fixture
+        .engine
+        .refer_progress(key, ReferProgress::Ringing, 3509)?;
+    assert!(status(&result, 200));
+    assert!(!status(&result, 100));
+    assert!(notifies(&result)?.is_empty());
+    Ok(())
+}
+
+#[test]
 fn late_trying_copies_the_origin_timestamp_and_replays_the_actual_delay() -> Result<(), SipError> {
     let mut fixture = Fixture::new(true, true)?;
     let headers = "Refer-To: <sip:200@target.invalid>\r\ntImEsTaMp: 54.012\r\n";

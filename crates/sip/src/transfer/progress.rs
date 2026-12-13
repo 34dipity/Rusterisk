@@ -147,7 +147,6 @@ impl Engine {
     }
 
     fn pending_refer_reply(&mut self, key: ReferKey, now: u64) -> Result<Output, SipError> {
-        use owners::PendingReply;
         let pending = self
             .refers
             .pending
@@ -160,6 +159,11 @@ impl Engine {
                 now,
             );
         }
+        Self::pending_trying(key, pending, now)
+    }
+
+    fn pending_trying(key: ReferKey, pending: &mut Pending, now: u64) -> Result<Output, SipError> {
+        use owners::PendingReply;
         let bytes = match &pending.reply {
             PendingReply::Waiting { .. } if now < pending.wake() => return Ok(empty()),
             PendingReply::Waiting { received } => {
@@ -220,7 +224,7 @@ impl Engine {
         now: u64,
     ) -> Result<Output, SipError> {
         let mut output = empty();
-        if let Some(pending) = self.refers.pending.remove(&key) {
+        if let Some(mut pending) = self.refers.pending.remove(&key) {
             let reply = if now >= pending.deadline {
                 TransferReply::Refuse(ReferFailure::Unavailable)
             } else {
@@ -228,8 +232,13 @@ impl Engine {
             };
             match reply {
                 TransferReply::Wait => {
+                    let reply = if pending.wake() <= now {
+                        Self::pending_trying(key, &mut pending, now)
+                    } else {
+                        Ok(output)
+                    };
                     self.refers.pending.insert(key, pending);
-                    return Ok(output);
+                    return reply;
                 }
                 TransferReply::Refuse(failure) => {
                     return self.complete_pending(key, pending, failure.refer_response(), "", now);
