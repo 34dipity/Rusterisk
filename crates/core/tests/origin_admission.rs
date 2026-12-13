@@ -1,4 +1,28 @@
-use rusterisk_core::{OriginAction, OriginRecord, OriginReservation};
+use rusterisk_core::{OriginAction, OriginPermit, OriginRecord, OriginReservation};
+
+#[test]
+fn a_reservation_requires_the_prepared_app_and_call_id() {
+    let key = ("reception", "one");
+    let permit = OriginPermit::Prepared(key);
+    for result in [OriginReservation::New, OriginReservation::Existing] {
+        assert_eq!(permit.resolve(&key, result), result);
+        for other in [
+            ("support", "one"),
+            ("reception", "two"),
+            ("one", "reception"),
+        ] {
+            assert_eq!(permit.resolve(&other, result), OriginReservation::Cancelled);
+        }
+        assert_eq!(
+            OriginPermit::Cancelled.resolve(&key, result),
+            OriginReservation::Cancelled
+        );
+    }
+    assert_eq!(
+        permit.resolve(&key, OriginReservation::Cancelled),
+        OriginReservation::Cancelled
+    );
+}
 
 #[test]
 fn a_cancelled_preparation_cannot_dial_or_replay_any_call() {
