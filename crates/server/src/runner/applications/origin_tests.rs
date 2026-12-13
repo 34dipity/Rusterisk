@@ -6,6 +6,66 @@ use crate::runner::{
 use crate::ControlError;
 use rusterisk_api::calls::{CallId, CallRequest, CallState};
 
+#[tokio::test]
+async fn hangup_before_dispatch_cancels_a_call_already_reserved_in_storage(
+) -> Result<(), ControlError> {
+    use crate::runner::number_tests::OFFICE;
+    use futures_util::FutureExt;
+    let directory =
+        tempfile::tempdir().map_err(|error| ControlError::Adapter(error.to_string()))?;
+    let (port, worker) = crate::storage::StorageWorker::start(directory.path().to_owned())
+        .await
+        .map_err(|error| ControlError::Adapter(error.to_string()))?;
+    let config =
+        rusterisk_config::Config::from_toml(OFFICE).map_err(ControlError::Configuration)?;
+    let (controller, runner, _effects) = crate::Controller::new(config, 2);
+    let mut runner = runner.with_storage(port.clone())?.compose();
+    let id = CallId::try_from("cancel-before-dial".to_owned())?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    let call = controller.request_call(desk()?, id.clone(), CallCommand::Originate(request));
+    tokio::pin!(call);
+    assert!(call.as_mut().now_or_never().is_none());
+    let prepare = runner
+        .requests
+        .try_recv()
+        .map_err(|_| ControlError::Invalid("Missing call preparation"))?;
+    runner.request(prepare, 0)?;
+    let hangup = controller.end_call(desk()?, id.clone());
+    tokio::pin!(hangup);
+    assert!(hangup.as_mut().now_or_never().is_none());
+    let cancel = runner
+        .requests
+        .try_recv()
+        .map_err(|_| ControlError::Invalid("Missing hangup"))?;
+    let dispatch = tokio::select! {
+        _ = call.as_mut() => return Err(ControlError::Invalid("Call completed before dispatch")),
+        message = runner.requests.recv() => message.ok_or(ControlError::ServiceClosed)?,
+    };
+    runner.request(cancel, 1)?;
+    hangup.await?;
+    runner.request(dispatch, 2)?;
+    let result = call.await;
+    let invitations = starts(&mut runner);
+    let active = runner.control.call_slots().active;
+    let reusable = port.reserve_call("reception".to_owned(), id).await;
+    runner.close().await?;
+    worker
+        .close()
+        .await
+        .map_err(|error| ControlError::Adapter(error.to_string()))?;
+    assert!(!reusable.map_err(|error| ControlError::Adapter(error.to_string()))?);
+    assert_eq!(invitations.len(), 0, "A cancelled request rang the phone");
+    assert_eq!(active, 0);
+    assert!(
+        matches!(result, Err(ControlError::Conflict(_))),
+        "{result:?}"
+    );
+    Ok(())
+}
+
 #[test]
 fn deleting_a_deferred_call_prevents_a_late_retry_from_ringing() -> Result<(), ControlError> {
     let mut runner = office()?;
