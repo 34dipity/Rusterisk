@@ -67,6 +67,12 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::a_queued_fallback_survives_reconnects_until_dispatch_or_cancellation",
         6,
     ),
+    ("proofs::media_release_follows_every_teardown_step", 2),
+    ("proofs::a_call_generation_releases_its_slot_once", 1),
+    (
+        "proofs::calls::every_call_operation_preserves_the_lifecycle_invariant",
+        14,
+    ),
     ("proofs::digit_sequences_change_only_at_their_wake", 3),
     (
         "proofs::digits::admission_requires_every_key_in_a_full_command",
@@ -75,12 +81,6 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     (
         "proofs::digits::every_key_position_obeys_the_send_deadline_and_final_pause",
         6,
-    ),
-    ("proofs::media_release_follows_every_teardown_step", 2),
-    ("proofs::a_call_generation_releases_its_slot_once", 1),
-    (
-        "proofs::calls::every_call_operation_preserves_the_lifecycle_invariant",
-        14,
     ),
     (
         "proofs::digits::a_drained_outbox_issues_each_token_once_until_exhaustion",
@@ -336,20 +336,29 @@ pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProofSuite {
     Ownership,
+    Tones,
     Slots,
     Media,
     Phone,
 }
 
 impl ProofSuite {
-    pub const ALL: [Self; 4] = [Self::Ownership, Self::Slots, Self::Media, Self::Phone];
+    pub const ALL: [Self; 5] = [
+        Self::Ownership,
+        Self::Tones,
+        Self::Slots,
+        Self::Media,
+        Self::Phone,
+    ];
 
     pub const fn harnesses(self) -> &'static [&'static str] {
-        let (ownership, rest) = HARNESSES.split_at(29);
+        let (ownership, rest) = HARNESSES.split_at(25);
+        let (tones, rest) = rest.split_at(4);
         let (slots, rest) = rest.split_at(15);
         let (media, phone) = rest.split_at(7);
         match self {
             Self::Ownership => ownership,
+            Self::Tones => tones,
             Self::Slots => slots,
             Self::Media => media,
             Self::Phone => phone,
@@ -359,6 +368,7 @@ impl ProofSuite {
     pub const fn directory(self) -> &'static str {
         match self {
             Self::Ownership => "ownership",
+            Self::Tones => "tones",
             Self::Slots => "slots",
             Self::Media => "media",
             Self::Phone => "phone",
@@ -368,13 +378,13 @@ impl ProofSuite {
     pub(crate) const fn workers(self) -> u8 {
         match self {
             Self::Ownership | Self::Phone => 2,
-            Self::Slots | Self::Media => 1,
+            Self::Tones | Self::Slots | Self::Media => 1,
         }
     }
 
     pub(crate) const fn solver(self) -> Solver {
         match self {
-            Self::Ownership | Self::Media | Self::Phone => Solver::Kissat,
+            Self::Ownership | Self::Tones | Self::Media | Self::Phone => Solver::Kissat,
             Self::Slots => Solver::Minisat,
         }
     }

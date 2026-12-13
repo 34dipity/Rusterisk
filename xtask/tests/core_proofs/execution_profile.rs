@@ -119,7 +119,9 @@ fn only_the_slot_report_uses_minisat() -> Result<(), ProofError> {
             .collect();
         let expected = match suite {
             ProofSuite::Slots => "minisat",
-            ProofSuite::Ownership | ProofSuite::Media | ProofSuite::Phone => "kissat",
+            ProofSuite::Ownership | ProofSuite::Tones | ProofSuite::Media | ProofSuite::Phone => {
+                "kissat"
+            }
         };
         assert_eq!(solvers, [expected], "{suite:?}");
     }
@@ -138,7 +140,7 @@ fn disk_scratch_profile_preserves_the_bounded_complete_proof_run() -> Result<(),
         assert!(!run.arguments.iter().any(|value| value == "--tmpfs"));
         let workers = match suite {
             super::ProofSuite::Ownership | super::ProofSuite::Phone => "2",
-            super::ProofSuite::Slots | super::ProofSuite::Media => "1",
+            super::ProofSuite::Tones | super::ProofSuite::Slots | super::ProofSuite::Media => "1",
         };
         let requested: Vec<_> = run
             .arguments
