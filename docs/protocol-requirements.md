@@ -88,3 +88,48 @@ The package rule takes precedence over the general recommendation of `timeout` i
 Rusterisk queues ringing during the first second and sends it at most once as a progress update.
 A refresh reports current progress and a terminal result takes priority over queued ringing.
 Rusterisk sends both without delay so the issuer can act on current state even when the notifications arrive less than a second apart.
+
+## Call progress and cancellation
+
+For an outgoing `INVITE`, [RFC 3261 section 21.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-21.1) assigns different meanings to provisional responses.
+Only the first `180` triggers the local ringing event.
+Trying, forwarding, queueing, and session progress leave room for a later ringing event.
+Ringing alone says nothing about an answer or received audio.
+
+A caller that cancels before a provisional response waits to send `CANCEL` as [section 9.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-9.1) requires.
+Rusterisk measures the wait for a final reply from the cancellation send time.
+The default wait spans 64 times the initial retransmission interval, or 32 seconds.
+The [invitation tests](../crates/sip/tests/identity/invite_progress.rs) include a provisional response just before the original transaction deadline.
+If a successful final response wins the race with cancellation, Rusterisk acknowledges the reply and ends the unwanted dialog with `BYE`.
+A repeated success needs another [acknowledgment](https://www.rfc-editor.org/rfc/rfc3261.html#section-13.2.2.4).
+
+### The first description in a dialog
+
+Rusterisk sends the offer in the initial invitation.
+[RFC 3261 section 13.2.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-13.2.1) requires the caller to use the first session description and ignore later descriptions for the same invitation.
+The [informational guidance in RFC 6337](https://www.rfc-editor.org/rfc/rfc6337.html#section-3.1.1) explains how a provisional response can preview the answer on one branch.
+The preview fixes the media parameters for that dialog.
+The call still needs a successful final response with a session body in the supported profile.
+An incoming call with [early media](../crates/sip/tests/identity/early_media.rs) repeats the same description on answer.
+
+Each outgoing invitation can track previews for up to 16 distinct remote tags.
+A final response on another branch uses its own description.
+After overflow Rusterisk preserves known branches and ends a dialog whose first description it can no longer establish.
+Rusterisk also acknowledges and ends a dialog when the answer exceeds the local media profile.
+Both cases use a local recovery policy.
+The rule for an unacceptable offer in a successful reply applies when the initial invitation omitted the offer.
+
+### Session bodies
+
+The supported invitation carries one unencoded `application/sdp` body with a session disposition.
+[RFC 3261 section 20.11](https://www.rfc-editor.org/rfc/rfc3261.html#section-20.11) supplies the default disposition for the Session Description Protocol (SDP).
+An early session or a body for display serves a different purpose.
+The [header tests](../crates/sip/tests/identity.rs) exercise the full and compact field names.
+
+A nonempty request body needs a [`Content-Type` field](https://www.rfc-editor.org/rfc/rfc3261.html#section-20.15).
+Rusterisk returns `400` for a missing type or a duplicate type.
+For an unsupported mandatory body, [section 8.2.3](https://www.rfc-editor.org/rfc/rfc3261.html#section-8.2.3) requires `415` and the applicable capability fields.
+Rusterisk lists `application/sdp` in `Accept` and `identity` in `Accept-Encoding`.
+[RFC 5621](https://www.rfc-editor.org/rfc/rfc5621) describes optional body handling.
+Ignoring an unsupported optional body leaves no usable offer in the single-body profile.
+Rusterisk returns `488` for a missing offer and preserves established audio on a failed update.
