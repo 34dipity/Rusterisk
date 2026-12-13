@@ -5,6 +5,18 @@ use std::time::Duration;
 struct PacketPosition {
     source: u32,
     sequence: u16,
+    timestamp: u32,
+}
+
+impl PacketPosition {
+    fn follows(&self, last: &Self) -> bool {
+        let packets = self.sequence.wrapping_sub(last.sequence);
+        let samples = self.timestamp.wrapping_sub(last.timestamp);
+        self.source == last.source
+            && matches!(packets, 1..=0x7fff)
+            && samples >= u32::from(packets) * 160
+            && samples < 1 << 31
+    }
 }
 
 #[derive(Default)]
@@ -25,11 +37,13 @@ impl ReceivedAudio {
         let current = PacketPosition {
             source: packet.ssrc(),
             sequence: packet.sequence(),
+            timestamp: packet.timestamp(),
         };
-        if self.position.as_ref().is_none_or(|last| {
-            current.source == last.source
-                && matches!(current.sequence.wrapping_sub(last.sequence), 1..=0x7fff)
-        }) && crate::pcmu::matches(packet, &[expected; 160], 300)
+        if self
+            .position
+            .as_ref()
+            .is_none_or(|last| current.follows(last))
+            && crate::pcmu::matches(packet, &[expected; 160], 300)
         {
             self.hear(at)?;
             self.position = Some(current);
