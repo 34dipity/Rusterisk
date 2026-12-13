@@ -69,7 +69,17 @@ pub(super) fn validate(
                     .iter()
                     .any(|goal| goal.matches(check, "cover condition: "))
             {
-                return Err(ProofError::Results);
+                let (line, column) = check
+                    .location
+                    .as_ref()
+                    .ok_or(ProofError::Results)?
+                    .position()?;
+                return Err(ProofError::CoverMismatch {
+                    harness: result.harness_id.clone(),
+                    check: check.id,
+                    line: line.get(),
+                    column: column.get(),
+                });
             }
             if !asserted && check.reports_condition(&result.harness_id, &file) {
                 asserted = expected
@@ -79,7 +89,7 @@ pub(super) fn validate(
             }
         }
         if !asserted {
-            return Err(ProofError::Results);
+            return Err(ProofError::MissingAssertion(result.harness_id.clone()));
         }
     }
     Ok(())

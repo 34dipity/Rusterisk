@@ -373,6 +373,12 @@ pub enum ProofError {
     Results,
     ReportTooLarge(u64),
     MissingAssertion(String),
+    CoverMismatch {
+        harness: String,
+        check: usize,
+        line: u32,
+        column: u32,
+    },
     UnreachedCover {
         harness: String,
         check: usize,
@@ -403,6 +409,10 @@ impl std::fmt::Display for ProofError {
                 "core proofs require complete Kani 0.68.0 and CBMC 6.11.0 results with the assigned solvers and reachable contracts",
             ),
             Self::MissingAssertion(harness) => write!(formatter, "{harness} requires a successful assert!(condition) in the proof function"),
+            Self::CoverMismatch { harness, check, line, column } => write!(
+                formatter,
+                "Kani cover check {check} in {harness} differs from the source at line {line}, column {column}"
+            ),
             Self::ReportTooLarge(bytes) => write!(formatter, "Kani exported {bytes} bytes and the report limit is {RESULTS_BYTE_LIMIT} bytes"),
             Self::UnreachedCover { harness, check, line } => {
                 write!(formatter, "Kani did not reach cover check {check} in {harness}")?;
