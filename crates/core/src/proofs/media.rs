@@ -188,6 +188,7 @@ fn a_media_reservation_requires_space_and_a_fresh_sequence() {
     let probe = usize::from(kani::any::<u8>() % 8);
     let before = tasks.task_at(probe);
     let result = tasks.reserve(kind);
+    assert!(tasks.open_generation() == Some(owner));
     let fresh = u64::try_from(u128::from(issued) + 1);
     let expected = match fresh {
         _ if recording && kind == Recording => Err(Duplicate),
