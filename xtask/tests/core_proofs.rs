@@ -533,6 +533,23 @@ fn implicit_checks_cannot_replace_a_harness_condition() -> Result<(), ProofError
 }
 
 #[test]
+fn two_success_results_cannot_count_the_same_assertion_twice() -> Result<(), ProofError> {
+    let mut report = complete();
+    let checks = report["verification_results"]["results"][0]["checks"]
+        .as_array_mut()
+        .ok_or(ProofError::Results)?;
+    let mut extra = checks[0].clone();
+    extra["id"] = (checks.len() + 1).into();
+    checks.push(extra);
+    let count = checks.len();
+    let totals = &mut report["property_details"][0]["property_details"];
+    totals["total_properties"] = count.into();
+    totals["passed"] = 2.into();
+    assert!(validate_results(&serde_json::to_vec(&report).map_err(ProofError::Json)?).is_err());
+    Ok(())
+}
+
+#[test]
 fn a_successful_assertion_must_belong_to_the_named_harness() -> Result<(), ProofError> {
     let report = complete();
     for (path, value) in [
