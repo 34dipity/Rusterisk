@@ -3,7 +3,7 @@ use rusterisk_client::CallEvent;
 use rusterisk_config::{Codec, Dtmf};
 #[path = "call_api/phones.rs"]
 mod phones;
-use rusterisk_media::{mulaw_decode, AudioFormat, Frame, RtpPacket, RtpSender};
+use rusterisk_media::{AudioFormat, Frame, RtpPacket, RtpSender};
 use rusterisk_server::{rtp::SocketPair, ControlError};
 use rusterisk_sip::Session;
 use rusterisk_test_support::Wait;
@@ -90,28 +90,11 @@ async fn consecutive_sequences_with_a_fixed_timestamp_cannot_validate_a_route(
     Ok(())
 }
 
+#[path = "rtp/received_pcmu.rs"]
+mod received_pcmu;
+
 async fn received(peer: &SocketPair, expected: i32) -> Result<(), ControlError> {
-    let mut bytes = [0; 1501];
-    let mut consecutive = 0;
-    for _ in 0..100 {
-        let (size, _) = peer.data().recv_from(&mut bytes).await.map_err(failure)?;
-        let packet = RtpPacket::parse(&bytes[..size]).map_err(failure)?;
-        if packet.payload_type() == 0
-            && packet.payload().len() == 160
-            && packet
-                .payload()
-                .iter()
-                .all(|sample| (i32::from(mulaw_decode(*sample)) - expected).abs() < 300)
-        {
-            consecutive += 1;
-            if consecutive == 6 {
-                return Ok(());
-            }
-        } else {
-            consecutive = 0;
-        }
-    }
-    Err(ControlError::Invalid("Expected received bridge audio"))
+    received_pcmu::receive_six_frames(peer, expected, 100).await
 }
 
 async fn exchange(peers: &[SocketPair; 2], targets: &[SocketAddr]) -> Result<(), ControlError> {
