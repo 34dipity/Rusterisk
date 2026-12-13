@@ -532,7 +532,9 @@ impl Runner {
             .snapshot
             .clone();
         self.apps.send(&id.0, CallEvent::Updated { call });
-        self.publish(&mut outcome)
+        self.publish(&mut outcome)?;
+        self.queue_disconnected_offers(now);
+        Ok(())
     }
 
     fn choose_destination(
