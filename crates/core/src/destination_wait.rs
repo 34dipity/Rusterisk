@@ -37,8 +37,14 @@ impl DestinationWait {
     }
 
     pub fn wake(&self) -> Wake {
+        self.wake_for_stream(true, false)
+    }
+
+    pub const fn wake_for_stream(&self, connected: bool, admissions_paused: bool) -> Wake {
         match self.decision {
+            Decision::Waiting { .. } if !connected => Wake::Now,
             Decision::Waiting { deadline } => Wake::At(deadline),
+            Decision::FallbackQueued { .. } if admissions_paused => Wake::Idle,
             Decision::FallbackQueued { .. } => Wake::Now,
             Decision::Complete => Wake::Idle,
         }
