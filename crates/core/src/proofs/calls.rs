@@ -457,3 +457,91 @@ fn app_handoffs_preserve_the_first_channel_and_media_setting() {
             && !rollback
     );
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn every_call_operation_preserves_the_lifecycle_invariant() {
+    use crate::CoreError;
+    let current = arbitrary_call();
+    let id = current.generation();
+    assert!(consistent(Call::incoming(id)) && consistent(Call::outgoing(id)));
+    if !consistent(current) {
+        return;
+    }
+
+    let live = current.state() != CallState::Ended;
+    let answered = current.state() == CallState::Up;
+    let preserves = |next: Call| {
+        let forward = match current.state() {
+            CallState::Down => true,
+            CallState::Ringing => next.state() != CallState::Down,
+            CallState::Up => matches!(next.state(), CallState::Up | CallState::Ended),
+            CallState::Ended => next == current,
+        };
+        let no_reclaim = current.connection_claim() != ConnectionClaim::Claimed
+            || next.connection_claim() != ConnectionClaim::Available;
+        let no_reconnect = current.media_connection() != MediaConnection::Connected
+            || next.media_connection() != MediaConnection::Pending;
+        consistent(next) && next.generation() == id && forward && no_reclaim && no_reconnect
+    };
+    let control = |result: Result<Call, CoreError>, allowed: bool| match result {
+        Ok(next) => allowed && next.state() == current.state() && preserves(next),
+        Err(_) => !allowed,
+    };
+    let event: CallEvent = kani::any();
+    let signal = current.apply(event);
+    let media = current.connect_media();
+    assert!(preserves(signal.call()));
+    assert!(
+        (signal.transition() == Transition::Release)
+            == (live && signal.state() == CallState::Ended)
+    );
+    assert!(preserves(media.call()) && media.state() == current.state());
+    let claim = current.claim_connection();
+    assert!(control(
+        claim,
+        current.connection_claim() == ConnectionClaim::Available
+    ));
+    let early = current.admit_early_media();
+    assert!(control(early, current.state() == CallState::Ringing));
+    let direction = kani::any::<super::SymbolicPeerDirection>().value();
+    assert!(control(current.with_peer_direction(direction), live));
+    let mute = kani::any();
+    assert!(control(current.mute(mute), live));
+    assert!(control(current.unmute(mute), live));
+    assert!(control(current.hold(), answered));
+    assert!(control(
+        current.resume(),
+        current.media() == MediaState::Held
+    ));
+    let bridge: u64 = kani::any();
+    let join = current.join(bridge);
+    let leave = current.leave(bridge);
+    assert!(control(join, answered && current.bridge().is_none()));
+    assert!(control(leave, current.bridge() == Some(bridge)));
+
+    kani::cover!(current.state() == CallState::Down && signal.state() == CallState::Ringing);
+    kani::cover!(current.state() == CallState::Down && signal.state() == CallState::Up);
+    kani::cover!(current.media() == MediaState::Waiting && early.is_ok());
+    kani::cover!(current.media() == MediaState::Early && signal.state() == CallState::Up);
+    kani::cover!(current.media() == MediaState::Active && join.is_ok() && bridge == u64::MAX);
+    kani::cover!(current.media() == MediaState::Held && leave.is_ok() && bridge == 0);
+    kani::cover!(answered && current.bridge().is_some() && leave.is_err());
+    kani::cover!(claim.is_ok() && current.media_connection() == MediaConnection::Connected);
+    kani::cover!(
+        current.connection_claim() == ConnectionClaim::Claimed
+            && media.transition() == Transition::Notify
+    );
+    kani::cover!(
+        current.media() == MediaState::Held
+            && current.connection_claim() == ConnectionClaim::Claimed
+    );
+    kani::cover!(current.media() == MediaState::Held && signal.transition() == Transition::Release);
+    kani::cover!(current.state() == CallState::Ended && event == CallEvent::Answer);
+    kani::cover!(
+        answered
+            && direction == PeerMediaDirection::Inactive
+            && mute == crate::MuteDirection::Incoming
+    );
+    kani::cover!(id == u64::MAX && !live && signal.transition() == Transition::Ignore);
+}

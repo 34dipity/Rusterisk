@@ -79,6 +79,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     ("proofs::media_release_follows_every_teardown_step", 2),
     ("proofs::a_call_generation_releases_its_slot_once", 1),
     (
+        "proofs::calls::every_call_operation_preserves_the_lifecycle_invariant",
+        14,
+    ),
+    (
         "proofs::settings::a_full_table_commits_only_into_the_slot_that_lost_its_last_reference",
         4,
     ),
@@ -337,7 +341,7 @@ impl ProofSuite {
     pub const ALL: [Self; 4] = [Self::Ownership, Self::Slots, Self::Media, Self::Phone];
 
     pub const fn harnesses(self) -> &'static [&'static str] {
-        let (ownership, rest) = HARNESSES.split_at(27);
+        let (ownership, rest) = HARNESSES.split_at(28);
         let (slots, rest) = rest.split_at(14);
         let (media, phone) = rest.split_at(7);
         match self {
