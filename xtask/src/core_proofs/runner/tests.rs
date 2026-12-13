@@ -254,6 +254,10 @@ fn successful_commands_require_a_bounded_regular_complete_current_native_result(
 }
 
 fn reject_earlier_report(before: &str, after: &str) -> io::Result<()> {
+    reject_report_in("proofs::connection_claims_are_exclusive", before, after)
+}
+
+fn reject_report_in(harness: &str, before: &str, after: &str) -> io::Result<()> {
     using_fixture(|fixture| {
         let path = fixture.root.join("crates/core/src/proofs.rs");
         let source = std::fs::read_to_string(&path)?;
@@ -268,10 +272,7 @@ fn reject_earlier_report(before: &str, after: &str) -> io::Result<()> {
             .err()
             .ok_or_else(|| io::Error::other("A stale Kani report passed"))?
             .to_string();
-        assert!(
-            message.contains("proofs::connection_claims_are_exclusive"),
-            "{message}"
-        );
+        assert!(message.contains(harness), "{message}");
         assert_eq!(fixture.runs, 1);
         assert!(!fixture.working()?.exists());
         Ok(())
@@ -304,6 +305,15 @@ fn a_report_missing_the_second_direct_assertion_is_incomplete() -> io::Result<()
     reject_earlier_report(
         "assert_eq!(ended.connection_claim(), ConnectionClaim::Released);",
         "assert!(ended.connection_claim() == ConnectionClaim::Released);",
+    )
+}
+
+#[test]
+fn an_obsolete_bridge_assertion_cannot_survive_in_the_report() -> io::Result<()> {
+    reject_report_in(
+        "proofs::bridge_membership_is_exclusive",
+        "assert!(joined.leave(other) == Err(CoreError::WrongBridge));",
+        "assert_eq!(joined.leave(other), Err(CoreError::WrongBridge));",
     )
 }
 
