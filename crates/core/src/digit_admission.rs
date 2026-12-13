@@ -138,14 +138,21 @@ mod tests {
             };
             for completed in 0..=16 {
                 let mut restored = DtmfOutbox::after_completions(call, 1, completed)?;
-                assert!(actual == restored);
+                let expected = Some((call, 1, completed));
+                assert_eq!(actual.drained_state(), expected);
+                assert_eq!(restored.drained_state(), expected);
                 let next = actual.admit(&[DtmfDigit::Zero], timing)?;
                 assert_eq!(next.token.parts(), (call, completed + 1));
                 assert_eq!(restored.admit(&[DtmfDigit::Zero], timing)?, next);
+                assert_eq!(actual.drained_state(), None);
+                assert_eq!(restored.drained_state(), None);
                 assert!(actual.finish(next.token));
                 assert!(restored.finish(next.token));
-                assert!(actual == restored);
+                assert_eq!(actual.drained_state(), Some((call, 1, completed + 1)));
+                assert_eq!(restored.drained_state(), actual.drained_state());
             }
+            actual.cancel();
+            assert_eq!(actual.drained_state(), None);
         }
         Ok(())
     }
