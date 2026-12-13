@@ -78,6 +78,16 @@ fn native_proofs_cover_each_recording_admission_and_stop_transition() -> Result<
 }
 
 #[test]
+fn native_proofs_require_two_offers_on_one_app_stream() -> Result<(), ProofError> {
+    let name =
+        "proofs::forwarding::a_closed_stream_wakes_all_pending_offers_without_repeating_dispatch";
+    requires(&[name])?;
+    assert!(ProofSuite::Phone.harnesses().contains(&name));
+    assert!(HARNESS_COVERS.contains(&(name, 10)));
+    Ok(())
+}
+
+#[test]
 fn native_proofs_require_the_fallback_time_and_single_dispatch() -> Result<(), ProofError> {
     let name =
         "proofs::forwarding::fallback_dispatch_keeps_the_first_due_time_and_runs_at_most_once";
