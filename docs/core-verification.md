@@ -35,6 +35,12 @@ Kani reports a null solver version for MiniSat because the solver runs inside CB
 A missing version field invalidates the report.
 Repeat a saved check if it lacks a report or a solver assignment.
 
+The [source check](../xtask/src/core_proofs/capture/production.rs) rejects unsupported references to `kani` in the production core before starting a container.
+For a [method shared by unit tests and Kani](../crates/core/src/digit_admission.rs), put `#[cfg(any(test, kani))]` on the `pub(crate) const fn` method.
+Keep the enclosing `impl` available in every build.
+The diagnostic identifies the token by [path, line, and column](https://rustc-dev-guide.rust-lang.org/diagnostics.html).
+The runner adds one to the parser's [column number](https://docs.rs/proc-macro2/1.0.107/proc_macro2/struct.LineColumn.html#structfield.column) so both lines and columns start at one.
+
 Include at least one [direct assertion](adr/require-an-assertion-from-each-proof.md) in each harness.
 Use `assert!(condition)` with a nonliteral expression and no custom message.
 Kani must report one success for [each direct assertion](adr/match-every-direct-assertion-in-a-kani-harness.md).
