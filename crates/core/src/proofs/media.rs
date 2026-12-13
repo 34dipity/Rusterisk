@@ -388,11 +388,15 @@ fn completion_and_cancellation_release_each_media_slot_once() {
     let remaining = if found == Some(probe) { None } else { before };
     let finished = tasks.finish(token);
     assert!(finished == found.is_some());
+    assert!(tasks.open_generation() == Some(owner));
+    assert!(tasks.issued() == issued);
     assert!(tasks.task_at(probe) == remaining);
     assert!(!tasks.finish(token));
+    assert!(tasks.open_generation() == Some(owner));
     assert!(tasks.task_at(probe) == remaining);
     assert!(tasks.issued() == issued);
     let released = tasks.cancel();
+    assert!(tasks.open_generation().is_none());
     assert!(released[probe] == remaining.map(|(id, _, _)| id));
     assert!(tasks.task_at(probe).is_none());
     assert!(tasks.next_playback().is_none());
@@ -403,6 +407,7 @@ fn completion_and_cancellation_release_each_media_slot_once() {
     assert!(tasks.reserve(kani::any()) == Err(Ended));
     assert!(!tasks.finish(token));
     assert!(tasks.issued() == issued);
+    assert!(tasks.open_generation().is_none());
 
     kani::cover!(occupied == 0 && !finished);
     kani::cover!(
