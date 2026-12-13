@@ -551,6 +551,7 @@ async fn a_silent_app_sees_its_fallback_while_publication_delays_the_phones(
     assert_eq!(runner.wake()?, Wake::Now);
     runner.settle(5_002)?;
     assert_eq!(starts(&mut runner).len(), 2);
+    assert_eq!(runner.wake()?, Wake::At(20_000));
     Ok(())
 }
 
