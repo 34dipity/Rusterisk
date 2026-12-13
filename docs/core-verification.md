@@ -128,6 +128,10 @@ The [server tests](../crates/server/src/runner/app_tests/recording_results.rs) c
 Each result covers the modeled states and the stated loop bounds.
 The [phone command checks](adr/check-every-key-in-a-phone-command.md) use an unwinding bound of 33 for 32 keys and the loop exit.
 The [settings table check](../crates/core/src/proofs/settings.rs) uses an unwinding bound of 66 for 65 slots and the loop exit.
+Each slot selection starts with an independent symbolic byte.
+Values from 0 through 64 select the corresponding slot.
+Larger values also select slot 64.
+The lookup check still probes the full range of `usize`, including invalid indices.
 A timeout or a missing verifier result leaves the check incomplete.
 Use [received audio tests](reference-comparisons.md) for the behavior of the network and media adapters.
 
