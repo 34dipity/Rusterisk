@@ -320,3 +320,67 @@ fn fallback_dispatch_keeps_the_first_due_time_and_runs_at_most_once() {
     kani::cover!(!online && first < deadline && connected && cancelled && queued);
     kani::cover!(online && !due && connected && cancelled && retry == deadline);
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn a_closed_stream_wakes_all_pending_offers_without_repeating_dispatch() {
+    use crate::DestinationWait;
+
+    let a: u64 = kani::any();
+    let b = a.saturating_add(kani::any());
+    let now = b.saturating_add(kani::any());
+    let first_limit: u16 = kani::any();
+    let second_limit: u16 = kani::any();
+    let first_end = a.saturating_add(u64::from(first_limit) * 1000);
+    let second_end = b.saturating_add(u64::from(second_limit) * 1000);
+    let mut first = DestinationWait::new(a, first_limit);
+    let mut second = DestinationWait::new(b, second_limit);
+    let first_due = now >= first_end;
+    let second_due = now >= second_end;
+    assert!(first.queue_fallback_if_due(now, true) == first_due);
+    assert!(second.queue_fallback_if_due(now, true) == second_due);
+    let paused: bool = kani::any();
+    if !paused {
+        assert!(first.take_fallback() == first_due.then_some(first_end));
+        assert!(second.take_fallback() == second_due.then_some(second_end));
+    }
+
+    // An update for one offer can close the stream before the runner sleeps.
+    let connected: bool = kani::any();
+    let left = first.wake_for_stream(connected, paused);
+    let right = second.wake_for_stream(connected, paused);
+    let expected = match (first_due, second_due, connected) {
+        (true, true, _) => Wake::Idle,
+        (_, _, false) => Wake::Now,
+        (true, false, true) => Wake::At(second_end),
+        (false, true, true) => Wake::At(first_end),
+        (false, false, true) => Wake::At(first_end.min(second_end)),
+    };
+    assert!(left.earliest(right) == expected);
+    assert!(right.earliest(left) == expected);
+    if !connected {
+        let pending_first = paused || !first_due;
+        let pending_second = paused || !second_due;
+        assert!(first.queue_fallback_if_due(now, false) == pending_first);
+        assert!(second.queue_fallback_if_due(now, false) == pending_second);
+        assert!(first.wake_for_stream(false, true) == Wake::Idle);
+        assert!(second.wake_for_stream(false, true) == Wake::Idle);
+        assert!((first.wake_for_stream(true, false) == Wake::Now) == pending_first);
+        assert!((second.wake_for_stream(true, false) == Wake::Now) == pending_second);
+        assert!(first.take_fallback() == pending_first.then_some(first_end.min(now)));
+        assert!(second.take_fallback() == pending_second.then_some(second_end.min(now)));
+        assert!(first.wake_for_stream(false, false) == Wake::Idle);
+        assert!(second.wake_for_stream(false, false) == Wake::Idle);
+    }
+
+    kani::cover!(!connected && paused && first_end == now && now < second_end);
+    kani::cover!(!connected && !paused && first_end < now && now < second_end);
+    kani::cover!(!connected && paused && second_end == now && now < first_end);
+    kani::cover!(!connected && !paused && first_due && second_due);
+    kani::cover!(!connected && !first_due && !second_due);
+    kani::cover!(connected && paused && first_end < now && now < second_end);
+    kani::cover!(connected && !paused && now < second_end && second_end < first_end);
+    kani::cover!(connected && now < first_end && first_end < second_end);
+    kani::cover!(connected && now < first_end && first_end == u64::MAX && second_end == first_end);
+    kani::cover!(paused && now == u64::MAX && first_end == now && second_end == now);
+}
