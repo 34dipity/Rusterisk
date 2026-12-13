@@ -8,7 +8,10 @@ pub(super) fn for_transport(description: &WebRtcDescription) -> Result<String, M
     let security = ["a=ice-ufrag:", "a=ice-pwd:", "a=fingerprint:", "a=setup:"];
     let mut effective = String::with_capacity(source.len());
     let mut in_media = false;
-    for line in source.lines() {
+    for line in description
+        .lines_with_media_direction()
+        .map_err(negotiation_error)?
+    {
         if line.starts_with("m=") {
             in_media = true;
         }

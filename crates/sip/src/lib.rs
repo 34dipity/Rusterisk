@@ -193,8 +193,7 @@ impl Session {
         let mut media = false;
         let mut session_address = None;
         let mut media_address = None;
-        let mut session_direction = None;
-        let mut media_direction = None;
+        let direction = Direction::from_description(source)?;
         for line in source.lines().map(str::trim) {
             if let Some(connection) = line.strip_prefix("c=") {
                 let scope = if media {
@@ -210,15 +209,6 @@ impl Session {
                 }
             } else if line.starts_with("m=") {
                 media = true;
-            } else if let Some(direction) = Direction::parse_attribute(line)? {
-                let scope = if media {
-                    &mut media_direction
-                } else {
-                    &mut session_direction
-                };
-                if scope.replace(direction).is_some() {
-                    return Err(SipError::InvalidPacket);
-                }
             }
         }
         let remote = media_address
@@ -250,9 +240,7 @@ impl Session {
                     codec: *codec,
                     payload_type,
                     telephone,
-                    direction: media_direction
-                        .or(session_direction)
-                        .unwrap_or(Direction::SendRecv),
+                    direction,
                     security,
                 });
             }

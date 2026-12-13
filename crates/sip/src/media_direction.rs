@@ -39,7 +39,11 @@ impl Direction {
     }
 
     pub(super) fn answer_attribute(self) -> &'static str {
-        match self.reciprocal() {
+        self.reciprocal().attribute()
+    }
+
+    fn attribute(self) -> &'static str {
+        match self {
             Self::SendRecv => "a=sendrecv\r\n",
             Self::SendOnly => "a=sendonly\r\n",
             Self::RecvOnly => "a=recvonly\r\n",
@@ -57,7 +61,23 @@ impl Direction {
         }
     }
 
-    pub(super) fn parse_attribute(line: &str) -> Result<Option<Self>, SipError> {
+    pub(super) fn from_description(source: &str) -> Result<Self, SipError> {
+        let (mut session, mut media) = (None, None);
+        let mut in_media = false;
+        for line in source.lines().map(str::trim) {
+            if line.starts_with("m=") {
+                in_media = true;
+            } else if let Some(direction) = Self::parse_attribute(line)? {
+                let slot = if in_media { &mut media } else { &mut session };
+                if slot.replace(direction).is_some() {
+                    return Err(SipError::InvalidPacket);
+                }
+            }
+        }
+        Ok(media.or(session).unwrap_or(Self::SendRecv))
+    }
+
+    fn parse_attribute(line: &str) -> Result<Option<Self>, SipError> {
         if let Some((name, _)) = line.split_once(':') {
             if Self::property(name).is_some() {
                 return Err(SipError::InvalidPacket);
@@ -65,6 +85,17 @@ impl Direction {
             return Ok(None);
         }
         Ok(Self::property(line))
+    }
+}
+
+impl WebRtcDescription {
+    pub fn lines_with_media_direction(&self) -> Result<impl Iterator<Item = &str>, SipError> {
+        let direction = Direction::from_description(self.as_str())?;
+        Ok(self
+            .as_str()
+            .lines()
+            .filter(|line| Direction::property(line.trim()).is_none())
+            .chain(std::iter::once(direction.attribute().trim_end())))
     }
 }
 
