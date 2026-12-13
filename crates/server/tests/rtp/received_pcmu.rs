@@ -1,4 +1,6 @@
-use rusterisk_media::{mulaw_decode, RtpPacket};
+#[path = "pcmu.rs"]
+mod pcmu;
+use rusterisk_media::RtpPacket;
 use rusterisk_server::{rtp::SocketPair, ControlError};
 use rusterisk_test_support::Wait;
 
@@ -19,13 +21,7 @@ pub(super) async fn receive_six_frames(
             for _ in 0..packet_limit {
                 let (size, _) = peer.data().recv_from(&mut bytes).await.map_err(failure)?;
                 let packet = RtpPacket::parse(&bytes[..size]).map_err(failure)?;
-                if packet.payload_type() == 0
-                    && packet.payload().len() == 160
-                    && packet
-                        .payload()
-                        .iter()
-                        .all(|byte| (i32::from(mulaw_decode(*byte)) - expected).abs() < 300)
-                {
+                if pcmu::matches(&packet, &[expected; 160], 300) {
                     let identity = (packet.ssrc(), packet.sequence(), packet.timestamp());
                     consecutive = if previous == Some(identity) {
                         consecutive + 1
