@@ -82,7 +82,13 @@ pub(super) fn validate(
                 });
             }
             if check.reports_condition(&result.harness_id, &file) {
-                missing.retain(|test| !test.matches(check, "assertion failed: "));
+                let Some(index) = missing
+                    .iter()
+                    .position(|test| test.matches(check, "assertion failed: "))
+                else {
+                    return Err(ProofError::MissingAssertion(result.harness_id.clone()));
+                };
+                missing.swap_remove(index);
             }
         }
         if !missing.is_empty() {
