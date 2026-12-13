@@ -79,6 +79,11 @@ fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofErro
             "proofs::digits::the_first_tone_waits_for_its_deadline_without_wrapping",
             10,
         ),
+        (
+            ProofSuite::Phone,
+            "proofs::origination::reordered_reservations_cannot_place_the_same_call_twice",
+            12,
+        ),
     ];
     for (suite, name, covers) in sequences {
         requires(&[name])?;
