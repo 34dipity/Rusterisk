@@ -56,7 +56,9 @@ pub use transfer::{
     Transfer, TransferDecision, TransferError, TransferOutcome, TransferStart, TransferState,
     TransferToken,
 };
-pub use transfer_progress::{TransferProgress, TransferReply, TransferSubscription};
+pub use transfer_progress::{
+    TransferProgress, TransferReply, TransferReport, TransferSubscription, TransferTracking,
+};
 pub use wake::Wake;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

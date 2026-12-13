@@ -32,6 +32,27 @@ fn request_rejection_and_target_failure_have_different_replies() {
 }
 
 #[test]
+fn subscribed_progress_preserves_the_failure_and_the_handoff_policy() {
+    use rusterisk_core::{
+        TransferProgress as Event, TransferReport as Report,
+        TransferTracking::{UntilAnswer, UntilHandoff},
+    };
+    for (event, expected) in [
+        (Event::Rejected(1), Report::Failed(1)),
+        (Event::Trying, Report::Unchanged),
+        (Event::Ringing, Report::Ringing),
+        (Event::Answered, Report::Succeeded),
+        (Event::Failed(2), Report::Failed(2)),
+    ] {
+        assert_eq!(event.report(UntilAnswer), expected);
+        assert_eq!(event.report(UntilHandoff), expected);
+    }
+    let handoff = Event::<u8>::HandedOff;
+    assert_eq!(handoff.report(UntilAnswer), Report::Unchanged);
+    assert_eq!(handoff.report(UntilHandoff), Report::Succeeded);
+}
+
+#[test]
 fn transfer_detaches_only_the_current_answered_pair_and_preserves_call_media() -> Result<(), String>
 {
     let transferor = participant(11, 30)?.connect_media().call();

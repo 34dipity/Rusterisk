@@ -11,7 +11,7 @@ use crate::{
     SipEvent,
 };
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Request};
-use rusterisk_core::TransferReply;
+use rusterisk_core::{TransferReply, TransferReport};
 
 fn empty() -> Output {
     Output {
@@ -332,16 +332,11 @@ impl Engine {
         else {
             return Ok(Vec::new());
         };
-        let final_status = match progress {
-            ReferProgress::Trying => return Ok(Vec::new()),
-            ReferProgress::HandedOff if owner.dialog.authority.blind_progress => {
-                return Ok(Vec::new())
-            }
-            ReferProgress::HandedOff | ReferProgress::Answered => Some(Status::Succeeded),
-            ReferProgress::Rejected(failure) | ReferProgress::Failed(failure) => {
-                Some(Status::Failed(failure))
-            }
-            ReferProgress::Ringing => None,
+        let final_status = match progress.report(owner.dialog.authority.tracking) {
+            TransferReport::Unchanged => return Ok(Vec::new()),
+            TransferReport::Succeeded => Some(Status::Succeeded),
+            TransferReport::Failed(failure) => Some(Status::Failed(failure)),
+            TransferReport::Ringing => None,
         };
         if let Some(status) = final_status {
             let deadline = now
