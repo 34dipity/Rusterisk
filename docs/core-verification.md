@@ -58,11 +58,23 @@ An existing reservation with no recorded request prevents another call.
 The [server tests](../crates/server/src/runner/turn_capacity_tests.rs) exercise actual storage and a competing incoming call.
 The [retry tests](../crates/server/src/runner/applications/origin_tests.rs) cover delivery, cancellation, and cache eviction.
 
+The [fallback checks](../crates/core/src/proofs/forwarding.rs) follow two offers on one app stream.
+Each offer has its own start time and timeout.
+The stream can close after the first check.
+Any open choice then needs an immediate decision.
+The proof compares both orders of the two wake requests and checks the earliest deadline.
+A queued decision waits for [settings publication](adr/start-the-ring-timeout-when-the-fallback-becomes-due.md) without requesting another turn.
+The [stream test](../crates/server/src/runner/turn_capacity_tests.rs) fills the queue so that updating one call closes the stream for both.
+
+The server can take the original fallback time once.
+The checks vary the time of the first disconnection, the app deadline, a reconnect, and cancellation.
+The [server tests](../crates/server/src/runner/reload/source_tests.rs) check updates and snapshots during publication.
+
 The [forwarding checks](../crates/core/src/proofs/forwarding.rs) keep the original ring deadline through two attempts.
 They vary the start time, timeout, group size, free slots, retiring slots, and space for invitations.
 A group can start only if all phones fit before expiry.
 The first check compares the slot calculation with addition in a wider integer type.
-The second models a late app choice while an entire group waits for release.
+The second models a late app choice while an entire group waits for publication and slot release.
 It follows the admitted group through an answer and cancellation.
 On cancellation, the checks account for each phone exactly once across the answer and cleanup.
 The [turn tests](../crates/server/src/runner/turn_capacity_tests.rs) check the server's actual queue limits.
