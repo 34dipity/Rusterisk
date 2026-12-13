@@ -114,6 +114,11 @@ fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofErro
             "proofs::transfer::retired_legs_cannot_end_an_attended_handoff",
             10,
         ),
+        (
+            ProofSuite::Phone,
+            "proofs::forwarding::two_failed_phones_advance_once_unless_the_caller_hangs_up",
+            11,
+        ),
     ];
     for (suite, name, covers) in sequences {
         requires(&[name])?;
