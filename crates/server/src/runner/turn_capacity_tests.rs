@@ -565,6 +565,43 @@ fn an_outgoing_call_can_close_the_stream_for_pending_offers() -> Result<(), Cont
 }
 
 #[test]
+fn a_full_stream_leaves_another_apps_choice_open() -> Result<(), ControlError> {
+    let extra = r#"
+[applications.support]
+password = "support-pass"
+destinations = ["103"]
+[[routes]]
+from = ["gateway"]
+number = "5550102"
+application = "support"
+destination = "101"
+"#;
+    let text = format!("{}{extra}", super::number_tests::OFFICE);
+    let config = rusterisk_config::Config::from_toml(&text).map_err(ControlError::Configuration)?;
+    let mut runner = crate::Controller::new(config, 16).1.compose();
+    let (stream, _) = full_stream_with_two_offers(&mut runner)?;
+    let support = super::Credentials::new("support".into(), "support-pass".into())?;
+    let mut other = runner.open_app_at(&support, 2_000)?;
+    assert!(matches!(other.try_recv(), Ok(CallEvent::Snapshot { calls }) if calls.is_empty()));
+    runner.incoming_call(call("gateway", "5550102")?, 2_000)??;
+    let Ok(CallEvent::Incoming { call }) = other.try_recv() else {
+        return Err(ControlError::Invalid("Missing support call"));
+    };
+    runner.settle(5_000)?;
+    assert!(stream.is_closed());
+    assert_eq!(starts(&mut runner).len(), 2);
+    assert!(!other.is_closed());
+    let state = runner.app_call(&support, call.id.clone(), CallCommand::Get, 5_000)?;
+    assert_eq!(state, call);
+    let chosen = runner.app_call(&support, call.id, CallCommand::Choose("103".into()), 5_100)?;
+    assert_eq!(chosen.destination.as_deref(), Some("103"));
+    assert_eq!(chosen.state, CallState::Ringing);
+    assert_eq!(other.try_recv(), Ok(CallEvent::Updated { call: chosen }));
+    assert_eq!(starts(&mut runner).len(), 3);
+    Ok(())
+}
+
+#[test]
 fn a_slow_app_cannot_block_an_ordinary_call_or_defer_the_fallback() -> Result<(), ControlError> {
     let mut runner = office()?;
     let mut stream = runner.open_app(&desk()?)?;
