@@ -807,7 +807,7 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<Vec<HarnessResul
             total_properties: result.checks.len(),
             ..PropertyCounts::default()
         };
-        let mut assertion = false;
+        let mut assertions = std::collections::BTreeSet::new();
         let file = conditions::harness_file(&result.harness_id)?;
         let mut covered = std::collections::BTreeSet::new();
         for (index, check) in result.checks.iter().enumerate() {
@@ -846,7 +846,12 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<Vec<HarnessResul
                 | CheckStatus::Unsatisfiable
                 | CheckStatus::Uncovered => return Err(ProofError::Results),
             }
-            assertion = assertion || check.reports_condition(&result.harness_id, &file);
+            if check.reports_condition(&result.harness_id, &file) {
+                let source = check.location.as_ref().ok_or(ProofError::Results)?;
+                if !assertions.insert(source.position()?) {
+                    return Err(ProofError::Results);
+                }
+            }
             if check.category == "cover" {
                 let source = check.location.as_ref().ok_or(ProofError::Results)?;
                 if check.function.as_deref() != Some(result.harness_id.as_str())
@@ -857,7 +862,7 @@ fn validate_selected(bytes: &[u8], selected: &[&str]) -> Result<Vec<HarnessResul
                 }
             }
         }
-        if !assertion {
+        if assertions.is_empty() {
             return Err(ProofError::MissingAssertion(result.harness_id.clone()));
         }
         if covered.is_empty()
