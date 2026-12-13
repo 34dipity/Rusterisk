@@ -116,7 +116,7 @@ fn a_caught_choice_mutation_cannot_replace_a_queued_fallback() -> Result<(), Ass
         "src/destination_wait.rs",
         "DestinationWait::queue_fallback_if_due",
         "queued fallback",
-        &["DestinationWait::(new|wake|queue_fallback_if_due|take_fallback|observe)"],
+        &["DestinationWait::(new|wake|wake_for_stream|queue_fallback_if_due|take_fallback|observe)"],
     )
 }
 #[test]
@@ -125,7 +125,17 @@ fn queuing_a_fallback_cannot_replace_a_caught_dispatch_mutation() -> Result<(), 
         "src/destination_wait.rs",
         "DestinationWait::take_fallback",
         "fallback dispatch",
-        &["DestinationWait::(new|wake|queue_fallback_if_due|take_fallback|observe)"],
+        &["DestinationWait::(new|wake|wake_for_stream|queue_fallback_if_due|take_fallback|observe)"],
+    )
+}
+
+#[test]
+fn losing_the_stream_requires_a_caught_scheduling_mutation() -> Result<(), AssuranceError> {
+    require_scope(
+        "src/destination_wait.rs",
+        "DestinationWait::wake_for_stream",
+        "app stream wake",
+        &["DestinationWait::(new|wake|wake_for_stream|queue_fallback_if_due|take_fallback|observe)"],
     )
 }
 
