@@ -19,7 +19,7 @@ pub(crate) mod reload;
 pub struct HttpServer {
     listener: Option<TcpListener>,
     requested_bind: SocketAddr,
-    application: Router,
+    demo: Option<Router>,
     encryption: Option<TlsContext>,
     controller: Controller,
     media: Option<crate::media::MediaPort>,
@@ -106,7 +106,7 @@ impl HttpServer {
         Self {
             listener: None,
             requested_bind: config.bind,
-            application: Router::new(),
+            demo: None,
             encryption: None,
             controller,
             media: None,
@@ -124,14 +124,10 @@ impl HttpServer {
             None => None,
         };
         let listener = TcpListener::bind(config.bind).await.map_err(failure)?;
-        let application = http::router(controller.clone()).layer(TimeoutLayer::with_status_code(
-            StatusCode::REQUEST_TIMEOUT,
-            Duration::from_secs(10),
-        ));
         Ok(Self {
             listener: Some(listener),
             requested_bind: config.bind,
-            application,
+            demo: None,
             encryption,
             controller,
             media: None,
@@ -149,46 +145,49 @@ impl HttpServer {
     }
 
     pub(crate) fn add_demo(&mut self, demo: crate::demo::Demo, address: SocketAddr) {
-        self.application = std::mem::take(&mut self.application).merge(demo.router(address));
+        self.demo = Some(demo.router(address));
     }
 
     pub fn with_media(mut self, media: crate::media::MediaPort) -> Self {
         self.media = Some(media);
-        self.application();
         self
     }
 
     pub fn with_signaling(mut self, signaling: crate::signaling::SipWebSocketPort) -> Self {
         self.signaling = Some(signaling);
-        self.application();
         self
     }
 
-    fn application(&mut self) {
+    fn application(&mut self) -> Router {
         if self.listener.is_none() {
-            return;
+            return Router::new();
         }
         let scheme = match &self.encryption {
             Some(_) => http::HttpScheme::Https,
             None => http::HttpScheme::Http,
         };
         let application = axum::Router::new();
-        let application = match &self.signaling {
+        let application = match self.signaling.take() {
             Some(signaling) => {
-                crate::signaling::sip_websocket::router(application, signaling.clone(), scheme)
+                crate::signaling::sip_websocket::router(application, signaling, scheme)
             }
             None => application,
         };
-        self.application =
-            http::with_management(application, self.controller.clone(), self.media.clone()).layer(
+        let application =
+            http::with_management(application, self.controller.clone(), self.media.take()).layer(
                 TimeoutLayer::with_status_code(
                     StatusCode::REQUEST_TIMEOUT,
                     Duration::from_secs(10),
                 ),
             );
+        match self.demo.take() {
+            Some(demo) => application.merge(demo),
+            None => application,
+        }
     }
 
     pub async fn run(mut self) -> Result<(), ControlError> {
+        let application = self.application();
         let mut stopped = self.controller.shutdown_signal();
         let publication_stopped = stopped.clone();
         let mut connections = JoinSet::new();
@@ -218,7 +217,7 @@ impl HttpServer {
                     && self.publication.as_ref().is_none_or(reload::HttpPublication::admitting) => {
                     let (stream, peer) = match accepted { Ok(accepted) => accepted, Err(error) => break Err(failure(error)) };
                     let encryption = self.encryption.clone();
-                    let application = self.application.clone();
+                    let application = application.clone();
                     let stop = self.controller.shutdown_signal();
                     connections.spawn(async move {
                         let result = match encryption {
