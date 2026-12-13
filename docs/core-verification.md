@@ -37,8 +37,9 @@ Repeat a saved check if it lacks a report or a solver assignment.
 
 Include at least one [direct assertion](adr/require-an-assertion-from-each-proof.md) in each harness.
 Use `assert!(condition)` with a nonliteral expression and no custom message.
-Kani must report a successful assertion with a condition, the harness name, the source file, and a position.
-The condition must match the Rust expression at the reported position.
+Kani must report one success for [each direct assertion](adr/match-every-direct-assertion-in-a-kani-harness.md).
+The harness name, file, line, column, and Rust expression must match the captured source.
+Duplicate positions, missing assertions, and assertions left over from an earlier run invalidate the report.
 The runner excludes overflow checks and comparisons attributed to the standard library from the count of direct assertions.
 Keep other comparisons and bounds checks in place.
 
