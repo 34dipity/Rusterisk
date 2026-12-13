@@ -61,14 +61,11 @@ impl DestinationWait {
     }
 
     pub fn queue_fallback_if_due(&mut self, now_ms: u64, connected: bool) -> bool {
-        if let Decision::Waiting { deadline } = self.decision {
-            if !connected || now_ms >= deadline {
-                self.decision = Decision::FallbackQueued {
-                    since: now_ms.min(deadline),
-                };
-            }
-        }
-        self.fallback_queued()
+        let Some(since) = self.fallback_time(now_ms, connected) else {
+            return false;
+        };
+        self.decision = Decision::FallbackQueued { since };
+        true
     }
 
     /// Returns true only when the stream closure queues a new fallback.
