@@ -140,6 +140,16 @@ fn losing_the_stream_requires_a_caught_scheduling_mutation() -> Result<(), Assur
 }
 
 #[test]
+fn a_closed_stream_requires_a_caught_app_selection_mutation() -> Result<(), AssuranceError> {
+    require_scope(
+        "src/destination_wait.rs",
+        "DestinationWait::queue_for_closed_stream",
+        "app stream closure",
+        &["DestinationWait::(new|wake|wake_for_stream|queue_fallback_if_due|queue_for_closed_stream|take_fallback|observe)"],
+    )
+}
+
+#[test]
 fn tone_admission_mutations_cannot_replace_scheduling_mutations() -> Result<(), AssuranceError> {
     require_scope(
         "src/digit_sequence.rs",
