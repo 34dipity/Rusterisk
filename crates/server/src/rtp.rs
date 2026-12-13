@@ -603,7 +603,7 @@ impl RtpLeg {
 
     // Sends one mixed frame as the next audio packet.
     pub fn send(&mut self, frame: rusterisk_media::Frame) -> Result<(), MediaError> {
-        if !self.direction.can_receive() {
+        if !self.direction.can_receive() || self.session.remote.ip().is_unspecified() {
             return Ok(());
         }
         let sampled = Instant::now();
