@@ -31,6 +31,20 @@ impl PeerMediaDirection {
         }
     }
 
+    /// A reciprocal answer lets the peer resume after hold.
+    /// A stricter local answer keeps its restriction across later offers.
+    pub fn peer_limit_after_local_answer(self, answer: Self) -> Option<Self> {
+        if !self.allows_answer(answer) {
+            return None;
+        }
+        let peer = answer.reciprocal();
+        Some(if peer == self {
+            Self::SendReceive
+        } else {
+            peer
+        })
+    }
+
     pub const fn allows_answer(self, answer: Self) -> bool {
         (!answer.can_send() || self.can_receive()) && (!answer.can_receive() || self.can_send())
     }

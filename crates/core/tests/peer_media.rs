@@ -30,6 +30,29 @@ fn each_reoffer_respects_the_local_limit_in_the_peers_frame_of_reference() {
 }
 
 #[test]
+fn only_a_locally_restricted_answer_limits_future_peer_offers() {
+    use PeerMediaDirection::{Inactive, ReceiveOnly, SendOnly, SendReceive};
+
+    for (offer, _, _) in DIRECTIONS {
+        for (answer, _, _) in DIRECTIONS {
+            let expected = match (offer, answer) {
+                (SendReceive, SendReceive)
+                | (SendOnly, ReceiveOnly)
+                | (ReceiveOnly, SendOnly)
+                | (Inactive, Inactive) => Some(SendReceive),
+                (SendReceive, SendOnly) => Some(ReceiveOnly),
+                (SendReceive, ReceiveOnly) => Some(SendOnly),
+                (SendReceive | SendOnly | ReceiveOnly, Inactive) => Some(Inactive),
+                (SendOnly, SendOnly | SendReceive)
+                | (ReceiveOnly, ReceiveOnly | SendReceive)
+                | (Inactive, SendReceive | SendOnly | ReceiveOnly) => None,
+            };
+            assert_eq!(offer.peer_limit_after_local_answer(answer), expected);
+        }
+    }
+}
+
+#[test]
 fn permitted_answers_include_every_restriction_of_the_reciprocal_direction() {
     use PeerMediaDirection::{Inactive, ReceiveOnly, SendOnly, SendReceive};
 
