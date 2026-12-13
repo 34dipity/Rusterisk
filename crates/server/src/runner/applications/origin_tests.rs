@@ -42,6 +42,34 @@ fn a_competing_number_cannot_take_a_call_id_during_storage() -> Result<(), Contr
 }
 
 #[test]
+fn only_the_runner_that_prepared_the_request_can_accept_its_receipt() -> Result<(), ControlError> {
+    let mut first = office()?;
+    let mut second = office()?;
+    let account = desk()?;
+    let id = CallId::try_from("identical".to_owned())?;
+    let request = from_101("102");
+    let super::CallPreparation::Reserve(_, permit) =
+        first.prepare_call(&account, id.clone(), &request)?
+    else {
+        return Err(ControlError::Invalid("Expected a pending call"));
+    };
+    let _local = second.prepare_call(&account, id.clone(), &request)?;
+    let receipt = CallCommand::Reserved {
+        request,
+        reservation: super::OriginReservation::New,
+        permit,
+    };
+    let result = second.app_call(&account, id, receipt, 1);
+    assert!(
+        matches!(result, Err(ControlError::Conflict(_))),
+        "{result:?}"
+    );
+    assert!(starts(&mut second).is_empty());
+    assert_eq!(second.control.call_slots().active, 0);
+    Ok(())
+}
+
+#[test]
 fn a_storage_reply_cannot_authorize_a_different_app_or_call_id() -> Result<(), ControlError> {
     use crate::runner::number_tests::OFFICE;
     let settings = format!(
