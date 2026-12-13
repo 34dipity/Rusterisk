@@ -131,6 +131,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         9,
     ),
     (
+        "proofs::slots::overlapping_teardowns_wait_for_their_own_media_before_reuse",
+        9,
+    ),
+    (
         "proofs::media::recording_is_exclusive_during_playback_until_it_finishes",
         3,
     ),
@@ -318,7 +322,7 @@ impl ProofSuite {
 
     pub const fn harnesses(self) -> &'static [&'static str] {
         let (ownership, rest) = HARNESSES.split_at(32);
-        let (slots, rest) = rest.split_at(8);
+        let (slots, rest) = rest.split_at(9);
         let (media, phone) = rest.split_at(7);
         match self {
             Self::Ownership => ownership,

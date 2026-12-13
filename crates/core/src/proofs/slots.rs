@@ -207,3 +207,71 @@ fn a_media_release_preserves_a_live_call_in_any_other_slot() {
     kani::cover!(!separate && candidate > retiring);
     kani::cover!(!separate && candidate != 0 && candidate < retiring);
 }
+
+#[kani::proof]
+#[kani::unwind(7)]
+fn overlapping_teardowns_wait_for_their_own_media_before_reuse() {
+    let left = CallHandle::new((kani::any::<u64>() & !63) | 1);
+    let right = CallHandle::new((kani::any::<u64>() & !63) | 2);
+    let mut table = CallTable::<2>::new();
+    assert!(table.admit(left) && table.admit(right));
+    let (Some(a), Some(b)) = (table.teardown(left), table.teardown(right)) else {
+        assert!(false, "each live call must have a separate teardown");
+        return;
+    };
+    let reverse: bool = kani::any();
+    let (first, last, mut early, mut late) = if reverse {
+        (right, left, b, a)
+    } else {
+        (left, right, a, b)
+    };
+    let candidate = CallHandle::new((kani::any::<u64>() & !63) | (first.generation() & 63));
+    assert!(!table.admit(candidate));
+    assert!(!table.acknowledge(first) && !table.acknowledge(last));
+    for _step in early.by_ref() {}
+    assert!(table.await_media(early));
+    assert!(!table.acknowledge(last));
+    for _step in late.by_ref() {}
+    let together: bool = kani::any();
+    let deferred = if together {
+        assert!(table.await_media(late));
+        None
+    } else {
+        Some(late)
+    };
+    assert!(!table.admit(candidate));
+    assert!(table.acknowledge(first));
+    let reuse = candidate.generation() > first.generation();
+    assert!(table.admit(candidate) == reuse);
+    if let Some(receipt) = deferred {
+        assert!(table.await_media(receipt));
+    }
+    if reuse {
+        let Some(mut replacement) = table.teardown(candidate) else {
+            assert!(false, "the new occupant must still be live");
+            return;
+        };
+        for _step in replacement.by_ref() {}
+        assert!(table.await_media(replacement));
+    }
+    assert!(!table.acknowledge(first));
+    assert!(table.acknowledge(last));
+    assert!(!table.acknowledge(last));
+    assert!(table.acknowledge(candidate) == reuse);
+    assert!(!table.acknowledge(candidate));
+    assert!(!table.admit(last) && !table.admit(first) && !table.admit(candidate));
+    let probe: u64 = kani::any();
+    let same_slot = |handle: CallHandle| probe % 64 == handle.generation() % 64;
+    let available = (same_slot(last) && probe > last.generation())
+        || (same_slot(first) && probe > first.generation().max(candidate.generation()));
+    assert!(table.available(CallHandle::new(probe)) == available);
+    kani::cover!(together && reverse && reuse && available && same_slot(first));
+    kani::cover!(together && !reverse && reuse);
+    kani::cover!(!together && reverse && reuse);
+    kani::cover!(!together && !reverse && reuse);
+    kani::cover!(first == candidate && together);
+    kani::cover!(first > candidate && !together);
+    kani::cover!(left.generation() == 1 && right.generation() == 2 && candidate.generation() == 65);
+    kani::cover!(first.generation() == u64::MAX - 61 && candidate < first);
+    kani::cover!(candidate.generation() == u64::MAX - 62 && reuse && last > candidate);
+}
