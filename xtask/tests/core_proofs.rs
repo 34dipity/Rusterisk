@@ -63,11 +63,18 @@ fn requires(contracts: &[&str]) -> Result<(), ProofError> {
 
 #[test]
 fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofError> {
-    let sequences = [(
-        ProofSuite::Phone,
-        "proofs::transfer::failed_transfers_keep_audio_controls_through_resume",
-        10,
-    )];
+    let sequences = [
+        (
+            ProofSuite::Phone,
+            "proofs::transfer::failed_transfers_keep_audio_controls_through_resume",
+            10,
+        ),
+        (
+            ProofSuite::Phone,
+            "proofs::digits::rejected_commands_preserve_pending_tones_and_the_next_token",
+            8,
+        ),
+    ];
     for (suite, name, covers) in sequences {
         requires(&[name])?;
         assert!(suite.harnesses().contains(&name), "{name}");
