@@ -7,6 +7,40 @@ use crate::ControlError;
 use rusterisk_api::calls::{CallId, CallRequest, CallState};
 
 #[test]
+fn a_competing_number_cannot_take_a_call_id_during_storage() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let account = desk()?;
+    let id = CallId::try_from("preparing".to_owned())?;
+    let request = CallRequest {
+        from: "101".into(),
+        number: "102".into(),
+    };
+    let super::CallPreparation::Reserve(_, permit) =
+        runner.prepare_call(&account, id.clone(), &request)?
+    else {
+        return Err(ControlError::Invalid("Unexpected call result"));
+    };
+    let competing = CallRequest {
+        number: "103".into(),
+        ..request.clone()
+    };
+    assert!(matches!(
+        runner.prepare_call(&account, id.clone(), &competing),
+        Err(ControlError::Conflict(_))
+    ));
+    assert!(starts(&mut runner).is_empty());
+    let reserved = CallCommand::Reserved {
+        request,
+        reservation: super::OriginReservation::New,
+        permit,
+    };
+    let call = runner.app_call(&account, id, reserved, 1)?;
+    assert_eq!(call.number, "102");
+    assert_eq!(starts(&mut runner).len(), 1);
+    Ok(())
+}
+
+#[test]
 fn a_storage_reply_cannot_authorize_a_different_app_or_call_id() -> Result<(), ControlError> {
     use crate::runner::number_tests::OFFICE;
     let settings = format!(
