@@ -457,7 +457,11 @@ impl Runner {
             OriginReservation::New
         };
         match command {
-            CallCommand::Get => {}
+            CallCommand::Get => {
+                if self.apps.streams.get(&id.0).is_some_and(mpsc::Sender::is_closed) {
+                    self.apps.disconnect(&id.0, now);
+                }
+            }
             CallCommand::Choose(destination) => self.choose_destination(&id, destination, now)?,
             CallCommand::Originate(request) | CallCommand::Replay(request) => {
                 match self.apps.origin_action(&id, &request, reservation) {
