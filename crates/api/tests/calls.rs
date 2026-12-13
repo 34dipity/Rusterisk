@@ -44,6 +44,26 @@ fn routing_reports_a_committed_destination_before_ringing() -> Result<(), serde_
 }
 
 #[test]
+fn openapi_describes_cancellation_before_dialing_and_after_pickup() {
+    let document = rusterisk_api::calls::openapi();
+    let call = &document["paths"]["/calls/{id}"];
+    assert_eq!(
+        call["delete"]["summary"],
+        "Cancel a pending call or end an active call"
+    );
+    let ended = &call["delete"]["responses"]["204"];
+    assert_eq!(
+        ended["description"],
+        "No pending or active call remains for this app and ID"
+    );
+    assert!(ended.get("content").is_none());
+    assert_eq!(
+        call["put"]["responses"]["409"]["description"],
+        "The ID conflicts with an earlier request or a hangup cancelled the call"
+    );
+}
+
+#[test]
 fn the_public_openapi_contract_matches_the_phone_server() {
     let document = rusterisk_api::openapi();
     assert!(document["paths"].get("/events").is_some());
