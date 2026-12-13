@@ -86,7 +86,10 @@ fn a_read_observes_stream_loss_before_the_next_timer_turn() -> Result<(), Contro
     let state = runner.app_call(&desk()?, call.id.clone(), CallCommand::Get, 100)?;
     assert_eq!(state.state, CallState::Routing);
     assert_eq!(state.destination.as_deref(), Some("600"));
-    assert_eq!(runner.app_call(&desk()?, call.id, CallCommand::Get, 300)?, state);
+    assert_eq!(
+        runner.app_call(&desk()?, call.id, CallCommand::Get, 300)?,
+        state
+    );
     assert!(starts(&mut runner).is_empty());
     runner.settle(400)?;
     assert_eq!(starts(&mut runner).len(), 2);
