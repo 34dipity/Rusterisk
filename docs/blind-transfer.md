@@ -11,7 +11,9 @@ End the consultation to cancel and resume the held call.
 The [shared comparison](reference-comparisons.md) starts with Alice calling Bob.
 Alice requests a transfer to Charlie with an in-dialog `REFER`.
 The authenticated extension selects the route even when Alice displays a different caller number.
-A `202` response accepts the request.
+Rusterisk accepts the request with `200 OK`.
+The [comparison phone](protocol-requirements.md#transfer-requests) accepts both `200` and `202` under [RFC 7647 section 5](https://www.rfc-editor.org/rfc/rfc7647.html#section-5).
+Charlie can still reject the call.
 [RFC 5589 section 5](https://www.rfc-editor.org/rfc/rfc5589.html#section-5) distinguishes acceptance from session termination.
 
 In the comparison, Alice sends `BYE` before Charlie answers.
