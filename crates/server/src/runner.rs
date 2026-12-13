@@ -816,6 +816,7 @@ impl Runner {
                 .control
                 .tick_numbers(now, &timestamp(), self.effect_room())?;
             self.publish(&mut outcome)?;
+            self.queue_disconnected_offers(now);
         }
         self.expire_recording_admissions(now)?;
         self.release_probes(now)?;
