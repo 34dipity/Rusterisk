@@ -44,6 +44,25 @@ fn routing_reports_a_committed_destination_before_ringing() -> Result<(), serde_
 }
 
 #[test]
+fn call_conflicts_describe_the_json_error_that_explains_the_refusal() {
+    let document = rusterisk_api::calls::openapi();
+    for (path, method) in [
+        ("/calls/{id}", "put"),
+        ("/calls/{id}/destination", "put"),
+        ("/calls/{id}/media", "post"),
+    ] {
+        let conflict = &document["paths"][path][method]["responses"]["409"];
+        assert_eq!(
+            conflict["content"]["application/json"]["schema"]["$ref"],
+            "#/components/schemas/ApiError"
+        );
+    }
+    let error = &document["components"]["schemas"]["ApiError"];
+    assert_eq!(error["required"], serde_json::json!(["message"]));
+    assert_eq!(error["properties"]["message"]["type"], "string");
+}
+
+#[test]
 fn openapi_describes_cancellation_before_dialing_and_after_pickup() {
     let document = rusterisk_api::calls::openapi();
     let call = &document["paths"]["/calls/{id}"];
