@@ -1,6 +1,8 @@
 #[cfg(target_os = "linux")]
 #[path = "load/linux.rs"]
 mod linux;
+#[path = "load/received_audio.rs"]
+mod received_audio;
 
 use super::{combine, failure, ChildServer, ControlError};
 use std::path::Path;

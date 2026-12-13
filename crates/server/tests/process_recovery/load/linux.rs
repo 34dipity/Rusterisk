@@ -1,4 +1,5 @@
 use super::super::{failure, phones, ChildServer, ControlError, SocketPair};
+use super::received_audio::ReceivedAudio;
 use rusterisk_media::{mulaw_decode, AudioFormat, Frame, RtpPacket, RtpSender};
 use rusterisk_test_support::Wait;
 use std::{
@@ -10,69 +11,6 @@ use std::{
 use tokio::{sync::watch, task::JoinSet};
 
 type Metrics = [u64; 5];
-
-#[derive(Default)]
-struct ReceivedAudio {
-    first: Option<Duration>,
-    last: Duration,
-    longest_gap: Duration,
-}
-
-impl ReceivedAudio {
-    fn hear(&mut self, at: Duration) -> Result<(), ControlError> {
-        if self.first.is_some() {
-            let gap = at
-                .checked_sub(self.last)
-                .ok_or(ControlError::Invalid("Packet clock moved backward"))?;
-            self.longest_gap = self.longest_gap.max(gap);
-        } else {
-            self.first = Some(at);
-        }
-        self.last = at;
-        Ok(())
-    }
-
-    fn first_if_continuous(&self, end: Duration) -> Option<Duration> {
-        let gap = self.longest_gap.max(end.checked_sub(self.last)?);
-        self.first.filter(|first| {
-            self.last.saturating_sub(*first) >= Duration::from_secs(1)
-                && gap <= Wait::Quiet.duration()
-        })
-    }
-}
-
-#[test]
-fn a_burst_or_an_audio_gap_cannot_validate_a_second_of_load() -> Result<(), ControlError> {
-    let mut audio = ReceivedAudio::default();
-    let end = Duration::from_millis(1100);
-    assert_eq!(audio.first_if_continuous(end), None);
-    for n in 1..=5 {
-        audio.hear(Duration::from_millis(n * 20))?;
-    }
-    assert_eq!(audio.first_if_continuous(end), None);
-    audio.hear(end)?;
-    assert_eq!(audio.first_if_continuous(end), None);
-    let mut audio = ReceivedAudio::default();
-    for n in 1..=55 {
-        audio.hear(Duration::from_millis(n * 20))?;
-    }
-    assert_eq!(
-        audio.first_if_continuous(end),
-        Some(Duration::from_millis(20))
-    );
-    Ok(())
-}
-
-#[test]
-fn backward_packet_or_shutdown_timestamps_reject_the_load_sample() -> Result<(), ControlError> {
-    let mut audio = ReceivedAudio::default();
-    for n in 1..=55 {
-        audio.hear(Duration::from_millis(n * 20))?;
-    }
-    assert_eq!(audio.first_if_continuous(Duration::from_millis(1099)), None);
-    assert!(audio.hear(Duration::from_millis(1050)).is_err());
-    Ok(())
-}
 
 #[test]
 fn the_process_cpu_clock_observes_work_shorter_than_a_scheduler_tick() -> Result<(), ControlError> {
