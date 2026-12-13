@@ -62,3 +62,29 @@ The local limit reserves 500 milliseconds before the default Timer F.
 [RFC 4320 section 4.2](https://www.rfc-editor.org/rfc/rfc4320.html#section-4.2) forbids a `408` response to a non-INVITE transaction at a stateful element.
 A target timeout before acceptance can produce `504`.
 After acceptance a notification can report `408` for the target invitation in its body.
+
+### Transfer notifications
+
+With an implicit subscription, the recipient sends an immediate `NOTIFY`.
+The issuer must be ready for a notification before the final response to `REFER`.
+[RFC 3515 section 2.4.4](https://www.rfc-editor.org/rfc/rfc3515.html#section-2.4.4) separates the subscription lifetime from the target request.
+Rusterisk can end the subscription without cancelling the target.
+When Rusterisk grants suppression under [RFC 4488 section 4](https://www.rfc-editor.org/rfc/rfc4488.html#section-4), the successful reply includes `Refer-Sub: false` and no subscription starts.
+
+[RFC 3515 section 2.4.6](https://www.rfc-editor.org/rfc/rfc3515.html#section-2.4.6) permits an event identifier on the first transfer and requires one on later transfers in the same dialog.
+Rusterisk includes the `REFER` sequence number in every `Event: refer` field as the `id` parameter.
+Refresh and cancellation requests must include the identifier.
+[RFC 6665 section 8.2.1](https://www.rfc-editor.org/rfc/rfc6665.html#section-8.2.1) compares both the package name and the identifier byte for byte.
+The [subscription tests](../crates/sip/tests/refer_dialog/cleanup.rs) check `489` for an unknown package, `403` for an absent `refer` subscription, and `481` for an unknown tagged dialog.
+
+Rusterisk chooses a lifetime of up to 600 seconds.
+A refresh must arrive before expiry.
+A zero lifetime ends the subscription.
+At expiry the last known progress takes precedence over a late result.
+The final notification carries `Subscription-State: terminated;reason=noresource` as [RFC 3515 section 2.4.7](https://www.rfc-editor.org/rfc/rfc3515.html#section-2.4.7) requires for transfers.
+The package rule takes precedence over the general recommendation of `timeout` in [RFC 6665 section 4.2.1.4](https://www.rfc-editor.org/rfc/rfc6665.html#section-4.2.1.4).
+
+[RFC 3515 section 3.10](https://www.rfc-editor.org/rfc/rfc3515.html#section-3.10) recommends at most one notification per second.
+Rusterisk queues ringing during the first second and sends it at most once as a progress update.
+A refresh reports current progress and a terminal result takes priority over queued ringing.
+Rusterisk sends both without delay so the issuer can act on current state even when the notifications arrive less than a second apart.
