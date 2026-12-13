@@ -680,7 +680,7 @@ impl Runner {
         let AppRoute::Waiting(pending) = &mut call.route else {
             return Err(ControlError::Conflict("Destination already decided"));
         };
-        let destination = match &choice {
+        let (destination, since) = match &choice {
             Some(number) => {
                 if pending.wait.fallback_queued() {
                     return Err(ControlError::Conflict("Destination already decided"));
@@ -700,7 +700,7 @@ impl Runner {
                 {
                     return Err(ControlError::Conflict("Destination already decided"));
                 }
-                number.clone()
+                (number.clone(), now)
             }
             None if paused => {
                 if call.snapshot.state != CallState::Routing {
@@ -712,17 +712,18 @@ impl Runner {
                 return Ok(());
             }
             None => {
-                if pending.wait.observe(now, DestinationEvent::Tick) != DestinationAction::Fallback
-                {
-                    return Err(ControlError::Conflict("No fallback is ready"));
-                }
-                pending.fallback.clone()
+                let since = pending
+                    .wait
+                    .take_fallback()
+                    .ok_or(ControlError::Conflict("No fallback is ready"))?;
+                (pending.fallback.clone(), since)
             }
         };
         call.route = choice.map_or(AppRoute::Fallback, AppRoute::Chosen);
-        let mut outcome = self.control.forward(
+        let mut outcome = self.control.forward_since(
             call.binding.current(),
             Destination::Local(destination),
+            since,
             now,
             &super::timestamp(),
             room,

@@ -44,6 +44,18 @@ impl Control {
         timestamp: &str,
         room: usize,
     ) -> Result<Outcome, ControlError> {
+        self.forward_since(parent, destination, now, now, timestamp, room)
+    }
+
+    pub(crate) fn forward_since(
+        &mut self,
+        parent: &CallKey,
+        destination: Destination,
+        since: u64,
+        now: u64,
+        timestamp: &str,
+        room: usize,
+    ) -> Result<Outcome, ControlError> {
         let routes = self.phone_routes(parent)?;
         let (required, timeout) = match &destination {
             Destination::Local(number) => {
@@ -63,7 +75,7 @@ impl Control {
                 (1, phone.timeout)
             }
         };
-        let wait = ForwardWait::new(required, now, timeout).map_err(fork_error)?;
+        let wait = ForwardWait::new(required, since, timeout).map_err(fork_error)?;
         self.dispatch_forward(parent, destination, wait, now, timestamp, room)
     }
 
