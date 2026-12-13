@@ -8,6 +8,7 @@ enum Invariant {
     Connection,
     Destination,
     Fallback,
+    FallbackDispatch,
     Bridge,
     ConnectedMedia,
     MediaTasks,
@@ -30,11 +31,12 @@ enum Invariant {
 }
 
 impl Invariant {
-    const ALL: [Self; 23] = [
+    const ALL: [Self; 24] = [
         Self::Terminal,
         Self::Connection,
         Self::Destination,
         Self::Fallback,
+        Self::FallbackDispatch,
         Self::Bridge,
         Self::ConnectedMedia,
         Self::MediaTasks,
@@ -62,6 +64,9 @@ impl Invariant {
             ("src/lib.rs", "Call::claim_connection") => Some(Self::Connection),
             ("src/destination_wait.rs", "DestinationWait::queue_fallback_if_due") => {
                 Some(Self::Fallback)
+            }
+            ("src/destination_wait.rs", "DestinationWait::take_fallback") => {
+                Some(Self::FallbackDispatch)
             }
             (
                 "src/destination_wait.rs",
@@ -185,6 +190,7 @@ impl Invariant {
             Self::Connection => "connection claim",
             Self::Destination => "destination choice",
             Self::Fallback => "queued fallback",
+            Self::FallbackDispatch => "fallback dispatch",
             Self::Bridge => "bridge exclusivity",
             Self::ConnectedMedia => "connected media",
             Self::MediaTasks => "media ownership",
