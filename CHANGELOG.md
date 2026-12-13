@@ -62,7 +62,7 @@ Restore both directories from that backup to return to version 2.
 The Rust client requires the matching server release for runtime diagnostics.
 Supply `call_slots` when constructing `RuntimeActivity` and handle `Doctor::Runtime` in exhaustive matches on the CLI command.
 Open a new call session after `Error::Closed` and retry after capacity becomes available for `Error::Capacity`.
-See the [upgrade guide](docs/compatibility.md#upgrade-clients-and-stored-data) for HTTP 503 handling and database compatibility.
+See the [0.2.0 upgrade guide](https://github.com/P4suta/Rusterisk/blob/v0.2.0/docs/compatibility.md#upgrade-clients-and-stored-data) for HTTP 503 handling and database compatibility.
 
 ### Added
 
