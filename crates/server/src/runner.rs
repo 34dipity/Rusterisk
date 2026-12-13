@@ -911,6 +911,7 @@ impl Runner {
     }
 
     pub(crate) async fn close(&mut self) -> Result<(), ControlError> {
+        self.apps.cancel_preparations();
         self.records.retain(calls::LIFETIME, |_, _| false);
         self.close_recording_admissions();
         let result = self

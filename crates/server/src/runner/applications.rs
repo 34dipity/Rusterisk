@@ -134,6 +134,12 @@ impl Applications {
         }
     }
 
+    pub(super) fn cancel_preparations(&mut self) {
+        for cancel in std::mem::take(&mut self.preparing).into_values() {
+            cancel.send_replace(true);
+        }
+    }
+
     fn saved(&self, id: &(String, CallId)) -> Option<&SavedOrigin> {
         self.saved
             .iter()
