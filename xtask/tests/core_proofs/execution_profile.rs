@@ -132,6 +132,16 @@ fn disk_scratch_profile_preserves_the_bounded_complete_proof_run() -> Result<(),
             .windows(2)
             .any(|pair| { pair == ["--mount", "type=volume,target=/tmp,volume-nocopy"] }));
         assert!(!run.arguments.iter().any(|value| value == "--tmpfs"));
+        let workers = match suite {
+            super::ProofSuite::Ownership | super::ProofSuite::Phone => "2",
+            super::ProofSuite::Slots | super::ProofSuite::Media => "1",
+        };
+        let requested: Vec<_> = run
+            .arguments
+            .iter()
+            .filter_map(|value| value.strip_prefix("--jobs="))
+            .collect();
+        assert_eq!(requested, [workers], "{suite:?}");
         for required in [
             "--rm",
             "--read-only",
@@ -141,7 +151,8 @@ fn disk_scratch_profile_preserves_the_bounded_complete_proof_run() -> Result<(),
             "--env=TMPDIR=/tmp",
             "--target-dir=/tmp/target",
             "--env=CARGO_HOME=/tmp/cargo",
-            "--jobs=1",
+            "--env=CARGO_BUILD_JOBS=1",
+            "--output-format=terse",
             "--harness-timeout=120s",
             "--export-json=/results/kani.json",
         ] {

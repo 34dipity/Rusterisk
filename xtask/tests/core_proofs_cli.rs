@@ -30,6 +30,13 @@ fn proof_dry_runs_require_an_immutable_image_and_never_contact_the_daemon(
         } else {
             "kissat"
         };
+        let workers = if matches!(suite.directory(), "ownership" | "phone") {
+            2
+        } else {
+            1
+        };
+        assert_eq!(run.matches("--jobs=").count(), 1);
+        assert!(run.contains(&format!(" --jobs={workers} ")));
         assert_eq!(run.matches("--solver=").count(), 1);
         assert!(run.contains(&format!(" --solver={solver} ")));
         assert!(run.contains(&format!("/results/{},target=/results", suite.directory())));
