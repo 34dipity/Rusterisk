@@ -532,18 +532,23 @@ async fn a_silent_app_sees_its_fallback_while_publication_delays_the_phones(
         return Err(ControlError::Invalid("Missing incoming call"));
     };
     let mut caller = pause_admissions(&mut runner);
+    let publication = runner.reload_wake()?;
+    assert_eq!(runner.wake()?, Wake::At(5_000));
     runner.settle(4_999)?;
     assert_eq!(events.try_recv(), Err(TryRecvError::Empty));
+    assert_eq!(runner.wake()?, Wake::At(5_000));
     runner.settle(5_000)?;
     let routing = runner.app_call(&desk()?, call.id, CallCommand::Get, 5_000)?;
     assert_eq!(routing.state, CallState::Routing);
     assert_eq!(routing.destination.as_deref(), Some("600"));
     assert_eq!(events.try_recv(), Ok(CallEvent::Updated { call: routing }));
+    assert_eq!(runner.wake()?, publication);
     runner.settle(5_001)?;
     assert_eq!(events.try_recv(), Err(TryRecvError::Empty));
     assert!(starts(&mut runner).is_empty());
     runner.finish_replacement()?;
     caller.try_recv().map_err(failure)??;
+    assert_eq!(runner.wake()?, Wake::Now);
     runner.settle(5_002)?;
     assert_eq!(starts(&mut runner).len(), 2);
     Ok(())
