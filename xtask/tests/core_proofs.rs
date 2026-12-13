@@ -134,6 +134,11 @@ fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofErro
             "proofs::digits::a_drained_outbox_issues_each_token_once_until_exhaustion",
             9,
         ),
+        (
+            ProofSuite::Ownership,
+            "proofs::terminal_release_is_absorbing",
+            10,
+        ),
     ];
     for (suite, name, covers) in sequences {
         requires(&[name])?;
