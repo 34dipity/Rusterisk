@@ -38,7 +38,7 @@ pub use digit_sequence::{DtmfError, DtmfSequence, DtmfTiming, DtmfTone};
 pub use digits::DtmfDigit;
 pub use forward_wait::{ForwardAction, ForwardWait};
 pub use media_tasks::{MediaTaskError, MediaTaskKind, MediaTaskState, MediaTaskToken, MediaTasks};
-pub use origin_admission::{OriginAction, OriginRecord, OriginReservation};
+pub use origin_admission::{OriginAction, OriginPermit, OriginRecord, OriginReservation};
 pub use owned_call_pair::{CallPairDecision, CallPairError, CallPairState, OwnedCallPair};
 pub use owned_progress::{CallCompletion, CallMilestone, OwnedCallProgress};
 pub use peer_media::PeerMediaDirection;
