@@ -1,5 +1,5 @@
 use super::{kani_only, InputFile, ProofError};
-use proc_macro2::{TokenStream, TokenTree};
+use proc_macro2::{LineColumn, TokenStream, TokenTree};
 use std::path::Path;
 use syn::{
     ext::IdentExt,
@@ -12,7 +12,7 @@ pub(super) fn validate(files: &[InputFile]) -> Result<(), ProofError> {
         arbitrary: syn::parse_str("cfg_attr(kani, derive(kani::Arbitrary))")
             .map_err(ProofError::Syntax)?,
         shared_fixture: syn::parse_str("cfg(any(test, kani))").map_err(ProofError::Syntax)?,
-        changed: false,
+        unsupported: None,
     };
     for file in files {
         let Ok(path) = file.path.strip_prefix(source) else {
@@ -27,8 +27,12 @@ pub(super) fn validate(files: &[InputFile]) -> Result<(), ProofError> {
         }
         let syntax = syn::parse_file(text).map_err(ProofError::Syntax)?;
         visitor.visit_file(&syntax);
-        if visitor.changed {
-            return Err(ProofError::Harnesses);
+        if let Some(start) = visitor.unsupported {
+            return Err(ProofError::ProductionKani {
+                file: file.path.display().to_string().replace('\\', "/"),
+                line: start.line,
+                column: start.column + 1,
+            });
         }
     }
     Ok(())
@@ -37,15 +41,22 @@ pub(super) fn validate(files: &[InputFile]) -> Result<(), ProofError> {
 struct Production {
     arbitrary: syn::Meta,
     shared_fixture: syn::Meta,
-    changed: bool,
+    unsupported: Option<LineColumn>,
 }
 
-fn mentions_kani(tokens: TokenStream) -> bool {
-    tokens.into_iter().any(|token| match token {
-        TokenTree::Ident(name) => name.unraw() == "kani",
-        TokenTree::Group(group) => mentions_kani(group.stream()),
-        TokenTree::Punct(_) | TokenTree::Literal(_) => false,
-    })
+impl Production {
+    fn visit_tokens(&mut self, tokens: TokenStream) {
+        for token in tokens {
+            if self.unsupported.is_some() {
+                break;
+            }
+            match token {
+                TokenTree::Ident(name) => self.visit_ident(&name),
+                TokenTree::Group(group) => self.visit_tokens(group.stream()),
+                TokenTree::Punct(_) | TokenTree::Literal(_) => {}
+            }
+        }
+    }
 }
 
 impl<'ast> Visit<'ast> for Production {
@@ -73,19 +84,21 @@ impl<'ast> Visit<'ast> for Production {
 
     fn visit_attribute(&mut self, attribute: &'ast syn::Attribute) {
         if attribute.meta != self.arbitrary {
-            if let syn::Meta::List(list) = &attribute.meta {
-                self.changed |= mentions_kani(list.tokens.clone());
-            }
             visit::visit_attribute(self, attribute);
+            if let syn::Meta::List(list) = &attribute.meta {
+                self.visit_tokens(list.tokens.clone());
+            }
         }
     }
 
     fn visit_macro(&mut self, value: &'ast syn::Macro) {
-        self.changed |= mentions_kani(value.tokens.clone());
         visit::visit_macro(self, value);
+        self.visit_tokens(value.tokens.clone());
     }
 
     fn visit_ident(&mut self, name: &'ast syn::Ident) {
-        self.changed |= name.unraw() == "kani";
+        if name.unraw() == "kani" {
+            self.unsupported.get_or_insert_with(|| name.span().start());
+        }
     }
 }

@@ -90,7 +90,7 @@ fn unsupported_kani_references_report_the_first_token_in_the_core_source() -> io
         let relative = "crates/core/src/digit_admission.rs";
         let path = fixture.root.join(relative);
         let source = std::fs::read_to_string(&path)?;
-        let line = source.lines().count() + 1;
+        let line = source.trim_end().lines().count() + 1;
         for (extra, column) in [
             ("#[cfg(any(test, kani))]\nimpl DtmfToken {}", 17),
             (
@@ -135,7 +135,7 @@ fn the_production_core_keeps_its_layout_and_decisions_under_kani() -> io::Result
             assert_ne!(changed, source);
             std::fs::write(&path, changed)?;
             assert!(
-                matches!(CapturedCoreProofs::read(&fixture.root), Err(ProofError::Harnesses)),
+                matches!(CapturedCoreProofs::read(&fixture.root), Err(ProofError::ProductionKani { .. })),
                 "{replacement}"
             );
         }
@@ -158,7 +158,7 @@ fn a_pure_settings_constructor_can_serve_unit_tests_and_kani() -> io::Result<()>
             if cfg == "any(test, kani)" {
                 result.map_err(io::Error::other)?;
             } else {
-                assert!(matches!(result, Err(ProofError::Harnesses)));
+                assert!(matches!(result, Err(ProofError::ProductionKani { .. })));
             }
         }
         Ok(())

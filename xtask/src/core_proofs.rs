@@ -462,6 +462,11 @@ pub enum ProofError {
         line: Option<u32>,
     },
     Harnesses,
+    ProductionKani {
+        file: String,
+        line: usize,
+        column: usize,
+    },
     Syntax(syn::Error),
     Io(std::io::Error),
     Json(serde_json::Error),
@@ -503,6 +508,10 @@ impl std::fmt::Display for ProofError {
                 Ok(())
             }
             Self::Harnesses => formatter.write_str("core harnesses require the declared scope, explicit bounds, assertions, and cover goals"),
+            Self::ProductionKani { file, line, column } => write!(
+                formatter,
+                "{file}:{line}:{column}: unsupported use of `kani` in the production core"
+            ),
             Self::Syntax(error) => error.fmt(formatter),
             Self::Io(error) => error.fmt(formatter),
             Self::Json(error) => error.fmt(formatter),
