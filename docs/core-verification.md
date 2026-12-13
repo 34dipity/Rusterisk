@@ -138,6 +138,9 @@ A pending cancellation waits for a provisional response.
 Sending the cancellation starts a 32-second wait that saturates at the largest clock value.
 
 The [direction proofs](../crates/core/src/proofs/audio.rs) compare all offer and answer pairs with the permitted choices for a unicast stream.
+The proofs check each pair again with the roles reversed.
+Both orders are valid exactly when the answer is the full reciprocal of the offer.
+For example, a bidirectional offer permits an inactive answer, while an inactive offer requires an inactive answer.
 They vary local audio restrictions and check the effect of a later offer.
 A reciprocal answer permits a peer to resume.
 A stricter answer limits the directions the peer can restore.
