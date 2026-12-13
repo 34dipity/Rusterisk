@@ -12,6 +12,26 @@ fn participant(generation: u64, bridge: u64) -> Result<Call, String> {
 }
 
 #[test]
+fn request_rejection_and_target_failure_have_different_replies() {
+    use rusterisk_core::{
+        TransferProgress as Event, TransferReply as Reply,
+        TransferSubscription::{Notify, Suppressed},
+    };
+
+    for (event, subscribed, suppressed) in [
+        (Event::Rejected(7), Reply::Refuse(7), Reply::Refuse(7)),
+        (Event::Trying, Reply::Subscribe, Reply::Wait),
+        (Event::HandedOff, Reply::Subscribe, Reply::Accept),
+        (Event::Ringing, Reply::Subscribe, Reply::Accept),
+        (Event::Answered, Reply::Subscribe, Reply::Accept),
+        (Event::Failed(9), Reply::Subscribe, Reply::Refuse(9)),
+    ] {
+        assert_eq!(event.reply(Notify), subscribed);
+        assert_eq!(event.reply(Suppressed), suppressed);
+    }
+}
+
+#[test]
 fn transfer_detaches_only_the_current_answered_pair_and_preserves_call_media() -> Result<(), String>
 {
     let transferor = participant(11, 30)?.connect_media().call();
