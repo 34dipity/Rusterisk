@@ -61,7 +61,7 @@ pub(super) fn validate(
             .get(&result.harness_id)
             .ok_or(ProofError::Harnesses)?;
         let file = harness_file(&result.harness_id)?;
-        let mut asserted = false;
+        let mut missing: Vec<_> = expected.assertions.iter().collect();
         for check in &result.checks {
             if check.category == "cover"
                 && !expected
@@ -81,14 +81,11 @@ pub(super) fn validate(
                     column: column.get(),
                 });
             }
-            if !asserted && check.reports_condition(&result.harness_id, &file) {
-                asserted = expected
-                    .assertions
-                    .iter()
-                    .any(|test| test.matches(check, "assertion failed: "));
+            if check.reports_condition(&result.harness_id, &file) {
+                missing.retain(|test| !test.matches(check, "assertion failed: "));
             }
         }
-        if !asserted {
+        if !missing.is_empty() {
             return Err(ProofError::MissingAssertion(result.harness_id.clone()));
         }
     }
