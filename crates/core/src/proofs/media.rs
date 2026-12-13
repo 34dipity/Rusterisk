@@ -262,6 +262,7 @@ fn a_media_start_changes_only_the_eligible_task() {
     let before = tasks.task_at(probe);
     assert!(tasks.state(token) == found.map(|(_, _, state)| state));
     let result = tasks.start(token);
+    assert!(tasks.open_generation() == Some(owner));
     let expected = match found {
         None => Err(Unknown),
         Some((_, _, Paused)) => Err(State),
