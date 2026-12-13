@@ -133,7 +133,9 @@ The base case and the single step extend by induction to any finite sequence of 
 
 The [terminal proof](adr/separate-terminal-prefix-from-closure-proofs.md) checks four arbitrary operations before a terminal event or four after it.
 Both cases use one loop.
-The first case checks complete cleanup and the second compares the whole call after every operation.
+The first case includes a held call with inactive media and a bridged call with a claimed connection and connected media.
+The second includes a timeout on a send-only call and compares the whole call after every operation.
+Both cases check each released resource in the harness and compare the peer direction with its value before release.
 
 The transfer checks examine histories with two or four calls.
 The [connection check](../crates/core/src/proofs/calls.rs) varies two call generations, their media states, and the expected bridge.
