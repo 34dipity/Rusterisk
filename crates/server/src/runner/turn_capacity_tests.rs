@@ -406,6 +406,32 @@ fn losing_a_full_event_stream_wakes_the_other_pending_call() -> Result<(), Contr
 }
 
 #[test]
+fn a_reconnect_cannot_reopen_an_offer_lost_while_building_the_snapshot() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let (stream, second) = full_stream_with_two_offers(&mut runner)?;
+    let mut replacement = runner.open_app_at(&desk()?, 5_000)?;
+    assert!(stream.is_closed());
+    let Ok(CallEvent::Snapshot { calls }) = replacement.try_recv() else {
+        return Err(ControlError::Invalid("Missing call snapshot"));
+    };
+    assert_eq!(calls.len(), 2);
+    let pending = calls
+        .iter()
+        .find(|call| call.id == second)
+        .ok_or(ControlError::Invalid("Missing second call"))?;
+    assert_eq!(pending.state, CallState::Routing);
+    assert_eq!(pending.destination.as_deref(), Some("600"));
+    assert_eq!(starts(&mut runner).len(), 2);
+    runner.settle(5_300)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    assert!(matches!(
+        replacement.try_recv(),
+        Ok(CallEvent::Updated { call }) if call.id == second && call.state == CallState::Ringing
+    ));
+    Ok(())
+}
+
+#[test]
 fn a_slow_app_cannot_block_an_ordinary_call_or_defer_the_fallback() -> Result<(), ControlError> {
     let mut runner = office()?;
     let mut stream = runner.open_app(&desk()?)?;
