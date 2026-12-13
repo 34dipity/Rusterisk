@@ -194,7 +194,7 @@ impl Engine {
                     return Ok(output);
                 }
                 TransferReply::Refuse(failure) => {
-                    return self.complete_pending(key, pending, failure.response(), "", now);
+                    return self.complete_pending(key, pending, failure.refer_response(), "", now);
                 }
                 TransferReply::Accept => {
                     let extra = format!(

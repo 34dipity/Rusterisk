@@ -100,6 +100,14 @@ impl ReferFailure {
     pub const fn code(self) -> u16 {
         self.response().0
     }
+
+    const fn refer_response(self) -> (u16, &'static str) {
+        if let Self::Timeout = self {
+            return (504, "Server Time-out");
+        }
+        self.response()
+    }
+
     pub(crate) const fn response(self) -> (u16, &'static str) {
         match self {
             Self::NotFound => (404, "Not Found"),

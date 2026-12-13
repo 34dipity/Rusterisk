@@ -172,6 +172,42 @@ fn configured_transfer_denial_and_application_rejection_do_not_accept_a_subscrip
 }
 
 #[test]
+fn a_target_timeout_is_never_a_408_reply_to_refer() -> Result<(), SipError> {
+    // RFC 4320 section 4.2 applies to the REFER response.
+    let target = "Refer-To: <sip:200@target.invalid>\r\n";
+    for (progress, extra, code) in [
+        (ReferProgress::Rejected(ReferFailure::Timeout), "", 504),
+        (
+            ReferProgress::Failed(ReferFailure::Timeout),
+            "Refer-Sub: false\r\n",
+            504,
+        ),
+        (ReferProgress::Failed(ReferFailure::Timeout), "", 200),
+    ] {
+        let mut fixture = Fixture::new(true, true)?;
+        let headers = format!("{target}{extra}");
+        let request = refer(fixture.receive("REFER", 3, &headers, 5)?)?;
+        let output = fixture.engine.refer_progress(request.key(), progress, 6)?;
+        assert!(!status(&output, 408));
+        assert!(status(&output, code));
+        let notices = notifies(&output)?;
+        if code == 200 {
+            let [initial, result] = notices.as_slice() else {
+                return Err(SipError::InvalidPacket);
+            };
+            assert_eq!(initial.body, b"SIP/2.0 100 Trying\r\n");
+            assert_eq!(result.body, b"SIP/2.0 408 Request Timeout\r\n");
+        } else {
+            assert!(notices.is_empty());
+        }
+        let cached = fixture.receive("REFER", 3, &headers, 7)?;
+        assert!(status(&cached, code));
+        assert!(notifies(&cached)?.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
 fn only_successful_suppression_advertises_a_contact_and_no_subscription() -> Result<(), SipError> {
     // RFC 3515 section 2.2 and RFC 4488 section 4 govern successful replies.
     for (progress, code) in [
