@@ -151,15 +151,18 @@ impl Applications {
 
     pub(super) fn wake(&self, admissions_paused: bool) -> Wake {
         self.active
-            .values()
-            .filter_map(|call| match &call.route {
-                AppRoute::Waiting(pending) => Some(pending),
-                AppRoute::Chosen(_) | AppRoute::Fallback | AppRoute::Originated => None,
+            .iter()
+            .filter_map(|((app, _), call)| {
+                let AppRoute::Waiting(pending) = &call.route else {
+                    return None;
+                };
+                let connected = self
+                    .streams
+                    .get(app)
+                    .is_some_and(|stream| !stream.is_closed());
+                Some(pending.wait.wake_for_stream(connected, admissions_paused))
             })
-            .filter(|request| !admissions_paused || !request.wait.fallback_queued())
-            .fold(Wake::Idle, |wake, request| {
-                wake.earliest(request.wait.wake())
-            })
+            .fold(Wake::Idle, Wake::earliest)
     }
 
     pub(super) fn handoff(&mut self, previous: &CallKey, current: &CallKey) {
