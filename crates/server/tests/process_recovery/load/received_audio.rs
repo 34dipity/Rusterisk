@@ -125,3 +125,10 @@ fn only_forward_sequence_numbers_extend_a_load_sample() -> Result<(), ControlErr
     assert_eq!(missing, Some(Duration::from_millis(20)));
     Ok(())
 }
+
+#[test]
+fn two_short_streams_cannot_form_one_continuous_load_sample() -> Result<(), ControlError> {
+    let first = sample_audio(|n| (n, u32::from(n) * 160, if n < 28 { 72 } else { 73 }))?;
+    assert_eq!(first, None);
+    Ok(())
+}
