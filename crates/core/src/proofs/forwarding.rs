@@ -144,17 +144,26 @@ fn a_late_app_choice_cannot_replace_a_waiting_group_or_extend_its_deadline() {
     } else {
         received
     };
-    assert!(app.queue_fallback_if_due(started, connected));
-    assert_eq!(
-        app.observe(started, DestinationEvent::Tick),
-        DestinationAction::Fallback
-    );
+    let observed = if connected {
+        started.saturating_add(kani::any())
+    } else {
+        started
+    };
+    assert!(app.queue_fallback_if_due(observed, connected));
+    let resume = observed.saturating_add(kani::any());
+    assert!(app.queue_fallback_if_due(resume, true));
+    let Some(selected) = app.take_fallback() else {
+        assert!(false, "the queued group must retain its start time");
+        return;
+    };
+    assert!(selected == started);
+    assert!(app.take_fallback().is_none());
 
     let phones = (kani::any::<u8>() & 15) + 1;
     let count = usize::from(phones);
     let seconds = kani::any::<u16>().max(1);
     let duration = u32::from(seconds) * 1000;
-    let plan = ForwardWait::new(count, started, seconds);
+    let plan = ForwardWait::new(count, selected, seconds);
     let Some(expires) = started.checked_add(u64::from(duration)) else {
         assert!(matches!(plan, Err(DialForkError::Clock)));
         kani::cover!(connected && started == u64::MAX);
@@ -164,12 +173,20 @@ fn a_late_app_choice_cannot_replace_a_waiting_group_or_extend_its_deadline() {
         assert!(false, "valid fallback must have a ring deadline");
         return;
     };
-    let ForwardAction::Wait(plan) = plan.decide(started, 0, count, count) else {
+    let dispatch = plan.decide(resume, 0, count, count);
+    if resume >= expires {
+        assert!(matches!(dispatch, ForwardAction::Congestion));
+        assert!(app.wake() == Wake::Idle);
+        kani::cover!(connected && observed > started && resume == expires);
+        kani::cover!(!connected && resume > expires && phones == 16);
+        return;
+    }
+    let ForwardAction::Wait(plan) = dispatch else {
         assert!(false, "all phone slots are retiring");
         return;
     };
     assert_eq!(plan.wake(0, count), Wake::At(expires));
-    let ready = started.saturating_add(kani::any());
+    let ready = resume.saturating_add(kani::any());
     assert_eq!(
         app.observe(ready, DestinationEvent::Choice),
         DestinationAction::Ignore
@@ -212,6 +229,14 @@ fn a_late_app_choice_cannot_replace_a_waiting_group_or_extend_its_deadline() {
         assert_eq!(reply.outcome, DialForkOutcome::Continue);
         assert_eq!(close.release, 0);
         kani::cover!(connected && answer == expires && ready > started);
+        kani::cover!(
+            connected
+                && observed > started
+                && resume > observed
+                && ready > resume
+                && answer == expires
+                && phones == 16
+        );
         kani::cover!(!connected && phones == 16 && answer > expires);
     }
     assert_eq!(reply.release & close.release, 0);
