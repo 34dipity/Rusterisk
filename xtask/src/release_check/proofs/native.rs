@@ -144,6 +144,7 @@ fn original_plan(metadata: &Metadata, image: &str) -> Result<CoreProofPlan, Proo
         || metadata.kind != "core-proofs"
         || metadata.image != image
         || metadata.solvers != suite_solvers()
+        || metadata.workers != suite_workers()
         || metadata.scratch_mount != core_proofs::SCRATCH_MOUNT
     {
         return Err(invalid(
