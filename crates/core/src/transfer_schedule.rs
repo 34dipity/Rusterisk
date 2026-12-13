@@ -1,6 +1,57 @@
 use crate::{TransferReport, Wake};
 
 const RINGING_INTERVAL_MS: u64 = 1000;
+const T1_MS: u64 = 500;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TransferAdmission {
+    received: u64,
+    trying: u64,
+    deadline: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdmissionStatus {
+    Waiting,
+    Trying { delay_ms: u64 },
+    Expired,
+}
+
+impl TransferAdmission {
+    pub const TRANSACTION_MS: u64 = 64 * T1_MS;
+
+    pub fn start(received: u64) -> Option<Self> {
+        // Reserve one round trip for the final reply before the default Timer F.
+        let deadline = received.checked_add(Self::TRANSACTION_MS - T1_MS)?;
+        // RFC 4320 section 4.1 uses the first reset of Timer E to T2.
+        let trying = received + (1 + 2 + 4) * T1_MS;
+        Some(Self {
+            received,
+            trying,
+            deadline,
+        })
+    }
+
+    pub const fn wake(self, sent_trying: bool) -> u64 {
+        if sent_trying {
+            self.deadline
+        } else {
+            self.trying
+        }
+    }
+
+    pub const fn status(self, now_ms: u64) -> AdmissionStatus {
+        if now_ms < self.trying {
+            AdmissionStatus::Waiting
+        } else if now_ms < self.deadline {
+            AdmissionStatus::Trying {
+                delay_ms: now_ms - self.received,
+            }
+        } else {
+            AdmissionStatus::Expired
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransferProvisional {

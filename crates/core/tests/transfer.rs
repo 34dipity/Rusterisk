@@ -53,6 +53,28 @@ fn subscribed_progress_preserves_the_failure_and_the_handoff_policy() {
 }
 
 #[test]
+fn transfer_admission_wakes_for_trying_then_expires_before_timer_f() -> Result<(), String> {
+    use rusterisk_core::{AdmissionStatus, TransferAdmission};
+    assert_eq!(TransferAdmission::TRANSACTION_MS, 32_000);
+    for received in [0, 42, u64::MAX - 31_500] {
+        let timer = TransferAdmission::start(received).ok_or("admission")?;
+        assert_eq!(timer.wake(false), received + 3500);
+        assert_eq!(timer.wake(true), received + 31_500);
+        assert_eq!(timer.status(received + 3499), AdmissionStatus::Waiting);
+        for delay_ms in [3500, 7000, 31_499] {
+            assert_eq!(
+                timer.status(received + delay_ms),
+                AdmissionStatus::Trying { delay_ms }
+            );
+        }
+        assert_eq!(timer.status(received + 31_500), AdmissionStatus::Expired);
+        assert_eq!(timer.status(u64::MAX), AdmissionStatus::Expired);
+    }
+    assert_eq!(TransferAdmission::start(u64::MAX - 31_499), None);
+    Ok(())
+}
+
+#[test]
 fn transfer_progress_waits_for_its_wake_and_never_extends_expiry() -> Result<(), String> {
     use rusterisk_core::{
         TransferNotice as Notice, TransferProvisional as Stage, TransferReport as Report,

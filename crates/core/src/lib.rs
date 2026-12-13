@@ -62,7 +62,9 @@ pub use transfer::{
 pub use transfer_progress::{
     TransferProgress, TransferReply, TransferReport, TransferSubscription, TransferTracking,
 };
-pub use transfer_schedule::{TransferNotice, TransferProvisional, TransferSchedule};
+pub use transfer_schedule::{
+    AdmissionStatus, TransferAdmission, TransferNotice, TransferProvisional, TransferSchedule,
+};
 pub use wake::Wake;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
