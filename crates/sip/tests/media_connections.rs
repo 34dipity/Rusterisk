@@ -29,6 +29,24 @@ fn a_media_connection_overrides_the_session_without_changing_the_answer_directio
 }
 
 #[test]
+fn a_connection_must_match_its_declared_unicast_address_family() -> Result<(), SipError> {
+    for invalid in [
+        "c=IN IP6 192.0.2.1\r\n",
+        "c=IN IP4 ::1\r\n",
+        "c=IN IP4 233.252.0.1\r\n",
+        "c=IN IP6 ff02::1\r\n",
+        "c=IN other 192.0.2.1\r\n",
+        "c=other IP4 192.0.2.1\r\n",
+    ] {
+        assert!(parse(LOCAL, invalid).is_err(), "{invalid}");
+        assert!(parse(invalid, LOCAL).is_err(), "{invalid}");
+    }
+    let call = parse(LOCAL, "c=IN IP6 2001:db8::1\r\n")?;
+    assert_eq!(call.remote, "[2001:db8::1]:10002".parse()?);
+    Ok(())
+}
+
+#[test]
 fn a_second_unicast_connection_at_one_level_never_replaces_the_first() {
     // RFC 8866 section 5.7 allows multiple media addresses only for layered multicast.
     for first in [LOCAL, UNSPECIFIED] {

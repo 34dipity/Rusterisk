@@ -4,7 +4,7 @@ use rusterisk_config::{Codec, Config, Endpoint, Protocol};
 use rusterisk_core::ContactPresence;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 mod configuration;
 mod contact;
 mod destination;
@@ -13,6 +13,7 @@ mod digest;
 mod inbound_authentication;
 mod incoming;
 mod info;
+mod media_connection;
 mod media_direction;
 mod outgoing;
 mod peer_lifetime;
@@ -162,16 +163,16 @@ impl Session {
         let mut media_direction = None;
         let mut security = SessionSecurity::Rtp;
         for line in source.lines().map(str::trim) {
-            if let Some(connection) = line
-                .strip_prefix("c=IN IP4 ")
-                .or_else(|| line.strip_prefix("c=IN IP6 "))
-            {
+            if let Some(connection) = line.strip_prefix("c=") {
                 let scope = if port.is_some() {
                     &mut media_address
                 } else {
                     &mut session_address
                 };
-                if scope.replace(connection.parse::<IpAddr>()?).is_some() {
+                if scope
+                    .replace(media_connection::parse(connection)?)
+                    .is_some()
+                {
                     return Err(SipError::InvalidPacket);
                 }
             } else if let Some(media) = line.strip_prefix("m=") {
