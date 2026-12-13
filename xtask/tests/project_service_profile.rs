@@ -117,6 +117,38 @@ fn exact_owned_profile_passes_without_opening_the_string_only_boundary() -> io::
 }
 
 #[test]
+fn the_previous_parser_lock_cannot_select_the_shared_adapter() -> io::Result<()> {
+    fixture(|root| {
+        let path = root.join("package-lock.json");
+        let mut lock = read_json(&path)?;
+        lock["packages"]["node_modules/@typescript-eslint/typescript-estree"]["version"] =
+            "8.73.0".into();
+        write_json(&path, &lock)?;
+        assert!(matches!(
+            assess_fixture(root, REPORT),
+            Err(AuditError::Boundary)
+        ));
+        Ok(())
+    })
+}
+
+#[test]
+fn the_previous_minimatch_override_is_rejected() -> io::Result<()> {
+    fixture(|root| {
+        let path = root.join("package.json");
+        let mut manifest = read_json(&path)?;
+        manifest["overrides"]["@typescript-eslint/typescript-estree"]["minimatch"] =
+            "11.0.10".into();
+        write_json(&path, &manifest)?;
+        assert!(matches!(
+            assess_fixture(root, REPORT),
+            Err(AuditError::Boundary)
+        ));
+        Ok(())
+    })
+}
+
+#[test]
 fn project_service_and_explicit_project_changes_are_rejected() -> io::Result<()> {
     for changed in [
         ESLINT.replace("projectService: true", "projectService: false"),
