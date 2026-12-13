@@ -50,11 +50,16 @@ Check that each goal reaches a meaningful case.
 For example, a failed transfer can restore a pair whose generation numbers run in descending order.
 An unreachable goal leaves the check incomplete even if every assertion passed.
 
-The [call reservation check](../crates/core/src/proofs/origination.rs) represents the source and number with two independent 64-bit values.
+The [call reservation checks](../crates/core/src/proofs/origination.rs) represent the app, call ID, source, and number with independent 64-bit values.
 Only equality matters to the [decision](../crates/core/src/origin_admission.rs).
 A matching pending request can dial.
 Once a call starts, a matching request returns its result.
 An existing reservation with no recorded request prevents another call.
+
+The dispatch proof varies the prepared request, the request that reaches call control, and the recorded request independently.
+It checks both storage results for each of the four call records.
+A [hangup before dispatch](adr/cancel-prepared-calls-before-dialing.md) or a mismatch in any of the four fields prevents both dialing and replay.
+The proof takes cancellation and the database result as inputs.
 The [server tests](../crates/server/src/runner/turn_capacity_tests.rs) exercise actual storage and a competing incoming call.
 The [retry tests](../crates/server/src/runner/applications/origin_tests.rs) cover delivery, cancellation, and cache eviction.
 
