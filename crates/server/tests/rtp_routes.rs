@@ -61,6 +61,35 @@ async fn answer(signal: &UdpSocket, audio: &SocketPair) -> Result<SocketAddr, Co
     Ok(target)
 }
 
+#[tokio::test]
+async fn consecutive_sequences_with_a_fixed_timestamp_cannot_validate_a_route(
+) -> Result<(), ControlError> {
+    let peer = SocketPair::bind(Ipv4Addr::LOCALHOST.into(), 0, 0).map_err(failure)?;
+    let target = peer.local_addr().map_err(failure)?;
+    for sequence in 0..100 {
+        let bytes = RtpPacket::new(
+            0,
+            sequence,
+            160,
+            7,
+            &[rusterisk_media::mulaw_encode(4000); 160],
+        )
+        .map_err(failure)?
+        .encode()
+        .map_err(failure)?;
+        peer.data().send_to(&bytes, target).await.map_err(failure)?;
+    }
+    let result = Wait::Ready
+        .bounded(received(&peer, 4000))
+        .await
+        .map_err(failure)?;
+    assert!(
+        matches!(result, Err(ControlError::Invalid(_))),
+        "{result:?}"
+    );
+    Ok(())
+}
+
 async fn received(peer: &SocketPair, expected: i32) -> Result<(), ControlError> {
     let mut bytes = [0; 1501];
     let mut consecutive = 0;
