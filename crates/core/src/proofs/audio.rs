@@ -56,9 +56,17 @@ fn answers_obey_the_unicast_direction_rules_and_local_mute() {
         ReceiveOnly => matches!(answer, SendOnly | Inactive),
         Inactive => answer == Inactive,
     };
-    assert_eq!(offer.allows_answer(answer), permitted);
-    assert_eq!(answer.allows_answer(offer), permitted);
+    assert!(offer.allows_answer(answer) == permitted);
+    // With the roles reversed, the original offer becomes the answer.
+    let reversed = match answer {
+        SendReceive => true,
+        SendOnly => matches!(offer, ReceiveOnly | Inactive),
+        ReceiveOnly => matches!(offer, SendOnly | Inactive),
+        Inactive => offer == Inactive,
+    };
+    assert!(answer.allows_answer(offer) == reversed);
     let full = offer.reciprocal();
+    assert!((permitted && reversed) == (answer == full));
     assert!(offer.allows_answer(full));
     assert_eq!(full.reciprocal(), offer);
     assert_eq!(full.can_send(), offer.can_receive());
@@ -79,7 +87,7 @@ fn answers_obey_the_unicast_direction_rules_and_local_mute() {
     kani::cover!(offer == SendReceive && answer == SendReceive);
     kani::cover!(offer == SendReceive && answer == SendOnly);
     kani::cover!(offer == SendReceive && answer == ReceiveOnly);
-    kani::cover!(offer == SendReceive && answer == Inactive);
+    kani::cover!(offer == SendReceive && answer == Inactive && permitted && !reversed);
     kani::cover!(offer == SendOnly && answer == SendReceive);
     kani::cover!(offer == SendOnly && answer == SendOnly);
     kani::cover!(offer == SendOnly && answer == ReceiveOnly);
@@ -88,7 +96,7 @@ fn answers_obey_the_unicast_direction_rules_and_local_mute() {
     kani::cover!(offer == ReceiveOnly && answer == SendOnly);
     kani::cover!(offer == ReceiveOnly && answer == ReceiveOnly);
     kani::cover!(offer == ReceiveOnly && answer == Inactive);
-    kani::cover!(offer == Inactive && answer == SendReceive);
+    kani::cover!(offer == Inactive && answer == SendReceive && !permitted && reversed);
     kani::cover!(offer == Inactive && answer == SendOnly);
     kani::cover!(offer == Inactive && answer == ReceiveOnly);
     kani::cover!(offer == Inactive && answer == Inactive);
