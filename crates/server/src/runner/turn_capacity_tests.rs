@@ -432,6 +432,27 @@ fn a_reconnect_cannot_reopen_an_offer_lost_while_building_the_snapshot() -> Resu
 }
 
 #[test]
+fn a_choice_cannot_win_after_another_offer_closes_the_stream() -> Result<(), ControlError> {
+    let mut runner = office()?;
+    let (stream, second) = full_stream_with_two_offers(&mut runner)?;
+    let result = runner.app_call(
+        &desk()?,
+        second.clone(),
+        CallCommand::Choose("102".into()),
+        5_000,
+    );
+    assert!(stream.is_closed());
+    assert!(matches!(result, Err(ControlError::Conflict(_))), "{result:?}");
+    assert_eq!(starts(&mut runner).len(), 2);
+    runner.settle(5_100)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    let fallback = runner.app_call(&desk()?, second, CallCommand::Get, 5_101)?;
+    assert_eq!(fallback.state, CallState::Ringing);
+    assert_eq!(fallback.destination.as_deref(), Some("600"));
+    Ok(())
+}
+
+#[test]
 fn a_slow_app_cannot_block_an_ordinary_call_or_defer_the_fallback() -> Result<(), ControlError> {
     let mut runner = office()?;
     let mut stream = runner.open_app(&desk()?)?;
