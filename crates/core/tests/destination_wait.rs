@@ -119,6 +119,29 @@ fn a_second_closure_never_announces_or_retimes_an_existing_fallback() {
 }
 
 #[test]
+fn reading_a_due_time_never_consumes_or_advances_the_choice() {
+    let mut wait = DestinationWait::new(12, 5);
+    assert_eq!(wait.fallback_time(5_011, true), None);
+    assert_eq!(wait.fallback_time(5_012, true), Some(5_012));
+    assert_eq!(wait.fallback_time(5_013, true), Some(5_012));
+    assert_eq!(wait.fallback_time(5_014, false), Some(5_012));
+    assert_eq!(wait.wake(), Wake::At(5_012));
+    assert_eq!(wait.take_fallback(), None);
+    assert_eq!(wait.fallback_time(5_015, true), Some(5_012));
+    assert!(wait.queue_fallback_if_due(5_016, true));
+    assert_eq!(wait.fallback_time(5_017, true), Some(5_012));
+    assert_eq!(wait.take_fallback(), Some(5_012));
+    assert_eq!(wait.fallback_time(5_018, false), None);
+
+    let mut early = DestinationWait::new(12, 5);
+    assert_eq!(early.fallback_time(13, false), Some(13));
+    assert!(early.queue_for_closed_stream(13, 1, 1));
+    assert_eq!(early.fallback_time(14, true), Some(13));
+    assert_eq!(early.fallback_time(u64::MAX, false), Some(13));
+    assert_eq!(early.take_fallback(), Some(13));
+}
+
+#[test]
 fn dispatch_takes_the_first_disconnect_time_once() {
     let mut wait = DestinationWait::new(23, 5);
     assert_eq!(wait.take_fallback(), None);
