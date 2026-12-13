@@ -79,7 +79,8 @@ fn native_proofs_cover_each_recording_admission_and_stop_transition() -> Result<
 
 #[test]
 fn native_proofs_require_the_fallback_time_and_single_dispatch() -> Result<(), ProofError> {
-    let name = "proofs::forwarding::fallback_dispatch_keeps_the_first_due_time_and_runs_at_most_once";
+    let name =
+        "proofs::forwarding::fallback_dispatch_keeps_the_first_due_time_and_runs_at_most_once";
     requires(&[name])?;
     assert!(ProofSuite::Phone.harnesses().contains(&name));
     assert!(HARNESS_COVERS.contains(&(name, 9)));
