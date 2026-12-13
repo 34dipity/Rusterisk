@@ -50,6 +50,16 @@ impl DestinationWait {
         }
     }
 
+    pub fn fallback_time(&self, now_ms: u64, connected: bool) -> Option<u64> {
+        match self.decision {
+            Decision::Waiting { deadline } if !connected || now_ms >= deadline => {
+                Some(now_ms.min(deadline))
+            }
+            Decision::FallbackQueued { since } => Some(since),
+            Decision::Waiting { .. } | Decision::Complete => None,
+        }
+    }
+
     pub fn queue_fallback_if_due(&mut self, now_ms: u64, connected: bool) -> bool {
         if let Decision::Waiting { deadline } = self.decision {
             if !connected || now_ms >= deadline {
