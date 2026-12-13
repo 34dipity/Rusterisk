@@ -405,6 +405,13 @@ fn completion_and_cancellation_release_each_media_slot_once() {
     assert!(tasks.issued() == issued);
 
     kani::cover!(occupied == 0 && !finished);
+    kani::cover!(
+        issued > 16
+            && sequence == issued
+            && occupied == 1
+            && finished
+            && slots[0] == Some((sequence, Playback, Active))
+    );
     kani::cover!(occupied == 8 && !finished && released[7].is_some());
     kani::cover!(occupied == 8 && found == Some(7) && released[0].is_some());
     kani::cover!(
