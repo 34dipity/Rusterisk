@@ -79,6 +79,14 @@ impl MediaTasks {
     }
 
     #[cfg(any(test, kani))]
+    pub(crate) const fn open_generation(&self) -> Option<u64> {
+        match self.admission {
+            Admission::Open => Some(self.owner),
+            Admission::Ended => None,
+        }
+    }
+
+    #[cfg(any(test, kani))]
     pub(crate) const fn issued(&self) -> u64 {
         self.sequence
     }
