@@ -141,3 +141,14 @@ fn two_short_streams_cannot_form_one_continuous_load_sample() -> Result<(), Cont
     assert_eq!(first, None);
     Ok(())
 }
+
+#[test]
+fn each_received_load_frame_must_advance_the_sample_clock() -> Result<(), ControlError> {
+    for step in [0, 1, 159, 1 << 31, u32::MAX - 159] {
+        let first = sample_audio(|n| (n, u32::from(n).wrapping_mul(step), 72))?;
+        assert_eq!(first, None, "timestamp step {step}");
+    }
+    let slight_delay = sample_audio(|n| (n, u32::from(n) * 168, 72))?;
+    assert_eq!(slight_delay, Some(Duration::from_millis(20)));
+    Ok(())
+}
