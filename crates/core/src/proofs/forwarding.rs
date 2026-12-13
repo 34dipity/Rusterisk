@@ -384,3 +384,72 @@ fn a_closed_stream_wakes_all_pending_offers_without_repeating_dispatch() {
     kani::cover!(connected && now < first_end && first_end == u64::MAX && second_end == first_end);
     kani::cover!(paused && now == u64::MAX && first_end == now && second_end == now);
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn only_a_matching_stream_closure_can_queue_a_pending_offer_once() {
+    use crate::{DestinationAction, DestinationEvent, DestinationWait};
+
+    let start: u64 = kani::any();
+    let seconds: u16 = kani::any();
+    let end = u128::from(start) + u128::from(seconds) * 1000;
+    let deadline = u64::try_from(end).unwrap_or(u64::MAX);
+    let mut wait = DestinationWait::new(start, seconds);
+    let check = start.saturating_add(kani::any());
+    let expired = check >= deadline;
+    assert!(wait.queue_fallback_if_due(check, true) == expired);
+    let cancelled: bool = kani::any();
+    if cancelled {
+        let action = wait.observe(check, DestinationEvent::Cancelled);
+        assert!(action == DestinationAction::Ignore);
+    }
+
+    let app: u64 = kani::any();
+    let first: u64 = kani::any();
+    let second: u64 = kani::any();
+    let loss = check.saturating_add(kani::any());
+    let retry = loss.saturating_add(kani::any());
+    let pending = !expired && !cancelled;
+    let announced = wait.queue_for_closed_stream(loss, app, first);
+    assert!(announced == (pending && app == first));
+    let repeated = wait.queue_for_closed_stream(retry, app, second);
+    assert!(repeated == (pending && app != first && app == second));
+    assert!(!(announced && repeated));
+
+    let first_match = if app == first {
+        Some(loss)
+    } else if app == second {
+        Some(retry)
+    } else {
+        None
+    };
+    let queued = !cancelled && (expired || first_match.is_some());
+    assert!(wait.fallback_queued() == queued);
+    let resume = retry.saturating_add(kani::any());
+    let ready = wait.queue_fallback_if_due(resume, true);
+    let expected = match first_match {
+        _ if cancelled => None,
+        Some(at) if at < deadline => Some(at),
+        _ if resume >= deadline => Some(deadline),
+        _ => None,
+    };
+    assert!(ready == expected.is_some());
+    assert!(wait.take_fallback() == expected);
+    assert!(wait.take_fallback().is_none());
+    let choice = wait.observe(resume, DestinationEvent::Choice);
+    assert!((choice == DestinationAction::Accept) == (!cancelled && !ready));
+    assert!(choice != DestinationAction::Fallback);
+    assert!(!wait.queue_for_closed_stream(u64::MAX, app, app));
+
+    kani::cover!(announced && app == second && loss < retry && retry < deadline);
+    kani::cover!(announced && loss == deadline && retry > deadline);
+    kani::cover!(announced && loss > deadline && expected == Some(deadline));
+    kani::cover!(repeated && loss < retry && retry < deadline && expected == Some(retry));
+    kani::cover!(repeated && retry > deadline && expected == Some(deadline));
+    kani::cover!(app != first && app != second && choice == DestinationAction::Accept);
+    kani::cover!(pending && app != first && app != second && resume > deadline);
+    kani::cover!(expired && !cancelled && app == first && app == second);
+    kani::cover!(cancelled && !expired && app == first && app != second);
+    kani::cover!(cancelled && expired && first != app && second == app);
+    kani::cover!(end > u128::from(u64::MAX) && announced && loss == u64::MAX);
+}
