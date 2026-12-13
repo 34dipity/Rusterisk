@@ -254,6 +254,29 @@ fn successful_commands_require_a_bounded_regular_complete_current_native_result(
 }
 
 #[test]
+fn a_changed_goal_cannot_reuse_a_report_with_the_same_locations() -> io::Result<()> {
+    using_fixture(|fixture| {
+        let path = fixture.root.join("crates/core/src/proofs.rs");
+        let source = std::fs::read_to_string(&path)?;
+        let changed = source.replacen(
+            "kani::cover!(!answered);",
+            "kani::cover!(generation == 0);",
+            1,
+        );
+        assert_ne!(changed, source);
+        std::fs::write(&path, changed)?;
+        let capture = CapturedCoreProofs::read(&fixture.root).map_err(io::Error::other)?;
+        let checked = verify_with(capture, IMAGE, |command, budget, mode| {
+            fixture.perform(command, budget, mode)
+        });
+        assert!(matches!(checked, Err(ProofError::Results)));
+        assert_eq!(fixture.runs, 1);
+        assert!(!fixture.working()?.exists());
+        Ok(())
+    })
+}
+
+#[test]
 fn captured_proof_input_changes_prevent_completion_even_with_a_valid_native_report(
 ) -> io::Result<()> {
     using_fixture(|fixture| {
