@@ -521,7 +521,8 @@ async fn the_settings_barrier_defers_invitations_but_keeps_the_app_deadline(
         number_tests::{call, office, starts},
         CallCommand,
     };
-    use rusterisk_api::calls::CallEvent;
+    use rusterisk_api::calls::{CallEvent, CallState};
+    use tokio::sync::mpsc::error::TryRecvError;
 
     let mut runner = office()?;
     let mut events = runner.open_app(&desk()?)?;
@@ -547,13 +548,26 @@ async fn the_settings_barrier_defers_invitations_but_keeps_the_app_deadline(
         choose(&mut runner, 5_000),
         Err(ControlError::Conflict(_))
     ));
+    let routing = runner.app_call(&desk()?, call.id.clone(), CallCommand::Get, 5_000)?;
+    assert_eq!(routing.state, CallState::Routing);
+    assert_eq!(routing.destination.as_deref(), Some("600"));
+    assert_eq!(events.try_recv(), Ok(CallEvent::Updated { call: routing }));
+    assert!(matches!(
+        choose(&mut runner, 5_000),
+        Err(ControlError::Conflict(_))
+    ));
+    assert_eq!(events.try_recv(), Err(TryRecvError::Empty));
     assert_eq!(runner.control.call_slots().active, 1);
     assert!(starts(&mut runner).is_empty());
     runner.finish_replacement()?;
     caller.try_recv().map_err(failure)??;
     runner.settle(5_000)?;
     assert_eq!(starts(&mut runner).len(), 2);
+    let ringing = runner.app_call(&desk()?, call.id, CallCommand::Get, 5_000)?;
+    assert_eq!(ringing.state, CallState::Ringing);
+    assert_eq!(events.try_recv(), Ok(CallEvent::Updated { call: ringing }));
     runner.settle(5_001)?;
     assert!(starts(&mut runner).is_empty());
+    assert_eq!(events.try_recv(), Err(TryRecvError::Empty));
     Ok(())
 }
