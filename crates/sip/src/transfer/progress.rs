@@ -4,13 +4,14 @@ use super::{
     owners::{self, Pending, State, Subscription},
     request::{self, TransferTarget},
     AttendedDialogRefer, AttendedRefer, BlindRefer, DialogRefer, ReferError, ReferFailure,
-    ReferKey, ReferProgress, ReferSubscription,
+    ReferKey, ReferProgress,
 };
 use crate::{
     response, Datagram, DatagramOrigin, Engine, Output, RequestIdentity, SignalingRoute, SipError,
     SipEvent,
 };
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Request};
+use rusterisk_core::TransferReply;
 
 fn empty() -> Output {
     Output {
@@ -187,33 +188,22 @@ impl Engine {
     ) -> Result<Output, SipError> {
         let mut output = empty();
         if let Some(pending) = self.refers.pending.remove(&key) {
-            if pending.subscription == ReferSubscription::Suppressed
-                && progress == ReferProgress::Trying
-            {
-                self.refers.pending.insert(key, pending);
-                return Ok(output);
-            }
-            let rejection = match progress {
-                ReferProgress::Rejected(failure) => Some(failure),
-                ReferProgress::Trying
-                | ReferProgress::HandedOff
-                | ReferProgress::Ringing
-                | ReferProgress::Answered
-                | ReferProgress::Failed(_) => None,
-            };
-            if let Some(failure) = rejection {
-                return self.complete_pending(key, pending, failure.response(), "", now);
-            }
-            if pending.subscription == ReferSubscription::Suppressed {
-                let status = match progress {
-                    ReferProgress::Failed(failure) => failure.response(),
-                    ReferProgress::Trying
-                    | ReferProgress::HandedOff
-                    | ReferProgress::Ringing
-                    | ReferProgress::Answered
-                    | ReferProgress::Rejected(_) => (200, "OK"),
-                };
-                return self.complete_pending(key, pending, status, "Refer-Sub: false\r\n", now);
+            match progress.reply(pending.subscription) {
+                TransferReply::Wait => {
+                    self.refers.pending.insert(key, pending);
+                    return Ok(output);
+                }
+                TransferReply::Refuse(failure) => {
+                    return self.complete_pending(key, pending, failure.response(), "", now);
+                }
+                TransferReply::Accept => {
+                    let extra = format!(
+                        "Contact: {}\r\nRefer-Sub: false\r\n",
+                        pending.dialog.contact
+                    );
+                    return self.complete_pending(key, pending, (200, "OK"), &extra, now);
+                }
+                TransferReply::Subscribe => {}
             }
             let Some(expires) = now.checked_add(owners::LIFETIME) else {
                 self.refers.pending.insert(key, pending);

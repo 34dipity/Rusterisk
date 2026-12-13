@@ -32,7 +32,7 @@ fn refer_waits_for_application_acceptance_and_keeps_authenticated_authority() ->
     assert!(replay.events.is_empty());
     assert!(replay.datagrams.is_empty());
     let accepted = fixture
-    // RFC 7647 section 5 replaces the response required by RFC 3515.
+        // RFC 7647 section 5 replaces the response required by RFC 3515.
         .engine
         .refer_progress(request.key(), ReferProgress::Trying, 7)?;
     assert!(status(&accepted, 200));
@@ -168,6 +168,49 @@ fn configured_transfer_denial_and_application_rejection_do_not_accept_a_subscrip
         .refer_progress(request.key(), ReferProgress::Trying, 7)?;
     assert!(repeated.datagrams.is_empty());
     assert!(status(&fixture.receive("BYE", 4, "", 8)?, 200));
+    Ok(())
+}
+
+#[test]
+fn only_successful_suppression_advertises_a_contact_and_no_subscription() -> Result<(), SipError> {
+    // RFC 3515 section 2.2 and RFC 4488 section 4 govern successful replies.
+    for (progress, code) in [
+        (ReferProgress::HandedOff, 200),
+        (ReferProgress::Ringing, 200),
+        (ReferProgress::Answered, 200),
+        (ReferProgress::Failed(ReferFailure::Busy), 486),
+        (ReferProgress::Rejected(ReferFailure::Forbidden), 403),
+    ] {
+        let mut fixture = Fixture::new(true, true)?;
+        let headers = "Refer-To: <sip:200@target.invalid>\r\nRefer-Sub: false\r\n";
+        let request = refer(fixture.receive("REFER", 3, headers, 5)?)?;
+        let reply = fixture.engine.refer_progress(request.key(), progress, 6)?;
+        assert!(status(&reply, code));
+        let [packet] = reply.datagrams.as_slice() else {
+            return Err(SipError::InvalidPacket);
+        };
+        let wire = std::str::from_utf8(&packet.bytes)?;
+        if code == 200 {
+            let contact = fixture.answer.contact_header()?.value();
+            assert!(
+                wire.contains(&format!("\r\nContact: {contact}\r\n")),
+                "{progress:?}"
+            );
+            assert!(wire.contains("\r\nRefer-Sub: false\r\n"));
+        } else {
+            assert!(!wire.contains("\r\nRefer-Sub:"), "{progress:?}");
+        }
+        let replay = fixture.receive("REFER", 3, headers, 7)?;
+        assert_eq!(
+            replay
+                .datagrams
+                .first()
+                .ok_or(SipError::InvalidPacket)?
+                .bytes,
+            packet.bytes
+        );
+        assert!(notifies(&replay)?.is_empty());
+    }
     Ok(())
 }
 

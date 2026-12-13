@@ -115,15 +115,7 @@ impl ReferFailure {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReferProgress {
-    Rejected(ReferFailure),
-    Trying,
-    HandedOff,
-    Ringing,
-    Answered,
-    Failed(ReferFailure),
-}
+pub type ReferProgress = rusterisk_core::TransferProgress<ReferFailure>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReferError {
@@ -144,11 +136,7 @@ impl std::fmt::Display for ReferError {
 
 impl std::error::Error for ReferError {}
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReferSubscription {
-    Notify,
-    Suppressed,
-}
+pub use rusterisk_core::TransferSubscription as ReferSubscription;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct BlindRefer {
