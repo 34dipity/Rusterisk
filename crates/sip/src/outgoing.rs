@@ -268,7 +268,11 @@ impl Outgoing {
     }
 
     fn answer(&mut self, source: &[u8]) -> Result<DialogMedia, SipError> {
-        let session = Session::parse(std::str::from_utf8(source)?, &self.codecs)?;
+        let session = Session::parse_answer(
+            std::str::from_utf8(&self.invite.body)?,
+            std::str::from_utf8(source)?,
+            &self.codecs,
+        )?;
         if self.offered_ipv4 != session.remote.is_ipv4()
             || !self.offered_direction.allows_answer(session.direction)
         {

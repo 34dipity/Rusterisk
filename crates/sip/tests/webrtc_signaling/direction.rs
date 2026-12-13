@@ -324,6 +324,52 @@ fn a_remote_answer_cannot_switch_the_offered_address_family() -> Result<(), SipE
     Ok(())
 }
 
+fn negotiate_formats(offer: &str, answer: &str) -> Result<Output, SipError> {
+    let mut engine = Engine::new(config(true)?, [7; 32]);
+    let description = WebRtcDescription::parse(offer)?;
+    let output = engine.originate_with_sdp(outbound()?, &description, 0)?;
+    let packet = output.datagrams.first().ok_or(SipError::InvalidPacket)?;
+    let SipMessage::Request(request) = SipMessage::try_from(packet.bytes.as_slice())? else {
+        return Err(SipError::InvalidPacket);
+    };
+    let body = answer.replace("a=setup:actpass", "a=setup:passive");
+    let reply = successful_response(&request, &body)?;
+    engine.receive(reply.as_bytes(), packet.peer, 1)
+}
+
+#[test]
+fn the_answer_may_list_extra_codecs_but_only_a_common_format_can_carry_speech(
+) -> Result<(), SipError> {
+    use rsipstack::sip::Method;
+    use rusterisk_config::Codec;
+
+    // RFC 3264 section 6.1 permits additional formats in a two-way answer.
+    let offer = local_offer()
+        .replace("111 0 8 101", "8 101")
+        .replace("a=rtpmap:0 PCMU/8000\r\n", "")
+        .replace("a=rtpmap:111 opus/48000/2\r\n", "");
+    let accepted = negotiate_formats(&offer, &peer_offer())?;
+    let [SipEvent::Answered { session, .. }] = accepted.events.as_slice() else {
+        return Err(SipError::InvalidPacket);
+    };
+    assert_eq!(session.codec, Codec::Pcma);
+    assert_eq!(session.payload_type, 8);
+    for incompatible in [
+        peer_offer()
+            .replace("111 0 8 101", "111 0 101")
+            .replace("a=rtpmap:8 PCMA/8000\r\n", ""),
+        peer_offer().replace("a=rtpmap:8 PCMA/8000", "a=rtpmap:8 PCMU/8000"),
+    ] {
+        let rejected = negotiate_formats(&offer, &incompatible)?;
+        assert_eq!(methods(&rejected)?, [Method::Ack, Method::Bye]);
+        assert!(matches!(
+            rejected.events.as_slice(),
+            [SipEvent::Ended { cause: 21, .. }]
+        ));
+    }
+    Ok(())
+}
+
 #[test]
 fn incoming_direction_answers_keep_local_security_and_established_roles() -> Result<(), SipError> {
     let mut engine = Engine::new(config(true)?, [7; 32]);

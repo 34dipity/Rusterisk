@@ -150,7 +150,24 @@ pub struct Session {
 
 impl Session {
     pub fn parse(source: &str, allowed: &[Codec]) -> Result<Self, SipError> {
-        let formats = audio_formats::AudioFormats::parse(source)?;
+        Self::from_formats(source, allowed, audio_formats::AudioFormats::parse(source)?)
+    }
+
+    fn parse_answer(offer: &str, answer: &str, allowed: &[Codec]) -> Result<Self, SipError> {
+        let offered = audio_formats::AudioFormats::parse(offer)?;
+        let mut formats = audio_formats::AudioFormats::parse(answer)?;
+        // The transport uses one payload number for both directions.
+        formats
+            .speech
+            .retain(|binding| offered.speech.contains(binding));
+        Self::from_formats(answer, allowed, formats)
+    }
+
+    fn from_formats(
+        source: &str,
+        allowed: &[Codec],
+        formats: audio_formats::AudioFormats<'_>,
+    ) -> Result<Self, SipError> {
         let security = match formats.protocol {
             "RTP/AVP" | "RTP/AVPF" => SessionSecurity::Rtp,
             "UDP/TLS/RTP/SAVPF" => SessionSecurity::WebRtc(WebRtcDescription::parse(source)?),
