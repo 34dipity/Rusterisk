@@ -531,17 +531,7 @@ impl Runner {
     ) -> Result<CallSnapshot, ControlError> {
         self.authorize_app(credentials)?;
         let id = (credentials.username.clone(), id);
-        let reservation = match &command {
-            CallCommand::Reserved {
-                reservation,
-                permit,
-                request,
-            } => permit.borrow().resolve(&id, request, *reservation),
-            CallCommand::Get | CallCommand::Choose(_) | CallCommand::Originate(_) => {
-                OriginReservation::New
-            }
-        };
-        match command {
+        let origin = match command {
             CallCommand::Get => {
                 if self
                     .apps
@@ -551,19 +541,32 @@ impl Runner {
                 {
                     self.apps.disconnect(&id.0, now);
                 }
+                None
             }
-            CallCommand::Choose(destination) => self.choose_destination(&id, destination, now)?,
-            CallCommand::Originate(request) | CallCommand::Reserved { request, .. } => {
-                match self.apps.origin_action(&id, &request, reservation) {
-                    OriginAction::Replay(call) => return Ok(call.clone()),
-                    OriginAction::Conflict if reservation == OriginReservation::Cancelled => {
-                        return Err(ControlError::Conflict("Call cancelled before dialing"))
-                    }
-                    OriginAction::Conflict => {
-                        return Err(ControlError::Conflict("Call identifier already in use"))
-                    }
-                    OriginAction::Dial => self.originate(&id, request, now)?,
+            CallCommand::Choose(destination) => {
+                self.choose_destination(&id, destination, now)?;
+                None
+            }
+            CallCommand::Originate(request) => Some((request, OriginReservation::New)),
+            CallCommand::Reserved {
+                request,
+                reservation,
+                permit,
+            } => {
+                let result = permit.borrow().resolve(&id, &request, reservation);
+                Some((request, result))
+            }
+        };
+        if let Some((request, reservation)) = origin {
+            match self.apps.origin_action(&id, &request, reservation) {
+                OriginAction::Replay(call) => return Ok(call.clone()),
+                OriginAction::Conflict if reservation == OriginReservation::Cancelled => {
+                    return Err(ControlError::Conflict("Call cancelled before dialing"))
                 }
+                OriginAction::Conflict => {
+                    return Err(ControlError::Conflict("Call identifier already in use"))
+                }
+                OriginAction::Dial => self.originate(&id, request, now)?,
             }
         }
         self.apps
