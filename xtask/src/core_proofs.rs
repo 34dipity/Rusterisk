@@ -249,6 +249,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::forwarding::a_late_app_choice_cannot_replace_a_waiting_group_or_extend_its_deadline",
         7,
     ),
+    (
+        "proofs::forwarding::fallback_dispatch_keeps_the_first_due_time_and_runs_at_most_once",
+        9,
+    ),
 ];
 
 pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {
