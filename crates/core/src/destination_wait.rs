@@ -61,9 +61,10 @@ impl DestinationWait {
         self.fallback_queued()
     }
 
+    /// Returns true only when the stream closure queues a new fallback.
     #[must_use]
     pub fn queue_for_closed_stream<App: Eq>(&mut self, now_ms: u64, app: App, closed: App) -> bool {
-        app == closed && self.queue_fallback_if_due(now_ms, false)
+        app == closed && !self.fallback_queued() && self.queue_fallback_if_due(now_ms, false)
     }
 
     pub const fn fallback_queued(&self) -> bool {
