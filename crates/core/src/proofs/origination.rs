@@ -148,9 +148,9 @@ fn reordered_reservations_cannot_place_the_same_call_twice() {
     let retry: (u64, u64) = kani::any();
     let snapshot: u64 = kani::any();
     let first_is_new: bool = kani::any();
-    let before: bool = kani::any();
-    let between: bool = kani::any();
-    let room: bool = kani::any();
+    let cancelled_before_first: bool = kani::any();
+    let cancelled_between_replies: bool = kani::any();
+    let has_capacity: bool = kani::any();
     let evicted: bool = kani::any();
 
     let (first, second) = if first_is_new {
@@ -158,57 +158,56 @@ fn reordered_reservations_cannot_place_the_same_call_twice() {
     } else {
         (Existing, New)
     };
-    let mut permit = if before {
+    let mut permit = if cancelled_before_first {
         OriginPermit::Cancelled
     } else {
         OriginPermit::Prepared { key, request }
     };
     let first_receipt = permit.resolve(&key, &request, first);
     let action = OriginRecord::<_, u64>::Missing.decide(request, first_receipt);
-    let admitted = first_is_new && !before;
-    assert!(action == if admitted { Dial } else { Conflict });
+    let may_attempt_first = first_is_new && !cancelled_before_first;
+    assert!(action == if may_attempt_first { Dial } else { Conflict });
 
-    let started = action == Dial && room;
-    let deferred = action == Dial && !room;
+    let started = action == Dial && has_capacity;
+    let deferred = action == Dial && !has_capacity;
     let record = if started && !evicted {
         OriginRecord::Started {
             request,
             result: snapshot,
         }
-    } else if deferred && !evicted && !between {
+    } else if deferred && !evicted && !cancelled_between_replies {
         OriginRecord::Deferred(request)
     } else {
         OriginRecord::Missing
     };
-    if between {
+    if cancelled_between_replies {
         permit = OriginPermit::Cancelled;
     }
     let second_receipt = permit.resolve(&key, &retry, second);
     let result = record.decide(retry, second_receipt);
     let same = request.0 == retry.0 && request.1 == retry.1;
-    let live = !before && !between && same;
-    let dial = live && (!first_is_new || (!room && !evicted));
-    let replay = live && first_is_new && room && !evicted;
+    let uninterrupted = !cancelled_before_first && !cancelled_between_replies;
+    let live = uninterrupted && same;
+    let dial = live && (!first_is_new || (!has_capacity && !evicted));
+    let replay = live && first_is_new && has_capacity && !evicted;
     assert!((result == Dial) == dial);
     assert!((result == Replay(snapshot)) == replay);
     assert!((result == Conflict) == (!dial && !replay));
     assert!(!(started && result == Dial));
     assert!(OriginRecord::<_, u64>::Missing.decide(retry, Existing) == Conflict);
 
+    let early_hangup = same && cancelled_before_first && !cancelled_between_replies;
+    let later_hangup = same && !cancelled_before_first && cancelled_between_replies;
     kani::cover!(started && result == Replay(snapshot));
-    kani::cover!(started && same && !between && evicted && result == Conflict);
-    kani::cover!(started && same && between && !evicted && result == Conflict);
+    kani::cover!(started && live && evicted && result == Conflict);
+    kani::cover!(started && later_hangup && !evicted && result == Conflict);
     kani::cover!(deferred && result == Dial);
-    kani::cover!(deferred && same && !between && evicted && result == Conflict);
-    kani::cover!(deferred && same && between && !evicted && result == Conflict);
+    kani::cover!(deferred && live && evicted && result == Conflict);
+    kani::cover!(deferred && later_hangup && !evicted && result == Conflict);
     kani::cover!(!first_is_new && action == Conflict && result == Dial);
-    kani::cover!(!first_is_new && same && !before && between && result == Conflict);
-    kani::cover!(first_is_new && same && before && !between && result == Conflict);
-    kani::cover!(!first_is_new && same && before && !between && result == Conflict);
-    kani::cover!(
-        !first_is_new && !before && !between && request.0 != retry.0 && request.1 == retry.1
-    );
-    kani::cover!(
-        !first_is_new && !before && !between && request.0 == retry.0 && request.1 != retry.1
-    );
+    kani::cover!(!first_is_new && later_hangup && result == Conflict);
+    kani::cover!(first_is_new && early_hangup && result == Conflict);
+    kani::cover!(!first_is_new && early_hangup && result == Conflict);
+    kani::cover!(!first_is_new && uninterrupted && request.0 != retry.0 && request.1 == retry.1);
+    kani::cover!(!first_is_new && uninterrupted && request.0 == retry.0 && request.1 != retry.1);
 }
