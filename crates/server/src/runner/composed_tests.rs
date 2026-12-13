@@ -22,6 +22,36 @@ timeout=1
     .map_err(failure)
 }
 
+#[tokio::test]
+async fn http_setup_holds_one_controller_until_the_listener_starts() -> Result<(), ControlError> {
+    let mut config = configuration()?;
+    config.http.bind.set_port(0);
+    for transport in &mut config.transports {
+        transport.bind.set_port(0);
+    }
+    let (controller, runner, _effects) = Controller::new(config.clone(), 4);
+    let (media, _hub, notices) = crate::media::MediaHub::new(4);
+    let signaling = crate::signaling::Signaling::bind(
+        config.clone(),
+        controller.clone(),
+        runner,
+        media.clone(),
+        notices,
+    )
+    .await?;
+    let initial = controller.requests.strong_count();
+    let server = crate::listener::HttpServer::bind(&config.http, controller.clone()).await?;
+    let bound = controller.requests.strong_count() - initial;
+    let server = server.with_media(media);
+    let with_media = controller.requests.strong_count() - initial;
+    let server = server.with_signaling(signaling.websocket_port());
+    let ready = controller.requests.strong_count() - initial;
+    drop(server);
+    assert_eq!(controller.requests.strong_count(), initial);
+    assert_eq!([bound, with_media, ready], [1, 1, 1]);
+    Ok(())
+}
+
 fn call(name: &str) -> Result<IncomingCall, ControlError> {
     Ok(IncomingCall {
         id: ChannelId::try_from(name.to_owned())?,
