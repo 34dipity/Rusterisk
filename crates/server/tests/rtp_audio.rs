@@ -1,4 +1,6 @@
-use rusterisk_media::{mulaw_decode, AudioFormat, Frame, MediaError, RtpPacket, RtpSender};
+#[path = "rtp/pcmu.rs"]
+mod pcmu;
+use rusterisk_media::{AudioFormat, Frame, MediaError, RtpPacket, RtpSender};
 use rusterisk_test_support::Wait;
 #[path = "rtp_leg/driver.rs"]
 mod driver;
@@ -84,12 +86,7 @@ async fn real_datagrams_carry_known_audio_in_both_directions_and_release_ports(
             .map_err(failure)?;
         assert_eq!(source, local);
         let packet = RtpPacket::parse(&buffer[..size])?;
-        assert!(packet
-            .payload()
-            .iter()
-            .map(|byte| mulaw_decode(*byte))
-            .zip(output)
-            .all(|(actual, expected)| (i32::from(actual) - i32::from(expected)).abs() < 250));
+        assert!(pcmu::matches(&packet, &output.map(i32::from), 250));
         Ok(())
     }
     .await;
