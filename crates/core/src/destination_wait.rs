@@ -61,6 +61,11 @@ impl DestinationWait {
         self.fallback_queued()
     }
 
+    #[must_use]
+    pub fn queue_for_closed_stream<App: Eq>(&mut self, now_ms: u64, app: App, closed: App) -> bool {
+        app == closed && self.queue_fallback_if_due(now_ms, false)
+    }
+
     pub const fn fallback_queued(&self) -> bool {
         matches!(self.decision, Decision::FallbackQueued { .. })
     }
