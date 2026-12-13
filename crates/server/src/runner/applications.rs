@@ -373,10 +373,12 @@ impl Controller {
                     reply,
                 })
                 .map_err(ControlError::queue)?;
-            let (storage, permit) = match self.receive(receiver).await? {
+            let prepared = match self.receive(receiver).await? {
                 CallPreparation::Replay(call) => return Ok(call),
                 CallPreparation::Reserve(storage, permit) => (storage, permit),
             };
+            let _abandoned = self.closures.notice();
+            let (storage, permit) = prepared;
             let slot = reserve()?;
             let mut reservation = OriginReservation::New;
             if let Some(port) = storage {
