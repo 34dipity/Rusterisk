@@ -130,3 +130,70 @@ fn failed_transfers_keep_audio_controls_through_resume() {
     kani::cover!(peer.mute == AudioGate::Closed && expected.audio_gate() == AudioGate::Open);
     kani::cover!(fresh == u64::MAX && previous == 0 && original.generation() > other.generation());
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn a_transfer_requires_the_same_answered_pair_as_the_bridge() {
+    use crate::{CallPairError, OwnedCallPair, TransferError};
+    let left = arbitrary_call();
+    let right = arbitrary_call();
+    let same = left.generation() == right.generation();
+    let answered = left.state() == CallState::Up && right.state() == CallState::Up;
+    let shared = left.bridge().is_some() && left.bridge() == right.bridge();
+    let pair = OwnedCallPair::new(left, right);
+    let transfer = Transfer::begin(TransferToken::new(kani::any()), left, right);
+    if same {
+        assert!(pair == Err(CallPairError::Participants));
+        assert!(transfer == Err(TransferError::Participants));
+    } else if !answered {
+        assert!(pair == Err(CallPairError::NotAnswered));
+        assert!(transfer == Err(TransferError::NotAnswered));
+    } else if !shared {
+        assert!(pair == Err(CallPairError::Bridge));
+        assert!(transfer == Err(TransferError::Bridge));
+    } else {
+        let (Ok(owned), Ok(start)) = (pair, transfer) else {
+            assert!(false, "two distinct answered calls share one bridge");
+            return;
+        };
+        assert!(Some(owned.bridge()) == left.bridge());
+        assert!(start.release_bridge == owned.bridge());
+        let [transferor, transferee] = owned.generations();
+        assert!(transferor == left.generation());
+        assert!(transferee == right.generation());
+        assert!(
+            start.transferor
+                == Call {
+                    bridge: None,
+                    ..left
+                }
+        );
+        assert!(
+            start.transferee
+                == Call {
+                    bridge: None,
+                    ..right
+                }
+        );
+    }
+    kani::cover!(same && !answered && !shared);
+    kani::cover!(same && answered && shared);
+    kani::cover!(!same && left.state() == CallState::Ringing && right.state() == CallState::Up);
+    kani::cover!(!same && left.state() == CallState::Up && right.state() == CallState::Ended);
+    kani::cover!(!same && answered && left.bridge().is_none() && right.bridge().is_none());
+    kani::cover!(!same && answered && left.bridge().is_some() && right.bridge().is_none());
+    kani::cover!(!same && answered && left.bridge() == Some(0) && right.bridge() == Some(u64::MAX));
+    kani::cover!(
+        transfer.is_ok()
+            && left.media() == MediaState::Held
+            && consistent(left)
+            && consistent(right)
+    );
+    kani::cover!(
+        transfer.is_ok()
+            && right.media() == MediaState::Held
+            && left.generation() > right.generation()
+            && consistent(left)
+            && consistent(right)
+    );
+}

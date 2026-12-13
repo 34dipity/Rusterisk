@@ -297,6 +297,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::forwarding::crossed_answers_keep_the_first_winner_until_hangup",
         11,
     ),
+    (
+        "proofs::transfer::a_transfer_requires_the_same_answered_pair_as_the_bridge",
+        9,
+    ),
 ];
 
 pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {
