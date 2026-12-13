@@ -110,14 +110,16 @@ fn a_full_queue_keeps_its_order_when_every_playback_slot_is_reused() -> Result<(
     for token in &mut waiting[1..] {
         *token = tasks.reserve(Playback)?;
     }
-    for token in &mut waiting {
-        assert_eq!(tasks.next_playback(), Some(*token));
-        tasks.start(*token)?;
-        assert!(tasks.finish(*token));
-        let finished = *token;
-        *token = tasks.reserve(Playback)?;
-        assert!(!tasks.finish(finished));
-        assert_eq!(tasks.start(*token), Err(MediaTaskError::Order));
+    for _round in 0..2 {
+        for token in &mut waiting {
+            assert_eq!(tasks.next_playback(), Some(*token));
+            tasks.start(*token)?;
+            assert!(tasks.finish(*token));
+            let finished = *token;
+            *token = tasks.reserve(Playback)?;
+            assert!(!tasks.finish(finished));
+            assert_eq!(tasks.start(*token), Err(MediaTaskError::Order));
+        }
     }
     for token in waiting {
         assert_eq!(tasks.next_playback(), Some(token));
