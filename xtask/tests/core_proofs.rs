@@ -88,6 +88,16 @@ fn native_proofs_require_two_offers_on_one_app_stream() -> Result<(), ProofError
 }
 
 #[test]
+fn native_proofs_require_the_app_identity_for_each_stream_closure() -> Result<(), ProofError> {
+    let name =
+        "proofs::forwarding::only_a_matching_stream_closure_can_queue_a_pending_offer_once";
+    requires(&[name])?;
+    assert!(ProofSuite::Phone.harnesses().contains(&name));
+    assert!(HARNESS_COVERS.contains(&(name, 11)));
+    Ok(())
+}
+
+#[test]
 fn native_proofs_require_the_fallback_time_and_single_dispatch() -> Result<(), ProofError> {
     let name =
         "proofs::forwarding::fallback_dispatch_keeps_the_first_due_time_and_runs_at_most_once";
