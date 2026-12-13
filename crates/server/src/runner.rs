@@ -790,10 +790,12 @@ impl Runner {
 
     pub(crate) fn wake(&self) -> Result<Wake, ControlError> {
         let mut wake = self.control.expiry_wake();
-        if self.effects_flowing() && !self.admissions_paused() {
-            wake = wake
-                .earliest(self.control.dial_wake())
-                .earliest(self.apps.wake());
+        if self.effects_flowing() {
+            let paused = self.admissions_paused();
+            wake = wake.earliest(self.apps.wake(paused));
+            if !paused {
+                wake = wake.earliest(self.control.dial_wake());
+            }
         }
         wake = wake.earliest(self.reload_wake()?);
         for pending in self.recording_admissions.values() {

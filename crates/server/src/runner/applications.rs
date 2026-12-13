@@ -149,13 +149,14 @@ impl Applications {
         });
     }
 
-    pub(super) fn wake(&self) -> Wake {
+    pub(super) fn wake(&self, admissions_paused: bool) -> Wake {
         self.active
             .values()
             .filter_map(|call| match &call.route {
                 AppRoute::Waiting(pending) => Some(pending),
                 AppRoute::Chosen(_) | AppRoute::Fallback | AppRoute::Originated => None,
             })
+            .filter(|request| !admissions_paused || !request.wait.fallback_queued())
             .fold(Wake::Idle, |wake, request| {
                 wake.earliest(request.wait.wake())
             })

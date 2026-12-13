@@ -295,7 +295,7 @@ fn a_temporary_slot_shortage_keeps_the_original_choice_deadline() -> Result<(), 
         "{refused:?}"
     );
     assert!(runner.control.has_channel(&waiting));
-    assert_eq!(runner.apps.wake(), rusterisk_core::Wake::At(5010));
+    assert_eq!(runner.wake()?, rusterisk_core::Wake::At(5010));
     assert!(runner.take_effect().is_none());
     runner.apply_signal(
         Signal::Terminated {
