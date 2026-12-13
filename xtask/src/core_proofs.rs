@@ -143,6 +143,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         9,
     ),
     (
+        "proofs::digits::stale_tone_completions_never_free_a_reused_slot",
+        3,
+    ),
+    (
         "proofs::media::recording_is_exclusive_during_playback_until_it_finishes",
         3,
     ),
@@ -166,10 +170,6 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
     ),
     (
         "proofs::digits::recording_stop_keys_accept_only_the_configured_events",
-        3,
-    ),
-    (
-        "proofs::digits::stale_tone_completions_never_free_a_reused_slot",
         3,
     ),
     (
@@ -346,7 +346,7 @@ impl ProofSuite {
 
     pub const fn harnesses(self) -> &'static [&'static str] {
         let (ownership, rest) = HARNESSES.split_at(29);
-        let (slots, rest) = rest.split_at(14);
+        let (slots, rest) = rest.split_at(15);
         let (media, phone) = rest.split_at(7);
         match self {
             Self::Ownership => ownership,
