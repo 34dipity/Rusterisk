@@ -22,6 +22,7 @@ enum Invariant {
     Tone,
     ToneSchedule,
     Origination,
+    OriginPermit,
     AppHandoff,
     AppMedia,
     Forwarding,
@@ -34,7 +35,7 @@ enum Invariant {
 }
 
 impl Invariant {
-    const ALL: [Self; 27] = [
+    const ALL: [Self; 28] = [
         Self::Terminal,
         Self::Connection,
         Self::Destination,
@@ -53,6 +54,7 @@ impl Invariant {
         Self::Tone,
         Self::ToneSchedule,
         Self::Origination,
+        Self::OriginPermit,
         Self::AppHandoff,
         Self::AppMedia,
         Self::Forwarding,
@@ -147,6 +149,11 @@ impl Invariant {
             {
                 Some(Self::Origination)
             }
+            ("src/origin_admission.rs", function)
+                if function.starts_with("OriginPermit<") && function.ends_with(">::resolve") =>
+            {
+                Some(Self::OriginPermit)
+            }
             (
                 "src/dial_fork.rs",
                 "DialFork::answer" | "DialFork::failed" | "DialFork::tick" | "DialFork::cancel",
@@ -219,6 +226,7 @@ impl Invariant {
             Self::Tone => "tone ownership",
             Self::ToneSchedule => "tone scheduling",
             Self::Origination => "call retries",
+            Self::OriginPermit => "prepared call identity",
             Self::AppHandoff => "app call handoff",
             Self::AppMedia => "app media settings",
             Self::Forwarding => "forwarding admission",
