@@ -78,6 +78,16 @@ fn mutations_require_a_caught_change_to_forwarding_admission() -> Result<(), Ass
 }
 
 #[test]
+fn mutations_require_the_prepared_call_to_match_at_dispatch() -> Result<(), AssuranceError> {
+    require_scope(
+        "src/origin_admission.rs",
+        "OriginPermit<K, R>::resolve",
+        "prepared call identity",
+        &["OriginPermit.*::resolve"],
+    )
+}
+
+#[test]
 fn mutations_distinguish_a_deferred_request_from_a_placed_call() -> Result<(), AssuranceError> {
     require_scope(
         "src/origin_admission.rs",
