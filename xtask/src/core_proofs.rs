@@ -257,6 +257,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::forwarding::a_closed_stream_wakes_all_pending_offers_without_repeating_dispatch",
         10,
     ),
+    (
+        "proofs::forwarding::only_a_matching_stream_closure_can_queue_a_pending_offer_once",
+        11,
+    ),
 ];
 
 pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {
