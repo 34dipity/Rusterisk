@@ -545,3 +545,77 @@ fn every_call_operation_preserves_the_lifecycle_invariant() {
     );
     kani::cover!(id == u64::MAX && !live && signal.transition() == Transition::Ignore);
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn only_a_first_alert_rings_and_cancellation_waits_for_progress() {
+    use crate::{InviteAction, InviteInput, InviteProgress};
+    use InviteProgress::{Calling, CancelPending, Cancelling, Proceeding, Ringing};
+
+    let before = match kani::any::<u8>() {
+        0 => Calling,
+        1 => Proceeding,
+        2 => Ringing,
+        3 => CancelPending,
+        _ => Cancelling {
+            expires: kani::any(),
+        },
+    };
+    let cancel = kani::any::<bool>();
+    let code = kani::any::<u16>();
+    let now = kani::any::<u64>();
+    let input = if cancel {
+        InviteInput::Cancel
+    } else {
+        InviteInput::Provisional(code)
+    };
+    let (after, action) = before.update(input, now);
+    let provisional = !cancel && code >= 100 && code < 200;
+    let alerted = !cancel && code == 180 && matches!(before, Calling | Proceeding);
+    let sent = (cancel && matches!(before, Proceeding | Ringing))
+        || (provisional && before == CancelPending);
+    assert!(!after.is_cancelled() || action != InviteAction::Ring);
+
+    assert_eq!(action == InviteAction::Ring, alerted);
+    assert_eq!(action == InviteAction::Cancel, sent);
+    assert_eq!(action == InviteAction::Wait, !alerted && !sent);
+    assert_eq!(
+        before.is_cancelled(),
+        matches!(before, CancelPending | Cancelling { .. })
+    );
+    assert_eq!(after.is_cancelled(), before.is_cancelled() || cancel);
+    if sent {
+        let end = if u64::MAX - now < 32_000 {
+            u64::MAX
+        } else {
+            now + 32_000
+        };
+        assert_eq!(after, Cancelling { expires: end });
+    } else if cancel && before == Calling {
+        assert_eq!(after, CancelPending);
+    } else if provisional && matches!(before, Calling | Proceeding) {
+        assert_eq!(after, if alerted { Ringing } else { Proceeding });
+    } else {
+        assert_eq!(after, before);
+    }
+    let (repeated, second) = after.update(input, kani::any());
+    assert_eq!(repeated, after);
+    assert_eq!(second, InviteAction::Wait);
+
+    kani::cover!(before == Calling && alerted);
+    kani::cover!(before == Proceeding && alerted);
+    kani::cover!(before == Ringing && provisional && code == 180);
+    kani::cover!(before == Calling && provisional && code == 100);
+    kani::cover!(before == Calling && provisional && code == 183);
+    kani::cover!(before == Calling && cancel);
+    kani::cover!(before == Proceeding && sent);
+    kani::cover!(before == Ringing && sent);
+    kani::cover!(before == CancelPending && sent && code == 180);
+    kani::cover!(before == CancelPending && sent && code == 100);
+    kani::cover!(before == CancelPending && cancel);
+    kani::cover!(matches!(before, Cancelling { .. }) && provisional);
+    kani::cover!(matches!(before, Cancelling { .. }) && cancel);
+    kani::cover!(before == CancelPending && !cancel && code == 200);
+    kani::cover!(sent && now == u64::MAX - 32_000);
+    kani::cover!(sent && now > u64::MAX - 32_000);
+}

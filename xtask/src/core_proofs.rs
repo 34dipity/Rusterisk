@@ -338,6 +338,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         12,
     ),
     (
+        "proofs::calls::only_a_first_alert_rings_and_cancellation_waits_for_progress",
+        16,
+    ),
+    (
         "proofs::recording::only_nonempty_voice_resets_a_live_silence_interval",
         11,
     ),
