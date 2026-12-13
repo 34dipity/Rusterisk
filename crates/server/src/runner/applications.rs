@@ -702,8 +702,12 @@ impl Runner {
                 number.clone()
             }
             None if paused => {
-                call.snapshot.state = CallState::Routing;
-                call.snapshot.destination = Some(pending.fallback.clone());
+                if call.snapshot.state != CallState::Routing {
+                    call.snapshot.state = CallState::Routing;
+                    call.snapshot.destination = Some(pending.fallback.clone());
+                    let call = call.snapshot.clone();
+                    self.apps.send(&id.0, CallEvent::Updated { call });
+                }
                 return Ok(());
             }
             None => {
