@@ -12,7 +12,7 @@ pub fn report(scope: &[(&str, usize)]) -> Value {
         .iter()
         .any(|(name, _)| name.starts_with("proofs::slots::"))
     {
-        solvers.push(json!({"name": "cadical", "version": null}));
+        solvers.push(json!({"name": "minisat", "version": null}));
     }
     let mut cbmc = Vec::new();
     let mut property_details = Vec::new();
@@ -20,7 +20,7 @@ pub fn report(scope: &[(&str, usize)]) -> Value {
     let mut results = Vec::new();
     for &(name, goals) in scope {
         let solver = if name.starts_with("proofs::slots::") {
-            "cadical"
+            "minisat"
         } else {
             "kissat"
         };

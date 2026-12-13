@@ -344,7 +344,7 @@ impl ProofSuite {
     pub(crate) const fn solver(self) -> Solver {
         match self {
             Self::Ownership | Self::Media | Self::Phone => Solver::Kissat,
-            Self::Slots => Solver::Cadical,
+            Self::Slots => Solver::Minisat,
         }
     }
 
@@ -363,21 +363,21 @@ fn cover_count(name: &str) -> Option<usize> {
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Solver {
     Kissat,
-    Cadical,
+    Minisat,
 }
 
 impl Solver {
     const fn argument(self) -> &'static str {
         match self {
             Self::Kissat => "--solver=kissat",
-            Self::Cadical => "--solver=cadical",
+            Self::Minisat => "--solver=minisat",
         }
     }
 
     const fn version(self) -> Option<&'static str> {
         match self {
             Self::Kissat => Some("4.0.1"),
-            Self::Cadical => None,
+            Self::Minisat => None,
         }
     }
 }
