@@ -48,6 +48,21 @@ impl TransferSchedule {
         })
     }
 
+    pub const fn live(self, now_ms: u64) -> bool {
+        now_ms < self.expires
+    }
+
+    pub fn refresh(self, now_ms: u64, seconds: u32) -> Option<Self> {
+        if !self.live(now_ms) {
+            return None;
+        }
+        let mut next = Self::start(now_ms, seconds)?;
+        if self.current() == TransferProvisional::Ringing {
+            next.ringing = Ringing::Reported;
+        }
+        Some(next)
+    }
+
     pub const fn current(self) -> TransferProvisional {
         match self.ringing {
             Ringing::Unseen { .. } => TransferProvisional::Trying,
@@ -63,7 +78,7 @@ impl TransferSchedule {
     }
 
     pub fn advance<F>(mut self, now_ms: u64, report: TransferReport<F>) -> TransferNotice<F> {
-        if now_ms >= self.expires {
+        if !self.live(now_ms) {
             return TransferNotice::Expired(self.current());
         }
         match report {

@@ -100,6 +100,36 @@ fn transfer_progress_waits_for_its_wake_and_never_extends_expiry() -> Result<(),
 }
 
 #[test]
+fn refreshing_a_live_subscription_reports_pending_ringing_once() -> Result<(), String> {
+    use rusterisk_core::{
+        TransferNotice, TransferProvisional, TransferReport, TransferSchedule, Wake,
+    };
+    let start = TransferSchedule::start(10, 1).ok_or("missing schedule")?;
+    assert!(start.live(1009));
+    assert!(!start.live(1010));
+    assert!(start.refresh(11, 0).is_none());
+    assert!(start.refresh(1010, 1).is_none());
+    let TransferNotice::Wait(queued) = start.advance(11, TransferReport::<u8>::Ringing) else {
+        return Err("ringing was due too soon".into());
+    };
+    assert_eq!(
+        queued.advance(1010, TransferReport::<u8>::Unchanged),
+        TransferNotice::Expired(TransferProvisional::Ringing)
+    );
+    let renewed = queued.refresh(1009, 3).ok_or("refresh failed")?;
+    assert_eq!(renewed.current(), TransferProvisional::Ringing);
+    assert_eq!(renewed.wake(), Wake::At(4009));
+    assert_eq!(
+        renewed.advance(2009, TransferReport::<u8>::Ringing),
+        TransferNotice::Wait(renewed)
+    );
+    let end = TransferSchedule::start(u64::MAX - 1000, 1).ok_or("last full second")?;
+    assert_eq!(end.wake(), Wake::At(u64::MAX));
+    assert!(end.refresh(u64::MAX - 999, 1).is_none());
+    Ok(())
+}
+
+#[test]
 fn transfer_detaches_only_the_current_answered_pair_and_preserves_call_media() -> Result<(), String>
 {
     let transferor = participant(11, 30)?.connect_media().call();
