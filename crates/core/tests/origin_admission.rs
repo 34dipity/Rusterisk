@@ -1,6 +1,25 @@
 use rusterisk_core::{OriginAction, OriginRecord, OriginReservation};
 
 #[test]
+fn a_cancelled_preparation_cannot_dial_or_replay_any_call() {
+    let request = ("101", "102");
+    for record in [
+        OriginRecord::Missing,
+        OriginRecord::Incoming,
+        OriginRecord::Deferred(request),
+        OriginRecord::Started {
+            request,
+            result: 71,
+        },
+    ] {
+        assert_eq!(
+            record.decide(request, OriginReservation::Cancelled),
+            OriginAction::Conflict
+        );
+    }
+}
+
+#[test]
 fn an_unknown_id_requires_a_fresh_reservation() {
     let request = ("101", "102");
     let absent = || OriginRecord::<_, u8>::Missing;
