@@ -88,10 +88,14 @@ fn native_proofs_require_the_fallback_time_and_single_dispatch() -> Result<(), P
 
 #[test]
 fn native_proofs_check_forwarding_at_full_occupancy() -> Result<(), ProofError> {
+    let fallback =
+        "proofs::forwarding::a_late_app_choice_cannot_replace_a_waiting_group_or_extend_its_deadline";
     requires(&[
         "proofs::forwarding::forwarding_requires_slots_and_invitation_room_before_one_deadline",
-        "proofs::forwarding::a_late_app_choice_cannot_replace_a_waiting_group_or_extend_its_deadline",
-    ])
+        fallback,
+    ])?;
+    assert!(HARNESS_COVERS.contains(&(fallback, 10)));
+    Ok(())
 }
 
 #[test]
