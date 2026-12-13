@@ -37,6 +37,65 @@ mod phone;
 mod settings;
 
 #[test]
+fn only_the_mutation_loop_builds_in_a_private_volume() -> Result<(), AssuranceError> {
+    use xtask::core_assurance::FieldMutation;
+    let plan = CoreAssurancePlan::new("fixture", "/core", "/state", IMAGE)?;
+    let phases = [
+        Phase::MiriSetup,
+        Phase::MiriInventory,
+        Phase::MiriTests,
+        Phase::MutationInventory,
+        Phase::Mutations,
+    ]
+    .into_iter()
+    .chain(
+        FieldMutation::ALL
+            .into_iter()
+            .flat_map(|field| [Phase::FieldBuild(field), Phase::FieldTests(field)]),
+    );
+    for phase in phases {
+        let step = plan.step(phase);
+        let mounts: Vec<_> = step
+            .arguments
+            .windows(2)
+            .filter(|pair| pair[0] == "--mount")
+            .map(|pair| pair[1].as_str())
+            .collect();
+        let mut expected = vec![
+            "type=bind,source=/core,target=/project,readonly",
+            "type=bind,source=/state,target=/state",
+        ];
+        let dirs = if phase == Phase::Mutations {
+            expected.push("type=volume,target=/build,volume-nocopy");
+            assert!(step
+                .arguments
+                .iter()
+                .any(|arg| arg == "--output=/state/results"));
+            [
+                "--env=CARGO_TARGET_DIR=/build/target",
+                "--env=TMPDIR=/build",
+            ]
+        } else {
+            [
+                "--env=CARGO_TARGET_DIR=/state/target",
+                "--env=TMPDIR=/state/tmp",
+            ]
+        };
+        assert_eq!(mounts, expected, "{}", phase.label());
+        let actual: Vec<_> = step
+            .arguments
+            .iter()
+            .map(String::as_str)
+            .filter(|arg| {
+                arg.starts_with("--env=CARGO_TARGET_DIR=") || arg.starts_with("--env=TMPDIR=")
+            })
+            .collect();
+        assert_eq!(actual, dirs, "{}", phase.label());
+    }
+    Ok(())
+}
+
+#[test]
 fn core_assurance_phases_bound_resources_and_own_cleanup() -> Result<(), AssuranceError> {
     let plan = CoreAssurancePlan::new("fixture", "/core", "/state", IMAGE)?;
     for phase in [
