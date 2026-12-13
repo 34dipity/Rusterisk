@@ -553,7 +553,12 @@ impl Runner {
                 reservation,
                 permit,
             } => {
-                let result = permit.borrow().resolve(&id, &request, reservation);
+                let result = match self.apps.preparing.get(&id) {
+                    Some(sender) if permit.same_channel(&sender.subscribe()) => {
+                        permit.borrow().resolve(&id, &request, reservation)
+                    }
+                    Some(_) | None => OriginReservation::Cancelled,
+                };
                 Some((request, result))
             }
         };
