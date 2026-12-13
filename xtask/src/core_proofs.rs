@@ -301,6 +301,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::transfer::a_transfer_requires_the_same_answered_pair_as_the_bridge",
         9,
     ),
+    (
+        "proofs::transfer::retired_legs_cannot_end_an_attended_handoff",
+        10,
+    ),
 ];
 
 pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {

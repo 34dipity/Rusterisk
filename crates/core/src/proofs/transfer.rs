@@ -197,3 +197,109 @@ fn a_transfer_requires_the_same_answered_pair_as_the_bridge() {
             && consistent(right)
     );
 }
+
+#[kani::proof]
+#[kani::unwind(17)]
+fn retired_legs_cannot_end_an_attended_handoff() {
+    use crate::{
+        CallPairDecision as Pair, CallPairState, TransferDecision as Decision, TransferError,
+    };
+    let ids: [u64; 4] = kani::any();
+    let [source, caller, consultation, target] = ids;
+    let duplicate = source == caller
+        || source == consultation
+        || source == target
+        || caller == consultation
+        || caller == target
+        || consultation == target;
+    let bridge = 3;
+    let token = TransferToken::new(bridge);
+    let result = super::attended_proof_start(ids, token);
+    if duplicate {
+        assert!(result == Err(TransferError::Participants));
+        kani::cover!(source == target && caller != consultation);
+        return;
+    }
+    let Ok(start) = result else {
+        assert!(
+            false,
+            "four distinct participants must complete the handoff"
+        );
+        return;
+    };
+    let mut transfer = start.transfer;
+    let mut pair = start.pair;
+    let [former, second] = start.release_bridges;
+    assert!(former == 1 && second == 2 && pair.bridge() == bridge);
+    let caller_left: bool = kani::any();
+    let (departing, peer) = if caller_left {
+        (caller, start.target)
+    } else {
+        (target, start.transferee)
+    };
+    for retired in [source, consultation] {
+        assert!(transfer.participant_ended(token, retired) == Decision::Ignore);
+        assert!(pair.participant_ended(bridge, retired, Some(peer)) == Pair::Ignore);
+    }
+    assert!(pair.retire(second) == Pair::Ignore);
+    assert!(pair.participant_ended(former, departing, Some(peer)) == Pair::Ignore);
+    assert!(transfer == start.transfer && pair == start.pair);
+
+    let succeeded: bool = kani::any();
+    let complete = Decision::Finished {
+        outcome: TransferOutcome::Succeeded,
+        release: token,
+    };
+    if succeeded {
+        assert!(transfer.finish(token, TransferOutcome::Succeeded) == complete);
+    }
+    let cancelled = Decision::Finished {
+        outcome: TransferOutcome::Cancelled,
+        release: token,
+    };
+    let notice = transfer.participant_ended(token, departing);
+    assert!(
+        notice
+            == if succeeded {
+                Decision::Ignore
+            } else {
+                cancelled
+            }
+    );
+    assert!(transfer.finish(token, TransferOutcome::Succeeded) == Decision::Ignore);
+
+    let missing: bool = kani::any();
+    let moved = !missing && kani::any::<bool>();
+    let current = if missing {
+        None
+    } else if moved {
+        let Ok(rejoined) = peer.leave(bridge).and_then(|call| call.join(4)) else {
+            assert!(false, "the surviving call can move to another bridge");
+            return;
+        };
+        Some(rejoined)
+    } else {
+        Some(peer)
+    };
+    let expected = if missing || moved {
+        Pair::ReleaseBridge { release: bridge }
+    } else {
+        Pair::EndPeer {
+            peer: if caller_left { target } else { caller },
+            release: bridge,
+        }
+    };
+    assert!(pair.participant_ended(bridge, departing, current) == expected);
+    assert!(pair.state() == CallPairState::Released);
+    assert!(pair.participant_ended(bridge, peer.generation(), None) == Pair::Ignore);
+    assert!(pair.retire(bridge) == Pair::Ignore);
+    kani::cover!(caller_left && succeeded && current == Some(peer));
+    kani::cover!(!caller_left && succeeded && current == Some(peer));
+    kani::cover!(caller_left && !succeeded && current == Some(peer));
+    kani::cover!(!caller_left && !succeeded && current == Some(peer));
+    kani::cover!(moved && succeeded);
+    kani::cover!(moved && !succeeded);
+    kani::cover!(missing && succeeded);
+    kani::cover!(missing && !succeeded);
+    kani::cover!(caller == u64::MAX && target == 1 && caller_left && current == Some(peer));
+}
