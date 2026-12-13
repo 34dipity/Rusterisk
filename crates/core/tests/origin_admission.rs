@@ -3,25 +3,46 @@ use rusterisk_core::{OriginAction, OriginPermit, OriginRecord, OriginReservation
 #[test]
 fn a_reservation_requires_the_prepared_app_and_call_id() {
     let key = ("reception", "one");
-    let permit = OriginPermit::Prepared(key);
+    let request = ("101", "102");
+    let permit = OriginPermit::Prepared { key, request };
     for result in [OriginReservation::New, OriginReservation::Existing] {
-        assert_eq!(permit.resolve(&key, result), result);
+        assert_eq!(permit.resolve(&key, &request, result), result);
         for other in [
             ("support", "one"),
             ("reception", "two"),
             ("one", "reception"),
         ] {
-            assert_eq!(permit.resolve(&other, result), OriginReservation::Cancelled);
+            assert_eq!(
+                permit.resolve(&other, &request, result),
+                OriginReservation::Cancelled
+            );
         }
         assert_eq!(
-            OriginPermit::Cancelled.resolve(&key, result),
+            OriginPermit::Cancelled.resolve(&key, &request, result),
             OriginReservation::Cancelled
         );
     }
     assert_eq!(
-        permit.resolve(&key, OriginReservation::Cancelled),
+        permit.resolve(&key, &request, OriginReservation::Cancelled),
         OriginReservation::Cancelled
     );
+}
+
+#[test]
+fn a_reservation_requires_the_original_source_and_number() {
+    let key = ("reception", "one");
+    let permit = OriginPermit::Prepared {
+        key,
+        request: ("101", "102"),
+    };
+    for result in [OriginReservation::New, OriginReservation::Existing] {
+        for changed in [("103", "102"), ("101", "103"), ("102", "101")] {
+            assert_eq!(
+                permit.resolve(&key, &changed, result),
+                OriginReservation::Cancelled
+            );
+        }
+    }
 }
 
 #[test]
