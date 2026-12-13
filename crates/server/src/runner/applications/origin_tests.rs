@@ -176,6 +176,7 @@ async fn hangup_before_dispatch_cancels_a_call_already_reserved_in_storage(
         _ = call.as_mut() => return Err(ControlError::Invalid("Call completed before dispatch")),
         message = runner.requests.recv() => message.ok_or(ControlError::ServiceClosed)?,
     };
+    let extra_wake = runner.closed.try_recv();
     runner.request(cancel, 1)?;
     hangup.await?;
     runner.request(dispatch, 2)?;
@@ -189,6 +190,10 @@ async fn hangup_before_dispatch_cancels_a_call_already_reserved_in_storage(
         .await
         .map_err(|error| ControlError::Adapter(error.to_string()))?;
     assert!(!reusable.map_err(|error| ControlError::Adapter(error.to_string()))?);
+    assert_eq!(
+        extra_wake,
+        Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+    );
     assert_eq!(invitations.len(), 0, "A cancelled request rang the phone");
     assert_eq!(active, 0);
     assert!(
