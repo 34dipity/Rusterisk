@@ -231,13 +231,14 @@ impl Session {
                 }
             }
         }
-        let remote = SocketAddr::new(
-            media_address
-                .or(session_address)
-                .ok_or(SipError::InvalidPacket)?,
-            port.filter(|port| *port != 0)
-                .ok_or(SipError::InvalidPacket)?,
-        );
+        let remote = media_address
+            .or(session_address)
+            .ok_or(SipError::InvalidPacket)?
+            .remote(
+                port.filter(|port| *port != 0)
+                    .ok_or(SipError::InvalidPacket)?,
+                &security,
+            )?;
         let formats = DtmfFormat::parse_all(source)?;
         for codec in allowed {
             if let Some(payload_type) = payloads

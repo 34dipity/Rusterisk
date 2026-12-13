@@ -47,6 +47,53 @@ fn a_connection_must_match_its_declared_unicast_address_family() -> Result<(), S
 }
 
 #[test]
+fn the_ipv6_placeholder_is_a_name_under_the_invalid_domain() -> Result<(), SipError> {
+    // RFC 6157 section 4.1 specifies a name beneath .invalid for the IPv6 placeholder.
+    for name in ["hold.invalid", "A-1.voice.INVALID.", "0.invalid"] {
+        let call = parse("", &format!("c=IN IP6 {name}\r\n"))?;
+        assert_eq!(call.remote, "[::]:10002".parse()?);
+        assert_eq!(call.direction, Direction::SendRecv);
+        let answer = call.answer("[::1]:10004".parse()?, 7)?;
+        assert!(answer.contains("c=IN IP6 ::1\r\n"));
+        assert!(answer.contains("a=sendrecv\r\n"));
+    }
+    for invalid in [
+        "::",
+        "invalid",
+        ".invalid",
+        "hold..invalid",
+        "-hold.invalid",
+        "hold-.invalid",
+        "missing.invalid.example",
+        "a.invalid..",
+        "hold.invalid/2",
+        "a b.invalid",
+    ] {
+        assert!(
+            parse("", &format!("c=IN IP6 {invalid}\r\n")).is_err(),
+            "{invalid}"
+        );
+    }
+    assert!(parse("", "c=IN IP4 hold.invalid\r\n").is_err());
+    Ok(())
+}
+
+#[path = "support/webrtc.rs"]
+mod descriptions;
+
+#[test]
+fn ice_can_use_an_unspecified_default_destination_on_port_nine() -> Result<(), SipError> {
+    // RFC 8839 section 4.3.2 permits a default destination without candidates.
+    for (connection, remote) in [("IP4 0.0.0.0", "0.0.0.0:9"), ("IP6 ::", "[::]:9")] {
+        let body = descriptions::offer().replace("IP4 0.0.0.0", connection);
+        let session = Session::parse(&body, &[Codec::Pcmu])?;
+        assert_eq!(session.remote, remote.parse()?);
+        assert_eq!(session.direction, Direction::SendRecv);
+    }
+    Ok(())
+}
+
+#[test]
 fn a_second_unicast_connection_at_one_level_never_replaces_the_first() {
     // RFC 8866 section 5.7 allows multiple media addresses only for layered multicast.
     for first in [LOCAL, UNSPECIFIED] {
