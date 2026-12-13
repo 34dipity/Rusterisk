@@ -240,3 +240,8 @@ The mutation check changes selected decisions in an isolated copy of the same co
 Every [required behavior](../xtask/src/core_assurance/mutation.rs) needs a change that builds and causes a test to fail.
 A build failure earns no credit.
 A missed change or a timeout leaves the check incomplete.
+
+The pinned [cargo-mutants 27.1.0](https://github.com/sourcefrog/cargo-mutants/blob/v27.1.0/src/visit.rs#L663-L710) can generate a field deletion for a struct update outside the [name filter](https://github.com/sourcefrog/cargo-mutants/blob/v27.1.0/book/src/filter_mutants.md).
+The runner rejects mutations outside the selected functions.
+The [outbox fixture](../crates/core/src/digit_admission.rs) assigns the counter directly to keep the fixture out of the production inventory.
+The unit test compares the counter with completed commands.
