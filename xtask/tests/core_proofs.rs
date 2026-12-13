@@ -148,7 +148,8 @@ fn every_proof_needs_a_condition_that_kani_can_attribute_to_the_harness() -> Res
 
 #[test]
 fn native_proofs_bind_each_reservation_to_its_prepared_request() -> Result<(), ProofError> {
-    let name = "proofs::origination::dispatch_requires_a_live_permit_for_the_same_app_call_and_request";
+    let name =
+        "proofs::origination::dispatch_requires_a_live_permit_for_the_same_app_call_and_request";
     requires(&[name])?;
     assert!(ProofSuite::Phone.harnesses().contains(&name));
     assert!(HARNESS_COVERS.contains(&(name, 16)));
