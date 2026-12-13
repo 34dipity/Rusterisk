@@ -72,6 +72,23 @@ It varies the three [media settings](adr/keep-app-media-settings-through-call-ha
 The [server tests](../crates/server/src/runner/app_tests/media_settings.rs) check all eight combinations with actual phone settings.
 The [transfer test](../crates/server/tests/sip_transfer/recording_handoff.rs) reloads settings before a consultation and checks the recording request after a second transfer.
 
+The [media checks](../crates/core/src/proofs/media.rs) vary all eight slots on one channel.
+The earliest queued sound can start when no sound is playing or paused on the channel.
+A recording can run alongside playback.
+One goal models the full queue after the ninth sound takes the first sound's slot.
+The second sound must still play next.
+
+The reservation check uses positive task numbers up to the last number issued.
+It calculates the next number in a wider integer type.
+A full queue, an exhausted counter, or a second recording leaves every slot unchanged.
+The completion check assumes that at most one slot has the requested token.
+It follows a duplicate completion with cancellation of the remaining tasks.
+
+The transition checks inspect an arbitrary slot after each operation.
+The inputs include some arrangements that a real channel can't reach.
+The [queue test](../crates/core/src/media_tasks.rs) compares a reconstructed queue with a live queue after a pause and slot reuse.
+The [phone test](../crates/server/tests/sip_call/phone_media.rs) checks the sounds that arrive over the network.
+
 The [recording proof](../crates/core/src/proofs/recording.rs) starts in each of the five [session states](../crates/core/src/recording_session.rs).
 It checks admission, refusal, saving, cancellation, and phone release from each state.
 A separate goal tests whether each of the 25 combinations is reachable.
