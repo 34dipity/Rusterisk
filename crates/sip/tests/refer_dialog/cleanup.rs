@@ -349,6 +349,38 @@ fn subscribe_cannot_create_a_refer_usage_in_a_new_or_existing_dialog() -> Result
 }
 
 #[test]
+fn event_names_accept_compact_headers_but_match_package_and_id_bytes() -> Result<(), SipError> {
+    // RFC 6665 sections 8.2.1 and 8.4 distinguish the field name from its value.
+    for (header, expected) in [
+        ("Event: Refer;id=3\r\n", 489),
+        ("Event: refer;id=003\r\n", 403),
+        ("Event: refer;id=3\r\no: refer;id=3\r\n", 400),
+        ("o: refer;id=3\r\n", 200),
+        ("O: refer;ID=3;foo=bar\r\n", 200),
+    ] {
+        let mut fixture = Fixture::new(true, true)?;
+        let request =
+            refer(fixture.receive("REFER", 3, "Refer-To: <sip:200@target.invalid>\r\n", 5)?)?;
+        let accepted = fixture
+            .engine
+            .refer_progress(request.key(), ReferProgress::Trying, 6)?;
+        let initial = notifies(&accepted)?.pop().ok_or(SipError::InvalidPacket)?;
+        fixture
+            .engine
+            .receive(&receipt(&initial, 200)?, fixture.peer, 7)?;
+        let reply = fixture.receive("SUBSCRIBE", 4, &format!("{header}Expires: 0\r\n"), 8)?;
+        assert!(status(&reply, expected), "{header:?}");
+        assert_eq!(notifies(&reply)?.len(), usize::from(expected == 200));
+        let answered = fixture
+            .engine
+            .refer_progress(request.key(), ReferProgress::Answered, 9)?;
+        assert_eq!(notifies(&answered)?.len(), usize::from(expected != 200));
+        assert!(no_call_end(&reply));
+    }
+    Ok(())
+}
+
+#[test]
 fn malformed_or_unmatched_refreshes_preserve_the_subscription() -> Result<(), SipError> {
     use RefreshRejection::{Packet, Response};
     let mut fixture = Fixture::new(true, true)?;

@@ -90,10 +90,7 @@ pub(crate) fn event(message: &impl HeadersExt) -> Result<Event, SipError> {
         Some(parts) => parts,
         None => (value.value(), ""),
     };
-    if !package
-        .trim_matches([' ', '\t'])
-        .eq_ignore_ascii_case("refer")
-    {
+    if package.trim_matches([' ', '\t']) != "refer" {
         return Ok(Event::Unsupported);
     }
     let mut found = false;
