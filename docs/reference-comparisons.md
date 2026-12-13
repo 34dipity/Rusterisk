@@ -52,6 +52,10 @@ The runner requires complete call statistics before starting five received audio
 The tests use the Session Initiation Protocol over the User Datagram Protocol with digest authentication and G.711 μ-law audio.
 The two servers have separate [Rusterisk](../examples/office/rusterisk.toml) and [Asterisk](../tests/interop/asterisk-office/) settings.
 The fixtures compare what the phones send and receive.
+The [audio check](../crates/server/tests/rtp/received_pcmu.rs) requires six consecutive frames from one source on each phone.
+Each frame must contain 160 samples of the expected signal in payload type `0`.
+The sequence number must advance by one and the timestamp by 160 between frames.
+Both counters can wrap.
 The Asterisk control interface configures and cleans up the reference server.
 
 The first pair of [transfer tests](blind-transfer.md) covers direct and attended transfers.
@@ -95,6 +99,10 @@ Each phone sends its G.711 signal when the server returns its RTP address and co
 The test binds both phones before placing a call.
 It measures the time from call setup until the matching signal arrives at each socket with [Linux packet timestamps](https://docs.kernel.org/networking/timestamping.html#so-timestampns-also-so-timestampns-old-and-so-timestampns-new).
 Each receiver must hear at least one second of that signal with no gap longer than 150 ms.
+The [load check](../crates/server/tests/process_recovery/load/received_audio.rs) tracks one source for each receiver.
+It counts only matching frames with advancing sequence numbers and at least 160 new samples per sequence step.
+Lost packets can leave a gap within the time limit.
+Duplicates and late packets never extend the measured interval.
 The test reads the process CPU clock over one second of steady traffic and samples resident memory before hangup and after the server releases its ports.
 The candidate median for each measurement must fit within the largest baseline observation at the same load.
 The Linux ARM64 package also limits median resident memory before and after hangup to 14.5, 15.5, 16, and 18 MiB at the four loads.
