@@ -9,10 +9,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.3.0](https://github.com/P4suta/Rusterisk/compare/v0.2.0...v0.3.0) - 2026-12-13
 
-### Added
+### Phone calls
 
-- *(pbx)* [**breaking**] route phone calls by number without a control app ([#129](https://github.com/P4suta/Rusterisk/pull/129))
-- *(storage)* keep calls available as saved recordings accumulate ([#122](https://github.com/P4suta/Rusterisk/pull/122))
+Run `rusterisk demo` to call from phone 101 to phone 102 in two browser tabs.
+For a server installation, define [extensions, groups, and outside lines](docs/phone-settings.md) in `rusterisk.toml`.
+[Check the routes offline](https://github.com/P4suta/Rusterisk/pull/125) with `rusterisk --check-config --explain` before starting the server.
+
+[Ordinary calls](https://github.com/P4suta/Rusterisk/pull/129) work without a control app.
+If a transfer fails and both original call legs remain open, the callers can resume their conversation.
+Only calls to numbers assigned to an app wait for a routing decision.
+Without a live event stream, the server rings the configured destination immediately.
+With a live stream and no reply, the default wait is five seconds.
+
+### Breaking changes and upgrades
+
+Stop the server and all recording writers before [backing up the configuration and data directories](docs/server-distribution.md#upgrade-or-restore-a-backup).
+The server no longer reads Asterisk configuration files or executes dialplan instructions.
+[Recreate the numbers](docs/compatibility.md#move-from-an-earlier-installation) in `rusterisk.toml` before startup.
+Replace clients of the Asterisk REST Interface (ARI) and Stasis with the [call API](docs/call-api.md) or the [Rust client](docs/rust-client.md).
+
+Start the server with a copy of the data and upgrade all writers before they open the migrated directory.
+Database version 7 preserves the [phone realm](docs/inbound-sip-authentication.md) across restarts and restores.
+Stop the server and all writers again before a rollback.
+Run the previous software with fresh copies of both directories from the backup.
+
+### Command-line changes
+
+Use the [command-line client](crates/cli/README.md) from the same release as the server.
+Pass an endpoint name to `endpoint` and `watch endpoint`.
+Check a route with `doctor extension FROM NUMBER`.
+Use `history`, `doctor storage`, and `recordings archive` to [inspect calls and manage saved recordings](https://github.com/P4suta/Rusterisk/pull/122).
+
+In Rust code that uses `rusterisk-cli`, pass one name to `Inspection::Endpoint` and `Watch::Endpoint`.
+For `Doctor::Extension`, replace `context` and `extension` with `from` and `number`.
+Handle `Doctor::Storage` and `Error::Archive` in exhaustive matches.
 
 ## [0.2.0](https://github.com/P4suta/Rusterisk/compare/v0.1.0...v0.2.0) - 2026-11-27
 
