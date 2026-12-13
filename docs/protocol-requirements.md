@@ -86,8 +86,11 @@ The package rule takes precedence over the general recommendation of `timeout` i
 
 [RFC 3515 section 3.10](https://www.rfc-editor.org/rfc/rfc3515.html#section-3.10) recommends at most one notification per second.
 Rusterisk queues ringing during the first second and sends it at most once as a progress update.
-A refresh reports current progress and a terminal result takes priority over queued ringing.
-Rusterisk sends both without delay so the issuer can act on current state even when the notifications arrive less than a second apart.
+A refresh reports current progress.
+A terminal result takes priority over queued ringing.
+Rusterisk sends refresh and terminal notifications without delay.
+A delay could leave the issuer waiting for a transfer that already ended.
+Notifications can then arrive less than a second apart.
 
 ## Call progress and cancellation
 
