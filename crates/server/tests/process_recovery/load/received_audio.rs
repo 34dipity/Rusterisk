@@ -7,6 +7,7 @@ pub(super) struct ReceivedAudio {
     first: Option<Duration>,
     last: Duration,
     longest_gap: Duration,
+    sequence: Option<u16>,
 }
 
 impl ReceivedAudio {
@@ -16,8 +17,11 @@ impl ReceivedAudio {
         packet: &rusterisk_media::RtpPacket,
         expected: i32,
     ) -> Result<(), ControlError> {
-        if crate::pcmu::matches(packet, &[expected; 160], 300) {
+        if self.sequence != Some(packet.sequence())
+            && crate::pcmu::matches(packet, &[expected; 160], 300)
+        {
             self.hear(at)?;
+            self.sequence = Some(packet.sequence());
         }
         Ok(())
     }
