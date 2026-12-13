@@ -172,6 +172,31 @@ A separate goal tests whether each of the 25 combinations is reachable.
 The proof checks whether the result identifies the original channel generation.
 The [server tests](../crates/server/src/runner/app_tests/recording_results.rs) check delivery after a transfer and rejection of duplicate results.
 
+The [silence check](../crates/core/src/proofs/recording.rs) inserts a speech frame between two intervals of silence.
+An empty frame preserves the interval.
+A nonempty frame resets the interval until the silence limit expires.
+The proof checks how much audio to trim while preserving up to 200 milliseconds of silence.
+It also checks the sample counter at its upper limit.
+
+The [phone command proofs](../crates/core/src/proofs/digits.rs) check the first tone deadline and a retry after clock overflow.
+Rejected commands leave the pending tones and the next token intact.
+For an empty outbox the proof starts with an arbitrary count of completed commands.
+Sending one supported digit and completing the command returns the outbox to the empty state with the next count.
+After the last command finishes, the outbox still rejects further commands.
+The [unit test](../crates/core/src/digit_admission.rs) compares the reconstructed empty state with up to sixteen actual completions.
+
+### Slot reuse and verification limits
+
+The [call slot checks](../crates/core/src/proofs/slots.rs) vary both the retiring and competing generations across all 64 slots.
+A separate history uses two slots with overlapping cleanup.
+It checks both orders of media release and delivers a stale notice after reuse.
+
+The [reload check](../crates/core/src/proofs/settings.rs) starts with a single published generation in slot zero.
+A call retains the starting settings while a replacement awaits publication.
+Cancellation consumes the candidate number.
+The proof checks retries with and without a live call.
+A stale candidate stays invalid even at the last generation.
+
 Each result covers the modeled states and the stated loop bounds.
 The [phone command checks](adr/check-every-key-in-a-phone-command.md) use an unwinding bound of 33 for 32 keys and the loop exit.
 The [settings table check](../crates/core/src/proofs/settings.rs) uses an unwinding bound of 66 for 65 slots and the loop exit.
