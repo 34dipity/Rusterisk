@@ -273,6 +273,14 @@ fn reject_report_in(harness: &str, before: &str, after: &str) -> io::Result<()> 
             .ok_or_else(|| io::Error::other("A stale Kani report passed"))?
             .to_string();
         assert!(message.contains(harness), "{message}");
+        let (prefix, _) = source
+            .split_once(before)
+            .ok_or_else(|| io::Error::other("missing original expression"))?;
+        let line = prefix.lines().count();
+        assert!(
+            message.contains(&format!("line {line}, column 5")),
+            "{message}"
+        );
         assert_eq!(fixture.runs, 1);
         assert!(!fixture.working()?.exists());
         Ok(())
