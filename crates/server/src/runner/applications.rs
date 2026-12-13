@@ -661,8 +661,23 @@ impl Runner {
                     .then(|| id.clone())
             })
             .collect::<Vec<_>>();
+        if expired.is_empty() {
+            return Ok(());
+        }
         for id in expired {
             self.resolve_destination(&id, None, now)?;
+        }
+        for ((app, _), call) in &mut self.apps.active {
+            let AppRoute::Waiting(pending) = &mut call.route else {
+                continue;
+            };
+            if self.apps.streams.get(app).is_none_or(mpsc::Sender::is_closed)
+                && !pending.wait.fallback_queued()
+                && pending.wait.queue_fallback_if_due(now, false)
+            {
+                call.snapshot.state = CallState::Routing;
+                call.snapshot.destination = Some(pending.fallback.clone());
+            }
         }
         Ok(())
     }
