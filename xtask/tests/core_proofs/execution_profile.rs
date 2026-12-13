@@ -28,7 +28,7 @@ fn full_phone_commands_run_with_their_original_schedule_check() {
 }
 
 #[test]
-fn call_and_settings_slots_share_one_report() -> Result<(), ProofError> {
+fn call_settings_and_tone_slots_share_one_report() -> Result<(), ProofError> {
     let slots = super::ProofSuite::ALL
         .into_iter()
         .find(|suite| suite.directory() == "slots")
@@ -36,10 +36,12 @@ fn call_and_settings_slots_share_one_report() -> Result<(), ProofError> {
     let names = HARNESSES
         .into_iter()
         .filter(|name| {
-            name.starts_with("proofs::slots::") || name.starts_with("proofs::settings::")
+            name.starts_with("proofs::slots::")
+                || name.starts_with("proofs::settings::")
+                || *name == "proofs::digits::stale_tone_completions_never_free_a_reused_slot"
         })
         .collect::<Vec<_>>();
-    assert_eq!(names.len(), 14);
+    assert_eq!(names.len(), 15);
     assert_eq!(
         names
             .iter()

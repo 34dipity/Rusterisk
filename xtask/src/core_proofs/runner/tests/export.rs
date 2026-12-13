@@ -1,8 +1,11 @@
 use serde_json::{json, Value};
 
 pub fn report(scope: &[(&str, usize)]) -> Value {
-    let slot =
-        |name: &str| name.starts_with("proofs::slots::") || name.starts_with("proofs::settings::");
+    let slot = |name: &str| {
+        name.starts_with("proofs::slots::")
+            || name.starts_with("proofs::settings::")
+            || name == "proofs::digits::stale_tone_completions_never_free_a_reused_slot"
+    };
     let mut solvers = Vec::new();
     if scope.iter().any(|(name, _)| !slot(name)) {
         solvers.push(json!({"name": "kissat", "version": "4.0.1"}));
