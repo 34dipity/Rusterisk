@@ -27,6 +27,9 @@ enum Invariant {
     AppMedia,
     Forwarding,
     Ringing,
+    InviteDecisions,
+    PeerPermissions,
+    TransferTiming,
     Transfer,
     AttendedTransfer,
     OwnedCallPair,
@@ -35,7 +38,7 @@ enum Invariant {
 }
 
 impl Invariant {
-    const ALL: [Self; 28] = [
+    const ALL: [Self; 31] = [
         Self::Terminal,
         Self::Connection,
         Self::Destination,
@@ -59,6 +62,9 @@ impl Invariant {
         Self::AppMedia,
         Self::Forwarding,
         Self::Ringing,
+        Self::InviteDecisions,
+        Self::PeerPermissions,
+        Self::TransferTiming,
         Self::Transfer,
         Self::AttendedTransfer,
         Self::OwnedCallPair,
@@ -159,6 +165,29 @@ impl Invariant {
                 "DialFork::answer" | "DialFork::failed" | "DialFork::tick" | "DialFork::cancel",
             ) => Some(Self::Ringing),
             (
+                "src/invite_progress.rs",
+                "InviteProgress::update" | "InviteProgress::is_cancelled",
+            ) => Some(Self::InviteDecisions),
+            (
+                "src/peer_media.rs",
+                "PeerMediaDirection::reciprocal"
+                | "PeerMediaDirection::intersection"
+                | "PeerMediaDirection::peer_limit_after_local_answer"
+                | "PeerMediaDirection::allows_answer"
+                | "PeerMediaDirection::can_send"
+                | "PeerMediaDirection::can_receive"
+                | "PeerMediaDirection::restrict",
+            ) => Some(Self::PeerPermissions),
+            (
+                "src/transfer_schedule.rs",
+                "TransferSchedule::start"
+                | "TransferSchedule::live"
+                | "TransferSchedule::refresh"
+                | "TransferSchedule::current"
+                | "TransferSchedule::wake"
+                | "TransferSchedule::advance",
+            ) => Some(Self::TransferTiming),
+            (
                 "src/transfer.rs",
                 "Transfer::begin"
                 | "Transfer::finish"
@@ -231,6 +260,9 @@ impl Invariant {
             Self::AppMedia => "app media settings",
             Self::Forwarding => "forwarding admission",
             Self::Ringing => "ringing branches",
+            Self::InviteDecisions => "invitation progress",
+            Self::PeerPermissions => "media direction",
+            Self::TransferTiming => "transfer notification timing",
             Self::Transfer => "transfer ownership",
             Self::AttendedTransfer => "attended transfer ownership",
             Self::OwnedCallPair => "paired call ownership",
