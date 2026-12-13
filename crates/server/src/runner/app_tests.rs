@@ -95,6 +95,36 @@ fn a_read_observes_stream_loss_before_the_next_timer_turn() -> Result<(), Contro
 }
 
 #[test]
+fn a_read_at_the_app_deadline_reports_routing_without_dialing() -> Result<(), ControlError> {
+    use super::CallCommand;
+    use tokio::sync::mpsc::error::TryRecvError;
+    let mut runner = office()?;
+    let mut events = connect(&mut runner)?;
+    runner.incoming_call(call("gateway", "5550100")?, 0)??;
+    let Ok(CallEvent::Incoming { call }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    let read = |runner: &mut Runner, now| {
+        runner.app_call(&desk()?, call.id.clone(), CallCommand::Get, now)
+    };
+    assert_eq!(read(&mut runner, 4_999)?, call);
+    let routing = read(&mut runner, 5_000)?;
+    assert_eq!(routing.state, CallState::Routing);
+    assert_eq!(routing.destination.as_deref(), Some("600"));
+    assert_eq!(read(&mut runner, 5_001)?, routing);
+    assert_eq!(events.try_recv(), Err(TryRecvError::Empty));
+    assert!(starts(&mut runner).is_empty());
+    runner.settle(5_002)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    assert_eq!(runner.wake()?, Wake::At(20_000));
+    let ringing = read(&mut runner, 5_002)?;
+    assert_eq!(ringing.state, CallState::Ringing);
+    assert_eq!(events.try_recv(), Ok(CallEvent::Updated { call: ringing }));
+    assert_eq!(events.try_recv(), Err(TryRecvError::Empty));
+    Ok(())
+}
+
+#[test]
 fn offline_and_ordinary_calls_ring_immediately() -> Result<(), ControlError> {
     let mut runner = office()?;
     runner.incoming_call(call("gateway", "5550100")?, 7)??;
