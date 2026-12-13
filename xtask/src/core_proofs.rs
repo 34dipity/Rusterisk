@@ -342,6 +342,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         16,
     ),
     (
+        "proofs::transfer::a_pending_transfer_distinguishes_trying_from_the_final_reply_deadline",
+        10,
+    ),
+    (
         "proofs::recording::only_nonempty_voice_resets_a_live_silence_interval",
         11,
     ),

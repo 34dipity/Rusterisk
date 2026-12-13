@@ -506,3 +506,45 @@ fn queued_ringing_yields_to_expiry_and_final_results() {
     kani::cover!(expires == u64::MAX && announce);
     kani::cover!(seconds == u32::MAX && ended && sent);
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn a_pending_transfer_distinguishes_trying_from_the_final_reply_deadline() {
+    use crate::{AdmissionStatus, TransferAdmission};
+
+    let received: u64 = kani::any();
+    let timer = TransferAdmission::start(received);
+    assert!(TransferAdmission::TRANSACTION_MS == 32_000);
+    assert!(timer.is_some() == (u64::MAX - received >= 31_500));
+    kani::cover!(received == u64::MAX - 31_499 && timer.is_none());
+    let Some(timer) = timer else {
+        return;
+    };
+    let now: u64 = kani::any();
+    let delay_ms = now.saturating_sub(received);
+    let sent: bool = kani::any();
+    let wake = timer.wake(sent);
+    assert!(timer.wake(false) == received + 3500);
+    assert!(timer.wake(true) == received + 31_500);
+    assert!(wake - received < TransferAdmission::TRANSACTION_MS);
+    let expected = match delay_ms {
+        0..=3499 => AdmissionStatus::Waiting,
+        3500..=31_499 => AdmissionStatus::Trying { delay_ms },
+        31_500.. => AdmissionStatus::Expired,
+    };
+    assert!(timer.status(now) == expected);
+    assert!(
+        (wake <= now)
+            == (expected == AdmissionStatus::Expired
+                || (!sent && matches!(expected, AdmissionStatus::Trying { .. })))
+    );
+    kani::cover!(now < received);
+    kani::cover!(now == received);
+    kani::cover!(delay_ms == 3499 && !sent);
+    kani::cover!(delay_ms == 3500 && !sent && now == wake);
+    kani::cover!(delay_ms == 3500 && sent && now < wake);
+    kani::cover!(delay_ms == 31_499 && sent);
+    kani::cover!(delay_ms == 31_500 && sent && now == u64::MAX);
+    kani::cover!(delay_ms == 31_500 && !sent);
+    kani::cover!(delay_ms > 32_000);
+}

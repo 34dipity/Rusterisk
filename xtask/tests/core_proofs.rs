@@ -66,6 +66,11 @@ fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofErro
     let sequences = [
         (
             ProofSuite::Phone,
+            "proofs::transfer::a_pending_transfer_distinguishes_trying_from_the_final_reply_deadline",
+            10,
+        ),
+        (
+            ProofSuite::Phone,
             "proofs::calls::only_a_first_alert_rings_and_cancellation_waits_for_progress",
             16,
         ),
