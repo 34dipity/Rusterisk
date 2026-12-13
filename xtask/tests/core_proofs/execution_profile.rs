@@ -41,11 +41,26 @@ fn all_slot_harnesses_share_an_isolated_report() -> Result<(), ProofError> {
 }
 
 #[test]
+fn all_media_task_harnesses_share_an_isolated_report() -> Result<(), ProofError> {
+    let media = super::ProofSuite::ALL
+        .into_iter()
+        .find(|suite| suite.directory() == "media")
+        .ok_or(ProofError::Plan)?;
+    let names = HARNESSES
+        .into_iter()
+        .filter(|name| name.starts_with("proofs::media::"))
+        .collect::<Vec<_>>();
+    assert_eq!(names.len(), 7);
+    assert_eq!(media.harnesses(), names);
+    Ok(())
+}
+
+#[test]
 fn the_proof_suites_share_the_time_budget_and_isolate_their_outputs() -> Result<(), ProofError> {
     use xtask::core_proofs::ProofSuite;
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     let mut selected = Vec::new();
-    let directories = ["ownership", "slots", "phone"];
+    let directories = ["ownership", "slots", "media", "phone"];
     assert_eq!(
         ProofSuite::ALL.map(ProofSuite::directory).as_slice(),
         directories
