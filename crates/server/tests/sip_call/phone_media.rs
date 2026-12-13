@@ -108,17 +108,21 @@ pub(super) fn prepare_sound(directory: &std::path::Path) -> Result<(), ControlEr
 pub(super) async fn play(
     client: &Client,
     id: &CallId,
-    socket: &crate::SocketPair,
+    source: &crate::SocketPair,
+    destination: &crate::SocketPair,
 ) -> Result<(), ControlError> {
-    crate::drain_received_audio(socket)?;
+    crate::drain_received_audio(source)?;
+    crate::drain_received_audio(destination)?;
     for sound in ["welcome", "details", "closing"] {
-        request_sound(client, id, sound).await?;
+        request_sound(client, id, CallSide::Source, sound).await?;
     }
-    hear_sound(socket, 5000).await?;
-    hear_sound(socket, -10000).await?;
-    request_sound(client, id, "goodbye").await?;
-    hear_sound(socket, 11000).await?;
-    hear_sound(socket, -4000).await
+    request_sound(client, id, CallSide::Destination, "absent").await?;
+    request_sound(client, id, CallSide::Destination, "reminder").await?;
+    tokio::try_join!(hear_sound(source, 5000), hear_sound(destination, 9000))?;
+    hear_sound(source, -10000).await?;
+    request_sound(client, id, CallSide::Source, "goodbye").await?;
+    hear_sound(source, 11000).await?;
+    hear_sound(source, -4000).await
 }
 
 async fn hear_sound(socket: &crate::SocketPair, sample: i32) -> Result<(), ControlError> {
@@ -127,9 +131,14 @@ async fn hear_sound(socket: &crate::SocketPair, sample: i32) -> Result<(), Contr
         .map_err(|error| failure(format!("Missing playback at level {sample} ({error})")))
 }
 
-async fn request_sound(client: &Client, id: &CallId, name: &str) -> Result<(), ControlError> {
+async fn request_sound(
+    client: &Client,
+    id: &CallId,
+    side: CallSide,
+    name: &str,
+) -> Result<(), ControlError> {
     let operation = MediaRequest::Play {
-        side: CallSide::Source,
+        side,
         sound: rusterisk_api::SoundId::try_from(name.to_owned()).map_err(failure)?,
     };
     client.call_media(id, &operation).await.map_err(failure)

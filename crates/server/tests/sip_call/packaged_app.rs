@@ -140,7 +140,7 @@ async fn originate(
         media::record(client, &id, &mut caller, &mut peer, data).await?;
     }
     if trial == AppTrial::Playback {
-        media::play(client, &id, caller.socket).await?;
+        media::play(client, &id, caller.socket, peer.socket).await?;
     }
     if trial == AppTrial::Digits {
         media::digits(client, &id, &mut caller, peer.socket, peer.target).await?;
