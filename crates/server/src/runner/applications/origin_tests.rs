@@ -100,7 +100,10 @@ async fn shutdown_cancels_all_prepared_calls_without_another_turn() -> Result<()
         else {
             return Err(ControlError::Invalid("Unexpected call result"));
         };
-        assert!(matches!(*permit.borrow(), super::OriginPermit::Prepared(_)));
+        assert!(matches!(
+            *permit.borrow(),
+            super::OriginPermit::Prepared { .. }
+        ));
         pending.push(permit);
     }
     runner.close().await?;

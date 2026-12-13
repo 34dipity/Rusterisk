@@ -16,7 +16,7 @@ mod origin_tests;
 
 const REPLAY_LIMIT: usize = 1024;
 
-type CallPermit = OriginPermit<(String, CallId)>;
+type CallPermit = OriginPermit<(String, CallId), CallRequest>;
 
 #[derive(Default)]
 pub(super) struct Applications {
@@ -116,16 +116,27 @@ impl Applications {
     fn prepare_origin(
         &mut self,
         key: (String, CallId),
+        request: &CallRequest,
         limit: usize,
     ) -> Result<watch::Receiver<CallPermit>, ControlError> {
         self.release_abandoned_preparations();
         if let Some(cancel) = self.preparing.get(&key) {
+            if cancel
+                .borrow()
+                .resolve(&key, request, OriginReservation::New)
+                == OriginReservation::Cancelled
+            {
+                return Err(ControlError::Conflict("Call identifier already in use"));
+            }
             return Ok(cancel.subscribe());
         }
         if self.preparing.len() >= limit {
             return Err(ControlError::Capacity);
         }
-        let (cancel, permit) = watch::channel(OriginPermit::Prepared(key.clone()));
+        let (cancel, permit) = watch::channel(OriginPermit::Prepared {
+            key: key.clone(),
+            request: request.clone(),
+        });
         self.preparing.insert(key, cancel);
         Ok(permit)
     }
@@ -505,7 +516,7 @@ impl Runner {
         Ok(CallPreparation::Reserve(
             self.storage.as_ref().map(|services| services.port.clone()),
             self.apps
-                .prepare_origin(key, self.requests.max_capacity())?,
+                .prepare_origin(key, request, self.requests.max_capacity())?,
         ))
     }
 
@@ -522,8 +533,8 @@ impl Runner {
             CallCommand::Reserved {
                 reservation,
                 permit,
-                ..
-            } => permit.borrow().resolve(&id, *reservation),
+                request,
+            } => permit.borrow().resolve(&id, request, *reservation),
             CallCommand::Get | CallCommand::Choose(_) | CallCommand::Originate(_) => {
                 OriginReservation::New
             }
