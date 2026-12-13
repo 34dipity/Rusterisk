@@ -151,7 +151,8 @@ impl Session {
         if source.len() > MAX_MESSAGE {
             return Err(SipError::Capacity);
         }
-        let mut address = None;
+        let mut session_address = None;
+        let mut media_address = None;
         let mut port = None;
         let mut payloads: Vec<u8> = Vec::new();
         let mut mappings = BTreeMap::new();
@@ -165,7 +166,14 @@ impl Session {
                 .strip_prefix("c=IN IP4 ")
                 .or_else(|| line.strip_prefix("c=IN IP6 "))
             {
-                address = Some(connection.parse::<IpAddr>()?);
+                let scope = if port.is_some() {
+                    &mut media_address
+                } else {
+                    &mut session_address
+                };
+                if scope.replace(connection.parse::<IpAddr>()?).is_some() {
+                    return Err(SipError::InvalidPacket);
+                }
             } else if let Some(media) = line.strip_prefix("m=") {
                 if port.is_some() {
                     return Err(SipError::Unsupported);
@@ -223,7 +231,9 @@ impl Session {
             }
         }
         let remote = SocketAddr::new(
-            address.ok_or(SipError::InvalidPacket)?,
+            media_address
+                .or(session_address)
+                .ok_or(SipError::InvalidPacket)?,
             port.filter(|port| *port != 0)
                 .ok_or(SipError::InvalidPacket)?,
         );
