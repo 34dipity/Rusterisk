@@ -273,6 +273,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         "proofs::digits::rejected_commands_preserve_pending_tones_and_the_next_token",
         8,
     ),
+    (
+        "proofs::digits::the_first_tone_waits_for_its_deadline_without_wrapping",
+        10,
+    ),
 ];
 
 pub const HARNESSES: [&str; HARNESS_COVERS.len()] = {

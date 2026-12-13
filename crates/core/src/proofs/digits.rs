@@ -384,3 +384,61 @@ fn rejected_commands_preserve_pending_tones_and_the_next_token() {
     kani::cover!(events == 1 && handle.generation() == u64::MAX);
     kani::cover!(events == 0xfffe && digit == DtmfDigit::D);
 }
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn the_first_tone_waits_for_its_deadline_without_wrapping() {
+    use crate::{DtmfError, DtmfSequence, DtmfTiming, DtmfTone, Wake};
+    let [before, between, duration, after] = kani::any::<[u32; 4]>();
+    let timing = DtmfTiming::new(before, between, duration, after);
+    if duration == 0 || before.max(between).max(duration).max(after) > 5000 {
+        assert!(timing == Err(DtmfError::Timing));
+        kani::cover!(duration == 0 && before == 0 && between == 0 && after == 0);
+        kani::cover!(duration == 5001 && before == 0 && between == 0 && after == 0);
+        kani::cover!(duration == 1 && before == 5001 && between == 0 && after == 0);
+        kani::cover!(duration == 1 && before == 0 && between == 5001 && after == 0);
+        kani::cover!(duration == 1 && before == 0 && between == 0 && after == 5001);
+        return;
+    }
+    let Ok(timing) = timing else {
+        assert!(false, "all four timing fields fit");
+        return;
+    };
+    assert!(timing.before_ms() == before && timing.between_ms() == between);
+    assert!(timing.duration_ms() == duration && timing.after_ms() == after);
+    let digit = kani::any::<DtmfDigit>();
+    let Ok(mut sequence) = DtmfSequence::new(&[digit], timing) else {
+        assert!(false, "one key fits");
+        return;
+    };
+    let initial = sequence;
+    let now: u64 = kani::any();
+    let outcome = sequence.advance(now);
+    let delay = if before == 0 {
+        duration + after
+    } else {
+        before
+    };
+    let due = u128::from(now) + u128::from(delay);
+    if let Ok(deadline) = u64::try_from(due) {
+        let tone = DtmfTone {
+            digit,
+            duration_ms: duration,
+        };
+        assert!(outcome == Ok((before == 0).then_some(tone)));
+        assert!(sequence.wake() == Wake::At(deadline));
+        assert!(sequence.unchanged_from(&initial.armed_at(usize::from(before == 0), deadline)));
+    } else {
+        assert!(outcome == Err(DtmfError::Clock));
+        assert!(sequence.unchanged_from(&initial));
+        assert!(sequence.advance(now) == Err(DtmfError::Clock));
+        assert!(sequence.wake() == Wake::Now && sequence.unchanged_from(&initial));
+    }
+    kani::cover!(before == 5000 && due == u128::from(u64::MAX));
+    kani::cover!(before == 1 && now == u64::MAX);
+    kani::cover!(before == 0 && after == 5000 && due == u128::from(u64::MAX));
+    kani::cover!(before == 0 && duration == 1 && after == 0 && outcome == Err(DtmfError::Clock));
+    kani::cover!(
+        now == 0 && before == 5000 && between == 5000 && duration == 5000 && after == 5000
+    );
+}
