@@ -4,7 +4,7 @@ use rusterisk_media::{AudioFormat, AudioTarget, Frame, MediaError, RtpPacket};
 use rusterisk_server::media::{MediaHub, RecordingEnd, RecordingTarget};
 use rusterisk_server::rtp::{RtpSession, SocketPair};
 use rusterisk_server::storage::{PlaybackMedia, StorageWorker};
-use rusterisk_server::CallKey;
+use rusterisk_server::{CallKey, ControlError};
 use rusterisk_storage::{Recorder, WaveReader};
 use rusterisk_test_support::Wait;
 use std::net::{IpAddr, Ipv4Addr};
@@ -19,13 +19,8 @@ fn id(value: &str) -> Result<ChannelId, MediaError> {
 #[path = "rtp/received_pcmu.rs"]
 mod received_pcmu;
 
-async fn received(peer: &SocketPair) -> Result<(), MediaError> {
-    received_pcmu::receive_six_frames(peer, 4000, 100)
-        .await
-        .map_err(|error| match error {
-            rusterisk_server::ControlError::Invalid(_) => MediaError::InvalidFrame,
-            other => failure(other),
-        })
+async fn received(peer: &SocketPair) -> Result<(), ControlError> {
+    received_pcmu::receive_six_frames(peer, 4000, 100).await
 }
 
 #[tokio::test]
@@ -45,7 +40,7 @@ async fn one_sample_per_frame_cannot_confirm_sound_playback() -> Result<(), Medi
     }
     let result = received(&peer).await;
     assert!(
-        matches!(result, Err(MediaError::InvalidFrame)),
+        matches!(result, Err(ControlError::Invalid(_))),
         "{result:?}"
     );
     Ok(())
@@ -121,7 +116,7 @@ async fn bridge_playback_reaches_every_peer_and_is_included_in_its_recording(
                     .map_err(failure)?,
             )
             .await?;
-        tokio::try_join!(received(&alice), received(&bob))?;
+        tokio::try_join!(received(&alice), received(&bob)).map_err(failure)?;
         Wait::Ready
             .bounded(completed)
             .await
