@@ -49,6 +49,17 @@ impl LiveCall {
             route,
         }
     }
+
+    fn snapshot_at(&self, now: u64) -> CallSnapshot {
+        let mut snapshot = self.snapshot.clone();
+        if let AppRoute::Waiting(pending) = &self.route {
+            if matches!(pending.wait.wake(), Wake::At(deadline) if now >= deadline) {
+                snapshot.state = CallState::Routing;
+                snapshot.destination = Some(pending.fallback.clone());
+            }
+        }
+        snapshot
+    }
 }
 
 enum AppRoute {
@@ -476,7 +487,7 @@ impl Runner {
         self.apps
             .active
             .get(&id)
-            .map(|call| call.snapshot.clone())
+            .map(|call| call.snapshot_at(now))
             .ok_or(ControlError::NotFound("Call not found"))
     }
 
