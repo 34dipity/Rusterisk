@@ -241,7 +241,13 @@ fn reject_incompatible_profiles(
 ) -> io::Result<()> {
     let metadata_path = destination.join("native-check.toml");
     let original = fs::read(&metadata_path)?;
-    let mut legacy = metadata.clone();
+    let mut sequential = metadata.clone();
+    sequential
+        .as_table_mut()
+        .and_then(|table| table.remove("workers"))
+        .ok_or_else(|| io::Error::other("Missing worker counts"))?;
+    sequential["format"] = 4.into();
+    let mut legacy = sequential.clone();
     legacy["format"] = 3.into();
     let table = legacy
         .as_table_mut()
@@ -263,7 +269,17 @@ fn reject_incompatible_profiles(
         )
     };
     check_rejection(&legacy)?;
+    check_rejection(&sequential)?;
+    sequential["format"] = 5.into();
+    check_rejection(&sequential)?;
     for suite in ["ownership", "slots", "media", "phone"] {
+        let mut rescheduled = metadata.clone();
+        rescheduled["workers"][suite] = if matches!(suite, "ownership" | "phone") {
+            1.into()
+        } else {
+            2.into()
+        };
+        check_rejection(&rescheduled)?;
         let mut changed = metadata.clone();
         changed["solvers"][suite] = if solvers[suite].as_str() == Some("minisat") {
             "kissat".into()
