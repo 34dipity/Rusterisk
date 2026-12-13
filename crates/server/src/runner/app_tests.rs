@@ -674,6 +674,7 @@ fn disconnecting_an_app_releases_its_wait_without_delaying_another_call() -> Res
     runner.incoming_call(call("gateway", "5550100")?, 0)??;
     assert!(starts(&mut runner).is_empty());
     drop(events);
+    assert_eq!(runner.wake()?, Wake::Now);
     runner.settle(1)?;
     assert_eq!(starts(&mut runner).len(), 2);
     assert_eq!(runner.wake()?, Wake::At(15_001));
