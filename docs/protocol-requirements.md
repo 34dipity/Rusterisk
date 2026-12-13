@@ -133,3 +133,50 @@ Rusterisk lists `application/sdp` in `Accept` and `identity` in `Accept-Encoding
 [RFC 5621](https://www.rfc-editor.org/rfc/rfc5621) describes optional body handling.
 Ignoring an unsupported optional body leaves no usable offer in the single-body profile.
 Rusterisk returns `488` for a missing offer and preserves established audio on a failed update.
+
+## Audio negotiation
+
+### Direction and hold
+
+The supported profile has one unicast audio stream.
+[RFC 8866 section 6.7](https://www.rfc-editor.org/rfc/rfc8866.html#section-6.7) permits one direction at session level and one at media level.
+A media direction overrides a session direction.
+Rusterisk uses the recommended `sendrecv` default when both are absent.
+The [parser](../crates/sip/tests/media_directions.rs) and the [WebRTC transport](../crates/server/tests/webrtc_audio.rs) exercise both scopes.
+
+An endpoint describes its own permissions.
+Under [RFC 3264 section 6.1](https://www.rfc-editor.org/rfc/rfc3264.html#section-6.1), the answerer may send only if the offerer can receive and may receive only if the offerer can send.
+A `sendonly` offer permits `recvonly` or `inactive`.
+A `recvonly` offer permits `sendonly` or `inactive`.
+An inactive offer permits only an inactive answer.
+A bidirectional offer permits all four answers.
+The [signaling tests](../crates/sip/tests/webrtc_signaling/direction.rs) cover all 16 pairs.
+
+Rusterisk chooses the full reciprocal direction by default.
+A peer can resume after a hold while local audio restrictions stay in effect.
+A stricter local answer limits the peer on later updates.
+The local policy follows the [hold guidance in RFC 6337](https://www.rfc-editor.org/rfc/rfc6337.html#section-5.3).
+The [call tests](../crates/server/tests/webrtc_sip.rs) check received speech after a direction change.
+
+[RFC 3264 section 8](https://www.rfc-editor.org/rfc/rfc3264.html#section-8) requires the same description for the same origin version.
+A changed offer increments the version by one.
+Rusterisk supports direction changes with the same address, port, payload mappings, and media parameters.
+An unsupported update leaves the active session intact.
+A repeated offer preserves any limits on the negotiated codec and keypad events.
+
+### Connection addresses
+
+[RFC 8866 section 5.7](https://www.rfc-editor.org/rfc/rfc8866.html#section-5.7) gives a media connection precedence over the session connection.
+[RFC 6157 section 4.1](https://www.rfc-editor.org/rfc/rfc6157.html#section-4.1) requires the applicable address family to match across the offer and answer.
+The signaling socket can use a different family.
+The [address tests](../crates/sip/tests/media_connections.rs) distinguish IPv4 and IPv6 literals from multicast addresses and missing destinations.
+
+For plain media, `0.0.0.0` defers the destination under [RFC 3264 section 8.4](https://www.rfc-editor.org/rfc/rfc3264.html#section-8.4).
+Rusterisk recognizes a name under `.invalid` for the corresponding IPv6 case.
+The [transport](../crates/server/src/rtp/control_tests.rs) sends no speech, keypad events, or control reports to a missing destination.
+A direction still applies to the stream.
+Rusterisk declines an address change during a call.
+
+Interactive Connectivity Establishment (ICE) has separate [rules for placeholders](https://www.rfc-editor.org/rfc/rfc8839.html#section-4.3).
+An offer can use `::` or `0.0.0.0` with port `9`.
+The browser transport can still use a candidate pair.
