@@ -74,6 +74,27 @@ fn only_a_connected_delegated_number_waits_five_seconds() -> Result<(), ControlE
 }
 
 #[test]
+fn a_read_observes_stream_loss_before_the_next_timer_turn() -> Result<(), ControlError> {
+    use super::CallCommand;
+    let mut runner = office()?;
+    let mut events = connect(&mut runner)?;
+    runner.incoming_call(call("gateway", "5550100")?, 0)??;
+    let Ok(CallEvent::Incoming { call }) = events.try_recv() else {
+        return Err(ControlError::Invalid("Missing incoming call"));
+    };
+    drop(events);
+    let state = runner.app_call(&desk()?, call.id.clone(), CallCommand::Get, 100)?;
+    assert_eq!(state.state, CallState::Routing);
+    assert_eq!(state.destination.as_deref(), Some("600"));
+    assert_eq!(runner.app_call(&desk()?, call.id, CallCommand::Get, 300)?, state);
+    assert!(starts(&mut runner).is_empty());
+    runner.settle(400)?;
+    assert_eq!(starts(&mut runner).len(), 2);
+    assert_eq!(runner.wake()?, Wake::At(15_100));
+    Ok(())
+}
+
+#[test]
 fn offline_and_ordinary_calls_ring_immediately() -> Result<(), ControlError> {
     let mut runner = office()?;
     runner.incoming_call(call("gateway", "5550100")?, 7)??;
