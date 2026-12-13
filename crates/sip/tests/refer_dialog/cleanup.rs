@@ -380,6 +380,45 @@ fn event_names_accept_compact_headers_but_match_package_and_id_bytes() -> Result
     Ok(())
 }
 
+fn short_subscription() -> Result<(Fixture, ReferKey), SipError> {
+    let mut fixture = Fixture::new(true, true)?;
+    let request =
+        refer(fixture.receive("REFER", 3, "Refer-To: <sip:200@target.invalid>\r\n", 5)?)?;
+    let accepted = fixture
+        .engine
+        .refer_progress(request.key(), ReferProgress::Trying, 6)?;
+    let initial = notifies(&accepted)?.pop().ok_or(SipError::InvalidPacket)?;
+    fixture
+        .engine
+        .receive(&receipt(&initial, 200)?, fixture.peer, 7)?;
+    let refreshed = fixture.receive("SUBSCRIBE", 4, "Event: refer;id=3\r\nExpires: 1\r\n", 8)?;
+    assert!(status(&refreshed, 200));
+    let notice = notifies(&refreshed)?.pop().ok_or(SipError::InvalidPacket)?;
+    fixture
+        .engine
+        .receive(&receipt(&notice, 200)?, fixture.peer, 9)?;
+    Ok((fixture, request.key()))
+}
+
+#[test]
+fn refresh_must_arrive_before_expiry_even_without_a_timer_turn() -> Result<(), SipError> {
+    // RFC 6665 section 4.2.1.4 ends the usage at its expiration time.
+    for (now, expected) in [(1007, 200), (1008, 403), (1009, 403)] {
+        let (mut fixture, key) = short_subscription()?;
+        let reply = fixture.receive("SUBSCRIBE", 5, "Event: refer;id=3\r\nExpires: 5\r\n", now)?;
+        assert!(status(&reply, expected), "{now}");
+        assert_eq!(notifies(&reply)?.len(), usize::from(now < 1008));
+        let elapsed = fixture.engine.tick(1010)?;
+        assert_eq!(notifies(&elapsed)?.len(), usize::from(now >= 1008));
+        assert!(no_call_end(&elapsed));
+        let result = fixture
+            .engine
+            .refer_progress(key, ReferProgress::Answered, 1011)?;
+        assert_eq!(notifies(&result)?.len(), usize::from(now < 1008));
+    }
+    Ok(())
+}
+
 #[test]
 fn malformed_or_unmatched_refreshes_preserve_the_subscription() -> Result<(), SipError> {
     use RefreshRejection::{Packet, Response};

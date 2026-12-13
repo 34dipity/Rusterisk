@@ -74,6 +74,7 @@ impl Engine {
             (owner.dialog.route == route
                 && owner.dialog.wire == dialog.wire
                 && owner.sequence == sequence
+                && now < owner.expires
                 && matches!(owner.state, State::Active { .. }))
             .then_some(*key)
         });
