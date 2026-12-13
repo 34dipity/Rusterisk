@@ -118,6 +118,33 @@ fn a_local_answer_cannot_widen_the_offer_or_consume_it_on_failure() -> Result<()
 }
 
 #[test]
+fn an_answer_can_restrict_the_negotiated_peer_direction() -> Result<(), SipError> {
+    for (offer, answer, accepted) in DIRECTIONS {
+        let Some(expected) = accepted else {
+            continue;
+        };
+        let mut engine = Engine::new(config(true)?, [7; 32]);
+        let body = peer_offer().replace("a=sendrecv", &format!("a={offer}"));
+        let incoming = authenticated(&mut engine, &body)?;
+        let [SipEvent::Incoming { id, .. }] = &incoming.events[..] else {
+            return Err(SipError::InvalidPacket);
+        };
+        let local = "127.0.0.1:10000".parse()?;
+        let description = local_answer(answer)?;
+        let early = engine.progress_with_sdp(id, 7, local, &description, 2)?;
+        assert_eq!(response(&early)?.status_code.code(), 183);
+        let result = engine.answer_with_sdp(id, 7, local, &description, 3)?;
+        assert_eq!(response(&result)?.body, response(&early)?.body);
+        let [SipEvent::Answered { session, .. }] = &result.events[..] else {
+            return Err(SipError::InvalidPacket);
+        };
+        assert_eq!(session.direction, expected, "{offer} / {answer}");
+        assert_eq!(engine.active_session(id, 7), Some(session));
+    }
+    Ok(())
+}
+
+#[test]
 fn incoming_direction_answers_keep_local_security_and_established_roles() -> Result<(), SipError> {
     let mut engine = Engine::new(config(true)?, [7; 32]);
     let incoming = authenticated(&mut engine, &peer_offer())?;

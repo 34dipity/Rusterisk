@@ -19,12 +19,21 @@ impl Direction {
         PeerMediaDirection::from(self).allows_answer(answer.into())
     }
 
-    pub(super) fn answer_attribute(self) -> &'static str {
+    pub(super) fn reciprocal(self) -> Self {
         match PeerMediaDirection::from(self).reciprocal() {
-            PeerMediaDirection::SendReceive => "a=sendrecv\r\n",
-            PeerMediaDirection::SendOnly => "a=sendonly\r\n",
-            PeerMediaDirection::ReceiveOnly => "a=recvonly\r\n",
-            PeerMediaDirection::Inactive => "a=inactive\r\n",
+            PeerMediaDirection::SendReceive => Self::SendRecv,
+            PeerMediaDirection::SendOnly => Self::SendOnly,
+            PeerMediaDirection::ReceiveOnly => Self::RecvOnly,
+            PeerMediaDirection::Inactive => Self::Inactive,
+        }
+    }
+
+    pub(super) fn answer_attribute(self) -> &'static str {
+        match self.reciprocal() {
+            Self::SendRecv => "a=sendrecv\r\n",
+            Self::SendOnly => "a=sendonly\r\n",
+            Self::RecvOnly => "a=recvonly\r\n",
+            Self::Inactive => "a=inactive\r\n",
         }
     }
 
