@@ -10,7 +10,7 @@ use std::{
 };
 
 pub const IMAGE: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-pub const ASSURANCE_TEST_COUNT: usize = 109;
+pub const ASSURANCE_TEST_COUNT: usize = 111;
 pub const PHASES: [Phase; 6] = [
     Phase::MutationInventory,
     Phase::Mutations,
@@ -91,6 +91,7 @@ fn mutants() -> Vec<Mutant> {
         ("src/digit_admission.rs", "DtmfOutbox::finish"),
         ("src/digit_sequence.rs", "DtmfSequence::advance"),
         ("src/origin_admission.rs", "OriginRecord<R, S>::decide"),
+        ("src/origin_admission.rs", "OriginPermit<K, R>::resolve"),
         ("src/forward_wait.rs", "ForwardWait::decide"),
         ("src/dial_fork.rs", "DialFork::answer"),
         ("src/transfer.rs", "Transfer::begin"),
