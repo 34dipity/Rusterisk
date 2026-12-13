@@ -109,6 +109,11 @@ fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofErro
             "proofs::transfer::a_transfer_requires_the_same_answered_pair_as_the_bridge",
             9,
         ),
+        (
+            ProofSuite::Phone,
+            "proofs::transfer::retired_legs_cannot_end_an_attended_handoff",
+            10,
+        ),
     ];
     for (suite, name, covers) in sequences {
         requires(&[name])?;
