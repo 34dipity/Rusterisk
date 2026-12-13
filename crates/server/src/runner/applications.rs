@@ -119,15 +119,7 @@ impl Applications {
         request: &CallRequest,
         limit: usize,
     ) -> Result<watch::Receiver<CallPermit>, ControlError> {
-        self.release_abandoned_preparations();
         if let Some(cancel) = self.preparing.get(&key) {
-            if cancel
-                .borrow()
-                .resolve(&key, request, OriginReservation::New)
-                == OriginReservation::Cancelled
-            {
-                return Err(ControlError::Conflict("Call identifier already in use"));
-            }
             return Ok(cancel.subscribe());
         }
         if self.preparing.len() >= limit {
@@ -500,10 +492,17 @@ impl Runner {
     ) -> Result<CallPreparation, ControlError> {
         self.authorize_app(credentials)?;
         let key = (credentials.username.clone(), id);
-        match self
+        self.apps.release_abandoned_preparations();
+        let reservation = self
             .apps
-            .origin_action(&key, request, OriginReservation::New)
-        {
+            .preparing
+            .get(&key)
+            .map_or(OriginReservation::New, |permit| {
+                permit
+                    .borrow()
+                    .resolve(&key, request, OriginReservation::New)
+            });
+        match self.apps.origin_action(&key, request, reservation) {
             OriginAction::Conflict => {
                 return Err(ControlError::Conflict("Call identifier already in use"))
             }
