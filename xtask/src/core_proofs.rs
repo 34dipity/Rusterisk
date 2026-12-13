@@ -123,6 +123,10 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         4,
     ),
     (
+        "proofs::slots::a_media_release_preserves_a_live_call_in_any_other_slot",
+        9,
+    ),
+    (
         "proofs::media::recording_is_exclusive_during_playback_until_it_finishes",
         3,
     ),
@@ -306,7 +310,7 @@ impl ProofSuite {
 
     pub const fn harnesses(self) -> &'static [&'static str] {
         let (ownership, rest) = HARNESSES.split_at(31);
-        let (slots, rest) = rest.split_at(7);
+        let (slots, rest) = rest.split_at(8);
         let (media, phone) = rest.split_at(7);
         match self {
             Self::Ownership => ownership,

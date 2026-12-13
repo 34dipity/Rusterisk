@@ -171,3 +171,39 @@ fn released_slots_ignore_duplicate_media_and_teardown_notices() {
     kani::cover!(current != candidate && current.slot() == candidate.slot());
     kani::cover!(candidate.slot() != current.slot() && probe == candidate);
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn a_media_release_preserves_a_live_call_in_any_other_slot() {
+    let retiring = kani::any::<u64>().max(1);
+    let candidate: u64 = kani::any();
+    let old = CallHandle::new(retiring);
+    let other = CallHandle::new(candidate);
+    let index = |generation: u64| ((u128::from(generation) + 63) % 64) as u8;
+    let separate = index(retiring) != index(candidate);
+    let eligible = candidate != 0 && separate;
+    let mut table = CallTable::waiting_state(old);
+    assert!(old.slot() == index(retiring));
+    assert!(other.slot() == index(candidate));
+    assert!(table.admit(other) == eligible);
+    assert!(table.awaits_media(old));
+    if other != old {
+        assert!(!table.acknowledge(other));
+    }
+    assert!(table.acknowledge(old));
+    assert!(!table.acknowledge(old));
+    assert!(table.last_release(old) == Some(retiring));
+    assert!(table.available(other) == (!separate && candidate > retiring));
+    assert!(table.teardown(other).is_some() == eligible);
+    assert!(table.last_release(old) == Some(retiring));
+
+    kani::cover!(retiring == 1 && candidate == 64);
+    kani::cover!(retiring == 64 && candidate == 1);
+    kani::cover!(retiring == u64::MAX && candidate == u64::MAX - 1);
+    kani::cover!(candidate == u64::MAX && eligible && retiring > 64);
+    kani::cover!(eligible && old.slot() == 32 && other.slot() == 33);
+    kani::cover!(candidate == 0 && !separate);
+    kani::cover!(retiring == candidate);
+    kani::cover!(!separate && candidate > retiring);
+    kani::cover!(!separate && candidate != 0 && candidate < retiring);
+}

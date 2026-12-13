@@ -35,7 +35,7 @@ fn all_slot_harnesses_share_an_isolated_report() -> Result<(), ProofError> {
         .into_iter()
         .filter(|name| name.starts_with("proofs::slots::"))
         .collect::<Vec<_>>();
-    assert_eq!(names.len(), 7);
+    assert_eq!(names.len(), 8);
     assert_eq!(slots.harnesses(), names);
     Ok(())
 }
