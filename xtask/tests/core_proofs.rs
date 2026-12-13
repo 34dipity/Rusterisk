@@ -94,6 +94,11 @@ fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofErro
             "proofs::settings::cancelled_reloads_never_reuse_a_generation_at_the_counter_limit",
             9,
         ),
+        (
+            ProofSuite::Phone,
+            "proofs::forwarding::crossed_answers_keep_the_first_winner_until_hangup",
+            11,
+        ),
     ];
     for (suite, name, covers) in sequences {
         requires(&[name])?;
