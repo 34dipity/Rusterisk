@@ -370,7 +370,9 @@ impl Runner {
         let mut outcome = self
             .control
             .hangup(call.binding.current(), &super::timestamp(), now)?;
-        self.publish(&mut outcome)
+        self.publish(&mut outcome)?;
+        self.queue_disconnected_offers(now);
+        Ok(())
     }
 
     fn require_origin_room(&mut self, destination: &Destination) -> Result<(), ControlError> {
