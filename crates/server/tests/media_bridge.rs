@@ -1,8 +1,9 @@
+#[path = "rtp/pcmu.rs"]
+mod pcmu;
 use rusterisk_api::ChannelId;
 use rusterisk_core::{DtmfDigit, DtmfTone, PeerMediaDirection};
 use rusterisk_media::{
-    mulaw_decode, AudioFormat, Frame, MediaError, RtpPacket, RtpSender, TelephoneEvent,
-    TelephoneFormat,
+    AudioFormat, Frame, MediaError, RtpPacket, RtpSender, TelephoneEvent, TelephoneFormat,
 };
 use rusterisk_server::media::{MediaHub, MediaNotice};
 use rusterisk_server::rtp::{RtpSession, SocketPair};
@@ -27,12 +28,7 @@ async fn receives(peer: &SocketPair, expected: i32) -> Result<(), MediaError> {
             for _ in 0..100 {
                 let (size, _) = peer.data().recv_from(&mut bytes).await.map_err(failure)?;
                 let packet = RtpPacket::parse(&bytes[..size])?;
-                if packet.payload().len() == 160
-                    && packet
-                        .payload()
-                        .iter()
-                        .all(|byte| (i32::from(mulaw_decode(*byte)) - expected).abs() < 300)
-                {
+                if pcmu::matches(&packet, &[expected; 160], 300) {
                     return Ok(());
                 }
             }
