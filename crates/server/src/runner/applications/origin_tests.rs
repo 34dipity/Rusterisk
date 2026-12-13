@@ -123,16 +123,11 @@ async fn shutdown_cancels_all_prepared_calls_without_another_turn() -> Result<()
         else {
             return Err(ControlError::Invalid("Unexpected call result"));
         };
-        assert!(matches!(
-            *permit.borrow(),
-            super::OriginPermit::Prepared { .. }
-        ));
+        assert!(!permit.is_closed());
         pending.push(permit);
     }
     runner.close().await?;
-    assert!(pending
-        .iter()
-        .all(|permit| matches!(*permit.borrow(), super::OriginPermit::Cancelled)));
+    assert!(pending.iter().all(tokio::sync::watch::Receiver::is_closed));
     assert!(runner.apps.preparing.is_empty());
     assert!(starts(&mut runner).is_empty());
     Ok(())
@@ -164,16 +159,13 @@ fn cancelling_one_of_a_full_set_of_preparations_only_releases_its_slot() -> Resu
     runner.end_app_call(&account, id(middle)?, 1)?;
     let replacement = runner.prepare_call(&account, id(limit)?, &request)?;
     for (n, permit) in permits.iter().enumerate() {
-        assert_eq!(
-            matches!(*permit.borrow(), super::OriginPermit::Cancelled),
-            n == middle
-        );
+        assert_eq!(permit.is_closed(), n == middle);
     }
     assert!(matches!(retry, super::CallPreparation::Reserve(_, permit)
-        if matches!(*permit.borrow(), super::OriginPermit::Cancelled)));
+        if permit.is_closed()));
     assert!(
         matches!(replacement, super::CallPreparation::Reserve(_, permit)
-        if matches!(*permit.borrow(), super::OriginPermit::Prepared { .. }))
+        if !permit.is_closed())
     );
     assert_eq!(runner.apps.preparing.len(), limit);
     assert!(starts(&mut runner).is_empty());
