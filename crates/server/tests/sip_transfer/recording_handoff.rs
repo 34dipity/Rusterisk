@@ -2,12 +2,13 @@ use super::{
     combine, exercise, failure, finish, ControlError, Exercise, Peer, RequestRoute, Survivor, Wait,
 };
 use super::{exchange, AudioPeer, Tracker};
+use crate::released_addresses::rebind;
 use rusterisk_client::{CallEvent, CallEvents, CallId, Client, MediaRequest};
 use rusterisk_config::Config;
 use rusterisk_server::{runtime::Server, Controller};
 use rusterisk_storage::WaveReader;
 use std::{net::Ipv4Addr, path::Path};
-use tokio::{net::UdpSocket, sync::mpsc};
+use tokio::sync::mpsc;
 
 pub(super) enum Observation<'a> {
     Snapshot,
@@ -276,7 +277,7 @@ destination = "100"
     combine(result, finish(running).await)?;
     for _ in 0..port_count {
         let media = released.try_recv().map_err(failure)?;
-        let _bound = UdpSocket::bind(media).await.map_err(failure)?;
+        rebind([media]).await?;
     }
     match trial {
         Trial::TwoRecordings => {

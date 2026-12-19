@@ -1,5 +1,5 @@
 use super::{Observation, ReferEvent, RequestRoute, TransferSignals};
-use crate::{failure, transfer_lifetime::combine};
+use crate::{failure, released_addresses::rebind, transfer_lifetime::combine};
 use rsipstack::sip::{HeadersExt, Response, SipMessage};
 use rusterisk_server::ControlError;
 use rusterisk_test_support::Wait;
@@ -30,7 +30,7 @@ async fn observed(notices: &[Notice]) -> Result<Observation, ControlError> {
         .map_err(failure)?;
     let local = client.local_addr().map_err(failure)?;
     let target = server.local_addr().map_err(failure)?;
-    let mut result = Wait::Ready.bounded(async {
+    let result = Wait::Ready.bounded(async {
         let answer = answer()?;
         let mut signals = TransferSignals::new(&answer, RequestRoute::Direct(target))?;
         assert_eq!(signals.observed(), Observation {
@@ -68,14 +68,7 @@ async fn observed(notices: &[Notice]) -> Result<Observation, ControlError> {
     }).await.map_err(failure).and_then(|result| result);
     drop(client);
     drop(server);
-    let mut rebound = Vec::with_capacity(2);
-    for address in [local, target] {
-        match UdpSocket::bind(address).await {
-            Ok(socket) => rebound.push(socket),
-            Err(error) => result = combine(result, Err(failure(error))),
-        }
-    }
-    result
+    combine(result, rebind([local, target]).await)
 }
 
 #[tokio::test]
