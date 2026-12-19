@@ -228,6 +228,41 @@ fn incoming_sips_dialogs_preserve_secure_contacts_during_target_refresh() -> Res
 }
 
 #[test]
+fn a_secure_request_nearest_route_or_direct_contact_secures_the_answer() -> Result<(), SipError> {
+    for (request, contact, route, expected) in [
+        ("sip", "sip", None, "sip"),
+        ("sip", "sips", None, "sips"),
+        ("sip", "sips", Some("sips"), "sips"),
+        ("sip", "sips", Some("sip"), "sip"),
+        ("sips", "sips", Some("sip"), "sips"),
+    ] {
+        let config = configuration(Protocol::Tls, "sip:phone@127.0.0.2:5070")?;
+        let mut engine = Engine::new(config, [7; 32]).with_transport(Protocol::Tls);
+        let recorded = route.map_or_else(String::new, |scheme| {
+            format!("Record-Route: <{scheme}:127.0.0.2:5070;lr>\r\n")
+        });
+        let addresses = (
+            format!("{request}:100@127.0.0.1:5061"),
+            format!("{contact}:phone@127.0.0.2:5070;transport=tcp"),
+        );
+        let (id, _) = admit(
+            &mut engine,
+            "127.0.0.2:5070".parse()?,
+            "TLS",
+            (&addresses.0, &addresses.1),
+            &recorded,
+        )?;
+        let answered = response(&engine.answer(&id, 7, "127.0.0.1:10000".parse()?, 2)?)?;
+        assert_eq!(
+            answered.contact_header()?.value(),
+            format!("<{expected}:rusterisk@127.0.0.1:5061;transport=tcp>"),
+            "{request} {contact} {route:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn a_sips_request_with_an_insecure_contact_is_a_bad_request() -> Result<(), SipError> {
     let config = configuration(Protocol::Tls, "sip:phone@127.0.0.2:5070")?;
     let mut engine = Engine::new(config, [7; 32]).with_transport(Protocol::Tls);
