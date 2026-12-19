@@ -42,8 +42,8 @@ fn a_message_names_only_the_addresses_that_reach_the_server() {
 }
 
 #[test]
-fn a_call_from_each_phone_outlasts_every_timer_and_ends_from_either_side() {
-    assert!(matches!(calls(b""), Ok(run) if run.completed == 4));
+fn a_call_in_each_direction_outlasts_every_timer_and_ends_from_either_side() {
+    assert!(matches!(calls(b""), Ok(run) if run.completed == 6));
 }
 
 const CONTACT: &str = "Contact: <sip:rusterisk@198.51.100.15:5060>";
