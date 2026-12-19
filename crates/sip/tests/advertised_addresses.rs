@@ -429,3 +429,24 @@ fn every_outgoing_message_names_only_the_addresses_that_route_to_the_phone() -> 
     }
     Ok(())
 }
+
+#[test]
+fn no_operation_writes_an_audio_address_that_cannot_receive() -> Result<(), SipError> {
+    for media in ["0.0.0.0:10000", "224.0.0.1:10000", "192.0.2.15:0"] {
+        let line = Line { media, ..LINES[0] };
+        let mut kinds = BTreeSet::new();
+        assert!(
+            Wire::new(&line, &mut kinds)?.originate().is_err(),
+            "{media}"
+        );
+        let mut wire = Wire::new(&line, &mut kinds)?;
+        let dialog = wire.dialog("refused");
+        let id = wire.incoming(&dialog)?;
+        assert!(
+            wire.run(|engine, now| engine.answer(&id, 7, media.parse()?, now))
+                .is_err(),
+            "{media}"
+        );
+    }
+    Ok(())
+}
