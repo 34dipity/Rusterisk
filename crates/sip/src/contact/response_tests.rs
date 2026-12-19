@@ -26,3 +26,11 @@ fn only_a_complete_uri_scheme_lets_a_contact_be_passed_over() -> Result<(), Cont
     }
     Ok(())
 }
+
+#[test]
+fn plain_and_secure_contacts_count_in_any_letter_case() -> Result<(), ContactError> {
+    for other in ["sip:other@127.0.0.1", "SIPS:other@127.0.0.1"] {
+        assert_eq!(counted(other)?, 2, "{other}");
+    }
+    Ok(())
+}
