@@ -70,8 +70,9 @@ impl Recovery {
             "102",
             desk,
             "bob",
-            async |dialog| {
-                update_direction(&desk.signal, &dialog, desk.media()?, 1, 2, "sendonly").await?;
+            async |mut dialog| {
+                update_direction(&desk.signal, &mut dialog, desk.media()?, 1, 2, "sendonly")
+                    .await?;
                 match self {
                     Recovery::CancelledConsultation => {
                         let consultation = Peer::bind(ip, ip).await?;
@@ -104,7 +105,7 @@ impl Recovery {
                         )?;
                     }
                 }
-                update_direction(&desk.signal, &dialog, desk.media()?, 3, 3, "sendrecv").await
+                update_direction(&desk.signal, &mut dialog, desk.media()?, 3, 3, "sendrecv").await
             },
         )
         .await?;

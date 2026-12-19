@@ -120,9 +120,10 @@ pub(super) async fn unavailable_consultation(
     dialog: &str,
     expected_status: u16,
 ) -> Result<(), ControlError> {
-    super::update_direction(&desk.signal, dialog, desk.media()?, 1, 2, "sendonly").await?;
+    let mut dialog = dialog.to_owned();
+    super::update_direction(&desk.signal, &mut dialog, desk.media()?, 1, 2, "sendonly").await?;
     rejected_invitation(desk, target, account, "103", expected_status).await?;
-    super::update_direction(&desk.signal, dialog, desk.media()?, 2, 3, "sendrecv").await
+    super::update_direction(&desk.signal, &mut dialog, desk.media()?, 2, 3, "sendrecv").await
 }
 
 pub(super) async fn cancel(

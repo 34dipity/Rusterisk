@@ -147,7 +147,7 @@ async fn direction_updates_replace_the_actual_ack_branch_for_each_transaction(
         audio.control_addr().map_err(failure)?,
     ];
     let original_branch = "z9hG4bK-0123456789abcdef0123456789abcdef-00000000";
-    let ack = format!("ACK sip:fixture@{target} SIP/2.0\r\nVia: SIP/2.0/UDP {local};branch={original_branch};rport\r\nFrom: <sip:bob@localhost>;tag=bob\r\nTo: <sip:fixture@localhost>;tag=fixture\r\nCall-ID: direction-update\r\nCSeq: 2 ACK\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n");
+    let mut ack = format!("ACK sip:fixture@{target} SIP/2.0\r\nVia: SIP/2.0/UDP {local};branch={original_branch};rport\r\nFrom: <sip:bob@localhost>;tag=bob\r\nTo: <sip:fixture@localhost>;tag=fixture\r\nCall-ID: direction-update\r\nCSeq: 2 ACK\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n");
     let result = Wait::Ready.bounded(async {
         let incoming = async {
             let mut packets = Vec::with_capacity(4);
@@ -168,7 +168,7 @@ async fn direction_updates_replace_the_actual_ack_branch_for_each_transaction(
         };
         let outgoing = async {
             for (sequence, version, direction) in [(1, 2, "sendonly"), (2, 3, "sendrecv")] {
-                update_direction(&client, &ack, advertised, sequence, version, direction).await?;
+                update_direction(&client, &mut ack, advertised, sequence, version, direction).await?;
             }
             Ok::<_, ControlError>(())
         };
