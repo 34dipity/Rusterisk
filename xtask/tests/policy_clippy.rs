@@ -2,21 +2,15 @@ use std::{
     io,
     path::Path,
     process::{Command, Stdio},
-    time::{SystemTime, UNIX_EPOCH},
 };
+
+#[path = "fixtures/directory.rs"]
+mod directory;
 
 #[test]
 fn resolved_aliases_and_wrappers_cannot_bypass_shared_ownership_policy() -> Result<(), io::Error> {
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let directory = std::env::temp_dir().join(format!(
-        "rusterisk-policy-clippy-{}-{nonce}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&directory)?;
+    let directory = directory::reserve("policy-clippy")?;
     let result = (|| {
         let fixtures = [
             ("owned", "pub fn value() -> u8 { 1 }", true),
