@@ -1,5 +1,5 @@
 use rusterisk_config::{
-    Config, ConfigError, Protocol, TlsFiles, MAX_REGISTRATIONS, MAX_TRANSPORTS,
+    Config, ConfigError, Identify, Protocol, TlsFiles, MAX_REGISTRATIONS, MAX_TRANSPORTS,
 };
 
 fn configuration() -> Result<Config, ConfigError> {
@@ -315,4 +315,45 @@ fn runtime_validation_checks_every_password_entry() -> Result<(), ConfigError> {
     );
     first(&mut candidate.auth)?.realm = "x".repeat(4096);
     candidate.validate_runtime()
+}
+
+#[test]
+fn runtime_validation_accepts_each_limit_and_refuses_the_next_value() -> Result<(), ConfigError> {
+    let mut candidate = configuration()?;
+    let aor = first(&mut candidate.aors)?;
+    aor.max_contacts = 16;
+    aor.minimum_expiration = 60;
+    aor.maximum_expiration = 60;
+    let endpoint = first(&mut candidate.endpoints)?;
+    let codec = endpoint.codecs[0];
+    endpoint.codecs.resize(4096, codec);
+    candidate.validate_runtime()?;
+    first(&mut candidate.endpoints)?.codecs.push(codec);
+    assert_eq!(
+        refused(&candidate)?.reason,
+        "endpoint requires a bounded nonempty codec list"
+    );
+    Ok(())
+}
+
+#[test]
+fn runtime_validation_accepts_256_signaling_objects() -> Result<(), ConfigError> {
+    let mut candidate = configuration()?;
+    let objects = candidate.transports.len()
+        + candidate.auth.len()
+        + candidate.aors.len()
+        + candidate.endpoints.len()
+        + candidate.registrations.len();
+    let address = Identify {
+        endpoint: "101".into(),
+        address: [127, 0, 0, 1].into(),
+    };
+    candidate.identify.resize(256 - objects, address.clone());
+    candidate.validate_runtime()?;
+    candidate.identify.push(address);
+    assert_eq!(
+        refused(&candidate)?.reason,
+        "signaling object capacity exceeded"
+    );
+    Ok(())
 }
