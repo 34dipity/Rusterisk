@@ -10,10 +10,7 @@ use rsipstack::sip::{
 };
 use rusterisk_server::{media::MediaHub, signaling::Signaling, ControlError, Controller};
 use rusterisk_test_support::Wait;
-use std::{
-    future::Future,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
-};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 // A host can route `0.0.0.0` to itself, so delivery alone would accept a wildcard address.
 fn reachable(contact: &Uri, server: SocketAddr) -> Result<SocketAddr, ControlError> {
@@ -26,7 +23,7 @@ fn reachable(contact: &Uri, server: SocketAddr) -> Result<SocketAddr, ControlErr
     Ok(advertised)
 }
 
-pub(super) async fn invitation(peer: &Peer) -> Result<Request, ControlError> {
+async fn invitation(peer: &Peer) -> Result<Request, ControlError> {
     let mut bytes = vec![0; 16385];
     let size = Wait::Ready
         .bounded(peer.signal.peek(&mut bytes))
@@ -41,7 +38,7 @@ pub(super) async fn invitation(peer: &Peer) -> Result<Request, ControlError> {
     }
 }
 
-pub(super) async fn request(
+async fn request(
     caller: &Peer,
     answer: &Response,
     server: SocketAddr,
@@ -104,15 +101,7 @@ async fn exercise([alice, bob]: [Peer; 2], server: SocketAddr) -> Result<(), Con
     finish_bye(&bob.signal).await
 }
 
-/// Runs a server on a wildcard listener and gives two phones the address that reaches it.
-pub(super) async fn with_phones<T>(
-    wildcard: IpAddr,
-    local: IpAddr,
-    exercise: impl FnOnce([Peer; 2], SocketAddr) -> T,
-) -> Result<(), ControlError>
-where
-    T: Future<Output = Result<(), ControlError>> + Send + 'static,
-{
+async fn hangup_reaches_both_phones(wildcard: IpAddr, local: IpAddr) -> Result<(), ControlError> {
     let alice = Peer::bind(local, local).await?;
     let bob = Peer::bind(local, local).await?;
     let charlie = Peer::bind(local, local).await?;
@@ -145,21 +134,11 @@ where
 #[tokio::test]
 async fn a_caller_hangs_up_through_the_address_a_wildcard_listener_advertises(
 ) -> Result<(), ControlError> {
-    with_phones(
-        Ipv4Addr::UNSPECIFIED.into(),
-        Ipv4Addr::LOCALHOST.into(),
-        exercise,
-    )
-    .await
+    hangup_reaches_both_phones(Ipv4Addr::UNSPECIFIED.into(), Ipv4Addr::LOCALHOST.into()).await
 }
 
 #[tokio::test]
 async fn an_ipv6_wildcard_listener_advertises_the_address_that_reaches_the_phone(
 ) -> Result<(), ControlError> {
-    with_phones(
-        Ipv6Addr::UNSPECIFIED.into(),
-        Ipv6Addr::LOCALHOST.into(),
-        exercise,
-    )
-    .await
+    hangup_reaches_both_phones(Ipv6Addr::UNSPECIFIED.into(), Ipv6Addr::LOCALHOST.into()).await
 }

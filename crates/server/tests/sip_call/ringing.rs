@@ -1,43 +1,57 @@
 use super::{
-    answer_dialog_at, failure, final_response, finish_bye, invite_at,
-    transfer_peer::Peer,
-    transfer_signals::acknowledge,
-    wildcard_listener::{invitation, request, with_phones},
-    wire::{reply, response},
+    failure, final_response, invite_at,
+    transfer_lifetime::{combine, finish},
+    transfer_peer::{phones, Peer},
+    wire::{receive, reply, response},
 };
 use rsipstack::sip::{HeadersExt, Method};
-use rusterisk_server::ControlError;
+use rusterisk_server::{media::MediaHub, signaling::Signaling, ControlError, Controller};
+use rusterisk_test_support::Wait;
 use std::net::{Ipv4Addr, SocketAddr};
 
 async fn exercise([alice, bob]: [Peer; 2], server: SocketAddr) -> Result<(), ControlError> {
     invite_at(&alice.signal, server, alice.contact()?, alice.media()?).await?;
-    let invite = invitation(&bob).await?;
+    let (invite, _) = receive(&bob.signal, Method::Invite).await?;
     let to = invite.to_header().map_err(failure)?.value();
     let tagged = format!("{to};tag=phone");
-    for (status, to) in [("100 Trying", to), ("180 Ringing", &tagged)] {
+    let answer = async |status, to| {
         let packet = reply(&invite, status, to, "", "")?;
         bob.signal
             .send_to(packet.as_bytes(), server)
             .await
-            .map_err(failure)?;
-    }
+            .map_err(failure)
+    };
+    answer("100 Trying", to).await?;
+    answer("180 Ringing", &tagged).await?;
     while response(&alice.signal).await?.status_code.code() != 180 {}
-    let (_media, _dialog, ack) =
-        answer_dialog_at(&bob.signal, bob.contact()?, bob.media()?, Some("100")).await?;
-    let answer = final_response(&alice.signal).await?;
-    assert_eq!(answer.status_code.code(), 200);
-    acknowledge(&bob.signal, &ack).await?;
-    request(&alice, &answer, server, (2, Method::Ack)).await?;
-    request(&alice, &answer, server, (3, Method::Bye)).await?;
-    finish_bye(&bob.signal).await
+    answer("486 Busy Here", &tagged).await?;
+    receive(&bob.signal, Method::Ack).await?;
+    final_response(&alice.signal).await?;
+    Ok(())
 }
 
 #[tokio::test]
 async fn a_caller_hears_ringing_from_a_phone_that_sent_trying_first() -> Result<(), ControlError> {
-    with_phones(
-        Ipv4Addr::UNSPECIFIED.into(),
-        Ipv4Addr::LOCALHOST.into(),
-        exercise,
-    )
-    .await
+    let local = Ipv4Addr::LOCALHOST.into();
+    let alice = Peer::bind(local, local).await?;
+    let bob = Peer::bind(local, local).await?;
+    let charlie = Peer::bind(local, local).await?;
+    let config = phones(&bob, &charlie)?;
+    let (controller, runner, _effects) = Controller::new(config.clone(), 4);
+    let (media, hub, notices) = MediaHub::new(4);
+    let signaling = Signaling::bind(config, controller.clone(), runner, media, notices).await?;
+    let server = signaling.listeners()?[0].1;
+    let hub = tokio::spawn(hub.run(controller.shutdown_signal()));
+    let signaling = tokio::spawn(signaling.run(controller.shutdown_signal()));
+    let mut result = finish(tokio::spawn(exercise([alice, bob], server))).await;
+    if result.is_ok() {
+        result = Wait::Ready
+            .bounded(controller.wait_until_idle())
+            .await
+            .map_err(|_| ControlError::Invalid("The refused call stayed live"))
+            .and_then(std::convert::identity);
+    }
+    controller.shutdown();
+    let (signaling, hub) = tokio::join!(finish(signaling), finish(hub));
+    combine(combine(result, signaling), hub)
 }
