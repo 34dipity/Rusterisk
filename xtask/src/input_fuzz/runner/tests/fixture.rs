@@ -170,7 +170,7 @@ impl Fixture {
             match phase {
                 Phase::RustVersion | Phase::Version | Phase::Inventory => 30,
                 Phase::Fetch | Phase::Build(_) => 900,
-                Phase::Run(_) => 90,
+                Phase::Run(target) => 90 + u64::from(target.seconds_per_input()),
             }
         );
         assert!(args.iter().any(|argument| argument == IMAGE));

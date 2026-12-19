@@ -88,7 +88,7 @@ fn fuzz_phases_separate_fetch_build_and_native_execution_with_owned_limits() -> 
         );
     }
     assert!(!run.arguments.iter().any(|argument| argument == "cargo"));
-    assert_eq!(run.budget.as_secs(), 90);
+    assert_eq!(run.budget.as_secs(), 92);
     Ok(())
 }
 
@@ -107,6 +107,27 @@ fn a_run_of_whole_calls_gets_more_time_for_one_input_than_a_parser() -> Result<(
             .filter(|argument| argument.starts_with("-timeout="))
             .collect();
         assert_eq!(limits, [limit], "{}", target.name());
+    }
+    Ok(())
+}
+
+#[test]
+fn an_input_that_hangs_at_the_end_of_a_run_is_still_reported() -> Result<(), FuzzError> {
+    let plan = FuzzPlan::new("fixture", "/source", "/state", IMAGE, LinuxTarget::Arm64)?;
+    for target in Target::ALL {
+        let run = plan.step(Phase::Run(target));
+        let seconds = |prefix: &str, suffix: &str| {
+            run.arguments
+                .iter()
+                .filter_map(|argument| argument.strip_prefix(prefix)?.strip_suffix(suffix))
+                .find_map(|text| text.parse::<u64>().ok())
+                .ok_or(FuzzError::Plan)
+        };
+        let campaign = seconds("-max_total_time=", "")?;
+        let input = seconds("-timeout=", "")?;
+        let stop = seconds("", "s")?;
+        assert!(stop >= campaign + input + 10, "{}", target.name());
+        assert_eq!(run.budget.as_secs(), stop + 20, "{}", target.name());
     }
     Ok(())
 }
