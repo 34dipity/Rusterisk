@@ -34,6 +34,9 @@ use wire::{finish_bye, response};
 mod registration;
 #[path = "sip_call/released_addresses.rs"]
 mod released_addresses;
+#[path = "sip_call/remote_target.rs"]
+mod remote_target;
+use remote_target::RemoteTarget;
 #[path = "sip_call/test_line.rs"]
 mod test_line;
 #[path = "sip_call/test_probe.rs"]
