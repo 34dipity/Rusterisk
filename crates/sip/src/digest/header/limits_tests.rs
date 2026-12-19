@@ -123,3 +123,14 @@ fn an_extended_username_names_a_well_formed_language() {
         Some(DigestError::Invalid)
     );
 }
+
+#[test]
+fn a_username_keeps_256_octets_after_preparation() -> Result<(), DigestError> {
+    let longest = "a".repeat(256);
+    assert_eq!(CredentialEncoding::Utf8.username(&longest)?, longest);
+    assert_eq!(
+        CredentialEncoding::Utf8.username(&"a".repeat(257)).err(),
+        Some(DigestError::Invalid)
+    );
+    Ok(())
+}
