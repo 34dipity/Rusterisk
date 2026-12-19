@@ -274,9 +274,61 @@ async fn resumed(left: &mut Application, right: &mut Application) -> Result<(), 
 
 #[cfg(test)]
 mod tests {
-    use super::{begin_measurement, failure, validate_samples, Frame, MediaError};
+    use super::{
+        begin_measurement, failure, security, validate_samples, Dialog, Direction, DtlsSetup,
+        Frame, HeadersExt, MediaError, RemoteTarget, Request, SipMessage, UdpSocket,
+    };
     use crate::{channels, APPLICATION_FRAME_CAPACITY};
+    use rsipstack::sip::{Method, Uri};
+    use rusterisk_test_support::Wait;
     use tokio::sync::mpsc::error::TryRecvError;
+
+    async fn request(socket: &UdpSocket) -> Result<Request, MediaError> {
+        let mut bytes = [0; 4096];
+        let (size, _) = socket.recv_from(&mut bytes).await.map_err(failure)?;
+        match SipMessage::try_from(&bytes[..size]).map_err(failure)? {
+            SipMessage::Request(request) => Ok(request),
+            SipMessage::Response(_) => Err(MediaError::InvalidPacket),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_direction_answer_moves_the_browser_call() -> Result<(), MediaError> {
+        let phone = UdpSocket::bind("127.0.0.1:0").await.map_err(failure)?;
+        let server = UdpSocket::bind("127.0.0.1:0").await.map_err(failure)?;
+        let moved = UdpSocket::bind("127.0.0.1:0").await.map_err(failure)?;
+        let address = server.local_addr().map_err(failure)?;
+        let next = moved.local_addr().map_err(failure)?;
+        let description = format!("v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 0\r\nc=IN IP4 0.0.0.0\r\na=mid:0\r\na=ice-ufrag:peer\r\na=ice-pwd:PasswordForTheFixture22\r\na=fingerprint:sha-256 {}00\r\na=setup:active\r\na=rtcp-mux\r\n", "00:".repeat(31));
+        let uri = Uri::try_from(format!("sip:fixture@{address}")).map_err(failure)?;
+        let mut dialog = Dialog {
+            server: address,
+            remote: RemoteTarget::new(uri).map_err(failure)?,
+            from: "<sip:phone@localhost>;tag=phone".into(),
+            to: "<sip:fixture@localhost>;tag=fixture".into(),
+            call_id: "browser-direction".into(),
+            sequence: 0,
+            description: description.clone(),
+            security: security(&description),
+            setup: DtlsSetup::Active,
+        };
+        let answer = async {
+            let invite = request(&server).await?;
+            let response = format!("SIP/2.0 200 OK\r\nVia: {}\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {}\r\nContact: <sip:fixture@{next}>\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{description}", invite.top_via_header().map_err(failure)?.value(), invite.from_header().map_err(failure)?.value(), invite.to_header().map_err(failure)?.value(), invite.call_id_header().map_err(failure)?.value(), invite.cseq_header().map_err(failure)?.value(), description.len());
+            server
+                .send_to(response.as_bytes(), phone.local_addr().map_err(failure)?)
+                .await
+                .map_err(failure)?;
+            request(&moved).await
+        };
+        let ((), acknowledgement) = Wait::Io
+            .bounded(async { tokio::try_join!(dialog.update(&phone, Direction::SendOnly), answer) })
+            .await
+            .map_err(failure)??;
+        assert_eq!(acknowledgement.method, Method::Ack);
+        assert_eq!(dialog.remote.address, next);
+        Ok(())
+    }
 
     #[test]
     fn empty_mixer_ticks_can_separate_received_voice_frames() -> Result<(), MediaError> {
