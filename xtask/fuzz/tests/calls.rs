@@ -62,3 +62,25 @@ fn a_call_fails_if_the_phone_cannot_reach_the_received_contact() {
         assert_eq!(calls_with(b"", Some(carried)), Err(OracleError::CallLost));
     }
 }
+
+// A step packs an operation into its high half and an operand into its low half.
+const NEXT: u8 = 0x00;
+const DELIVER: u8 = 0x10;
+const LOSE: u8 = 0x20;
+const WAIT_TWO_SECONDS: u8 = 0x58;
+const PHONE_CALLS: u8 = 0x80;
+const SERVER_ANSWERS: u8 = 0xa0;
+
+#[test]
+fn a_call_survives_a_lost_acknowledgment() {
+    let steps = [
+        PHONE_CALLS,
+        DELIVER,
+        SERVER_ANSWERS,
+        NEXT,
+        LOSE,
+        WAIT_TWO_SECONDS,
+        DELIVER,
+    ];
+    assert!(matches!(calls(&steps), Ok(run) if run.lost == 1 && run.survived == 1));
+}

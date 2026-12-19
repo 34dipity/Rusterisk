@@ -30,7 +30,11 @@ pub fn advertises_only(
 /// What the network exercised in one run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Exercised {
+    /// Calls on the repaired network that outlasted every timer.
     pub completed: usize,
+    /// Calls from the steps that outlasted every timer after the repair.
+    pub survived: usize,
+    pub lost: usize,
 }
 
 /// Longer than the 32 seconds that a server waits for an acknowledgment.
