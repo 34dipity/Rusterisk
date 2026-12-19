@@ -36,8 +36,22 @@ pub struct Exercised {
 /// Longer than the 32 seconds that a server waits for an acknowledgment.
 const HOLD: u64 = 40_000;
 
+/// A defect that a test plants in the messages of the server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Defect {
+    /// The server writes the second text instead of the first.
+    Written(&'static str, &'static str),
+    /// A message changes only after the oracle read it, so the call itself has to reveal the change.
+    Carried(&'static str, &'static str),
+}
+
 /// Drives calls between the server and two phones.
-pub fn calls(_bytes: &[u8]) -> Result<Exercised, OracleError> {
+pub fn calls(bytes: &[u8]) -> Result<Exercised, OracleError> {
+    calls_with(bytes, None)
+}
+
+/// Drives the same calls with a planted defect, which every run has to refuse.
+pub fn calls_with(_bytes: &[u8], _defect: Option<Defect>) -> Result<Exercised, OracleError> {
     let mut network = Network::new()?;
     let mut run = Exercised::default();
     for line in 0..2 {

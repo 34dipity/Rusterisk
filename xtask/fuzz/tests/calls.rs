@@ -1,6 +1,6 @@
 #![cfg(feature = "signaling")]
 
-use rusterisk_input_fuzz::{advertises_only, calls, OracleError};
+use rusterisk_input_fuzz::{advertises_only, calls, calls_with, Defect, OracleError};
 
 const INVITE: &str = "INVITE sip:line@198.51.100.20:5062 SIP/2.0\r\nVia: SIP/2.0/UDP 198.51.100.15:5060;branch=z9hG4bK-1;rport\r\nFrom: <sip:101@198.51.100.15>;tag=1\r\nTo: <sip:line@198.51.100.20:5062>\r\nContact: <sip:rusterisk@198.51.100.15:5060>\r\n\r\nv=0\r\no=- 1 1 IN IP4 203.0.113.2\r\nc=IN IP4 203.0.113.2\r\nm=audio 10002 RTP/AVP 0\r\n";
 
@@ -44,4 +44,21 @@ fn a_message_names_only_the_addresses_that_reach_the_server() {
 #[test]
 fn a_call_from_each_phone_outlasts_every_timer_and_ends_from_either_side() {
     assert!(matches!(calls(b""), Ok(run) if run.completed == 4));
+}
+
+const CONTACT: &str = "Contact: <sip:rusterisk@198.51.100.15:5060>";
+const WILDCARD: &str = "Contact: <sip:rusterisk@0.0.0.0:5060>";
+
+#[test]
+fn a_wildcard_contact_fails_before_any_phone_receives_it() {
+    let written = Defect::Written(CONTACT, WILDCARD);
+    assert_eq!(calls_with(b"", Some(written)), Err(OracleError::Advertised));
+}
+
+#[test]
+fn a_call_fails_if_the_phone_cannot_reach_the_received_contact() {
+    for other in [WILDCARD, "Contact: <sip:rusterisk@198.51.100.99:5060>"] {
+        let carried = Defect::Carried(CONTACT, other);
+        assert_eq!(calls_with(b"", Some(carried)), Err(OracleError::CallLost));
+    }
 }
