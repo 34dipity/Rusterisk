@@ -136,6 +136,7 @@ impl Dialog {
             WebRtcDescription::parse(answer).map_err(failure)?.setup(),
             self.setup
         );
+        self.remote = RemoteTarget::received(&answered).map_err(failure)?;
         let ack = format!("ACK {} SIP/2.0\r\nVia: SIP/2.0/UDP {peer};branch=z9hG4bK-hold-ack-{sequence};rport\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {sequence} ACK\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n", self.remote.uri, self.from, self.to, self.call_id);
         signal
             .send_to(ack.as_bytes(), self.remote.address)
