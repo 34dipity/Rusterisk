@@ -18,32 +18,11 @@ mod wire;
 use wire::response;
 #[path = "process_recovery/phones.rs"]
 mod phones;
+#[path = "process_recovery/recorded_signal.rs"]
+mod recorded_signal;
 #[path = "sip_call/registration.rs"]
 mod registration;
-
-fn verify_signal(path: &Path) -> Result<(), ControlError> {
-    let mut reader = rusterisk_storage::WaveReader::open(path).map_err(failure)?;
-    let required = (u64::from(reader.rate()) * 80).div_ceil(1000);
-    let mut consecutive = 0_u64;
-    for _ in 0..1000 {
-        let Some(frame) = reader.read_frame().map_err(failure)? else {
-            break;
-        };
-        for sample in frame.samples() {
-            consecutive = if (i32::from(*sample) - 4000).abs() < 300 {
-                consecutive + 1
-            } else {
-                0
-            };
-            if consecutive >= required {
-                return Ok(());
-            }
-        }
-    }
-    Err(ControlError::Adapter(
-        "recording lacks the received signal".into(),
-    ))
-}
+use recorded_signal::verify_signal;
 
 fn operator(address: SocketAddr) -> Result<Client, ControlError> {
     Client::new(&format!("http://{address}"), "operator", "test-password").map_err(failure)
@@ -63,35 +42,6 @@ async fn history(address: SocketAddr, other: CallOutcome) -> Result<(), ControlE
                 .count(),
             2
         );
-    }
-    Ok(())
-}
-
-#[test]
-fn recovery_audio_oracle_rejects_silence_wrong_audio_and_short_transients(
-) -> Result<(), ControlError> {
-    let root = tempfile::tempdir().map_err(failure)?;
-    for (index, (rate, sample, frames, accepted)) in [
-        (8000, 0, 4, false),
-        (8000, -7000, 4, false),
-        (8000, 4000, 3, false),
-        (8000, 4000, 4, true),
-        (16000, 4000, 4, false),
-        (16000, 4000, 8, true),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let mut recorder =
-            rusterisk_storage::Recorder::create(root.path(), &format!("oracle-{index}"), rate)
-                .map_err(failure)?;
-        for _ in 0..frames {
-            recorder
-                .write(Frame::new(&[sample; 160], rate).map_err(failure)?)
-                .map_err(failure)?;
-        }
-        let file = recorder.finish().map_err(failure)?;
-        assert_eq!(verify_signal(&file).is_ok(), accepted);
     }
     Ok(())
 }
