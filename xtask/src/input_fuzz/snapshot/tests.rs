@@ -1,23 +1,12 @@
 use super::{FuzzError, Snapshot};
 use crate::{input_fuzz::TEST_WORKSPACE, process::ProcessError};
-use std::{
-    path::Path,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::path::Path;
 
 fn fixture(
     name: &str,
     operation: impl FnOnce(&Path, &Path) -> Result<(), FuzzError>,
 ) -> Result<(), FuzzError> {
-    let identity = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| FuzzError::Plan)?
-        .as_nanos();
-    let directory = std::env::temp_dir().join(format!(
-        "rusterisk-fuzz-{name}-{}-{identity}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&directory)?;
+    let directory = crate::fixture_directory::reserve(&format!("fuzz-{name}"))?;
     let root = directory.join("root");
     let result = (|| {
         super::write_new(&root.join("Cargo.toml"), TEST_WORKSPACE.as_bytes())?;
@@ -347,15 +336,7 @@ fn captured_sources_remain_bound_while_independent_checkout_edits_continue() -> 
         .parent()
         .ok_or(FuzzError::Manifest)?;
     let snapshot = Snapshot::read(project)?;
-    let identity = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| FuzzError::Plan)?
-        .as_nanos();
-    let directory = std::env::temp_dir().join(format!(
-        "rusterisk-fuzz-snapshot-{}-{identity}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&directory)?;
+    let directory = crate::fixture_directory::reserve("fuzz-snapshot")?;
     let result = (|| {
         let checkout = directory.join("checkout");
         let source = directory.join("source");
