@@ -1,4 +1,4 @@
-use super::{registration, response, Registrar};
+use super::{contacts, registration, response, Registrar};
 use rusterisk_sip::SipError;
 
 const CONTACT: &str = "Contact: <sip:first@one.invalid>\r\n";
@@ -59,6 +59,18 @@ fn a_registration_states_one_decimal_period() -> Result<(), SipError> {
             accepted,
             "{headers}"
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_binding_ends_at_its_exact_expiry() -> Result<(), SipError> {
+    let peer = "127.0.0.1:5061".parse()?;
+    for (now, remaining) in [(10_999, 1), (11_000, 0)] {
+        let mut registrar = Registrar::new(false)?;
+        registrar.request(peer, "phone", CONTACT, Some(11), 0)?;
+        let listed = contacts(&registrar.request(peer, "phone", "", None, now)?)?;
+        assert_eq!(listed.len(), remaining, "{now}");
     }
     Ok(())
 }
