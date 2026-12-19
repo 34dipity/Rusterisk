@@ -1,5 +1,8 @@
 use super::{Receipt, Transactions};
-use crate::{DatagramOrigin, SignalingRoute, SipError};
+use crate::{
+    transfer::wire::{Dialog, Notification},
+    DatagramOrigin, SignalingRoute, SipError,
+};
 use rsipstack::sip::{Request, Response, SipMessage};
 
 const LIFETIME: u64 = 32_000;
@@ -14,6 +17,18 @@ fn request(method: &str, branch: &str, extra: &str) -> Result<Request, SipError>
         SipMessage::Request(request) => Ok(request),
         SipMessage::Response(_) => Err(SipError::InvalidPacket),
     }
+}
+
+fn notify(subscription: u32) -> Result<Request, SipError> {
+    request(
+        "NOTIFY",
+        &subscription.to_string(),
+        &format!("Event: refer;id={subscription}\r\n"),
+    )
+}
+
+fn notification(subscription: u32) -> Result<Notification, SipError> {
+    Notification::from_request(&notify(subscription)?)?.ok_or(SipError::InvalidPacket)
 }
 
 fn response(sender: &str) -> Result<Response, SipError> {
@@ -38,6 +53,26 @@ fn track(
         false,
         DatagramOrigin::Direct,
     )
+}
+
+fn subscriptions() -> Result<Transactions, SipError> {
+    let mut transactions = Transactions::default();
+    track(&mut transactions, notify(1)?, 5061, 0)?;
+    track(&mut transactions, notify(2)?, 5061, 0)?;
+    track(&mut transactions, notify(1)?, 5062, 0)?;
+    track(&mut transactions, request("BYE", "bye", "")?, 5061, 0)?;
+    Ok(transactions)
+}
+
+fn kept(transactions: &Transactions) -> Vec<(u16, Option<u32>)> {
+    transactions
+        .requests
+        .values()
+        .map(|pending| {
+            let subscription = pending.notification.as_ref().map(|kept| kept.refer);
+            (pending.route.peer.port(), subscription)
+        })
+        .collect()
 }
 
 #[test]
@@ -83,5 +118,26 @@ fn a_reply_needs_the_same_sender_before_the_expiry() -> Result<(), SipError> {
         );
         assert_eq!(transactions.len(), usize::from(!consumed));
     }
+    Ok(())
+}
+
+#[test]
+fn a_replaced_notification_leaves_other_subscriptions_and_routes() -> Result<(), SipError> {
+    let mut transactions = subscriptions()?;
+    transactions.cancel_notification(&notification(1)?, route(5061));
+    let mut remaining = kept(&transactions);
+    remaining.sort_unstable();
+    assert_eq!(remaining, [(5061, None), (5061, Some(2)), (5062, Some(1))]);
+    Ok(())
+}
+
+#[test]
+fn an_ended_transfer_leaves_other_subscriptions_and_routes() -> Result<(), SipError> {
+    let mut transactions = subscriptions()?;
+    let dialog = Dialog::local(&notify(1)?)?;
+    transactions.cancel_refer(&dialog, 1, route(5061));
+    let mut remaining = kept(&transactions);
+    remaining.sort_unstable();
+    assert_eq!(remaining, [(5061, None), (5061, Some(2)), (5062, Some(1))]);
     Ok(())
 }
