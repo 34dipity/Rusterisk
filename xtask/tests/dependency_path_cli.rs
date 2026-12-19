@@ -1,5 +1,8 @@
 use std::{collections::BTreeMap, process::Command};
 
+#[path = "fixtures/directory.rs"]
+mod directory;
+
 fn fixture() -> BTreeMap<String, String> {
     let mut files = BTreeMap::from([
         ("Cargo.toml".to_owned(), "[workspace]\nmembers = ['crates/core', 'crates/api', 'crates/client']\n[workspace.package]\nversion = '0.1.0'\nlicense = 'MIT OR Apache-2.0'\nrepository = 'https://github.com/P4suta/Rusterisk'\n[workspace.dependencies]\nforbidden = { path = 'private' }\n".to_owned()),
@@ -23,15 +26,7 @@ fn fixture() -> BTreeMap<String, String> {
 #[test]
 fn fast_and_security_gates_reject_unapproved_paths_before_external_effects(
 ) -> Result<(), std::io::Error> {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(std::io::Error::other)?
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "rusterisk-dependency-path-cli-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&root)?;
+    let root = directory::reserve("dependency-path-cli")?;
     let operation = (|| {
         for (relative, contents) in fixture() {
             let path = root.join(relative);
