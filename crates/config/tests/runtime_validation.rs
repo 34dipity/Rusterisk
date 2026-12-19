@@ -301,3 +301,18 @@ password="sample"
     config.transports.push(secure_transport());
     config.validate_runtime()
 }
+
+#[test]
+fn runtime_validation_checks_every_password_entry() -> Result<(), ConfigError> {
+    let mut candidate = configuration()?;
+    first(&mut candidate.auth)?.username.clear();
+    assert_eq!(refused(&candidate)?.reason, "missing username");
+    let mut candidate = configuration()?;
+    first(&mut candidate.auth)?.realm = "x".repeat(4097);
+    assert_eq!(
+        refused(&candidate)?.reason,
+        "realm exceeds its byte capacity"
+    );
+    first(&mut candidate.auth)?.realm = "x".repeat(4096);
+    candidate.validate_runtime()
+}
