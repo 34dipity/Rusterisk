@@ -808,7 +808,7 @@ async fn only_a_call_without_an_acknowledgement_warns_about_its_channel() -> Res
     use tracing::instrument::WithSubscriber as _;
     use tracing_subscriber::layer::SubscriberExt as _;
 
-    for (cause, warnings) in [(102, 1), (16, 0)] {
+    for (cause, warnings) in [(rusterisk_sip::UNACKNOWLEDGED_ANSWER, 1), (16, 0)] {
         let (observer, warned) = watch::channel(0);
         let subscriber = tracing_subscriber::registry().with(UnacknowledgedAnswers(observer));
         silent(async |fixture: &mut Silent| {

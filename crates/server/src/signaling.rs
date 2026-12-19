@@ -647,6 +647,14 @@ impl Signaling {
                     generation,
                     cause,
                 } => {
+                    if cause == rusterisk_sip::UNACKNOWLEDGED_ANSWER {
+                        tracing::warn!(
+                            name: "answer_unacknowledged",
+                            channel = %id,
+                            generation,
+                            "the peer never acknowledged the answer, so the call ended"
+                        );
+                    }
                     self.notify(Signal::Terminated {
                         key: key(id, generation)?,
                         cause,
