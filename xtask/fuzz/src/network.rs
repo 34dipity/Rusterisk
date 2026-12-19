@@ -1,4 +1,7 @@
-use crate::{calls::advertises_only, OracleError};
+use crate::{
+    calls::{advertises_only, Defect},
+    OracleError,
+};
 use rusterisk_config::Config;
 use rusterisk_sip::{
     Engine, Outbound, OutboundProfile, Output, ReachableAddress, SipError, SipEvent, Wake,
@@ -154,6 +157,7 @@ pub struct Network {
     packets: VecDeque<Packet>,
     now: u64,
     placed: u64,
+    defect: Option<Defect>,
 }
 
 fn setup<T>(result: Result<T, SipError>) -> Result<T, OracleError> {
@@ -176,14 +180,27 @@ fn request_target(message: &[u8]) -> Result<Option<SocketAddr>, OracleError> {
         .ok_or(OracleError::CallDestination)
 }
 
+/// Replaces the planted text wherever a message carries it.
+fn plant(
+    message: &mut Vec<u8>,
+    defect: Option<(&'static str, &'static str)>,
+) -> Result<(), OracleError> {
+    if let Some((from, to)) = defect {
+        let text = std::str::from_utf8(message).map_err(|_| OracleError::CallSetup)?;
+        *message = text.replace(from, to).into_bytes();
+    }
+    Ok(())
+}
+
 impl Network {
-    pub fn new() -> Result<Self, OracleError> {
+    pub fn new(defect: Option<Defect>) -> Result<Self, OracleError> {
         Ok(Self {
             server: Host::new(SERVER, 1)?,
             phones: [Host::new(PHONE, 2)?, Host::new(GATEWAY, 3)?],
             packets: VecDeque::new(),
             now: 0,
             placed: 0,
+            defect,
         })
     }
 
@@ -195,7 +212,13 @@ impl Network {
     }
 
     fn send(&mut self, party: Party, output: Output) -> Result<(), OracleError> {
-        for datagram in output.datagrams {
+        let (written, carried) = match (party, self.defect) {
+            (Party::Server, Some(Defect::Written(from, to))) => (Some((from, to)), None),
+            (Party::Server, Some(Defect::Carried(from, to))) => (None, Some((from, to))),
+            (Party::Server, None) | (Party::Phone(_), _) => (None, None),
+        };
+        for mut datagram in output.datagrams {
+            plant(&mut datagram.bytes, written)?;
             if datagram.bytes.len() > MAX_MESSAGE {
                 return Err(OracleError::SignalingCapacity);
             }
@@ -204,6 +227,7 @@ impl Network {
                 .ok_or(OracleError::CallDestination)?;
             let from = party.signaling(line);
             advertises_only(&datagram.bytes, from, party.audio(line))?;
+            plant(&mut datagram.bytes, carried)?;
             let to = match party {
                 Party::Server => None,
                 Party::Phone(_) => request_target(&datagram.bytes)?,

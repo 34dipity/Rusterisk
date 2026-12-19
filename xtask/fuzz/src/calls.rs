@@ -51,8 +51,8 @@ pub fn calls(bytes: &[u8]) -> Result<Exercised, OracleError> {
 }
 
 /// Drives the same calls with a planted defect, which every run has to refuse.
-pub fn calls_with(_bytes: &[u8], _defect: Option<Defect>) -> Result<Exercised, OracleError> {
-    let mut network = Network::new()?;
+pub fn calls_with(_bytes: &[u8], defect: Option<Defect>) -> Result<Exercised, OracleError> {
+    let mut network = Network::new(defect)?;
     let mut run = Exercised::default();
     for line in 0..2 {
         let phone = Party::Phone(line);
