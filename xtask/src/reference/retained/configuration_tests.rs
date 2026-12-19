@@ -341,6 +341,19 @@ fn retained_phone_settings_must_match_the_original_after_each_comparison() -> io
 }
 
 #[test]
+fn configuration_checks_that_start_together_use_separate_directories() -> io::Result<()> {
+    using_fixture(|fixture| {
+        let failures = crate::together::failures(5, || {
+            fixture
+                .context
+                .check_configuration(&fixture.retained, &fixture.captured)
+        });
+        assert!(failures.is_empty(), "{failures:?}");
+        Ok(())
+    })
+}
+
+#[test]
 fn retained_audio_cases_must_finish_before_reference_cleanup() -> io::Result<()> {
     let root = tempfile::tempdir()?;
     let mut fixture = prepare(&fs::canonicalize(root.path())?)?;

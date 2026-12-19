@@ -6,23 +6,14 @@ use crate::{
     },
     server_distribution::ServerRuntimeConfig,
 };
-use std::{
-    fs, io,
-    path::Path,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{fs, io, path::Path};
 
 impl ReferenceNativeContext {
     pub(super) fn check_configuration(&self, native: &Path, captured: &Path) -> io::Result<()> {
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(io::Error::other)?
-            .as_nanos();
-        let root = fs::canonicalize(std::env::temp_dir())?.join(format!(
-            "rusterisk-reference-configuration-{}-{stamp}",
-            std::process::id()
-        ));
-        fs::create_dir(&root)?;
+        let directory = tempfile::Builder::new()
+            .prefix("rusterisk-reference-configuration-")
+            .tempdir_in(fs::canonicalize(std::env::temp_dir())?)?;
+        let root = directory.path();
         let operation = (|| {
             let fixture = captured.join("tests/interop/asterisk");
             let cases = root.join("cases");
@@ -61,7 +52,7 @@ impl ReferenceNativeContext {
         })();
         combine(
             operation,
-            fs::remove_dir_all(root),
+            directory.close(),
             "reference configuration validation cleanup",
         )
     }
