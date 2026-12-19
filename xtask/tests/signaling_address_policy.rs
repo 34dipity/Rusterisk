@@ -71,6 +71,18 @@ fn permits_a_listener_setting_in_a_comparison_or_the_checked_constructor() -> Re
 }
 
 #[test]
+fn ignores_a_local_address_in_a_test() -> Result<(), syn::Error> {
+    for source in [
+        "#[cfg(test)] mod tests { fn answer(local: SocketAddr) {} }",
+        "#[cfg(test)] fn answer(local: SocketAddr) {}",
+        "impl Engine { #[cfg(test)] fn answer(&self, local: SocketAddr) {} }",
+    ] {
+        assert!(rules(source)?.is_empty(), "{source}");
+    }
+    Ok(())
+}
+
+#[test]
 fn permits_checked_addresses_and_peers() -> Result<(), syn::Error> {
     for source in [
         "fn answer(local: ReachableAddress) {}",
