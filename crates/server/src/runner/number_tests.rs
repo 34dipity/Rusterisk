@@ -80,6 +80,38 @@ fn displayed_identity_and_context_never_grant_a_trunk_route() -> Result<(), Cont
 }
 
 #[test]
+fn a_number_prefix_serves_calls_transfers_and_diagnosis() -> Result<(), ControlError> {
+    const OUTSIDE: &str = "0312345678";
+    let settings =
+        OFFICE.to_owned() + "[[routes]]\nfrom = [\"101\"]\nprefix = \"0\"\ntrunk = \"gateway\"\n";
+    let config = Config::from_toml(&settings).map_err(ControlError::Configuration)?;
+    let office = || Controller::new(config.clone(), 16).1.compose();
+    let mut runner = office();
+    assert!(matches!(
+        runner.incoming_call(call("102", OUTSIDE)?, 0)?,
+        Err(ControlError::NotFound(_))
+    ));
+    assert!(runner.take_effect().is_none());
+    runner.incoming_call(call("101", OUTSIDE)?, 0)??;
+    let expected = format!("{OUTSIDE}@gateway");
+    assert_eq!(starts(&mut runner)[0].1, expected);
+
+    let mut runner = office();
+    let (source, _) = answered_pair(&mut runner)?;
+    transfer(&mut runner, &source, OUTSIDE)?;
+    assert_eq!(starts(&mut runner)[0].1, expected);
+
+    let diagnosis = runner
+        .control
+        .diagnose_extension("101".into(), OUTSIDE.into())?;
+    assert_eq!(
+        diagnosis.destinations[0].endpoint.as_deref(),
+        Some("gateway")
+    );
+    Ok(())
+}
+
+#[test]
 fn a_local_call_bridges_the_answer_and_releases_both_legs() -> Result<(), ControlError> {
     let mut runner = office()?;
     let parent = runner.incoming_call(call("101", "102")?, 0)??;
