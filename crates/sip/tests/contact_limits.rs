@@ -93,3 +93,29 @@ fn a_contact_parameter_needs_a_token_name_and_a_whole_value() {
         );
     }
 }
+
+#[test]
+fn a_contact_address_refuses_ambiguous_parts() {
+    for address in [
+        "sip:phone@one%2einvalid",
+        "sip:@one.invalid",
+        "sip:a@b@one.invalid",
+        "sip:phone@one.invalid;",
+        "sip:phone@one.invalid;;lr",
+        "sip:phone@one.invalid;=value",
+        "sip:phone@one.invalid;name=",
+        "sip:phone@one.invalid;name=1;NAME=2",
+        "sip:phone@one.invalid;name;n%61me",
+        "sip:phone%@one.invalid",
+        "sip:phone%4@one.invalid",
+        "sip:phone%g1@one.invalid",
+        "sip:phone%1g@one.invalid",
+    ] {
+        assert_eq!(
+            refusal(&format!("<{address}>")),
+            Some(ContactError::Invalid),
+            "{address}"
+        );
+    }
+    assert_eq!(refusal("<sip:%70hone@one.invalid;name=1;other>"), None);
+}
