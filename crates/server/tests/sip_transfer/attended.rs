@@ -1,5 +1,7 @@
 use super::{
-    answer_dialog_at, exchange, failure, final_response, start_invitation,
+    answer_dialog_at, exchange, failure, final_response,
+    released_addresses::rebind,
+    start_invitation,
     transfer_lifetime::{combine, finish},
     transfer_peer::Peer,
     transfer_signals::{acknowledge, RequestRoute, TransferSignals},
@@ -12,7 +14,7 @@ use rusterisk_server::{media::MediaHub, signaling::Signaling, ControlError, Cont
 use rusterisk_sip::Session;
 use rusterisk_test_support::Wait;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use tokio::{net::UdpSocket, sync::mpsc};
+use tokio::sync::mpsc;
 #[path = "recording_handoff.rs"]
 mod recording;
 #[path = "attended_reference.rs"]
@@ -631,16 +633,7 @@ destination = "100"
             }
         }
     }
-    let mut rebound = Vec::with_capacity(addresses.len());
-    for address in addresses {
-        match UdpSocket::bind(address).await {
-            Ok(socket) => rebound.push(socket),
-            Err(error) => {
-                result = combine(result, Err(failure(format!("rebind {address}: {error}"))))
-            }
-        }
-    }
-    result
+    combine(result, rebind(addresses).await)
 }
 
 #[tokio::test]

@@ -79,8 +79,30 @@ pub(super) async fn digits(
     Err(ControlError::Invalid("Missing telephone events"))
 }
 
+// A recorder would lock its directory, and a child process of another test can briefly keep that lock.
+fn wave(level: i16) -> Vec<u8> {
+    const RATE: u32 = 8000;
+    const SAMPLES: u32 = 3200;
+    let size = SAMPLES * 2;
+    let mut file = Vec::new();
+    file.extend(b"RIFF");
+    file.extend((36 + size).to_le_bytes());
+    file.extend(b"WAVEfmt ");
+    file.extend(16_u32.to_le_bytes());
+    file.extend([1_u16, 1].map(u16::to_le_bytes).concat());
+    file.extend([RATE, RATE * 2].map(u32::to_le_bytes).concat());
+    file.extend([2_u16, 16].map(u16::to_le_bytes).concat());
+    file.extend(b"data");
+    file.extend(size.to_le_bytes());
+    for _ in 0..SAMPLES {
+        file.extend(level.to_le_bytes());
+    }
+    file
+}
+
 pub(super) fn prepare_sound(directory: &std::path::Path) -> Result<(), ControlError> {
-    std::fs::create_dir_all(directory.join("sounds")).map_err(failure)?;
+    let sounds = directory.join("sounds");
+    std::fs::create_dir_all(&sounds).map_err(failure)?;
     for (name, level) in [
         ("welcome", 5000),
         ("details", -10000),
@@ -88,20 +110,7 @@ pub(super) fn prepare_sound(directory: &std::path::Path) -> Result<(), ControlEr
         ("goodbye", -4000),
         ("reminder", 9000),
     ] {
-        let mut recording =
-            rusterisk_storage::Recorder::create(directory, name, 8000).map_err(failure)?;
-        for _ in 0..20 {
-            recording
-                .write(rusterisk_media::Frame::new(&[level; 160], 8000)?)
-                .map_err(failure)?;
-        }
-        recording.finish().map_err(failure)?;
-        let file = format!("{name}.wav");
-        std::fs::rename(
-            directory.join("recordings").join(&file),
-            directory.join("sounds").join(file),
-        )
-        .map_err(failure)?;
+        std::fs::write(sounds.join(format!("{name}.wav")), wave(level)).map_err(failure)?;
     }
     Ok(())
 }

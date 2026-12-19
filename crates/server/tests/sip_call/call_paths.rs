@@ -1,6 +1,6 @@
 use super::{
     failure,
-    loopback_extensions::{call, call_after, native},
+    loopback_extensions::{call, call_after, group_call_during, native},
     process::combine,
     registration::register,
     transfer_peer::Peer,
@@ -138,28 +138,25 @@ impl Phones {
             (&self.alice, alice, &self.bob, "bob"),
             (&self.bob, bob, &self.alice, "alice"),
         ] {
-            let cancelled = super::test_line::ring_until_cancelled(other, other_name);
-            tokio::try_join!(
-                cancelled,
-                super::loopback_extensions::call_during(
-                    target,
-                    &self.gateway,
-                    (&gateway.username, gateway.password.expose()),
-                    "5550101",
-                    answering,
-                    &account.username,
-                    async |dialog| {
-                        super::test_line::unavailable_consultation(
-                            target,
-                            answering,
-                            account,
-                            &dialog,
-                            unavailable,
-                        )
-                        .await
-                    }
-                )
-            )?;
+            group_call_during(
+                target,
+                &self.gateway,
+                gateway,
+                "5550101",
+                (answering, &account.username),
+                (other, other_name),
+                async |dialog| {
+                    super::test_line::unavailable_consultation(
+                        target,
+                        answering,
+                        account,
+                        &dialog,
+                        unavailable,
+                    )
+                    .await
+                },
+            )
+            .await?;
         }
         Ok(())
     }

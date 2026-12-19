@@ -1,12 +1,13 @@
 use super::{
     failure,
+    released_addresses::rebind,
     transfer_lifetime::{combine, finish},
     transfer_peer::Peer,
     transfer_signals as signals,
 };
 use rusterisk_server::{media::MediaHub, signaling::Signaling, ControlError, Controller};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use tokio::{net::UdpSocket, sync::mpsc};
+use tokio::sync::mpsc;
 #[path = "exercise.rs"]
 mod exercise;
 #[path = "reference.rs"]
@@ -116,14 +117,5 @@ async fn native_transfer(departure: Departure) -> Result<ObservedTransfer, Contr
             }
         }
     }
-    let mut rebound = Vec::with_capacity(addresses.len());
-    for address in addresses {
-        match UdpSocket::bind(address).await {
-            Ok(socket) => rebound.push(socket),
-            Err(error) => {
-                result = combine(result, Err(failure(format!("rebind {address}: {error}"))))
-            }
-        }
-    }
-    result
+    combine(result, rebind(addresses).await)
 }

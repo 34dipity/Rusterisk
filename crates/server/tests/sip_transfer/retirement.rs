@@ -1,5 +1,5 @@
 use super::{observation_tests::answer, Observation, RequestRoute, TransferSignals};
-use crate::{failure, transfer_lifetime::combine};
+use crate::{failure, released_addresses::rebind, transfer_lifetime::combine};
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Method, SipMessage};
 use rusterisk_server::ControlError;
 use rusterisk_test_support::Wait;
@@ -62,7 +62,7 @@ async fn retire(reply: Reply) -> Result<Retirement, ControlError> {
         .map_err(failure)?;
     let local = client.local_addr().map_err(failure)?;
     let target = server.local_addr().map_err(failure)?;
-    let mut result = Wait::Ready.bounded(async {
+    let result = Wait::Ready.bounded(async {
         let mut signals = TransferSignals::new(&answer()?, RequestRoute::Direct(target))?;
         let via = format!("SIP/2.0/UDP {target};branch=z9hG4bK-retirement-notice");
         for (sequence, completed) in [(1, false), (2, true)] {
@@ -136,14 +136,7 @@ async fn retire(reply: Reply) -> Result<Retirement, ControlError> {
     }).await.map_err(failure).and_then(|result| result);
     drop(client);
     drop(server);
-    let mut rebound = Vec::with_capacity(2);
-    for address in [local, target] {
-        match UdpSocket::bind(address).await {
-            Ok(socket) => rebound.push(socket),
-            Err(error) => result = combine(result, Err(failure(error))),
-        }
-    }
-    result
+    combine(result, rebind([local, target]).await)
 }
 
 #[tokio::test]

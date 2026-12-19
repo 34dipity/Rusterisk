@@ -148,6 +148,33 @@ pub(super) async fn call_during(
     connected_call(target, caller, number, callee, expected_user, connected).await
 }
 
+/// Answers one phone of a group after both phones ring.
+pub(super) async fn group_call_during(
+    target: SocketAddr,
+    caller: &Peer,
+    account: &Auth,
+    number: &str,
+    (callee, expected_user): (&Peer, &str),
+    (other, other_user): (&Peer, &str),
+    connected: impl AsyncFnOnce(String) -> Result<(), ControlError>,
+) -> Result<(), ControlError> {
+    use super::test_line;
+    test_line::invite(caller, target, account, number).await?;
+    // An immediate answer can end the group call before the server invites the other phone.
+    for phone in [callee, other] {
+        rusterisk_test_support::Wait::Ready
+            .bounded(phone.signal.peek_from(&mut [0; 1]))
+            .await
+            .map_err(|error| failure(format!("INVITE {number} group: {error}")))?
+            .map_err(failure)?;
+    }
+    tokio::try_join!(
+        test_line::ring_until_cancelled(other, other_user),
+        connected_call(target, caller, number, callee, expected_user, connected)
+    )?;
+    Ok(())
+}
+
 pub(super) async fn call_after(
     target: SocketAddr,
     caller: &Peer,
@@ -604,13 +631,7 @@ contact_user = "line+1"
         .await;
     workers.shutdown().await;
     let result = combine(result, super::normal_logs::files(root.path(), &config));
-    let result = combine(
-        result,
-        tokio::net::UdpSocket::bind(target)
-            .await
-            .map(drop)
-            .map_err(failure),
-    );
+    let result = combine(result, super::released_addresses::rebind([target]).await);
     combine(result, root.close().map_err(failure))
 }
 

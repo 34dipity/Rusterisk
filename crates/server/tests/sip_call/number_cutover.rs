@@ -1,6 +1,6 @@
 use super::super::{
     failure,
-    loopback_extensions::{call, call_during},
+    loopback_extensions::{call, call_during, group_call_during},
     transfer_peer::Peer,
 };
 use super::{account, contact, Phones};
@@ -90,10 +90,16 @@ impl Phones {
                     ],
                 )
                 .await?;
-                tokio::try_join!(
-                    super::super::test_line::ring_until_cancelled(&self.alice, "alice"),
-                    call(target, &second_line, gateway, "5550101", &self.bob, "bob")
+                group_call_during(
+                    target,
+                    &second_line,
+                    gateway,
+                    "5550101",
+                    (&self.bob, "bob"),
+                    (&self.alice, "alice"),
+                    async |_| Ok(()),
                 )
+                .await
                 .map_err(|error| failure(format!("restored call to Bob: {error}")))?;
                 contact(&self.bob, account(config, "bob")?, target, 0).await
             },

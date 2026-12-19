@@ -1,4 +1,6 @@
-use super::{acknowledgements::AckIdentity, failure, transfer_peer::Peer};
+use super::{
+    acknowledgements::AckIdentity, failure, released_addresses::rebind, transfer_peer::Peer,
+};
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Method, Request, SipMessage};
 use rusterisk_api::calls::{CallEvent, CallId, CallRequest, CallState};
 use rusterisk_client::{CallEvents, Client, Error};
@@ -7,7 +9,6 @@ use rusterisk_server::{runtime::Server, ControlError};
 use rusterisk_sip::Session;
 use rusterisk_test_support::Wait;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use tokio::net::UdpSocket;
 
 fn check(condition: bool, reason: &'static str) -> Result<(), ControlError> {
     if condition {
@@ -232,11 +233,7 @@ async fn exchange(
         .port()
         .checked_add(1)
         .ok_or(ControlError::Capacity)?;
-    let _rtp = UdpSocket::bind(offer.remote).await.map_err(failure)?;
-    let _rtcp = UdpSocket::bind((offer.remote.ip(), rtcp_port))
-        .await
-        .map_err(failure)?;
-    Ok(())
+    rebind([offer.remote, SocketAddr::new(offer.remote.ip(), rtcp_port)]).await
 }
 
 pub(super) async fn ringing(

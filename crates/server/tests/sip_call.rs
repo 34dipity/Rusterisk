@@ -32,6 +32,8 @@ mod wire;
 use wire::{finish_bye, response};
 #[path = "sip_call/registration.rs"]
 mod registration;
+#[path = "sip_call/released_addresses.rs"]
+mod released_addresses;
 #[path = "sip_call/test_line.rs"]
 mod test_line;
 #[path = "sip_call/test_probe.rs"]

@@ -7,7 +7,7 @@ Completed call outcomes and published recordings stay available.
 Run the process recovery fixture from the workspace root.
 
 ```sh
-mise x -- cargo test --locked --package rusterisk-server --test process_recovery
+mise x -- cargo test --locked --package rusterisk-server --test process_recovery --test recorded_signal
 ```
 
 The fixture starts the server binary, creates completed and active calls, and records known received audio.

@@ -1,9 +1,11 @@
-use super::super::{attended_transfer, blind_transfer, failure, transfer_peer::Peer};
+use super::super::{
+    attended_transfer, blind_transfer, failure, released_addresses::rebind, transfer_peer::Peer,
+};
 use super::{account, contact, Phones};
 use rusterisk_config::Config;
 use rusterisk_server::ControlError;
 use std::net::{Ipv4Addr, SocketAddr};
-use tokio::{net::UdpSocket, sync::mpsc};
+use tokio::sync::mpsc;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TransferTrial {
@@ -63,23 +65,15 @@ password = "charlie-password"
                 4 + usize::from(retry.is_some())
             }
         };
-        let mut sockets = Vec::with_capacity(2 * count);
+        let mut released = Vec::with_capacity(2 * count);
         for _ in 0..count {
             let address = observed.try_recv().map_err(failure)?;
             let control = address
                 .port()
                 .checked_add(1)
                 .ok_or(ControlError::Capacity)?;
-            for port in [address.port(), control] {
-                sockets.push(
-                    UdpSocket::bind((address.ip(), port))
-                        .await
-                        .map_err(|error| {
-                            failure(format!("After transfer on port {port}: {error}"))
-                        })?,
-                );
-            }
+            released.extend([address, SocketAddr::new(address.ip(), control)]);
         }
-        Ok(())
+        rebind(released).await
     }
 }
