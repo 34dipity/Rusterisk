@@ -40,7 +40,7 @@ async fn quiescing_an_expired_original_preserves_its_deadline_processing(
             fixture
                 .signaling
                 .registrations
-                .poll(0, fixture.local, 33_000)?
+                .poll(0, None, 33_000)?
                 .is_none(),
             "Expired original transaction transmitted another packet",
         )?;
@@ -114,7 +114,7 @@ async fn quiesce_defers_a_registered_refresh_until_abort() -> Result<(), Control
                 && fixture
                     .signaling
                     .registrations
-                    .poll(0, fixture.local, refresh_at)?
+                    .poll(0, None, refresh_at)?
                     .is_none(),
             "Quiesce sent a new refresh transaction",
         )?;
@@ -148,7 +148,7 @@ async fn quiesce_continues_existing_retransmissions_and_defers_new_transactions(
             let repeated = fixture.transmit(0, 1500)?;
             require(repeated.bytes == original.bytes, "Existing retransmission changed its packet")?;
             require(
-                fixture.signaling.registrations.poll(1, fixture.local, 1500)?.is_none(),
+                fixture.signaling.registrations.poll(1, None, 1500)?.is_none(),
                 "Quiesce sent a new ready transaction",
             )?;
             let challenged = reply(
@@ -173,7 +173,7 @@ async fn quiesce_continues_existing_retransmissions_and_defers_new_transactions(
                 "Existing challenge did not preserve its authentication continuation",
             )?;
             require(
-                fixture.signaling.registrations.poll(0, fixture.local, 1600)?.is_none(),
+                fixture.signaling.registrations.poll(0, None, 1600)?.is_none(),
                 "Quiesce sent a newly authenticated transaction",
             )?;
             match completion {

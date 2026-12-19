@@ -169,12 +169,7 @@ impl Driver {
 async fn polling_before_an_owned_deadline_never_creates_a_request() -> Result<(), ControlError> {
     let mut driver = Driver::new(1).await?;
     let primary = async {
-        if driver
-            .signaling
-            .registrations
-            .poll(0, driver.local, 999)?
-            .is_some()
-        {
+        if driver.signaling.registrations.poll(0, None, 999)?.is_some() {
             return Err(ControlError::Invalid(
                 "Polling created a request before the initial deadline",
             ));
@@ -186,7 +181,7 @@ async fn polling_before_an_owned_deadline_never_creates_a_request() -> Result<()
         if driver
             .signaling
             .registrations
-            .poll(0, driver.local, 2099)?
+            .poll(0, None, 2099)?
             .is_some()
         {
             return Err(ControlError::Invalid(
@@ -198,7 +193,7 @@ async fn polling_before_an_owned_deadline_never_creates_a_request() -> Result<()
         if driver
             .signaling
             .registrations
-            .poll(0, driver.local, 3199)?
+            .poll(0, None, 3199)?
             .is_some()
         {
             return Err(ControlError::Invalid(
@@ -308,7 +303,7 @@ async fn cancellation_absorbs_received_retry_instructions() -> Result<(), Contro
         if driver
             .signaling
             .registrations
-            .poll(0, driver.local, u64::MAX)?
+            .poll(0, None, u64::MAX)?
             .is_some()
         {
             return Err(ControlError::Invalid(

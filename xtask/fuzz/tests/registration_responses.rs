@@ -3,9 +3,9 @@
 use rusterisk_config::{Config, Protocol, RegistrarUri, RegistrationAddress};
 use rusterisk_input_fuzz::{registration_responses, OracleError, Seed, Target, MAX_INPUT};
 use rusterisk_sip::{
-    Datagram, RegistrationIdentity, RegistrationRetirement, RegistrationRetirementReceipt,
-    RegistrationRetirementStatus, RegistrationTransaction, RegistrationTransactionEvent, SipError,
-    MAX_MESSAGE,
+    Datagram, ReachableAddress, RegistrationIdentity, RegistrationRetirement,
+    RegistrationRetirementReceipt, RegistrationRetirementStatus, RegistrationTransaction,
+    RegistrationTransactionEvent, SipError, MAX_MESSAGE,
 };
 use std::net::SocketAddr;
 
@@ -162,7 +162,7 @@ impl Pair {
             RegistrarUri::parse(profile, server).map_err(|_| SipError::InvalidPacket)?;
         settings.client_uri =
             RegistrationAddress::parse(client).map_err(|_| SipError::InvalidPacket)?;
-        let local = SocketAddr::from(([127, 0, 0, 1], 5068));
+        let local = ReachableAddress::new(SocketAddr::from(([127, 0, 0, 1], 5068)))?;
         let peer = SocketAddr::from(([127, 0, 0, 2], 5070));
         let identity = RegistrationIdentity::new(0x1234, 7, 0x5678)?;
         let mut live = RegistrationTransaction::new(settings, local, peer, identity, 1000)?;

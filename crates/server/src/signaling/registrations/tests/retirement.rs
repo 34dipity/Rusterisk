@@ -13,7 +13,7 @@ use crate::{
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Request, SipMessage};
 use rusterisk_config::{Config, MAX_REGISTRATIONS};
 use rusterisk_core::{SettingsError, SettingsLifetimes};
-use rusterisk_sip::{Datagram, RegistrationRetirement, StaticTarget};
+use rusterisk_sip::{Datagram, ReachableAddress, RegistrationRetirement, StaticTarget};
 use rusterisk_test_support::Wait;
 use std::{net::SocketAddr, num::NonZeroU64};
 use tokio::{net::UdpSocket, sync::oneshot};
@@ -93,9 +93,10 @@ impl Fixture {
     }
 
     fn transmit(&mut self, index: usize, now: u64) -> Result<Datagram, ControlError> {
+        let local = ReachableAddress::new(self.local).map_err(failure)?;
         self.signaling
             .registrations
-            .poll(index, self.local, now)?
+            .poll(index, Some(local), now)?
             .ok_or(ControlError::Invalid("Expected an initial REGISTER"))
     }
 
@@ -310,7 +311,7 @@ async fn retirement_blocks_its_registrar_but_preserves_other_registration_progre
             fixture
                 .signaling
                 .registrations
-                .poll(0, fixture.local, 2500)?
+                .poll(0, None, 2500)?
                 .is_none(),
             "Direct polling bypassed the retired registrar barrier",
         )?;
@@ -422,7 +423,7 @@ async fn the_same_named_registrar_stays_blocked_when_its_selected_address_change
             fixture
                 .signaling
                 .registrations
-                .poll(0, fixture.local, 2500)?
+                .poll(0, None, 2500)?
                 .is_none(),
             "Direct polling bypassed the named registrar barrier",
         )?;

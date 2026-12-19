@@ -74,7 +74,7 @@ pub struct RegistrationTransaction {
 impl RegistrationTransaction {
     pub fn new(
         settings: &Registration,
-        local: SocketAddr,
+        local: ReachableAddress,
         peer: SocketAddr,
         identity: RegistrationIdentity,
         now: u64,
@@ -180,13 +180,11 @@ impl RegistrationTransaction {
 
 fn request(
     settings: &Registration,
-    local: SocketAddr,
+    local: ReachableAddress,
     peer: SocketAddr,
     identity: RegistrationIdentity,
 ) -> Result<Datagram, SipError> {
-    for address in [local, peer] {
-        ReachableAddress::new(address)?;
-    }
+    ReachableAddress::new(peer)?;
     let protocol = settings.server_uri.protocol();
     if settings.client_uri.is_secure() && protocol != Protocol::Tls {
         return Err(SipError::Unsupported);
