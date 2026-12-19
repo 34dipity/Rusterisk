@@ -27,6 +27,8 @@ mod normal_logs;
 mod process;
 #[path = "outbound_registration/registrar.rs"]
 mod registrar;
+#[path = "sip_call/ringing.rs"]
+mod ringing;
 #[path = "sip_call/wire.rs"]
 mod wire;
 use wire::{finish_bye, response};

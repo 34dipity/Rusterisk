@@ -39,7 +39,9 @@ enum State {
         interval: u64,
         expires: u64,
     },
-    Proceeding,
+    Proceeding {
+        ringing: bool,
+    },
     Established(DialogMedia),
     Cancelling {
         expires: u64,
@@ -107,7 +109,7 @@ impl Engine {
                     UriSecurity::Sip => Eligibility::Confirmed,
                     UriSecurity::Sips => Eligibility::Unsupported,
                 },
-                State::Calling { .. } | State::Proceeding => Eligibility::Unsupported,
+                State::Calling { .. } | State::Proceeding { .. } => Eligibility::Unsupported,
                 State::CancelPending { .. }
                 | State::Cancelling { .. }
                 | State::Terminated { .. }
@@ -150,7 +152,7 @@ impl Engine {
                 usage: match dialog.state {
                     State::Established(_) => Usage::Active,
                     State::Calling { .. }
-                    | State::Proceeding
+                    | State::Proceeding { .. }
                     | State::CancelPending { .. }
                     | State::Cancelling { .. }
                     | State::Terminated { .. }
@@ -208,13 +210,12 @@ impl Engine {
                 return true;
             }
             match dialog.state {
-                State::Calling { .. } | State::Proceeding | State::Established(_) => {
-                    events.push(SipEvent::Ended {
+                State::Calling { .. } | State::Proceeding { .. } | State::Established(_) => events
+                    .push(SipEvent::Ended {
                         id: dialog.id.clone(),
                         generation: dialog.generation,
                         cause: 41,
-                    })
-                }
+                    }),
                 State::CancelPending { .. }
                 | State::Cancelling { .. }
                 | State::Terminated { .. }
@@ -288,7 +289,10 @@ fn authenticate(
     now: u64,
 ) -> Result<Option<Vec<u8>>, SipError> {
     if dialog.challenges.len() >= 4
-        || !matches!(dialog.state, State::Calling { .. } | State::Proceeding)
+        || !matches!(
+            dialog.state,
+            State::Calling { .. } | State::Proceeding { .. }
+        )
     {
         return Ok(None);
     }
@@ -826,7 +830,7 @@ impl Engine {
                     events: Vec::new(),
                 });
             }
-            State::Proceeding => {
+            State::Proceeding { .. } => {
                 let packet = related(
                     dialog,
                     Method::Cancel,
@@ -898,7 +902,7 @@ impl Engine {
                 State::CancelPending { retry, expires, .. } => {
                     linger(*expires).earliest(resend(*retry))
                 }
-                State::Proceeding => Wake::Idle,
+                State::Proceeding { .. } => Wake::Idle,
                 State::Established(media) => media.pending.as_ref().map_or(Wake::Idle, |answer| {
                     Wake::At(answer.deadline).earliest(Wake::At(answer.retry))
                 }),
@@ -958,7 +962,7 @@ impl Engine {
                     output.events.push(SipEvent::Ended {
                         id: dialog.id.clone(),
                         generation: dialog.generation,
-                        cause: 102,
+                        cause: crate::UNACKNOWLEDGED_ANSWER,
                     });
                     dialog.state = State::Terminated {
                         expires: now.saturating_add(32_000),
@@ -1007,7 +1011,7 @@ impl Engine {
                     };
                 }
                 State::Calling { .. }
-                | State::Proceeding
+                | State::Proceeding { .. }
                 | State::Established(_)
                 | State::Cancelling { .. }
                 | State::Terminated { .. }
@@ -1095,15 +1099,23 @@ impl Engine {
                 dialog.state = State::Cancelling { expires };
                 return Ok(output);
             }
-            if matches!(dialog.state, State::Calling { .. }) {
-                if code >= 180 {
-                    output.events.push(SipEvent::Ringing {
-                        id: dialog.id.clone(),
-                        generation: dialog.generation,
-                    });
-                }
-                dialog.state = State::Proceeding;
+            let announced = match dialog.state {
+                State::Calling { .. } => false,
+                State::Proceeding { ringing } => ringing,
+                State::CancelPending { .. }
+                | State::Established(_)
+                | State::Cancelling { .. }
+                | State::Terminated { .. }
+                | State::RejectedTarget { .. } => return Ok(output),
+            };
+            let ringing = announced || code >= 180;
+            if ringing && !announced {
+                output.events.push(SipEvent::Ringing {
+                    id: dialog.id.clone(),
+                    generation: dialog.generation,
+                });
             }
+            dialog.state = State::Proceeding { ringing };
             return Ok(output);
         }
         let remote_to = response.to_header()?.value().to_owned();
@@ -1161,7 +1173,7 @@ impl Engine {
         });
         if code < 300 {
             match dialog.state {
-                State::Calling { .. } | State::Proceeding => {
+                State::Calling { .. } | State::Proceeding { .. } => {
                     let media = match dialog.answer(&response.body) {
                         Ok(media) => media,
                         Err(_) => {
@@ -1202,7 +1214,10 @@ impl Engine {
                 }
             }
         } else {
-            if matches!(dialog.state, State::Calling { .. } | State::Proceeding) {
+            if matches!(
+                dialog.state,
+                State::Calling { .. } | State::Proceeding { .. }
+            ) {
                 output.events.push(SipEvent::Ended {
                     id: dialog.id.clone(),
                     generation: dialog.generation,
@@ -1375,7 +1390,7 @@ impl Engine {
             }),
             State::Calling { .. }
             | State::CancelPending { .. }
-            | State::Proceeding
+            | State::Proceeding { .. }
             | State::Cancelling { .. }
             | State::Terminated { .. }
             | State::RejectedTarget { .. } => {}
