@@ -1,4 +1,8 @@
-use crate::{advertised, OracleError};
+use crate::{
+    advertised,
+    network::{Network, Party},
+    OracleError,
+};
 use std::net::SocketAddr;
 
 /// Checks that a message names only the two addresses that reach its sender.
@@ -29,7 +33,43 @@ pub struct Exercised {
     pub completed: usize,
 }
 
+/// Longer than the 32 seconds that a server waits for an acknowledgment.
+const HOLD: u64 = 40_000;
+
 /// Drives calls between the server and two phones.
 pub fn calls(_bytes: &[u8]) -> Result<Exercised, OracleError> {
-    Ok(Exercised::default())
+    let mut network = Network::new()?;
+    let mut run = Exercised::default();
+    for line in 0..2 {
+        let phone = Party::Phone(line);
+        for leaving in [phone, Party::Server] {
+            network.rest()?;
+            complete(&mut network, phone, line, leaving)?;
+            run.completed += 1;
+        }
+    }
+    Ok(run)
+}
+
+/// Places one call, answers it, and expects it to last until one side hangs up.
+fn complete(
+    network: &mut Network,
+    caller: Party,
+    line: usize,
+    leaving: Party,
+) -> Result<(), OracleError> {
+    let callee = caller.other(line);
+    network.place(caller, line)?;
+    network.deliver_all()?;
+    network.answer(callee)?;
+    network.hold(HOLD)?;
+    if !network.connected(caller) || !network.connected(callee) {
+        return Err(OracleError::CallLost);
+    }
+    network.hang_up(leaving)?;
+    network.deliver_all()?;
+    if !network.idle(caller) || !network.idle(callee) {
+        return Err(OracleError::CallRetained);
+    }
+    Ok(())
 }

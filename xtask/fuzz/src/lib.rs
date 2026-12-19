@@ -3,6 +3,8 @@ mod advertised;
 #[cfg(feature = "signaling")]
 mod calls;
 mod control;
+#[cfg(feature = "signaling")]
+mod network;
 #[cfg(feature = "media")]
 mod packets;
 #[cfg(feature = "signaling")]
@@ -39,6 +41,14 @@ pub enum OracleError {
     SessionChanged,
     SignalingCapacity,
     Advertised,
+    CallSetup,
+    CallDestination,
+    CallRefused,
+    CallUnknown,
+    CallAudio,
+    CallClock,
+    CallLost,
+    CallRetained,
     RegistrationSetup,
     RegistrationReceipt,
     RegistrationClock,
