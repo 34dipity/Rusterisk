@@ -49,19 +49,13 @@ fn a_closed_flow_takes_its_own_calls_and_replies_with_it() -> Result<(), SipErro
         assert!(ended.datagrams.is_empty());
         assert_eq!(engine.retained(), alone);
         for event in &ended.events {
-            match event {
-                SipEvent::IncomingEnded { id, .. } | SipEvent::Ended { id, .. } => {
-                    assert!(*id == lost.id || id == "lost-outgoing", "{id}");
-                }
-                other => return Err(unexpected(other)),
-            }
+            let (SipEvent::IncomingEnded { id, .. } | SipEvent::Ended { id, .. }) = event else {
+                return Err(SipError::InvalidPacket);
+            };
+            assert!(*id == lost.id || id == "lost-outgoing", "{id}");
         }
         let replay = engine.receive_on_flow(kept.invitation.as_bytes(), PEER, open, 4)?;
         assert_eq!(first(&replay)?.bytes, kept.answer);
     }
     Ok(())
-}
-
-fn unexpected(_event: &SipEvent) -> SipError {
-    SipError::InvalidPacket
 }
