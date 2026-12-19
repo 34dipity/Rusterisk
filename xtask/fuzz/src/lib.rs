@@ -15,7 +15,7 @@ mod stream;
 mod targets;
 
 #[cfg(feature = "signaling")]
-pub use calls::advertises_only;
+pub use calls::{advertises_only, calls, Exercised};
 pub use control::controls;
 #[cfg(feature = "media")]
 pub use packets::media;

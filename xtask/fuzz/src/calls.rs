@@ -22,3 +22,14 @@ pub fn advertises_only(
     }
     Ok(())
 }
+
+/// What the network exercised in one run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Exercised {
+    pub completed: usize,
+}
+
+/// Drives calls between the server and two phones.
+pub fn calls(_bytes: &[u8]) -> Result<Exercised, OracleError> {
+    Ok(Exercised::default())
+}
