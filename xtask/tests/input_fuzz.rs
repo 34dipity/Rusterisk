@@ -28,6 +28,7 @@ fn fuzz_phases_separate_fetch_build_and_native_execution_with_owned_limits() -> 
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges",
             "--env=CARGO_BUILD_JOBS=1",
+            "--env=CARGO_PROFILE_DEV_OPT_LEVEL=1",
             "type=bind,source=/source,target=/project,readonly",
             IMAGE,
         ] {
