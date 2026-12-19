@@ -105,7 +105,7 @@ Phone 101 can now dial `0312345678`, and the gateway receives the same number.
 A route for the exact number wins over a local number, and a local number wins over a prefix.
 The longest matching prefix wins over a shorter one.
 Use `prefix = "+"` for every international number.
-A prefix needs a trunk and accepts neither `send` nor an app.
+A prefix needs a trunk and refuses `send`.
 A trunk can't use a prefix.
 
 ## Check before starting

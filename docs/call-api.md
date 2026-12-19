@@ -30,6 +30,24 @@ Set `timeout` in the route to change the wait to between 1 and 300 seconds.
 The original numbers `5550100` and `5550101` still call group 600 immediately.
 Omit `originate_from` to give the app no permission to place calls.
 
+## Delegate calls to the outside line
+
+Name the app in a route to a trunk if it needs to see calls from a phone to outside numbers.
+
+```toml
+[[routes]]
+from = ["101"]
+prefix = "0"
+trunk = "gateway"
+application = "desk"
+```
+
+The app receives the number that phone 101 dialed and can choose the same number to let the call continue.
+That choice needs no entry in `destinations`.
+The app can also choose a permitted local number.
+Every other outside number returns `403 Forbidden`.
+If the app is offline or never chooses, the call continues to the trunk.
+
 ## Read events
 
 The server publishes the [OpenAPI description](https://spec.openapis.org/oas/v3.2.0.html#media-type-object) at `GET /openapi.json`.
