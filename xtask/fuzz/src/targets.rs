@@ -97,6 +97,8 @@ impl Target {
                 Seed { name: "phone-call", bytes: b"\x80\x10\xa0\x10", valid: true },
                 Seed { name: "gateway-call", bytes: b"\x81\x10\xa0\x10", valid: true },
                 Seed { name: "server-call", bytes: b"\x90\x10\xc3\x10\xb1\x10", valid: true },
+                Seed { name: "registered-phone", bytes: b"\xf0\x10\x91\x10\xb0\x10", valid: true },
+                Seed { name: "repeated-registration", bytes: b"\xf0\x20\x58\x10\x91\x10\xb0\x10", valid: true },
                 Seed { name: "lost-acknowledgment", bytes: b"\x80\x10\xa0\x00\x20\x58\x10", valid: true },
                 Seed { name: "repeated-invitation", bytes: b"\x80\x30\x10\xa0\x30\x10", valid: true },
                 Seed { name: "overtaken-packets", bytes: b"\x80\x81\x01\x01\x10\xa0\xa0\x01\x10", valid: true },
