@@ -159,6 +159,7 @@ impl Host {
     }
 }
 
+#[derive(Clone)]
 struct Packet {
     from: SocketAddr,
     to: SocketAddr,
@@ -175,6 +176,7 @@ pub struct Network {
     placed: u64,
     defect: Option<Defect>,
     pub lost: usize,
+    pub repeated: usize,
 }
 
 fn setup<T>(result: Result<T, SipError>) -> Result<T, OracleError> {
@@ -231,6 +233,7 @@ impl Network {
             placed: 0,
             defect,
             lost: 0,
+            repeated: 0,
         })
     }
 
@@ -369,6 +372,16 @@ impl Network {
 
     pub fn lose(&mut self, position: usize) {
         self.lost += usize::from(self.take(position).is_some());
+    }
+
+    /// Delivers one packet and keeps a copy of it on the way.
+    pub fn repeat(&mut self, position: usize) -> Result<(), OracleError> {
+        let Some(packet) = self.take(position) else {
+            return Ok(());
+        };
+        self.repeated += 1;
+        self.packets.push_back(packet.clone());
+        self.deliver(packet)
     }
 
     /// Delivers every packet, including the replies that arrive meanwhile.

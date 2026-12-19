@@ -66,6 +66,7 @@ pub fn calls_with(bytes: &[u8], defect: Option<Defect>) -> Result<Exercised, Ora
     }
     let mut run = Exercised {
         lost: network.lost,
+        repeated: network.repeated,
         survived: survivors(&mut network)?,
         ..Exercised::default()
     };
@@ -97,6 +98,7 @@ fn step(network: &mut Network, byte: u8) -> Result<(), OracleError> {
             network.lose(position);
             Ok(())
         }
+        3 => network.repeat(position),
         5 => network.wait(u64::from(operand) * 250),
         8 => network.place(Party::Phone(line), line),
         10 => network.answer(Party::Server),
