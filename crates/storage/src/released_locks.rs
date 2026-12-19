@@ -1,4 +1,4 @@
-use super::{StorageError, Store};
+use super::{recording_lease, StorageError, Store};
 use rusterisk_api::RecordingIfExists;
 use rusterisk_test_support::{child_exit, Wait};
 use std::{
@@ -12,7 +12,10 @@ use std::{
 /// A child process holds a copy of every open file until its own program starts.
 /// A lock can outlast the file that took it for that moment.
 pub(crate) fn open(root: &Path) -> Result<Store, StorageError> {
-    unlocked(Wait::Ready, || Store::open(root))
+    let store = unlocked(Wait::Ready, || Store::open(root))?;
+    // A recording needs the lock that the store held while it opened.
+    unlocked(Wait::Ready, || recording_lease(root))?;
+    Ok(store)
 }
 
 fn unlocked<T>(
