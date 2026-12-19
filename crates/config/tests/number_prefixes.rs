@@ -160,3 +160,20 @@ fn an_invalid_prefix_route_names_its_line() {
         );
     }
 }
+
+#[test]
+fn prefixes_count_toward_the_route_limit() -> Result<(), ConfigError> {
+    let routes = |count: usize| {
+        (0..count)
+            .map(|index| OUTSIDE.replace("\"0\"", &format!("\"9{index:04}\"")))
+            .collect::<String>()
+    };
+    let config = settings(&routes(4096))?;
+    assert_eq!(line(&config, "101", "940951"), found("gateway", "940951"));
+    let error = settings(&routes(4097)).err();
+    assert!(
+        error.is_some_and(|error| error.reason.contains("4096")),
+        "accepted one route too many"
+    );
+    Ok(())
+}
