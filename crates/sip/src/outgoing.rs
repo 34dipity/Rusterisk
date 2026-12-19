@@ -724,6 +724,7 @@ impl Engine {
             return Err(SipError::InvalidPacket);
         }
         let route = selected.route(&self.contacts, resolved_peer, flow, now)?;
+        let signaling = selected.local()?;
         let profile = selected.profile;
         let endpoint = profile.endpoint;
         if endpoint.webrtc != sdp.is_some() {
@@ -739,10 +740,8 @@ impl Engine {
         } else {
             SessionSecurity::Rtp
         };
-        let transport = profile.transport;
         let uri = selected.uri;
-        let signaling = transport.bind;
-        let protocol = transport.protocol;
+        let protocol = profile.transport.protocol;
         let uri_security = selected.security;
         let token = self.token()?;
         let body = match sdp {
@@ -758,7 +757,7 @@ impl Engine {
         let contact = crate::transport::contact(protocol, signaling, uri_security);
         let bytes = format!(
             "INVITE {uri} SIP/2.0\r\nVia: SIP/2.0/{token_transport} {signaling};branch=z9hG4bK-{token};rport\r\nFrom: <sip:{caller}@{}>;tag={token}\r\nTo: <{uri}>\r\nCall-ID: {token}@rusterisk\r\nCSeq: 1 INVITE\r\nContact: {contact}\r\nMax-Forwards: 70\r\nAllow: INVITE, ACK, CANCEL, BYE, OPTIONS, INFO, REFER\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{body}",
-            signaling.ip(),
+            signaling.uri_host(),
             body.len()
         );
         let invite = request(&bytes)?;

@@ -36,6 +36,8 @@ mod registration;
 mod test_line;
 #[path = "sip_call/test_probe.rs"]
 mod test_probe;
+#[path = "sip_call/wildcard_listener.rs"]
+mod wildcard_listener;
 use tokio::net::UdpSocket;
 
 #[path = "sip_transfer/acknowledgements.rs"]

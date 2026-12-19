@@ -789,16 +789,18 @@ impl Signaling {
             binding,
         } = native;
         let listener = binding.listener();
+        let peer = match (prepared.destination(), resolved_peer) {
+            (rusterisk_sip::Destination::Registered(peer), None) => *peer,
+            (rusterisk_sip::Destination::Static(_), Some(peer)) => peer,
+            (rusterisk_sip::Destination::Registered(_), Some(_))
+            | (rusterisk_sip::Destination::Static(_), None) => {
+                return Err(ControlError::Invalid("Signaling destination changed"))
+            }
+        };
+        let signaling = self.network.reachable_addr(listener, peer)?;
+        let prepared = prepared.advertise(signaling);
         let bind = if profile.bind_ip().is_unspecified() {
-            let peer = match (prepared.destination(), resolved_peer) {
-                (rusterisk_sip::Destination::Registered(peer), None) => *peer,
-                (rusterisk_sip::Destination::Static(_), Some(peer)) => peer,
-                (rusterisk_sip::Destination::Registered(_), Some(_))
-                | (rusterisk_sip::Destination::Static(_), None) => {
-                    return Err(ControlError::Invalid("Signaling destination changed"))
-                }
-            };
-            media::local_ip(peer)?
+            signaling.ip()
         } else {
             profile.bind_ip()
         };
@@ -1465,12 +1467,16 @@ impl Signaling {
                                 self.control.activity.signaling.turn(false, 0);
                                 continue;
                             }
-                            let engine = &mut self.listeners[packet.listener].engine;
-                            let output = match packet.route().flow()? {
-                                Some(flow) => engine.receive_on_flow(&packet.bytes, packet.peer, flow, now),
-                                None => engine.receive(&packet.bytes, packet.peer, now),
+                            let flow = packet.route().flow()?;
+                            let local = match self.network.reachable_addr(packet.listener, packet.peer) {
+                                Ok(local) => Some(local),
+                                Err(error) => {
+                                    tracing::debug!(transport = %self.listeners[packet.listener].name, %error, "no reachable address for a new call");
+                                    None
+                                }
                             };
-                            match output {
+                            let engine = &mut self.listeners[packet.listener].engine;
+                            match engine.receive_at(&packet.bytes, packet.peer, flow, local, now) {
                             Ok(output) => self.output(packet.listener, output, now).await?,
                             Err(error) => {
                                 drops = 1;

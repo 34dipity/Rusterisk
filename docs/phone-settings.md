@@ -29,6 +29,7 @@ A successful replacement sends future calls to the replacement phone.
 For phones on a private network, set `sip` at the top of the file before any table.
 Use an address on the server that both phones can reach, such as `sip = "192.0.2.15:5060"`.
 Substitute your own address on the server and on each phone.
+With `sip = "0.0.0.0:5060"`, the server listens on every IPv4 address and gives each phone the address that routes to it.
 The sample transport carries unencrypted signaling and audio.
 Use a trusted network.
 For a web phone, follow the [browser setup](browser-calls.md).
