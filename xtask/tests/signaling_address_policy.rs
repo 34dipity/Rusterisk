@@ -44,6 +44,33 @@ fn rejects_an_alias_that_hides_a_raw_address() -> Result<(), syn::Error> {
 }
 
 #[test]
+fn rejects_a_listener_setting_that_could_reach_a_message() -> Result<(), syn::Error> {
+    for source in [
+        "fn contact(transport: &Transport) { let signaling = transport.bind; }",
+        "fn contact(transport: &Transport) { write(&transport.bind); }",
+        "fn contact(transport: &Transport) { write(transport.bind.ip()); }",
+        "fn contact(transport: &Transport) { write(transport.external_media_address); }",
+        "fn contact(transport: &Transport) { let Transport { bind, .. } = transport; }",
+        r#"fn contact(transport: &Transport) { let text = format!("<sip:{}>", transport.bind); }"#,
+    ] {
+        assert_eq!(rules(source)?, ["unchecked-local-address"], "{source}");
+    }
+    Ok(())
+}
+
+#[test]
+fn permits_a_listener_setting_in_a_comparison_or_the_checked_constructor() -> Result<(), syn::Error>
+{
+    for source in [
+        "fn publish(requested: SocketAddr, bound: SocketAddr) { if transport.bind != requested { return; } transport.bind = bound; }",
+        "fn listening(transport: &Transport) { ReachableAddress::new(transport.bind).ok(); }",
+    ] {
+        assert!(rules(source)?.is_empty(), "{source}");
+    }
+    Ok(())
+}
+
+#[test]
 fn permits_checked_addresses_and_peers() -> Result<(), syn::Error> {
     for source in [
         "fn answer(local: ReachableAddress) {}",
