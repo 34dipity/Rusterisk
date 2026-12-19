@@ -734,9 +734,7 @@ fn a_full_database_rejects_recording_intent_before_replacing_published_audio(
     assert_eq!(store.open_archive("clip")?.1, token);
     store.connection.execute_batch("DROP TRIGGER grow_intent")?;
     drop(store);
-    let reopened = released_locks::unlocked(rusterisk_test_support::Wait::Ready, || {
-        Store::open(directory.path())
-    })?;
+    let reopened = released_locks::open(directory.path())?;
     reopened
         .prepare_recording("clip", 8000, RecordingIfExists::Overwrite)?
         .finish()?;

@@ -1,18 +1,27 @@
 use super::{StorageError, Store};
-use rusterisk_test_support::Wait;
-use std::time::Instant;
+use rusterisk_api::RecordingIfExists;
+use rusterisk_test_support::{child_exit, Wait};
+use std::{
+    path::Path,
+    process::{Command, Stdio},
+    time::Instant,
+};
 
-/// Opens a store that the same test closed before.
+/// Opens a store beside tests that start child processes.
 ///
-/// A child process of another test holds a copy of every open file until its own program starts.
-/// The closed store's lock can outlast the store for that moment.
-pub(crate) fn unlocked(
+/// A child process holds a copy of every open file until its own program starts.
+/// A lock can outlast the file that took it for that moment.
+pub(crate) fn open(root: &Path) -> Result<Store, StorageError> {
+    unlocked(Wait::Ready, || Store::open(root))
+}
+
+fn unlocked<T>(
     limit: Wait,
-    mut open: impl FnMut() -> Result<Store, StorageError>,
-) -> Result<Store, StorageError> {
+    mut attempt: impl FnMut() -> Result<T, StorageError>,
+) -> Result<T, StorageError> {
     let started = Instant::now();
     loop {
-        match open() {
+        match attempt() {
             Err(StorageError::InUse) if started.elapsed() < limit.duration() => {
                 std::thread::yield_now();
             }
@@ -24,7 +33,7 @@ pub(crate) fn unlocked(
 #[test]
 fn a_store_opens_after_the_copy_of_its_lock_closes() -> Result<(), StorageError> {
     let directory = tempfile::tempdir()?;
-    let store = Store::open(directory.path())?;
+    let store = open(directory.path())?;
     let mut copy = Some(store._lock.try_clone()?);
     drop(store);
     unlocked(Wait::Ready, || {
@@ -39,7 +48,7 @@ fn a_store_opens_after_the_copy_of_its_lock_closes() -> Result<(), StorageError>
 #[test]
 fn a_lock_that_stays_open_is_reported() -> Result<(), StorageError> {
     let directory = tempfile::tempdir()?;
-    let store = Store::open(directory.path())?;
+    let store = open(directory.path())?;
     let _copy = store._lock.try_clone()?;
     drop(store);
     assert!(matches!(
@@ -47,4 +56,31 @@ fn a_lock_that_stays_open_is_reported() -> Result<(), StorageError> {
         Err(StorageError::InUse)
     ));
     Ok(())
+}
+
+#[test]
+fn an_opened_store_records_while_child_processes_start() -> Result<(), StorageError> {
+    let program = std::env::current_exe()?;
+    std::thread::scope(|scope| {
+        let children = scope.spawn(|| -> Result<(), StorageError> {
+            for _ in 0..500 {
+                let mut child = Command::new(&program)
+                    .args(["--exact", "no_test_has_this_name"])
+                    .stdout(Stdio::null())
+                    .spawn()?;
+                child_exit(&mut child, Wait::Ready)?;
+            }
+            Ok(())
+        });
+        let directory = tempfile::tempdir()?;
+        while !children.is_finished() {
+            let store = open(directory.path())?;
+            store
+                .prepare_recording("clip", 8000, RecordingIfExists::Fail)?
+                .cancel()?;
+        }
+        children
+            .join()
+            .map_err(|_| std::io::Error::other("The thread that starts children panicked"))?
+    })
 }
