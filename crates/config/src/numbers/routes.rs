@@ -45,12 +45,25 @@ pub(super) struct App {
 #[serde(deny_unknown_fields)]
 pub(super) struct Route {
     from: Spanned<Vec<String>>,
-    number: Spanned<String>,
+    number: Option<Spanned<String>>,
+    prefix: Option<Spanned<String>>,
     destination: Option<Spanned<String>>,
     trunk: Option<Spanned<String>>,
     send: Option<Spanned<String>>,
     application: Option<Spanned<String>>,
     timeout: Option<Spanned<u16>>,
+}
+
+impl Route {
+    fn check_sources(&self, source: &Source<'_>, count: usize) -> Result<(), ConfigError> {
+        if self.from.get_ref().is_empty() || count > 4096 {
+            return Err(source.error(
+                self.from.span().start,
+                "provide 1 to 4096 source and number pairs",
+            ));
+        }
+        Ok(())
+    }
 }
 
 fn dialable(value: &str) -> bool {
@@ -167,10 +180,26 @@ impl PhoneRoutes {
         {
             return Some(route.clone());
         }
-        (self.extensions.contains(source) && self.rings.contains_key(number)).then(|| CallRoute {
-            destination: Destination::Local(number.to_owned()),
+        let destination = if self.extensions.contains(source) && self.rings.contains_key(number) {
+            Destination::Local(number.to_owned())
+        } else {
+            Destination::Trunk {
+                dialed: number.to_owned(),
+                trunk: self.trunk_for_prefix(source, number)?.clone(),
+                send: number.to_owned(),
+            }
+        };
+        Some(CallRoute {
+            destination,
             delegation: None,
         })
+    }
+
+    fn trunk_for_prefix(&self, source: &str, number: &str) -> Option<&String> {
+        let prefixes = self.prefixes.get(source).filter(|_| dialable(number))?;
+        (1..=number.len())
+            .rev()
+            .find_map(|end| prefixes.get(number.get(..end)?))
     }
 
     pub(super) fn add_routes(
@@ -181,9 +210,24 @@ impl PhoneRoutes {
         let mut count = 0;
         for entry in &settings.routes {
             let rule = entry.get_ref();
-            let dialed = rule.number.get_ref();
+            let number = match (&rule.number, &rule.prefix) {
+                (Some(number), None) => number,
+                (None, Some(prefix)) => {
+                    count += rule.from.get_ref().len();
+                    rule.check_sources(source, count)?;
+                    self.add_prefix(settings, source, entry, prefix)?;
+                    continue;
+                }
+                (Some(_), Some(_)) | (None, None) => {
+                    return Err(source.error(
+                        entry.span().start,
+                        "choose either a number or a number prefix",
+                    ))
+                }
+            };
+            let dialed = number.get_ref();
             if !dialable(dialed) {
-                return Err(source.error(rule.number.span().start, "invalid dialed number"));
+                return Err(source.error(number.span().start, "invalid dialed number"));
             }
             let destination = match (&rule.destination, &rule.trunk, &rule.send) {
                 (Some(target), None, None) if self.rings.contains_key(target.get_ref()) => {
@@ -223,15 +267,9 @@ impl PhoneRoutes {
                     ))
                 }
             };
-            let sources = rule.from.get_ref();
-            count += sources.len();
-            if sources.is_empty() || count > 4096 {
-                return Err(source.error(
-                    rule.from.span().start,
-                    "provide 1 to 4096 source and number pairs",
-                ));
-            }
-            for from in sources {
+            count += rule.from.get_ref().len();
+            rule.check_sources(source, count)?;
+            for from in rule.from.get_ref() {
                 let phone = self.extensions.contains(from);
                 if !(phone || settings.trunks.contains_key(from))
                     || (!phone && matches!(destination, Destination::Trunk { .. }))
@@ -240,10 +278,9 @@ impl PhoneRoutes {
                 }
                 let entry = self.routes.entry(from.clone()).or_default();
                 if (phone && self.rings.contains_key(dialed)) || entry.contains_key(dialed) {
-                    return Err(source.error(
-                        rule.number.span().start,
-                        "duplicate route for source and number",
-                    ));
+                    return Err(
+                        source.error(number.span().start, "duplicate route for source and number")
+                    );
                 }
                 entry.insert(
                     dialed.clone(),
@@ -252,6 +289,52 @@ impl PhoneRoutes {
                         delegation: delegation.clone(),
                     },
                 );
+            }
+        }
+        Ok(())
+    }
+
+    fn add_prefix(
+        &mut self,
+        settings: &Settings,
+        source: &Source<'_>,
+        entry: &Spanned<Route>,
+        prefix: &Spanned<String>,
+    ) -> Result<(), ConfigError> {
+        let rule = entry.get_ref();
+        if !dialable(prefix.get_ref()) {
+            return Err(source.error(prefix.span().start, "invalid number prefix"));
+        }
+        let trunk = rule
+            .trunk
+            .as_ref()
+            .map(Spanned::get_ref)
+            .filter(|trunk| {
+                settings.trunks.contains_key(*trunk)
+                    && rule.destination.is_none()
+                    && rule.send.is_none()
+                    && rule.application.is_none()
+                    && rule.timeout.is_none()
+            })
+            .ok_or_else(|| {
+                source.error(
+                    entry.span().start,
+                    "a number prefix needs a configured trunk and no other destination",
+                )
+            })?;
+        for from in rule.from.get_ref() {
+            if !self.extensions.contains(from) {
+                return Err(source.error(
+                    rule.from.span().start,
+                    "only a local extension can use a number prefix",
+                ));
+            }
+            let prefixes = self.prefixes.entry(from.clone()).or_default();
+            if prefixes
+                .insert(prefix.get_ref().clone(), trunk.clone())
+                .is_some()
+            {
+                return Err(source.error(prefix.span().start, "duplicate number prefix for source"));
             }
         }
         Ok(())

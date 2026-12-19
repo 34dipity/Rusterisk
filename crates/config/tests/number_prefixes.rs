@@ -1,0 +1,117 @@
+use rusterisk_config::{Config, ConfigError, Destination};
+
+const PHONES: &str = r#"
+[extensions.101]
+password = "sample-a"
+[extensions.102]
+password = "sample-b"
+[trunks.gateway]
+username = "line"
+password = "line-pass"
+contact = "sip:line@127.0.0.1:5070"
+[trunks.mobile]
+username = "mobile"
+password = "mobile-pass"
+contact = "sip:mobile@127.0.0.1:5071"
+"#;
+
+const OUTSIDE: &str = r#"
+[[routes]]
+from = ["101"]
+prefix = "0"
+trunk = "gateway"
+"#;
+
+fn settings(routes: &str) -> Result<Config, ConfigError> {
+    Config::from_toml(&format!("{PHONES}{routes}"))
+}
+
+fn line(config: &Config, from: &str, dialed: &str) -> Option<(String, String)> {
+    match config.phone_routes().lookup(from, dialed)?.destination {
+        Destination::Trunk {
+            dialed: number,
+            trunk,
+            send,
+        } => (number == dialed).then_some((trunk, send)),
+        Destination::Local(number) => Some(("local".into(), number)),
+    }
+}
+
+fn found(trunk: &str, number: &str) -> Option<(String, String)> {
+    Some((trunk.into(), number.into()))
+}
+
+#[test]
+fn a_prefix_sends_the_dialed_number_to_its_trunk() -> Result<(), ConfigError> {
+    let config = settings(OUTSIDE)?;
+    for dialed in ["0", "0312345678", "01234567890123456789012345678901"] {
+        assert_eq!(line(&config, "101", dialed), found("gateway", dialed));
+    }
+    for dialed in ["", "312345678", "+0312345678", "103"] {
+        assert_eq!(line(&config, "101", dialed), None, "{dialed}");
+    }
+    for from in ["102", "gateway", "unknown"] {
+        assert_eq!(line(&config, from, "0312345678"), None, "{from}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_prefix_never_passes_on_text_that_is_not_a_number() -> Result<(), ConfigError> {
+    let config = settings(OUTSIDE)?;
+    for dialed in [
+        "0312345678;phone-context=home",
+        "03 12345678",
+        "0312345678@other.invalid",
+        "03１2",
+        "0*31",
+        "0+31",
+        "012345678901234567890123456789012",
+    ] {
+        assert_eq!(line(&config, "101", dialed), None, "{dialed}");
+    }
+    Ok(())
+}
+
+#[test]
+fn an_international_prefix_keeps_its_plus_sign() -> Result<(), ConfigError> {
+    let config = settings(&OUTSIDE.replace("\"0\"", "\"+81\""))?;
+    let dialed = "+81312345678";
+    assert_eq!(line(&config, "101", dialed), found("gateway", dialed));
+    for dialed in ["81312345678", "+82312345678", "+8", "++81"] {
+        assert_eq!(line(&config, "101", dialed), None, "{dialed}");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_most_exact_route_decides_a_call() -> Result<(), ConfigError> {
+    let exact = r#"
+[[routes]]
+from = ["101"]
+number = "0312345678"
+destination = "102"
+[[routes]]
+from = ["101"]
+prefix = "090"
+trunk = "mobile"
+[[routes]]
+from = ["101"]
+prefix = "1"
+trunk = "gateway"
+"#;
+    for routes in [format!("{OUTSIDE}{exact}"), format!("{exact}{OUTSIDE}")] {
+        let config = settings(&routes)?;
+        for (dialed, expected) in [
+            ("0312345678", found("local", "102")),
+            ("0312345679", found("gateway", "0312345679")),
+            ("09012345678", found("mobile", "09012345678")),
+            ("09112345678", found("gateway", "09112345678")),
+            ("102", found("local", "102")),
+            ("110", found("gateway", "110")),
+        ] {
+            assert_eq!(line(&config, "101", dialed), expected, "{dialed}");
+        }
+    }
+    Ok(())
+}
