@@ -9,6 +9,10 @@ mod environment;
 mod windows_environment;
 
 #[cfg(unix)]
+#[path = "fixtures/directory.rs"]
+mod directory;
+
+#[cfg(unix)]
 #[path = "supervised_command/unix.rs"]
 mod unix;
 

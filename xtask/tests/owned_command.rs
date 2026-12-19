@@ -6,8 +6,11 @@ use std::{
     io::{self, Read, Write},
     net::{SocketAddr, TcpListener, TcpStream},
     path::Path,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
+
+#[path = "fixtures/directory.rs"]
+mod directory;
 #[cfg(unix)]
 use std::{
     fs::File,
@@ -69,12 +72,7 @@ fn supervised(
 fn within_directory(
     operation: impl FnOnce(&Path) -> Result<(), ProcessError>,
 ) -> Result<(), ProcessError> {
-    let stamp = checked(SystemTime::now().duration_since(UNIX_EPOCH))?.as_nanos();
-    let directory = std::env::temp_dir().join(format!(
-        "rusterisk-owned-command-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&directory)?;
+    let directory = directory::reserve("owned-command")?;
     let result = std::fs::canonicalize(&directory)
         .map_err(ProcessError::from)
         .and_then(|path| operation(&path));
