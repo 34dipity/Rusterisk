@@ -115,3 +115,22 @@ trunk = "gateway"
     }
     Ok(())
 }
+
+#[test]
+fn an_app_can_call_an_outside_number_that_its_caller_can_dial() -> Result<(), ConfigError> {
+    let app = r#"
+[applications.desk]
+password = "desk-pass"
+originate_from = ["101"]
+destinations = ["0312345678"]
+"#;
+    assert!(settings(&format!("{OUTSIDE}{app}")).is_ok());
+    for (routes, app) in [
+        ("", app.to_owned()),
+        (OUTSIDE, app.replace("0312345678", "312345678")),
+        (OUTSIDE, app.replace("[\"101\"]", "[\"102\"]")),
+    ] {
+        assert!(settings(&format!("{routes}{app}")).is_err());
+    }
+    Ok(())
+}
