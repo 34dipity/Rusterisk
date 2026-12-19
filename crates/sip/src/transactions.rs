@@ -2,6 +2,10 @@ use crate::{Datagram, DatagramOrigin, Disconnection, SignalingRoute, SipError};
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Request, Response};
 use std::collections::BTreeMap;
 
+#[cfg(test)]
+#[path = "transaction_tests.rs"]
+mod tests;
+
 enum Retry {
     Backoff,
     Provisional,
