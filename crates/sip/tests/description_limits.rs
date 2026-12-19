@@ -39,3 +39,28 @@ fn an_audio_line_names_1_to_16_formats() -> Result<(), SipError> {
     }
     Ok(())
 }
+
+#[test]
+fn a_payload_number_ends_at_127() -> Result<(), SipError> {
+    for (name, codec) in [
+        ("PCMU/8000", Codec::Pcmu),
+        ("pcmu/8000/1", Codec::Pcmu),
+        ("PCMA/8000", Codec::Pcma),
+        ("opus/48000/2", Codec::Opus),
+    ] {
+        let offered = |format: u8, mapped: u8| {
+            parsed(
+                &format!("{AUDIO}m=audio 4000 RTP/AVP {format}\r\na=rtpmap:{mapped} {name}\r\n"),
+                codec,
+            )
+        };
+        assert_eq!(offered(127, 127)?, (codec, 127), "{name}");
+        for (format, mapped) in [(128, 127), (127, 128)] {
+            assert!(
+                matches!(offered(format, mapped), Err(SipError::InvalidPacket)),
+                "{format} {mapped}"
+            );
+        }
+    }
+    Ok(())
+}
