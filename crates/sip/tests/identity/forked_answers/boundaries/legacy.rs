@@ -16,7 +16,7 @@ fn legacy_null_tags_remain_distinct_in_selected_and_unselected_dialogs() -> Resu
         settings.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
         let mut engine = Engine::new(settings, [9; 32]);
         let peer = "127.0.0.1:5061".parse()?;
-        let invite = engine.originate(outbound(), 0)?.datagrams.remove(0).bytes;
+        let invite = engine.originate(outbound()?, 0)?.datagrams.remove(0).bytes;
         let winner = answered(&invite)?;
         let winner = if selected_null {
             without_tag(&winner, "callee")?

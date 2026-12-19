@@ -48,7 +48,7 @@ fn secure(bytes: &[u8]) -> Result<Vec<u8>, SipError> {
 
 fn established(protocol: Protocol) -> Result<Call, SipError> {
     let mut engine = Engine::new(settings(protocol)?, [9; 32]).with_transport(protocol);
-    let invite = engine.originate(outbound(), 0)?.datagrams.remove(0).bytes;
+    let invite = engine.originate(outbound()?, 0)?.datagrams.remove(0).bytes;
     let peer = "127.0.0.1:5061".parse()?;
     let response = answered(&invite)?;
     let response = if protocol == Protocol::Tls {
@@ -243,7 +243,7 @@ fn fork_acknowledgments_preserve_both_invite_credentials_without_recomputing_the
     let peer = "127.0.0.1:5061".parse()?;
     let mut invite = phase(
         "initial authenticated fork INVITE",
-        engine.originate(outbound(), 0),
+        engine.originate(outbound()?, 0),
     )?
     .datagrams
     .remove(0)
