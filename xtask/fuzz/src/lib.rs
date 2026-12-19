@@ -1,4 +1,6 @@
 #[cfg(feature = "signaling")]
+mod advertised;
+#[cfg(feature = "signaling")]
 mod calls;
 mod control;
 #[cfg(feature = "media")]
