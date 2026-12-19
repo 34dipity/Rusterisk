@@ -35,3 +35,30 @@ fn an_address_needs_its_shortest_period_below_its_longest() -> Result<(), SipErr
     }
     Ok(())
 }
+
+#[test]
+fn a_registration_states_one_decimal_period() -> Result<(), SipError> {
+    for (headers, accepted) in [
+        ("Expires: 60\r\n", true),
+        ("Expires: 60\r\nExpires: 60\r\n", false),
+        ("Expires: +60\r\n", false),
+        ("Expires: 4294967296\r\n", false),
+    ] {
+        let mut registrar = Registrar::new(false)?;
+        let answered = registrar
+            .request_identity(
+                "127.0.0.1:5061".parse()?,
+                "phone",
+                &format!("{CONTACT}{headers}"),
+                ("period-limit", 1),
+                0,
+            )
+            .and_then(|output| response(&output));
+        assert_eq!(
+            answered.is_ok_and(|response| response.status_code.code() == 200),
+            accepted,
+            "{headers}"
+        );
+    }
+    Ok(())
+}
