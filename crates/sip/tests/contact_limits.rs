@@ -25,3 +25,10 @@ fn a_contact_header_can_fill_one_message() {
     assert_eq!(refusal(&padded(16384)), None);
     assert_eq!(refusal(&padded(16385)), Some(ContactError::Capacity));
 }
+
+#[test]
+fn a_contact_address_can_have_2048_octets() {
+    let address = |length| format!("<{:a<length$}>", format!("{ADDRESS};extension="));
+    assert_eq!(refusal(&address(2048)), None);
+    assert_eq!(refusal(&address(2049)), Some(ContactError::Capacity));
+}
