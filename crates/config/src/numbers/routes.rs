@@ -310,7 +310,7 @@ impl PhoneRoutes {
         prefix: &Spanned<String>,
     ) -> Result<(), ConfigError> {
         let rule = entry.get_ref();
-        if !dialable(prefix.get_ref()) {
+        if prefix.get_ref() != "+" && !dialable(prefix.get_ref()) {
             return Err(source.error(prefix.span().start, "invalid number prefix"));
         }
         let trunk = rule

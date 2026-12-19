@@ -85,6 +85,18 @@ fn an_international_prefix_keeps_its_plus_sign() -> Result<(), ConfigError> {
 }
 
 #[test]
+fn a_plus_sign_covers_every_international_number() -> Result<(), ConfigError> {
+    let config = settings(&OUTSIDE.replace("\"0\"", "\"+\""))?;
+    for dialed in ["+81312345678", "+1"] {
+        assert_eq!(line(&config, "101", dialed), found("gateway", dialed));
+    }
+    for dialed in ["+", "++1", "0312345678", "+1a"] {
+        assert_eq!(line(&config, "101", dialed), None, "{dialed}");
+    }
+    Ok(())
+}
+
+#[test]
 fn the_most_exact_route_decides_a_call() -> Result<(), ConfigError> {
     let exact = r#"
 [[routes]]
@@ -143,7 +155,7 @@ fn an_invalid_prefix_route_names_its_line() {
         (OUTSIDE.replace("101", "gateway"), first + 2),
         (OUTSIDE.replace("\"0\"", "\"\""), first + 3),
         (OUTSIDE.replace("\"0\"", "\"0*\""), first + 3),
-        (OUTSIDE.replace("\"0\"", "\"+\""), first + 3),
+        (OUTSIDE.replace("\"0\"", "\"++\""), first + 3),
         (added("trunk = \"gateway\"\nsend = \"5551200\""), first + 1),
         (added("trunk = \"gateway\"\nnumber = \"0312\""), first + 1),
         (added("destination = \"102\""), first + 1),
