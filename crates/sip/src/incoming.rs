@@ -913,7 +913,7 @@ impl Engine {
                     output.events.push(SipEvent::Ended {
                         id: dialog.invite.id.clone(),
                         generation: dialog.generation,
-                        cause: 102,
+                        cause: crate::UNACKNOWLEDGED_ANSWER,
                     });
                     output
                         .datagrams

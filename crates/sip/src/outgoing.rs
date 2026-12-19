@@ -958,7 +958,7 @@ impl Engine {
                     output.events.push(SipEvent::Ended {
                         id: dialog.id.clone(),
                         generation: dialog.generation,
-                        cause: 102,
+                        cause: crate::UNACKNOWLEDGED_ANSWER,
                     });
                     dialog.state = State::Terminated {
                         expires: now.saturating_add(32_000),
