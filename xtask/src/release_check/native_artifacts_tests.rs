@@ -3,7 +3,6 @@ use super::native_artifacts::{NativeArtifactPublication, PublishedNativeArtifact
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 const OUTPUTS: [&str; 2] = ["server/version.stdout.txt", "server/server.stdout.txt"];
@@ -27,15 +26,7 @@ fn require(condition: bool, message: &'static str) -> io::Result<()> {
 }
 
 fn using(check: impl FnOnce(&Fixture) -> io::Result<()>) -> io::Result<()> {
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let root = fs::canonicalize(std::env::temp_dir())?.join(format!(
-        "rusterisk-native-artifact-{}-{timestamp}",
-        std::process::id()
-    ));
-    fs::create_dir(&root)?;
+    let root = fs::canonicalize(crate::fixture_directory::reserve("native-artifact")?)?;
     let fixture = Fixture {
         staging: root.join("staging"),
         published: root.join("published"),

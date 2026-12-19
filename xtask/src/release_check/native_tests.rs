@@ -8,7 +8,7 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     process::Command,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 #[path = "aggregate/native.rs"]
@@ -179,15 +179,7 @@ fn using_fixture(
         .parent()
         .ok_or_else(|| io::Error::other("workspace missing"))?;
     let captured = CapturedReleaseSource::read(root).map_err(io::Error::other)?;
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let parent = std::env::temp_dir().join(format!(
-        "rusterisk-native-gate-tests-{}-{stamp}",
-        std::process::id()
-    ));
-    fs::create_dir(&parent)?;
+    let parent = crate::fixture_directory::reserve("native-gate-tests")?;
     let mut fixture = Fixture {
         working: parent.join("execution"),
         expected_entry: entry,

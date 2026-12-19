@@ -7,7 +7,6 @@ use crate::{
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 #[path = "aggregate/reference.rs"]
@@ -221,15 +220,7 @@ fn using_fixture(
     let captured = CapturedReleaseSource::read(root).map_err(io::Error::other)?;
     let image = ReferenceImage::parse_inspection(&format!("sha256:{}\n", "a".repeat(64)))
         .map_err(io::Error::other)?;
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let parent = std::env::temp_dir().join(format!(
-        "rusterisk-reference-outcome-tests-{}-{stamp}",
-        std::process::id()
-    ));
-    fs::create_dir(&parent)?;
+    let parent = crate::fixture_directory::reserve("reference-outcome-tests")?;
     let mut fixture = Fixture {
         working: parent.join("execution"),
         fault: Fault::None,
