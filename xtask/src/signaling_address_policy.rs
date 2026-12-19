@@ -14,6 +14,11 @@ const RAW: &[&str] = &[
 
 // A raw address under one of these names belongs to the peer or only compares listeners.
 const NAMED: &[&str] = &["bound", "peer", "remote", "requested", "resolved_peer"];
+const VARIANTS: &[&str] = &[
+    "Destination::Registered",
+    "Disconnection::Legacy",
+    "TargetHost::Address",
+];
 
 /// Whether the rule covers a source file: production signaling code outside the checked constructor.
 pub fn covers(path: &Path) -> bool {
@@ -64,9 +69,36 @@ impl Policy {
             detail: format!("{name}: pass a ReachableAddress, or name the peer that sent it"),
         });
     }
+
+    fn fields(&mut self, owner: &str, fields: &syn::Fields) {
+        for field in fields {
+            if !raw(&field.ty) {
+                continue;
+            }
+            match &field.ident {
+                Some(name) if listed(NAMED, name) => {}
+                Some(name) => self.reject(&format!("{owner}::{name}")),
+                None if VARIANTS.contains(&owner) => {}
+                None => self.reject(owner),
+            }
+        }
+    }
 }
 
 impl<'ast> Visit<'ast> for Policy {
+    fn visit_item_struct(&mut self, node: &'ast syn::ItemStruct) {
+        self.fields(&node.ident.to_string(), &node.fields);
+    }
+
+    fn visit_item_enum(&mut self, node: &'ast syn::ItemEnum) {
+        for variant in &node.variants {
+            self.fields(
+                &format!("{}::{}", node.ident, variant.ident),
+                &variant.fields,
+            );
+        }
+    }
+
     // Parameters, closure parameters, and annotated bindings all name their type here.
     fn visit_pat_type(&mut self, node: &'ast syn::PatType) {
         if raw(&node.ty) {
