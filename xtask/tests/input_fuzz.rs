@@ -93,6 +93,25 @@ fn fuzz_phases_separate_fetch_build_and_native_execution_with_owned_limits() -> 
 }
 
 #[test]
+fn a_run_of_whole_calls_gets_more_time_for_one_input_than_a_parser() -> Result<(), FuzzError> {
+    let plan = FuzzPlan::new("fixture", "/source", "/state", IMAGE, LinuxTarget::Arm64)?;
+    for target in Target::ALL {
+        let limit = match target {
+            Target::Calls => "-timeout=20",
+            Target::Settings | Target::Controls | Target::Sip | Target::Media => "-timeout=2",
+        };
+        let run = plan.step(Phase::Run(target));
+        let limits: Vec<_> = run
+            .arguments
+            .iter()
+            .filter(|argument| argument.starts_with("-timeout="))
+            .collect();
+        assert_eq!(limits, [limit], "{}", target.name());
+    }
+    Ok(())
+}
+
+#[test]
 fn fuzz_plans_reject_mutable_images_or_unsafe_mount_and_container_names() {
     for (identity, source, state, image) in [
         ("fixture", "/source", "/state", "latest"),

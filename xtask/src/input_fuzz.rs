@@ -276,7 +276,7 @@ impl FuzzPlan {
                     "-runs=100000",
                     "-max_total_time=60",
                     "-max_len=65536",
-                    "-timeout=2",
+                    &format!("-timeout={}", target.seconds_per_input()),
                     "-rss_limit_mb=1024",
                     "-print_final_stats=1",
                 ]

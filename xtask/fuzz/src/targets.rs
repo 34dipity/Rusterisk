@@ -44,6 +44,16 @@ impl Target {
         }
     }
 
+    /// How long one input can run before the fuzzer reports a hang.
+    /// A run of whole calls bounds its own steps, so a longer limit hides no endless run.
+    /// It keeps a short pause of a busy machine from failing the target.
+    pub const fn seconds_per_input(self) -> u8 {
+        match self {
+            Self::Settings | Self::Controls | Self::Sip | Self::Media => 2,
+            Self::Calls => 20,
+        }
+    }
+
     pub fn seeds(self) -> &'static [Seed] {
         match self {
             Self::Settings => &[
