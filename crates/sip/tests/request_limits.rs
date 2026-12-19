@@ -46,3 +46,21 @@ fn a_request_has_at_most_64_headers_and_one_message() -> Result<(), SipError> {
     ));
     Ok(())
 }
+
+#[test]
+fn a_request_needs_a_decimal_hop_limit_of_one_octet() -> Result<(), SipError> {
+    let peer: SocketAddr = PEER.parse()?;
+    for forwards in ["0", "255"] {
+        let output = engine()?.receive(options(forwards).as_bytes(), peer, 0)?;
+        assert_eq!(output.datagrams.len(), 1, "{forwards}");
+    }
+    for forwards in ["+5", "256", "5a"] {
+        assert!(
+            engine()?
+                .receive(options(forwards).as_bytes(), peer, 0)
+                .is_err(),
+            "{forwards}"
+        );
+    }
+    Ok(())
+}
