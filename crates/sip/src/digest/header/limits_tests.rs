@@ -98,3 +98,28 @@ fn a_hash_for_the_right_password_is_refused_under_another_realm_or_user() -> Res
     )?);
     Ok(())
 }
+
+#[test]
+fn an_extended_username_names_a_well_formed_language() {
+    let named = |language: &str| {
+        authorization("").replace(
+            "username=\"alice\"",
+            &format!("username*=UTF-8'{language}'alice"),
+        )
+    };
+    let longest = format!("{}abc", "abcdefgh-".repeat(28));
+    for language in ["", "en", "abcdefgh", "en-12345678", longest.as_str()] {
+        assert_eq!(refusal(&named(language)), None, "{language}");
+    }
+    for language in ["abcdefghi", "en-123456789", "en--us", "en-a_b", "1en"] {
+        assert_eq!(
+            refusal(&named(language)),
+            Some(DigestError::Invalid),
+            "{language}"
+        );
+    }
+    assert_eq!(
+        refusal(&named(&format!("{longest}d"))),
+        Some(DigestError::Invalid)
+    );
+}
