@@ -18,3 +18,24 @@ fn a_description_can_fill_one_message() -> Result<(), SipError> {
     ));
     Ok(())
 }
+
+#[test]
+fn an_audio_line_names_1_to_16_formats() -> Result<(), SipError> {
+    let offered = |count: usize| {
+        let formats = " 0".repeat(count);
+        parsed(
+            &format!("{AUDIO}m=audio 4000 RTP/AVP{formats}\r\n"),
+            Codec::Pcmu,
+        )
+    };
+    for count in [1, 16] {
+        assert_eq!(offered(count)?, (Codec::Pcmu, 0), "{count}");
+    }
+    for count in [0, 17] {
+        assert!(
+            matches!(offered(count), Err(SipError::InvalidPacket)),
+            "{count}"
+        );
+    }
+    Ok(())
+}
