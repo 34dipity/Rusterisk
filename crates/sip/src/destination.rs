@@ -1,8 +1,5 @@
 use crate::{Engine, SipError};
-use rsipstack::sip::{
-    uri::{Host, Param},
-    Uri,
-};
+use rsipstack::sip::{uri::Host, Uri};
 use rusterisk_config::Protocol;
 use std::net::{IpAddr, SocketAddr};
 
@@ -32,19 +29,7 @@ impl StaticTarget {
         }
         let uri = Uri::try_from(source)?;
         crate::transport::UriSecurity::target(protocol, &uri)?;
-        if matches!(protocol, Protocol::Ws | Protocol::Wss)
-            || !uri.headers.is_empty()
-            || uri
-                .auth
-                .as_ref()
-                .is_some_and(|auth| auth.password.is_some())
-            || uri.params.iter().any(|parameter| {
-                matches!(
-                    parameter,
-                    Param::Maddr(_) | Param::Ttl(_) | Param::Method(_)
-                )
-            })
-        {
+        if matches!(protocol, Protocol::Ws | Protocol::Wss) {
             return Err(SipError::Unsupported);
         }
         let port = uri.host_with_port.port.map(|port| port.0);
