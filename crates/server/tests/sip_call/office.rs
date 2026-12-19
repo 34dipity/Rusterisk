@@ -67,10 +67,7 @@ async fn run_with_capacity(
     let result = combine(result, stopped);
     let result = combine(
         result,
-        tokio::net::UdpSocket::bind(target)
-            .await
-            .map(drop)
-            .map_err(failure),
+        super::super::released_addresses::rebind([target]).await,
     );
     combine(result, data.close().map_err(failure))
 }

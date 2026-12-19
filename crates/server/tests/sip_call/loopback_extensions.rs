@@ -604,13 +604,7 @@ contact_user = "line+1"
         .await;
     workers.shutdown().await;
     let result = combine(result, super::normal_logs::files(root.path(), &config));
-    let result = combine(
-        result,
-        tokio::net::UdpSocket::bind(target)
-            .await
-            .map(drop)
-            .map_err(failure),
-    );
+    let result = combine(result, super::released_addresses::rebind([target]).await);
     combine(result, root.close().map_err(failure))
 }
 
