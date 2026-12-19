@@ -34,3 +34,18 @@ fn a_digest_header_separates_attributes_with_tabs_and_refuses_other_controls() {
         assert_eq!(refusal(&source), Some(DigestError::Invalid), "{source:?}");
     }
 }
+
+#[test]
+fn a_digest_attribute_has_a_name_of_1_to_32_octets() {
+    let named = |length| authorization(&format!(", {}=value", "n".repeat(length)));
+    for length in [1, 32] {
+        assert_eq!(refusal(&named(length)), None, "{length}");
+    }
+    for length in [0, 33] {
+        assert_eq!(
+            refusal(&named(length)),
+            Some(DigestError::Invalid),
+            "{length}"
+        );
+    }
+}
