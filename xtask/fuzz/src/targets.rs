@@ -4,6 +4,7 @@ pub enum Target {
     Controls,
     Sip,
     Media,
+    Calls,
 }
 
 pub struct Seed {
@@ -17,7 +18,13 @@ pub(crate) const REGISTRATION_TCP: &[u8] = b"SIP/2.0 200 Response\r\nVia: SIP/2.
 pub(crate) const REGISTRATION_TLS: &[u8] = b"SIP/2.0 200 Response\r\nVia: SIP/2.0/TLS 127.0.0.1:5068;rport;branch=z9hG4bK-reg-00000000000000000000000000005678-7\r\nFrom: <sips:account@provider.example>;tag=reg-00000000000000000000000000005678\r\nTo: <sips:account@provider.example>;tag=registrar\r\nCall-ID: reg-00000000000000000000000000001234@rusterisk\r\nCSeq: 7 REGISTER\r\nContent-Length: 0\r\n\r\n";
 
 impl Target {
-    pub const ALL: [Self; 4] = [Self::Settings, Self::Controls, Self::Sip, Self::Media];
+    pub const ALL: [Self; 5] = [
+        Self::Settings,
+        Self::Controls,
+        Self::Sip,
+        Self::Media,
+        Self::Calls,
+    ];
 
     pub const fn name(self) -> &'static str {
         match self {
@@ -25,13 +32,14 @@ impl Target {
             Self::Controls => "media_controls",
             Self::Sip => "sip",
             Self::Media => "media_packets",
+            Self::Calls => "calls",
         }
     }
 
     pub const fn features(self) -> &'static str {
         match self {
             Self::Settings | Self::Controls => "fuzz",
-            Self::Sip => "fuzz,signaling",
+            Self::Sip | Self::Calls => "fuzz,signaling",
             Self::Media => "fuzz,media",
         }
     }
@@ -84,6 +92,20 @@ impl Target {
                 Seed { name: "oversized-audio", bytes: b"\x10\xff\xff", valid: false },
                 Seed { name: "odd-audio", bytes: b"\x10\0\x03\x01\x02\x03", valid: false },
                 Seed { name: "rtp-capacity", bytes: &[0; 2049], valid: false },
+            ],
+            Self::Calls => &[
+                Seed { name: "phone-call", bytes: b"\x80\x10\xa0\x10", valid: true },
+                Seed { name: "gateway-call", bytes: b"\x81\x10\xa0\x10", valid: true },
+                Seed { name: "server-call", bytes: b"\x90\x10\xc3\x10\xb1\x10", valid: true },
+                Seed { name: "lost-acknowledgment", bytes: b"\x80\x10\xa0\x00\x20\x58\x10", valid: true },
+                Seed { name: "repeated-invitation", bytes: b"\x80\x30\x10\xa0\x30\x10", valid: true },
+                Seed { name: "overtaken-packets", bytes: b"\x80\x81\x01\x01\x10\xa0\xa0\x01\x10", valid: true },
+                Seed { name: "lost-goodbye", bytes: b"\x80\x10\xa0\x10\xd0\x20\x58\x10", valid: false },
+                Seed { name: "cancelled-call", bytes: b"\x90\x10\xd0\x10", valid: false },
+                Seed { name: "refused-call", bytes: b"\x81\x10\xd0\x10", valid: false },
+                Seed { name: "damaged-invitation", bytes: b"\x80\x43\x10\x61\x10", valid: false },
+                Seed { name: "outage", bytes: b"\x80\x10\xa0\x7f\x20\x20\x20\x10", valid: false },
+                Seed { name: "step-capacity", bytes: &[0x80; 129], valid: false },
             ],
         }
     }
