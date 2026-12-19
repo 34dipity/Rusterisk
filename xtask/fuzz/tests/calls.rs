@@ -43,7 +43,7 @@ fn a_message_names_only_the_addresses_that_reach_the_server() {
 
 #[test]
 fn a_call_in_each_direction_outlasts_every_timer_and_ends_from_either_side() {
-    assert!(matches!(calls(b""), Ok(run) if run.completed == 6));
+    assert!(matches!(calls(b""), Ok(run) if run.completed == 8));
 }
 
 const CONTACT: &str = "Contact: <sip:rusterisk@198.51.100.15:5060>";
@@ -73,12 +73,15 @@ const WAIT_ONE_MINUTE: u8 = 0x7e;
 const PHONE_CALLS: u8 = 0x80;
 const GATEWAY_CALLS: u8 = 0x81;
 const SERVER_CALLS: u8 = 0x90;
+const SERVER_CALLS_PHONE: u8 = 0x91;
 const SERVER_ANSWERS: u8 = 0xa0;
+const PHONE_ANSWERS: u8 = 0xb0;
 const GATEWAY_ANSWERS: u8 = 0xb1;
 const GATEWAY_RINGS: u8 = 0xc3;
 const SERVER_LEAVES: u8 = 0xd0;
 const PHONE_LEAVES: u8 = 0xe0;
 const GATEWAY_LEAVES: u8 = 0xe1;
+const PHONE_REGISTERS: u8 = 0xf0;
 
 #[test]
 fn a_call_survives_a_lost_acknowledgment() {
@@ -130,6 +133,18 @@ fn a_call_ends_on_both_sides_though_the_network_loses_the_first_goodbye() {
             );
         }
     }
+}
+
+#[test]
+fn the_server_calls_a_phone_only_after_it_registers() {
+    let call = [SERVER_CALLS_PHONE, DELIVER, PHONE_ANSWERS, DELIVER];
+    assert!(matches!(calls(&call), Ok(run) if run.survived == 0));
+    let registered = [[PHONE_REGISTERS, LOSE, WAIT_TWO_SECONDS, DELIVER], call].concat();
+    let run = calls(&registered);
+    assert!(
+        matches!(run, Ok(run) if run.survived == 1 && run.registered == 1),
+        "{run:?}"
+    );
 }
 
 #[test]
@@ -187,7 +202,7 @@ fn every_host_recovers_from_any_order_of_steps() {
         let steps = steps(seed);
         let run = calls(&steps);
         assert!(
-            matches!(run, Ok(run) if run.completed == 6),
+            matches!(run, Ok(run) if run.completed == 8),
             "{seed} {run:?} {steps:02x?}"
         );
         let run = run.unwrap_or_default();
