@@ -341,7 +341,7 @@ async fn recover_after_reordered_audio(
     exchange(left, right, (8000, -3000)).await
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NativeTrial {
     Calls(CallPath),
     Cutover,
@@ -413,7 +413,29 @@ pub(super) async fn native(path: CallPath) -> Result<(), ControlError> {
     run_native(NativeTrial::Calls(path)).await
 }
 
+#[tokio::test]
+async fn office_calls_and_transfers_work_on_a_wildcard_listener() -> Result<(), ControlError> {
+    for trial in [
+        NativeTrial::Calls(CallPath::RegisteredExtensions),
+        NativeTrial::Calls(CallPath::IncomingTrunk),
+        NativeTrial::Calls(CallPath::OutgoingTrunk),
+        NativeTrial::CrossedAnswers,
+        NativeTrial::Recovery(Recovery::Busy),
+        NativeTrial::Transfer(TransferTrial::Direct),
+        NativeTrial::Transfer(TransferTrial::Attended),
+    ] {
+        run_on(trial, Ipv4Addr::UNSPECIFIED)
+            .await
+            .map_err(|error| failure(format!("{trial:?}: {error}")))?;
+    }
+    Ok(())
+}
+
 async fn run_native(trial: NativeTrial) -> Result<(), ControlError> {
+    run_on(trial, Ipv4Addr::LOCALHOST).await
+}
+
+async fn run_on(trial: NativeTrial, listener: Ipv4Addr) -> Result<(), ControlError> {
     let directory = if matches!(trial, NativeTrial::Calls(CallPath::RegisteredExtensions)) {
         "../../config"
     } else {
@@ -422,6 +444,7 @@ async fn run_native(trial: NativeTrial) -> Result<(), ControlError> {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(directory);
     run(
         trial,
+        listener,
         &source,
         Path::new(env!("CARGO_BIN_EXE_rusterisk")),
         None,
@@ -474,13 +497,21 @@ async fn packaged(root: &Path) -> Result<(), ControlError> {
     let executable = |name: &str| bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     let cli = executable("rusterisk-cli");
     for (trial, source) in packaged_trials(root) {
-        run(trial, &source, &executable("rusterisk"), Some(cli.clone())).await?;
+        run(
+            trial,
+            Ipv4Addr::LOCALHOST,
+            &source,
+            &executable("rusterisk"),
+            Some(cli.clone()),
+        )
+        .await?;
     }
     Ok(())
 }
 
 async fn run(
     trial: NativeTrial,
+    listener: Ipv4Addr,
     source: &Path,
     binary: &Path,
     cli: Option<std::path::PathBuf>,
@@ -537,7 +568,7 @@ contact_user = "line+1"
     };
     fs::write(
         settings.join("rusterisk.toml"),
-        format!("sip = \"127.0.0.1:0\"\n{access}{file}"),
+        format!("sip = \"{listener}:0\"\n{access}{file}"),
     )
     .map_err(failure)?;
     let config = Config::load(&settings).map_err(failure)?;
@@ -559,9 +590,11 @@ contact_user = "line+1"
         server.scenario_limit = rusterisk_test_support::Wait::Forwarding;
     }
     let management = server.address();
-    let target = server
+    let bound = server
         .phone
         .ok_or(ControlError::Invalid("Missing startup phone address"))?;
+    assert_eq!(bound.ip(), listener);
+    let target = SocketAddr::new(ip, bound.port());
     let mut workers = tokio::task::JoinSet::new();
     let snapshot = config.clone();
     match trial {
@@ -624,7 +657,7 @@ contact_user = "line+1"
         .await;
     workers.shutdown().await;
     let result = combine(result, super::normal_logs::files(root.path(), &config));
-    let result = combine(result, super::released_addresses::rebind([target]).await);
+    let result = combine(result, super::released_addresses::rebind([bound]).await);
     combine(result, root.close().map_err(failure))
 }
 

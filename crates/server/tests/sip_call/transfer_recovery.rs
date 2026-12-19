@@ -25,7 +25,7 @@ async fn cancelling_a_consultation_restores_fresh_audio_to_the_original_pair(
     check_recovery(Recovery::CancelledConsultation).await
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Recovery {
     Busy,
     Unanswered,
