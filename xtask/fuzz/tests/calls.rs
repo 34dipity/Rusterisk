@@ -1,6 +1,6 @@
 #![cfg(feature = "signaling")]
 
-use rusterisk_input_fuzz::{advertises_only, calls, calls_with, Defect, OracleError};
+use rusterisk_input_fuzz::{advertises_only, calls, calls_with, Defect, Exercised, OracleError};
 
 const INVITE: &str = "INVITE sip:line@198.51.100.20:5062 SIP/2.0\r\nVia: SIP/2.0/UDP 198.51.100.15:5060;branch=z9hG4bK-1;rport\r\nFrom: <sip:101@198.51.100.15>;tag=1\r\nTo: <sip:line@198.51.100.20:5062>\r\nContact: <sip:rusterisk@198.51.100.15:5060>\r\n\r\nv=0\r\no=- 1 1 IN IP4 203.0.113.2\r\nc=IN IP4 203.0.113.2\r\nm=audio 10002 RTP/AVP 0\r\n";
 
@@ -127,5 +127,39 @@ fn a_call_ends_on_both_sides_though_the_network_loses_the_first_goodbye() {
                 "{place:x} {leave:x} {run:?}"
             );
         }
+    }
+}
+
+/// Yields the same steps on every run.
+fn steps(seed: u64) -> Vec<u8> {
+    let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+    (0..96)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.to_le_bytes()[4]
+        })
+        .collect()
+}
+
+#[test]
+fn every_host_recovers_from_any_order_of_steps() {
+    let mut seen = Exercised::default();
+    for seed in 1..=100 {
+        let steps = steps(seed);
+        let run = calls(&steps);
+        assert!(
+            matches!(run, Ok(run) if run.completed == 6),
+            "{seed} {run:?} {steps:02x?}"
+        );
+        let run = run.unwrap_or_default();
+        seen.survived += run.survived;
+        seen.lost += run.lost;
+        seen.repeated += run.repeated;
+        seen.damaged += run.damaged;
+    }
+    for count in [seen.survived, seen.lost, seen.repeated, seen.damaged] {
+        assert!(count > 0, "{seen:?}");
     }
 }

@@ -38,6 +38,7 @@ pub struct Exercised {
     pub abandoned: usize,
     pub lost: usize,
     pub repeated: usize,
+    pub damaged: usize,
 }
 
 /// Longer than the 32 seconds that a server waits for an acknowledgment.
