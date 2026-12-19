@@ -8,6 +8,8 @@ use sha2::{Sha256, Sha512_256};
 mod body_integrity;
 #[path = "inbound_digest/challenge_capacity.rs"]
 mod challenge_capacity;
+#[path = "inbound_digest/identify.rs"]
+mod identify;
 #[path = "inbound_digest/integrity.rs"]
 mod integrity;
 #[path = "inbound_digest/nonce_binding.rs"]
