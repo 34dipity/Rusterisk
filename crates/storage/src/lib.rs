@@ -129,6 +129,8 @@ fn parse_outcome(value: &str) -> Result<CallOutcome, StorageError> {
 
 #[cfg(test)]
 mod publication_crash;
+#[cfg(test)]
+mod released_locks;
 
 pub struct Store {
     connection: rusqlite::Connection,
@@ -710,7 +712,7 @@ fn a_full_database_rejects_recording_intent_before_replacing_published_audio(
 ) -> Result<(), StorageError> {
     use rusterisk_api::{diagnosis::RecordingFailure, RecordingIfExists};
     let directory = tempfile::tempdir()?;
-    let store = Store::open(directory.path())?;
+    let store = released_locks::open(directory.path())?;
     let mut recording = store.prepare_recording("clip", 8000, RecordingIfExists::Fail)?;
     recording.write(Frame::new(&[4321; 160], 8000)?)?;
     let path = recording.finish()?;
@@ -732,7 +734,7 @@ fn a_full_database_rejects_recording_intent_before_replacing_published_audio(
     assert_eq!(store.open_archive("clip")?.1, token);
     store.connection.execute_batch("DROP TRIGGER grow_intent")?;
     drop(store);
-    let reopened = Store::open(directory.path())?;
+    let reopened = released_locks::open(directory.path())?;
     reopened
         .prepare_recording("clip", 8000, RecordingIfExists::Overwrite)?
         .finish()?;
