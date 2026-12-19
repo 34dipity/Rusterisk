@@ -430,3 +430,18 @@ impl Network {
         self.host(party).calls.is_empty()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Network, Party};
+    use crate::OracleError;
+
+    #[test]
+    fn a_call_that_nobody_ends_leaves_the_hosts_unreleased() -> Result<(), OracleError> {
+        let mut network = Network::new(None)?;
+        network.rest()?;
+        network.place(Party::Phone(0), 0)?;
+        assert_eq!(network.rest(), Err(OracleError::CallRetained));
+        Ok(())
+    }
+}
