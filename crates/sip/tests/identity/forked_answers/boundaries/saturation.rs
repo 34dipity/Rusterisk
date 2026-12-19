@@ -144,7 +144,7 @@ fn retained_teardown_capacity_is_shared_and_expires_without_suppressing_acknowle
             now + 1,
         )?;
     }
-    let mut other = outbound();
+    let mut other = outbound()?;
     other.id = "other-call".into();
     other.generation = 8;
     let output = call.engine.originate(other, 300)?;

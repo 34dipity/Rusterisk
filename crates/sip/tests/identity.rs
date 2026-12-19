@@ -602,7 +602,7 @@ fn invitations_offer_telephone_events_at_each_supported_audio_clock() -> Result<
     let mut settings = config()?;
     settings.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
     let mut engine = Engine::new(settings.clone(), [9; 32]);
-    let output = engine.originate(outbound(), 0)?;
+    let output = engine.originate(outbound()?, 0)?;
     let invitation = request(&output.datagrams[0].bytes)?;
     let source = std::str::from_utf8(&invitation.body)?;
     assert!(source.contains("a=rtpmap:102 telephone-event/48000\r\n"));
@@ -612,7 +612,7 @@ fn invitations_offer_telephone_events_at_each_supported_audio_clock() -> Result<
     assert_eq!(session.telephone.map(|format| format.rate()), Some(48000));
     settings.endpoints[0].codecs = [rusterisk_config::Codec::Pcmu].into_iter().collect();
     let mut engine = Engine::new(settings, [9; 32]);
-    let output = engine.originate(outbound(), 0)?;
+    let output = engine.originate(outbound()?, 0)?;
     let invitation = request(&output.datagrams[0].bytes)?;
     let source = std::str::from_utf8(&invitation.body)?;
     assert!(!source.contains("telephone-event/48000"));
@@ -640,7 +640,7 @@ fn cancellation_waits_for_a_provisional_response_and_never_announces_a_late_answ
     let mut config = config()?;
     config.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
     let mut engine = Engine::new(config, [9; 32]);
-    let invite = engine.originate(outbound(), 0)?.datagrams.remove(0).bytes;
+    let invite = engine.originate(outbound()?, 0)?.datagrams.remove(0).bytes;
     assert!(engine.cancel("outgoing", 7, 1)?.datagrams.is_empty());
     assert!(engine.tick(500)?.datagrams[0].bytes.starts_with(b"INVITE "));
     let cancelled = engine.receive(&provisional(&invite)?, "127.0.0.1:5061".parse()?, 600)?;
@@ -658,9 +658,9 @@ fn a_cancelled_generation_does_not_prevent_reusing_the_channel_identifier() -> R
     let mut config = config()?;
     config.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
     let mut engine = Engine::new(config, [9; 32]);
-    engine.originate(outbound(), 0)?;
+    engine.originate(outbound()?, 0)?;
     engine.cancel("outgoing", 7, 1)?;
-    let mut replacement = outbound();
+    let mut replacement = outbound()?;
     replacement.generation = 8;
     assert!(engine.originate(replacement, 2)?.datagrams[0]
         .bytes
@@ -669,14 +669,14 @@ fn a_cancelled_generation_does_not_prevent_reusing_the_channel_identifier() -> R
     Ok(())
 }
 
-fn outbound() -> rusterisk_sip::Outbound {
-    rusterisk_sip::Outbound {
+fn outbound() -> Result<rusterisk_sip::Outbound, SipError> {
+    Ok(rusterisk_sip::Outbound {
         id: "outgoing".into(),
         generation: 7,
         endpoint: "phone".into(),
         caller: "100".into(),
-        local_rtp: std::net::SocketAddr::from(([127, 0, 0, 1], 10000)),
-    }
+        local_rtp: "127.0.0.1:10000".parse()?,
+    })
 }
 
 #[test]
@@ -685,7 +685,7 @@ fn a_ringing_call_ends_only_through_its_owner_and_a_silent_call_at_the_transacti
     let mut ringing = config()?;
     ringing.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
     let mut engine = Engine::new(ringing, [9; 32]);
-    let invite = engine.originate(outbound(), 0)?.datagrams.remove(0).bytes;
+    let invite = engine.originate(outbound()?, 0)?.datagrams.remove(0).bytes;
     engine.receive(&provisional(&invite)?, "127.0.0.1:5061".parse()?, 100)?;
     let later = engine.tick(600_000)?;
     assert!(later.events.is_empty());
@@ -698,7 +698,7 @@ fn a_ringing_call_ends_only_through_its_owner_and_a_silent_call_at_the_transacti
     let mut silent = config()?;
     silent.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
     let mut engine = Engine::new(silent, [9; 32]);
-    engine.originate(outbound(), 0)?;
+    engine.originate(outbound()?, 0)?;
     assert!(matches!(
         &engine.tick(32_000)?.events[..],
         [SipEvent::Ended { cause: 19, .. }]
@@ -712,7 +712,7 @@ fn outgoing_invite_retransmits_and_late_answer_after_cancel_is_acknowledged_then
     let mut config = config()?;
     config.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
     let mut engine = Engine::new(config, [9; 32]);
-    let output = engine.originate(outbound(), 0)?;
+    let output = engine.originate(outbound()?, 0)?;
     assert!(output.datagrams[0].bytes.starts_with(b"INVITE "));
     assert!(engine.tick(499)?.datagrams.is_empty());
     assert_eq!(
@@ -751,7 +751,7 @@ fn an_answer_from_the_wrong_peer_is_not_a_call_milestone() -> Result<(), SipErro
     let mut config = config()?;
     config.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
     let mut engine = Engine::new(config, [9; 32]);
-    let output = engine.originate(outbound(), 0)?;
+    let output = engine.originate(outbound()?, 0)?;
     assert!(engine
         .receive(
             &answered(&output.datagrams[0].bytes)?,
@@ -783,7 +783,7 @@ fn successful_ack_and_bye_have_distinct_transaction_branches() -> Result<(), Sip
     let mut config = config()?;
     config.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
     let mut engine = Engine::new(config, [9; 32]);
-    let invite = engine.originate(outbound(), 0)?.datagrams.remove(0).bytes;
+    let invite = engine.originate(outbound()?, 0)?.datagrams.remove(0).bytes;
     let invite_branch = request(&invite)?
         .top_via_header()?
         .typed()?
@@ -808,7 +808,7 @@ fn repeated_late_answers_keep_the_original_invite_sequence_in_ack() -> Result<()
     let mut config = config()?;
     config.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
     let mut engine = Engine::new(config, [9; 32]);
-    let invite = engine.originate(outbound(), 0)?.datagrams.remove(0).bytes;
+    let invite = engine.originate(outbound()?, 0)?.datagrams.remove(0).bytes;
     engine.receive(&provisional(&invite)?, "127.0.0.1:5061".parse()?, 1)?;
     let cancelled = engine.cancel("outgoing", 7, 2)?;
     assert_eq!(
@@ -833,7 +833,7 @@ fn remote_hangup_requires_the_negotiated_peer_and_dialog_tags() -> Result<(), Si
     let mut config = config()?;
     config.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
     let mut engine = Engine::new(config, [9; 32]);
-    let wire = engine.originate(outbound(), 0)?.datagrams.remove(0).bytes;
+    let wire = engine.originate(outbound()?, 0)?.datagrams.remove(0).bytes;
     let invite = request(&wire)?;
     engine.receive(&answered(&wire)?, "127.0.0.1:5061".parse()?, 1)?;
     let bye = format!("BYE sip:rusterisk@127.0.0.1:5060 SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1:5061;branch=z9hG4bK-remote-bye\r\nFrom: {};tag=callee\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: 1 BYE\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n", invite.to_header()?.value(), invite.from_header()?.value(), invite.call_id_header()?.value());
@@ -868,7 +868,7 @@ fn an_outgoing_call_accepts_peer_direction_updates_and_closes_an_unacknowledged_
     config.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
     let mut engine = Engine::new(config, [9; 32]);
     let peer = "127.0.0.1:5061".parse()?;
-    let wire = engine.originate(outbound(), 0)?.datagrams.remove(0).bytes;
+    let wire = engine.originate(outbound()?, 0)?.datagrams.remove(0).bytes;
     let invite = request(&wire)?;
     let answer = answered(&wire)?;
     engine.receive(&answer, peer, 1)?;
@@ -1189,7 +1189,7 @@ fn outgoing_authentication_preserves_caller_identity_and_uses_a_fresh_transactio
         config.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
         config.endpoints[0].outbound_auth.push("a".into());
         let mut engine = Engine::new(config, [9; 32]);
-        let invite = engine.originate(outbound(), 0)?.datagrams.remove(0).bytes;
+        let invite = engine.originate(outbound()?, 0)?.datagrams.remove(0).bytes;
         let challenged = engine.receive(
             &challenge_invite(&invite, proxy)?,
             "127.0.0.1:5061".parse()?,
@@ -1250,7 +1250,7 @@ fn rejected_or_unconfigured_outbound_credentials_are_never_retried() -> Result<(
             config.auth[0].realm = "another-peer".into();
         }
         let mut engine = Engine::new(config, [9; 32]);
-        let initial = engine.originate(outbound(), 0)?.datagrams.remove(0).bytes;
+        let initial = engine.originate(outbound()?, 0)?.datagrams.remove(0).bytes;
         let mut reply = engine.receive(
             &challenge_invite(&initial, false)?,
             "127.0.0.1:5061".parse()?,
@@ -1284,7 +1284,7 @@ fn hangup_retries_until_a_matching_response_and_ignores_other_peers() -> Result<
     config.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
     let mut engine = Engine::new(config, [9; 32]);
     let peer = "127.0.0.1:5061".parse()?;
-    let invite = engine.originate(outbound(), 0)?.datagrams.remove(0).bytes;
+    let invite = engine.originate(outbound()?, 0)?.datagrams.remove(0).bytes;
     engine.receive(&answered(&invite)?, peer, 1)?;
     let bye = engine.cancel("outgoing", 7, 2)?.datagrams.remove(0).bytes;
     assert!(engine.tick(501)?.datagrams.is_empty());
@@ -1305,7 +1305,7 @@ fn cancellation_retries_with_a_bounded_interval_and_expires_without_a_response(
     config.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
     let mut engine = Engine::new(config, [9; 32]);
     let peer = "127.0.0.1:5061".parse()?;
-    let invite = engine.originate(outbound(), 0)?.datagrams.remove(0).bytes;
+    let invite = engine.originate(outbound()?, 0)?.datagrams.remove(0).bytes;
     engine.receive(&provisional(&invite)?, peer, 1)?;
     let cancel = engine.cancel("outgoing", 7, 2)?.datagrams.remove(0).bytes;
     assert_eq!(engine.tick(502)?.datagrams[0].bytes, cancel);
@@ -1408,7 +1408,7 @@ fn sending_info_uses_the_existing_dialog_and_retries_without_ending_the_call(
             )?;
             (id, 9)
         } else {
-            let invite = engine.originate(outbound(), 0)?.datagrams.remove(0).bytes;
+            let invite = engine.originate(outbound()?, 0)?.datagrams.remove(0).bytes;
             engine.receive(&answered(&invite)?, peer, 1)?;
             ("outgoing".into(), 7)
         };

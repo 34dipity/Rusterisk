@@ -1,5 +1,6 @@
-use crate::{Direction, DtlsSetup, Session, SessionSecurity, SipError, WebRtcDescription};
-use std::net::SocketAddr;
+use crate::{
+    Direction, DtlsSetup, ReachableAddress, Session, SessionSecurity, SipError, WebRtcDescription,
+};
 
 fn origin(source: &str) -> Result<([&str; 5], u64), SipError> {
     let mut origins = source.lines().filter_map(|line| line.strip_prefix("o="));
@@ -134,7 +135,7 @@ pub(super) fn update(
 pub(super) fn answer(
     session: &Session,
     local: &SessionSecurity,
-    address: SocketAddr,
+    address: ReachableAddress,
     session_id: u64,
     version: u64,
 ) -> Result<String, SipError> {

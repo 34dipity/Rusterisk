@@ -9,7 +9,7 @@ use rsipstack::sip::{
 };
 use rusterisk_config::Codec;
 use rusterisk_server::{rtp::SocketPair, ControlError};
-use rusterisk_sip::{Direction, Session, SessionSecurity};
+use rusterisk_sip::{Direction, ReachableAddress, Session, SessionSecurity};
 use std::net::SocketAddr;
 use tokio::net::UdpSocket;
 
@@ -70,7 +70,7 @@ pub(super) async fn answer_device(
         direction: Direction::SendRecv,
         security: SessionSecurity::Rtp,
     }
-    .answer(local, 1)
+    .answer(ReachableAddress::new(local).map_err(failure)?, 1)
     .map_err(failure)?;
     let peer = signal.local_addr().map_err(failure)?;
     signal

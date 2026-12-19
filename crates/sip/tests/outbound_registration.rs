@@ -1,7 +1,8 @@
 pub mod profiles;
 use rusterisk_config::{Protocol, Registration};
 use rusterisk_sip::{
-    Datagram, RegistrationIdentity, RegistrationTransaction, RegistrationTransactionEvent, SipError,
+    Datagram, ReachableAddress, RegistrationIdentity, RegistrationTransaction,
+    RegistrationTransactionEvent, SipError,
 };
 #[path = "outbound_registration/alternate.rs"]
 mod alternate;
@@ -251,14 +252,7 @@ fn clock_errors_preserve_state_and_cancel_preserves_the_settlement_boundary() ->
 fn invalid_routes_and_mutated_contact_users_cannot_construct_a_request() -> Result<(), SipError> {
     let settings = settings("udp", 3600)?;
     for address in ["0.0.0.0:5060", "224.0.0.1:5060", "127.0.0.1:0"] {
-        assert!(RegistrationTransaction::new(
-            &settings,
-            address.parse()?,
-            "127.0.0.2:5070".parse()?,
-            RegistrationIdentity::new(0, 1, 0)?,
-            0,
-        )
-        .is_err());
+        assert!(ReachableAddress::new(address.parse()?).is_err());
         assert!(RegistrationTransaction::new(
             &settings,
             "127.0.0.1:5068".parse()?,

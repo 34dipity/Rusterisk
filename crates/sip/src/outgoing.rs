@@ -1,6 +1,7 @@
 use crate::{
     dialog_target::DialogTarget, transport::UriSecurity, Datagram, DialogReply, Disconnection,
-    Engine, Output, Session, SessionSecurity, SignalingRoute, SipError, SipEvent, StreamFlowId,
+    Engine, Output, ReachableAddress, Session, SessionSecurity, SignalingRoute, SipError, SipEvent,
+    StreamFlowId,
 };
 use rsipstack::sip::{
     headers::untyped::ToTypedHeader, Header, HeadersExt, Method, Request, Response, SipMessage,
@@ -19,7 +20,7 @@ pub struct Outbound {
     pub generation: u64,
     pub endpoint: String,
     pub caller: String,
-    pub local_rtp: SocketAddr,
+    pub local_rtp: ReachableAddress,
 }
 
 struct ValidatedOutbound {
@@ -72,7 +73,7 @@ pub(crate) struct Outgoing {
     proxy_encoding: crate::digest::CredentialEncoding,
     challenges: Vec<AcknowledgedResponse>,
     final_response: FinalResponse,
-    local_media: SocketAddr,
+    local_media: ReachableAddress,
     local_security: SessionSecurity,
     session_id: u64,
     authority: crate::ReferAuthority,
@@ -499,8 +500,8 @@ fn related_to(
     Ok(parsed.to_string().into_bytes())
 }
 
-fn formats(codecs: &[Codec], local: SocketAddr, serial: u64) -> String {
-    let family = if local.is_ipv4() { "IP4" } else { "IP6" };
+fn formats(codecs: &[Codec], local: ReachableAddress, serial: u64) -> String {
+    let connection = local.sdp_connection();
     let payloads = codecs
         .iter()
         .map(|codec| match codec {
@@ -516,9 +517,7 @@ fn formats(codecs: &[Codec], local: SocketAddr, serial: u64) -> String {
         "101"
     };
     let mut body = format!(
-        "v=0\r\no=rusterisk {serial} {serial} IN {family} {}\r\ns=Rusterisk\r\nc=IN {family} {}\r\nt=0 0\r\nm=audio {} RTP/AVP {payloads} {events}\r\n",
-        local.ip(),
-        local.ip(),
+        "v=0\r\no=rusterisk {serial} {serial} {connection}\r\ns=Rusterisk\r\nc={connection}\r\nt=0 0\r\nm=audio {} RTP/AVP {payloads} {events}\r\n",
         local.port()
     );
     for codec in codecs {

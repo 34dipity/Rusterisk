@@ -1,8 +1,8 @@
 use crate::{registration_responses, stream, OracleError, MAX_INPUT};
 use rusterisk_config::{Codec, Config};
 use rusterisk_sip::{
-    Direction, Engine, Session, SessionSecurity, SipStreamDecoder, StreamFramingError,
-    WebRtcDescription, MAX_MESSAGE,
+    Direction, Engine, ReachableAddress, Session, SessionSecurity, SipStreamDecoder,
+    StreamFramingError, WebRtcDescription, MAX_MESSAGE,
 };
 use std::net::SocketAddr;
 
@@ -56,8 +56,8 @@ pub fn sip(bytes: &[u8]) -> Result<usize, OracleError> {
     if let Ok(session) = Session::parse(source, &allowed) {
         if matches!(session.security, SessionSecurity::Rtp) {
             let local = SocketAddr::from(([127, 0, 0, 1], 9000));
-            let answer = session
-                .answer(local, 7)
+            let answer = ReachableAddress::new(local)
+                .and_then(|local| session.answer(local, 7))
                 .map_err(|_| OracleError::SessionEncoding)?;
             let parsed =
                 Session::parse(&answer, &allowed).map_err(|_| OracleError::SessionChanged)?;

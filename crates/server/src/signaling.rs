@@ -812,7 +812,7 @@ impl Signaling {
         )
         .map_err(failure)?;
         let local = sockets.local_addr().map_err(failure)?;
-        let local_rtp = profile.advertised(local);
+        let local_rtp = profile.advertised(local)?;
         let dtmf = profile.dtmf;
         let outbound::CallStart { caller } = call;
         let outbound = Outbound {
@@ -826,7 +826,7 @@ impl Signaling {
         let (pending, output) = if profile.webrtc {
             let offer = crate::webrtc::WebRtcOffer::new(
                 sockets,
-                local_rtp,
+                local_rtp.into(),
                 &profile.codecs,
                 tokio::time::Instant::now().into_std(),
             )

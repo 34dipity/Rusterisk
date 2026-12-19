@@ -1,5 +1,5 @@
 use super::{
-    cleanup, failure, media,
+    cleanup, failure,
     transport::{
         ConnectionAdmission, ConnectionKey, ConnectionSetup, DeliveryRoute, Prepared, ProfileEpoch,
         SetupKey, SetupLifetime,
@@ -14,9 +14,9 @@ use resolution::{Completion, ConfigurationLifetime};
 use rusterisk_config::{Auth, Config, Protocol, Registration, MAX_REGISTRATIONS};
 use rusterisk_core::Wake;
 use rusterisk_sip::{
-    Datagram, RegistrationAuthentication, RegistrationGrant, RegistrationIdentity,
-    RegistrationResponse, RegistrationRetirementReceipt, RegistrationTransaction,
-    RegistrationTransactionEvent, StaticTarget, TargetHost,
+    Datagram, ReachableAddress, RegistrationAuthentication, RegistrationGrant,
+    RegistrationIdentity, RegistrationResponse, RegistrationRetirementReceipt,
+    RegistrationTransaction, RegistrationTransactionEvent, StaticTarget, TargetHost,
 };
 use std::{
     net::SocketAddr,
@@ -420,7 +420,7 @@ impl Registrations {
     fn poll(
         &mut self,
         index: usize,
-        local: SocketAddr,
+        local: Option<ReachableAddress>,
         now: u64,
     ) -> Result<Option<Datagram>, ControlError> {
         if self.lifetime.lease().is_released() {
@@ -490,6 +490,8 @@ impl Registrations {
                         )
                         .map_err(failure)?,
                     None => {
+                        let local =
+                            local.ok_or(ControlError::Invalid("Registration has no address"))?;
                         RegistrationTransaction::new(&settings, local, route.peer(), identity, now)
                             .map_err(failure)?
                     }
@@ -1048,14 +1050,13 @@ impl Signaling {
             };
             return Ok(());
         }
-        let mut local = self.network.local_addr(listener)?;
-        if matches!(
+        // Only a new request names an address, and later ones repeat it.
+        let local = matches!(
             client.state,
             State::Ready { .. } | State::Backoff { response: None, .. }
-        ) && local.ip().is_unspecified()
-        {
-            local.set_ip(media::local_ip(route.peer())?);
-        }
+        )
+        .then(|| self.network.reachable_addr(listener, route.peer()))
+        .transpose()?;
         let result = async {
             if let Some(packet) = self.registrations.poll(index, local, now)? {
                 match route {

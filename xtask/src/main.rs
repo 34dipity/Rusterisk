@@ -254,6 +254,12 @@ fn policy() -> Result<(), TaskError> {
                     .map_err(|error| TaskError::Contract(format!("{}: {error}", path.display())))?,
             );
         }
+        if xtask::signaling_address_policy::covers(path) {
+            findings.extend(
+                xtask::signaling_address_policy::inspect(&source)
+                    .map_err(|error| TaskError::Contract(format!("{}: {error}", path.display())))?,
+            );
+        }
         for finding in findings {
             eprintln!("{}: {}: {}", path.display(), finding.rule, finding.detail);
             count += 1;

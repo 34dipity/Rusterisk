@@ -4,9 +4,9 @@ use crate::{
 };
 use rusterisk_config::{Protocol, RegistrarUri, Registration, RegistrationAddress};
 use rusterisk_sip::{
-    Datagram, RegistrationIdentity, RegistrationRetirement, RegistrationRetirementReceipt,
-    RegistrationRetirementStatus, RegistrationTransaction, RegistrationTransactionEvent, SipError,
-    MAX_MESSAGE,
+    Datagram, ReachableAddress, RegistrationIdentity, RegistrationRetirement,
+    RegistrationRetirementReceipt, RegistrationRetirementStatus, RegistrationTransaction,
+    RegistrationTransactionEvent, SipError, MAX_MESSAGE,
 };
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
@@ -162,10 +162,11 @@ impl Pair {
     fn new(settings: &Registration) -> Result<Self, OracleError> {
         let identity = RegistrationIdentity::new(0x1234, 7, 0x5678)
             .map_err(|_| OracleError::RegistrationSetup)?;
-        let mut live = RegistrationTransaction::new(settings, LOCAL, PEER, identity, BEGAN)
+        let local = ReachableAddress::new(LOCAL).map_err(|_| OracleError::RegistrationSetup)?;
+        let mut live = RegistrationTransaction::new(settings, local, PEER, identity, BEGAN)
             .map_err(|_| OracleError::RegistrationSetup)?;
         let packet = transmitted(live.poll(BEGAN))?;
-        let mut original = RegistrationTransaction::new(settings, LOCAL, PEER, identity, BEGAN)
+        let mut original = RegistrationTransaction::new(settings, local, PEER, identity, BEGAN)
             .map_err(|_| OracleError::RegistrationSetup)?;
         let old = transmitted(original.poll(BEGAN))?;
         if old.peer != packet.peer

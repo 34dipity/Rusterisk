@@ -28,7 +28,7 @@ fn invited(twins: &mut Twins) -> Result<String, SipError> {
 fn an_answered_call_and_its_hangup_change_only_at_their_reported_wakes() -> Result<(), SipError> {
     let mut twins = Twins::new(calling)?;
     let invite = twins
-        .apply(|engine, now| engine.originate(outbound(), now))?
+        .apply(|engine, now| engine.originate(outbound()?, now))?
         .datagrams
         .remove(0)
         .bytes;
@@ -89,7 +89,7 @@ fn a_rejected_invitation_changes_only_at_its_reported_wakes() -> Result<(), SipE
 #[test]
 fn an_unanswered_call_changes_only_at_its_reported_wakes() -> Result<(), SipError> {
     let mut twins = Twins::new(calling)?;
-    let invite = twins.apply(|engine, now| engine.originate(outbound(), now))?;
+    let invite = twins.apply(|engine, now| engine.originate(outbound()?, now))?;
     assert!(invite.datagrams[0].bytes.starts_with(b"INVITE "));
     let output = twins.advance(70_000)?;
     assert!(output
@@ -107,7 +107,7 @@ fn a_ringing_call_that_its_owner_cancels_changes_only_at_its_reported_wakes() ->
 {
     let mut twins = Twins::new(calling)?;
     let invite = twins
-        .apply(|engine, now| engine.originate(outbound(), now))?
+        .apply(|engine, now| engine.originate(outbound()?, now))?
         .datagrams
         .remove(0)
         .bytes;
@@ -130,7 +130,7 @@ fn a_ringing_call_that_its_owner_cancels_changes_only_at_its_reported_wakes() ->
 #[test]
 fn an_engine_driven_by_its_wakes_passes_each_instant_in_one_turn() -> Result<(), SipError> {
     let mut engine = calling()?;
-    engine.originate(outbound(), 0)?;
+    engine.originate(outbound()?, 0)?;
     let mut now = 0;
     let mut instants = 0;
     while let Wake::At(at) = engine.wake() {
@@ -157,7 +157,7 @@ fn authenticating() -> Result<Engine, SipError> {
 }
 
 fn dialed(twins: &mut Twins) -> Result<Vec<u8>, SipError> {
-    let mut invited = twins.apply(|engine, now| engine.originate(outbound(), now))?;
+    let mut invited = twins.apply(|engine, now| engine.originate(outbound()?, now))?;
     Ok(invited.datagrams.remove(0).bytes)
 }
 

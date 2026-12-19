@@ -5,7 +5,7 @@ use rusterisk_config::{Codec, Dtmf};
 mod phones;
 use rusterisk_media::{AudioFormat, Frame, RtpPacket, RtpSender};
 use rusterisk_server::{rtp::SocketPair, ControlError};
-use rusterisk_sip::Session;
+use rusterisk_sip::{ReachableAddress, Session};
 use rusterisk_test_support::Wait;
 use std::{
     net::{Ipv4Addr, SocketAddr},
@@ -50,8 +50,9 @@ async fn answer(signal: &UdpSocket, audio: &SocketPair) -> Result<SocketAddr, Co
         &[Codec::Pcmu],
     )
     .map_err(failure)?;
+    let local = audio.local_addr().map_err(failure)?;
     let body = offered
-        .answer(audio.local_addr().map_err(failure)?, 1)
+        .answer(ReachableAddress::new(local).map_err(failure)?, 1)
         .map_err(failure)?;
     let response = format!("SIP/2.0 200 OK\r\nVia: {}\r\nFrom: {}\r\nTo: {};tag=phone\r\nCall-ID: {}\r\nCSeq: {}\r\nContact: <sip:phone@{}>\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{body}", request.top_via_header().map_err(failure)?.value(), request.from_header().map_err(failure)?.value(), request.to_header().map_err(failure)?.value(), request.call_id_header().map_err(failure)?.value(), request.cseq_header().map_err(failure)?.value(), signal.local_addr().map_err(failure)?, body.len());
     signal

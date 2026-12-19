@@ -135,7 +135,7 @@ fn a_cancelled_generation_keeps_late_cleanup_on_its_flow_after_channel_reuse(
 fn legacy_single_flow_entrypoints_leave_flow_metadata_absent() -> Result<(), SipError> {
     let protocol = Protocol::Tcp;
     let mut engine = Engine::new(settings(protocol)?, [19; 32]).with_transport(protocol);
-    let offered = engine.originate(super::super::outbound(), 0)?;
+    let offered = engine.originate(super::super::outbound()?, 0)?;
     assert_eq!(first(&offered)?.flow(), None);
     let answered = engine.receive(
         &answer(protocol, &first(&offered)?.bytes, "legacy")?,

@@ -41,7 +41,7 @@ fn an_additional_answer_is_acknowledged_and_terminated_without_replacing_the_win
     let mut settings = config()?;
     settings.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
     let mut engine = Engine::new(settings, [9; 32]);
-    let invite = engine.originate(outbound(), 0)?.datagrams.remove(0).bytes;
+    let invite = engine.originate(outbound()?, 0)?.datagrams.remove(0).bytes;
     let peer = "127.0.0.1:5061".parse()?;
     let winner = engine.receive(&answered(&invite)?, peer, 1)?;
     assert!(matches!(
@@ -70,7 +70,7 @@ fn cancellation_acknowledges_and_terminates_each_late_answer_dialog() -> Result<
     let mut settings = config()?;
     settings.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
     let mut engine = Engine::new(settings, [9; 32]);
-    let invite = engine.originate(outbound(), 0)?.datagrams.remove(0).bytes;
+    let invite = engine.originate(outbound()?, 0)?.datagrams.remove(0).bytes;
     let peer = "127.0.0.1:5061".parse()?;
     engine.receive(&provisional(&invite)?, peer, 1)?;
     engine.cancel("outgoing", 7, 2)?;

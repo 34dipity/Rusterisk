@@ -2,7 +2,7 @@ use super::{failure, registration::register, wire, ControlError, SocketPair};
 use rsipstack::sip::{HeadersExt, Method};
 use rusterisk_client::{CallEvent, CallId, CallRequest, CallSnapshot, Client};
 use rusterisk_config::Codec;
-use rusterisk_sip::Session;
+use rusterisk_sip::{ReachableAddress, Session};
 use std::{
     net::{Ipv4Addr, SocketAddr},
     path::Path,
@@ -80,8 +80,9 @@ impl Phone {
             &[Codec::Pcmu],
         )
         .map_err(failure)?;
+        let local = audio.local_addr().map_err(failure)?;
         let sdp = session
-            .answer(audio.local_addr().map_err(failure)?, 1)
+            .answer(ReachableAddress::new(local).map_err(failure)?, 1)
             .map_err(failure)?;
         let contact = signal.local_addr().map_err(failure)?;
         let to = format!(

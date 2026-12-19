@@ -12,7 +12,7 @@ use rsipstack::sip::{
 };
 use rusterisk_api::ChannelId;
 use rusterisk_config::Config;
-use rusterisk_sip::{Engine, PreparedEngineConfiguration, SipEvent};
+use rusterisk_sip::{Engine, PreparedEngineConfiguration, ReachableAddress, SipEvent};
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
@@ -50,6 +50,11 @@ fn configuration(revision: usize) -> Result<Config, ControlError> {
 fn peer(index: usize) -> Result<SocketAddr, ControlError> {
     let port = u16::try_from(20_000 + index).map_err(failure)?;
     Ok(SocketAddr::from(([127, 0, 0, 1], port)))
+}
+
+fn audio(port: usize) -> Result<ReachableAddress, ControlError> {
+    let port = u16::try_from(port).map_err(failure)?;
+    ReachableAddress::new(SocketAddr::from(([127, 0, 0, 1], port))).map_err(failure)
 }
 
 fn invite(index: usize, peer: SocketAddr, sequence: u32, authorization: &str) -> String {
@@ -115,13 +120,7 @@ fn peer_answer(packet: &rusterisk_sip::Datagram, index: usize) -> Result<String,
         &[rusterisk_config::Codec::Pcmu],
     )
     .map_err(failure)?
-    .answer(
-        SocketAddr::new(
-            packet.peer.ip(),
-            u16::try_from(32_000 + index * 2).map_err(failure)?,
-        ),
-        1,
-    )
+    .answer(audio(32_000 + index * 2)?, 1)
     .map_err(failure)?;
     Ok(format!(
         "SIP/2.0 200 OK\r\nVia: {}\r\nFrom: {}\r\nTo: {};tag=phone\r\nCall-ID: {}\r\nCSeq: {}\r\nContact: <sip:phone@{}>\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{body}",
@@ -219,10 +218,7 @@ impl Combined {
                 STAMP,
             )?;
             let key = control.key(&id)?;
-            let local = SocketAddr::from((
-                [127, 0, 0, 1],
-                u16::try_from(40_000 + index * 2).map_err(failure)?,
-            ));
+            let local = audio(40_000 + index * 2)?;
             let dial = control.ring_number(&key, route.destination, now, STAMP)?;
             let [Effect::Start {
                 key: destination,
@@ -240,10 +236,7 @@ impl Combined {
                         generation: destination.generation,
                         endpoint: endpoint.clone(),
                         caller: caller.clone(),
-                        local_rtp: SocketAddr::new(
-                            local.ip(),
-                            u16::try_from(42_000 + index * 2).map_err(failure)?,
-                        ),
+                        local_rtp: audio(42_000 + index * 2)?,
                     },
                     now,
                 )

@@ -1,7 +1,7 @@
 use super::{authenticated_invite, config, incoming_id, incoming_request, request, response_tag};
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Response, SipMessage};
 use rusterisk_config::Codec;
-use rusterisk_sip::{Engine, Output, Session, SipError, SipEvent};
+use rusterisk_sip::{Engine, Output, ReachableAddress, Session, SipError, SipEvent};
 use std::net::SocketAddr;
 
 #[path = "early_media/provisional_lifetime.rs"]
@@ -37,7 +37,7 @@ fn progress_preserves_pending_ownership_and_replays_the_same_sdp_until_answer(
 ) -> Result<(), SipError> {
     let mut engine = Engine::new(config()?, [7; 32]);
     let peer = "127.0.0.1:5061".parse()?;
-    let local: SocketAddr = "127.0.0.1:10000".parse()?;
+    let local: ReachableAddress = "127.0.0.1:10000".parse()?;
     let (incoming, wire, _) = authenticated_invite(&mut engine)?;
     let id = incoming_id(&incoming)?;
     let ringing = engine.ring(&id)?;
@@ -55,7 +55,7 @@ fn progress_preserves_pending_ownership_and_replays_the_same_sdp_until_answer(
     assert!(!provisional.body.is_empty());
     assert_eq!(
         Session::parse(std::str::from_utf8(&provisional.body)?, &[Codec::Pcmu])?.remote,
-        local
+        SocketAddr::from(local)
     );
     let original = request(wire.as_bytes())?;
     assert_eq!(provisional.top_via_header()?, original.top_via_header()?);
@@ -103,7 +103,7 @@ fn cancellation_after_progress_retires_pending_media_and_never_revives_the_invit
 ) -> Result<(), SipError> {
     let mut engine = Engine::new(config()?, [7; 32]);
     let peer = "127.0.0.1:5061".parse()?;
-    let local: SocketAddr = "127.0.0.1:10000".parse()?;
+    let local: ReachableAddress = "127.0.0.1:10000".parse()?;
     let (incoming, wire, _) = authenticated_invite(&mut engine)?;
     let id = incoming_id(&incoming)?;
     let progress = engine.progress(&id, 9, local, 2)?;
@@ -155,7 +155,7 @@ fn cancellation_after_progress_retires_pending_media_and_never_revives_the_invit
 fn a_late_cancel_does_not_release_the_answered_early_dialog() -> Result<(), SipError> {
     let mut engine = Engine::new(config()?, [7; 32]);
     let peer = "127.0.0.1:5061".parse()?;
-    let local: SocketAddr = "127.0.0.1:10000".parse()?;
+    let local: ReachableAddress = "127.0.0.1:10000".parse()?;
     let (incoming, wire, _) = authenticated_invite(&mut engine)?;
     let id = incoming_id(&incoming)?;
     engine.progress(&id, 9, local, 2)?;

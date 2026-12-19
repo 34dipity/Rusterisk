@@ -114,7 +114,7 @@ fn round_robin_preserves_same_registrar_serialization_until_transaction_settleme
 ) -> Result<(), ControlError> {
     let config = config(&["127.0.0.2:5070", "127.0.0.2:5070", "127.0.0.3:5070"], 0)?;
     let mut manager = Registrations::new(&config)?;
-    let local = "127.0.0.1:5068".parse().map_err(super::failure)?;
+    let local = Some("127.0.0.1:5068".parse().map_err(super::failure)?);
     assert_eq!(manager.select(1000), Some(0));
     assert!(manager.poll(0, local, 1000)?.is_some());
     assert_eq!(manager.select(1000), Some(2));
@@ -131,10 +131,9 @@ fn round_robin_preserves_same_registrar_serialization_until_transaction_settleme
 fn cancellation_stops_unsent_and_transmitted_registration_clients() -> Result<(), ControlError> {
     let config = config(&["127.0.0.2:5070", "127.0.0.3:5070"], 0)?;
     let mut manager = Registrations::new(&config)?;
+    let local = Some("127.0.0.1:5068".parse().map_err(super::failure)?);
     assert_eq!(manager.select(1000), Some(0));
-    assert!(manager
-        .poll(0, "127.0.0.1:5068".parse().map_err(super::failure)?, 1000)?
-        .is_some());
+    assert!(manager.poll(0, local, 1000)?.is_some());
     manager.cancel();
     assert_eq!(manager.select(u64::MAX), None);
     assert!(manager

@@ -9,6 +9,7 @@ use rusterisk_sip::{
     Engine, Outbound, OutboundProfile, Output, ReachableAddress, SipError, SipEvent, StreamFlowId,
 };
 use sha2::Digest;
+use std::net::SocketAddr;
 
 fn listening_on(address: &str, phone: &str) -> Result<Config, SipError> {
     let mut config = profiles::phone("phone", "auth", "dynamic", "phone", "password")?;
@@ -49,6 +50,27 @@ fn an_address_that_cannot_receive_a_request_is_refused() -> Result<(), SipError>
             ReachableAddress::new(address.parse()?)?.to_string(),
             address
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_parsed_address_keeps_its_parts_and_follows_the_same_rule() -> Result<(), SipError> {
+    for source in ["192.0.2.15:5060", "[2001:db8::15]:10000"] {
+        let expected: SocketAddr = source.parse()?;
+        let address: ReachableAddress = source.parse()?;
+        assert_eq!(address, ReachableAddress::new(expected)?);
+        assert_eq!(address.port(), expected.port());
+        assert_eq!(SocketAddr::from(address), expected);
+    }
+    for source in [
+        "0.0.0.0:5060",
+        "[::]:10000",
+        "192.0.2.15:0",
+        "192.0.2.15",
+        "",
+    ] {
+        assert!(source.parse::<ReachableAddress>().is_err(), "{source}");
     }
     Ok(())
 }

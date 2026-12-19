@@ -1,9 +1,8 @@
 use crate::{
     dialog_target::DialogTarget, response, Datagram, DialogReply, Disconnection, Engine, Output,
-    PendingInvite, RequestIdentity, Session, SignalingRoute, SipError, SipEvent,
+    PendingInvite, ReachableAddress, RequestIdentity, Session, SignalingRoute, SipError, SipEvent,
 };
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Method, Request, SipMessage};
-use std::net::SocketAddr;
 
 enum State {
     AwaitingAck {
@@ -21,7 +20,7 @@ enum State {
 #[derive(PartialEq, Eq)]
 pub(super) struct LocalAnswer {
     generation: u64,
-    local: SocketAddr,
+    local: ReachableAddress,
     body: String,
     telephone: Option<crate::DtmfFormat>,
     security: crate::SessionSecurity,
@@ -32,10 +31,10 @@ impl LocalAnswer {
     fn prepare(
         invite: &PendingInvite,
         generation: u64,
-        local: SocketAddr,
+        local: ReachableAddress,
         description: Option<&crate::WebRtcDescription>,
     ) -> Result<Self, SipError> {
-        if generation == 0 || local.port() == 0 {
+        if generation == 0 {
             return Err(SipError::Capacity);
         }
         let (body, telephone, security) = match (&invite.session.security, description) {
@@ -113,7 +112,7 @@ pub(crate) struct Incoming {
     state: State,
     local_cseq: u32,
     remote_cseq: u32,
-    local_media: SocketAddr,
+    local_media: ReachableAddress,
     answer_version: u64,
     local_security: crate::SessionSecurity,
     offer: Vec<u8>,
@@ -457,7 +456,7 @@ impl Engine {
         &mut self,
         id: &str,
         generation: u64,
-        local: SocketAddr,
+        local: ReachableAddress,
         now: u64,
     ) -> Result<Output, SipError> {
         self.progress_inner(id, generation, local, None, now)
@@ -467,7 +466,7 @@ impl Engine {
         &mut self,
         id: &str,
         generation: u64,
-        local: SocketAddr,
+        local: ReachableAddress,
         description: &crate::WebRtcDescription,
         now: u64,
     ) -> Result<Output, SipError> {
@@ -478,7 +477,7 @@ impl Engine {
         &mut self,
         id: &str,
         generation: u64,
-        local: SocketAddr,
+        local: ReachableAddress,
         description: Option<&crate::WebRtcDescription>,
         now: u64,
     ) -> Result<Output, SipError> {
@@ -505,7 +504,7 @@ impl Engine {
         &mut self,
         id: &str,
         generation: u64,
-        local: SocketAddr,
+        local: ReachableAddress,
         now: u64,
     ) -> Result<Output, SipError> {
         self.answer_inner(id, generation, local, None, now)
@@ -515,7 +514,7 @@ impl Engine {
         &mut self,
         id: &str,
         generation: u64,
-        local: SocketAddr,
+        local: ReachableAddress,
         description: &crate::WebRtcDescription,
         now: u64,
     ) -> Result<Output, SipError> {
@@ -526,11 +525,11 @@ impl Engine {
         &mut self,
         id: &str,
         generation: u64,
-        local: SocketAddr,
+        local: ReachableAddress,
         description: Option<&crate::WebRtcDescription>,
         now: u64,
     ) -> Result<Output, SipError> {
-        if generation == 0 || local.port() == 0 || self.incoming.len() >= 64 {
+        if generation == 0 || self.incoming.len() >= 64 {
             return Err(SipError::Capacity);
         }
         let (key, invite) = self

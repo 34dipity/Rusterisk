@@ -1,6 +1,6 @@
 use crate::{encryption::TlsClientContext, ControlError};
 use rusterisk_config::{Codec, Config, Dtmf, Protocol, Rtp, Transport};
-use rusterisk_sip::OutboundProfile;
+use rusterisk_sip::{OutboundProfile, ReachableAddress};
 use std::{fmt, net::SocketAddr};
 
 #[cfg(test)]
@@ -252,11 +252,12 @@ impl NativeMediaProfile {
         }
     }
 
-    pub(crate) fn advertised(&self, local: SocketAddr) -> SocketAddr {
-        SocketAddr::new(
+    pub(crate) fn advertised(&self, local: SocketAddr) -> Result<ReachableAddress, ControlError> {
+        ReachableAddress::new(SocketAddr::new(
             self.transport.external_media_address.unwrap_or(local.ip()),
             local.port(),
-        )
+        ))
+        .map_err(|error| ControlError::Adapter(error.to_string()))
     }
 }
 

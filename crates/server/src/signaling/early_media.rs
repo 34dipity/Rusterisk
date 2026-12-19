@@ -98,7 +98,7 @@ impl Signaling {
         )
         .map_err(failure)?;
         let local = sockets.local_addr().map_err(failure)?;
-        let advertised = profile.advertised(local);
+        let advertised = profile.advertised(local)?;
         let (admission, answer) = match &offered.security {
             SessionSecurity::Rtp => (
                 MediaAdmission::Rtp(sockets),
@@ -107,7 +107,7 @@ impl Signaling {
             SessionSecurity::WebRtc(description) => {
                 let (session, answer) = crate::webrtc::WebRtcSession::answer(
                     sockets,
-                    advertised,
+                    advertised.into(),
                     description.as_str(),
                     &[offered.codec],
                     tokio::time::Instant::now().into_std(),
