@@ -34,6 +34,8 @@ pub struct Exercised {
     pub completed: usize,
     /// Calls from the steps that outlasted every timer after the repair.
     pub survived: usize,
+    /// Calls that only one side still keeps after the repair.
+    pub abandoned: usize,
     pub lost: usize,
     pub repeated: usize,
 }

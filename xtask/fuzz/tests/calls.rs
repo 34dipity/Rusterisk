@@ -70,7 +70,13 @@ const LOSE: u8 = 0x20;
 const REPEAT: u8 = 0x30;
 const WAIT_TWO_SECONDS: u8 = 0x58;
 const PHONE_CALLS: u8 = 0x80;
+const GATEWAY_CALLS: u8 = 0x81;
+const SERVER_CALLS: u8 = 0x90;
 const SERVER_ANSWERS: u8 = 0xa0;
+const GATEWAY_ANSWERS: u8 = 0xb1;
+const SERVER_LEAVES: u8 = 0xd0;
+const PHONE_LEAVES: u8 = 0xe0;
+const GATEWAY_LEAVES: u8 = 0xe1;
 
 #[test]
 fn a_call_survives_a_lost_acknowledgment() {
@@ -98,4 +104,28 @@ fn a_repeated_packet_changes_nothing() {
         REPEAT,
     ];
     assert!(matches!(calls(&steps), Ok(run) if run.repeated == 2 && run.survived == 1));
+}
+
+#[test]
+fn a_call_ends_on_both_sides_though_the_network_loses_the_first_goodbye() {
+    for (place, answer) in [
+        (PHONE_CALLS, SERVER_ANSWERS),
+        (GATEWAY_CALLS, SERVER_ANSWERS),
+        (SERVER_CALLS, GATEWAY_ANSWERS),
+    ] {
+        for leave in [SERVER_LEAVES, PHONE_LEAVES, GATEWAY_LEAVES] {
+            let run = calls(&[place, DELIVER, answer, DELIVER, leave, LOSE]);
+            let unrelated = match leave {
+                PHONE_LEAVES => place != PHONE_CALLS,
+                GATEWAY_LEAVES => place == PHONE_CALLS,
+                _ => false,
+            };
+            assert!(
+                matches!(run, Ok(run) if run.lost == usize::from(!unrelated)
+                    && run.survived == usize::from(unrelated)
+                    && run.abandoned == 0),
+                "{place:x} {leave:x} {run:?}"
+            );
+        }
+    }
 }
