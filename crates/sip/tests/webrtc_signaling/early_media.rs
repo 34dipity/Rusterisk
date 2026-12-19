@@ -1,7 +1,6 @@
 use super::{authenticated, config, descriptions};
 use rsipstack::sip::{HeadersExt, Response, SipMessage};
-use rusterisk_sip::{Engine, Output, SipError, SipEvent, WebRtcDescription};
-use std::net::SocketAddr;
+use rusterisk_sip::{Engine, Output, ReachableAddress, SipError, SipEvent, WebRtcDescription};
 
 fn local_description() -> String {
     descriptions::offer()
@@ -35,7 +34,7 @@ fn browser_progress_and_answer_share_the_effective_local_security_description(
     let [SipEvent::Incoming { id, .. }] = &incoming.events[..] else {
         return Err(SipError::InvalidPacket);
     };
-    let local: SocketAddr = "127.0.0.1:10000".parse()?;
+    let local: ReachableAddress = "127.0.0.1:10000".parse()?;
     let local_sdp = local_description();
     let description = WebRtcDescription::parse(&format!(
         "{local_sdp}a=tls-id:UnnegotiatedLocalDtlsId22\r\n"
@@ -71,7 +70,7 @@ fn changed_progress_identity_or_security_cannot_replace_the_published_answer(
     let [SipEvent::Incoming { id, .. }] = &incoming.events[..] else {
         return Err(SipError::InvalidPacket);
     };
-    let local: SocketAddr = "127.0.0.1:10000".parse()?;
+    let local: ReachableAddress = "127.0.0.1:10000".parse()?;
     let local_sdp = local_description();
     let description = WebRtcDescription::parse(&local_sdp)?;
     let wire = engine

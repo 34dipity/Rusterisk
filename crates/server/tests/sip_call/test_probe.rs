@@ -5,7 +5,7 @@ use rsipstack::sip::{HeadersExt, Method};
 use rusterisk_client::{CallId, CallRequest, CallState, Client};
 use rusterisk_config::{Codec, Config};
 use rusterisk_server::{runtime::Server, ControlError};
-use rusterisk_sip::Session;
+use rusterisk_sip::{ReachableAddress, Session};
 use rusterisk_test_support::Wait;
 use serde_json::Value;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -105,7 +105,8 @@ async fn interrupt(client: &reqwest::Client, url: &str, peer: &Peer) -> Result<(
         &[Codec::Pcmu],
     )
     .map_err(failure)?;
-    let sdp = session.answer(peer.media()?, 1).map_err(failure)?;
+    let local = ReachableAddress::new(peer.media()?).map_err(failure)?;
+    let sdp = session.answer(local, 1).map_err(failure)?;
     let headers = format!(
         "Contact: <sip:echo@{}>\r\nContent-Type: application/sdp\r\n",
         peer.contact()?

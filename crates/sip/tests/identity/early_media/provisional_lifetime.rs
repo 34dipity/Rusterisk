@@ -2,7 +2,7 @@ use super::super::{config, invite, reauthenticate};
 use super::{cancellation, incoming_id, incoming_request, response, response_tag};
 use rsipstack::sip::{headers::typed::WwwAuthenticate, HeadersExt, SipMessage};
 use rusterisk_config::Protocol;
-use rusterisk_sip::{Engine, Output, SipError, SipEvent};
+use rusterisk_sip::{Engine, Output, ReachableAddress, SipError, SipEvent};
 use std::net::SocketAddr;
 
 struct Dialog {
@@ -11,7 +11,7 @@ struct Dialog {
     id: String,
     wire: String,
     peer: SocketAddr,
-    local: SocketAddr,
+    local: ReachableAddress,
 }
 
 fn on_transport(source: &str, protocol: Protocol) -> Result<String, SipError> {

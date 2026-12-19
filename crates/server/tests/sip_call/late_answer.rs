@@ -6,7 +6,7 @@ use rusterisk_api::calls::{CallEvent, CallId, CallRequest, CallState};
 use rusterisk_client::{CallEvents, Client, Error};
 use rusterisk_config::{Codec, Config};
 use rusterisk_server::{runtime::Server, ControlError};
-use rusterisk_sip::Session;
+use rusterisk_sip::{ReachableAddress, Session};
 use rusterisk_test_support::Wait;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
@@ -168,7 +168,8 @@ async fn exchange(
 
     let accepted_contact = format!("sip:answered@{}", peer.contact()?);
     let headers = format!("Contact: <{accepted_contact}>\r\nContent-Type: application/sdp\r\n");
-    let body = offer.answer(peer.media()?, 1).map_err(failure)?;
+    let local = ReachableAddress::new(peer.media()?).map_err(failure)?;
+    let body = offer.answer(local, 1).map_err(failure)?;
     let late = reply(&invite, "200 OK", &tagged, &headers, &body)?;
     let expected = AckIdentity::for_invitation(&invite, target, tagged)?;
     peer.signal

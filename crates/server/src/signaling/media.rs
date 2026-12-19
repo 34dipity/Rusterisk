@@ -7,7 +7,7 @@ use crate::{
 };
 use rusterisk_config::Codec;
 use rusterisk_media::{AudioFormat, MediaError, TelephoneFormat};
-use rusterisk_sip::{Engine, Session, SessionSecurity};
+use rusterisk_sip::{Engine, ReachableAddress, Session, SessionSecurity};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 pub(super) fn local_ip(peer: SocketAddr) -> Result<IpAddr, ControlError> {
@@ -43,9 +43,9 @@ pub(super) enum MediaAdmission {
 }
 
 pub(super) enum PreparedAnswer {
-    Rtp(SocketAddr),
+    Rtp(ReachableAddress),
     WebRtc {
-        local: SocketAddr,
+        local: ReachableAddress,
         description: rusterisk_sip::WebRtcDescription,
     },
 }

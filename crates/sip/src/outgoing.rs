@@ -1321,7 +1321,7 @@ impl Engine {
                 &crate::media_direction::answer(
                     &updated,
                     &dialog.local_security,
-                    dialog.local_media.into(),
+                    dialog.local_media,
                     dialog.session_id,
                     version,
                 )?,

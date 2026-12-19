@@ -11,7 +11,7 @@ use rusterisk_config::{Codec, Config};
 use rusterisk_media::{AudioFormat, Frame, RtpPacket, RtpSender};
 use rusterisk_server::rtp::SocketPair;
 use rusterisk_server::ControlError;
-use rusterisk_sip::{Direction, DtmfFormat, Session};
+use rusterisk_sip::{Direction, DtmfFormat, ReachableAddress, Session};
 use rusterisk_test_support::Wait;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
@@ -125,7 +125,8 @@ async fn answer_dialog_at(
         &[Codec::Pcmu],
     )
     .map_err(failure)?;
-    let body = offered.answer(audio, 1).map_err(failure)?;
+    let local = ReachableAddress::new(audio).map_err(failure)?;
+    let body = offered.answer(local, 1).map_err(failure)?;
     let reply = format!("SIP/2.0 200 OK\r\nVia: {}\r\nFrom: {}\r\nTo: {tagged_to}\r\nCall-ID: {}\r\nCSeq: {}\r\nContact: <sip:phone@{contact}>\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{body}", request.top_via_header().map_err(failure)?.value(), request.from_header().map_err(failure)?.value(), request.call_id_header().map_err(failure)?.value(), request.cseq_header().map_err(failure)?.value(), body.len());
     signal
         .send_to(reply.as_bytes(), peer)
@@ -180,7 +181,7 @@ async fn update_direction(
         direction: Direction::SendRecv,
         security: rusterisk_sip::SessionSecurity::Rtp,
     }
-    .answer(audio, 1)
+    .answer(ReachableAddress::new(audio).map_err(failure)?, 1)
     .map_err(failure)?
     .replace("o=rusterisk 1 1 IN", &format!("o=rusterisk 1 {version} IN"))
     .replace("a=sendrecv", &format!("a={direction}"));
@@ -436,7 +437,7 @@ async fn start_invitation_as(
         direction: Direction::SendRecv,
         security: rusterisk_sip::SessionSecurity::Rtp,
     }
-    .answer(audio, 1)
+    .answer(ReachableAddress::new(audio).map_err(failure)?, 1)
     .map_err(failure)?;
     let transactions = BranchNamespace::random()?;
     let packet = |sequence: u32, authorization: &str| {
