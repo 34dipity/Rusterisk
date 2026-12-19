@@ -134,14 +134,15 @@ fn a_call_ends_on_both_sides_though_the_network_loses_the_first_goodbye() {
 
 #[test]
 fn one_side_keeps_a_call_only_after_a_long_outage() {
-    let mut steps = vec![
+    let mut steps = [
         PHONE_CALLS,
         DELIVER,
         SERVER_ANSWERS,
         DELIVER,
         SERVER_LEAVES,
         WAIT_ONE_MINUTE,
-    ];
+    ]
+    .to_vec();
     steps.extend([LOSE; 16]);
     let run = calls(&steps);
     assert!(
@@ -160,12 +161,10 @@ fn a_ringing_call_outlasts_every_retransmission() {
         WAIT_ONE_MINUTE,
         DELIVER,
         GATEWAY_ANSWERS,
+        DELIVER,
     ];
     let run = calls(&steps);
-    assert!(
-        matches!(run, Ok(run) if run.rang == 1 && run.survived == 1),
-        "{run:?}"
-    );
+    assert!(matches!(run, Ok(run) if run.survived == 1), "{run:?}");
 }
 
 /// Yields the same steps on every run.

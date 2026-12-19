@@ -39,8 +39,6 @@ pub struct Exercised {
     pub lost: usize,
     pub repeated: usize,
     pub damaged: usize,
-    /// Reports to a caller that the other side rings.
-    pub rang: usize,
 }
 
 /// Longer than the 32 seconds that a server waits for an acknowledgment.
@@ -111,10 +109,14 @@ fn step(network: &mut Network, byte: u8) -> Result<(), OracleError> {
             Ok(())
         }
         5 => network.wait(u64::from(operand) * 250),
+        6 => network.wait_for_deadline(),
+        7 => network.wait((u64::from(operand) + 1) * 4_000),
         8 => network.place(Party::Phone(line), line),
         9 => network.place(Party::Server, 1),
         10 => network.answer(Party::Server),
         11 => network.answer(Party::Phone(line)),
+        12 if operand & 2 == 0 => network.ring(Party::Server),
+        12 => network.ring(Party::Phone(line)),
         13 => network.leave(Party::Server),
         14 => network.leave(Party::Phone(line)),
         _ => Ok(()),

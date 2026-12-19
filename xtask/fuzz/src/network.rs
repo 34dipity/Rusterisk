@@ -470,6 +470,11 @@ impl Network {
         self.pass(duration, |_| Ok(()))
     }
 
+    /// Lets time pass until the next deadline of any host while every packet stays in the network.
+    pub fn wait_for_deadline(&mut self) -> Result<(), OracleError> {
+        self.wake().map_or(Ok(()), |wake| self.advance(wake))
+    }
+
     /// Lets time pass on a network that delivers every packet.
     pub fn hold(&mut self, duration: u64) -> Result<(), OracleError> {
         self.deliver_all()?;
@@ -542,6 +547,17 @@ impl Network {
             stage: Stage::Placed,
         });
         self.send(caller, output, None)
+    }
+
+    /// Reports that the first unanswered call rings, if any waits for an answer.
+    pub fn ring(&mut self, party: Party) -> Result<(), OracleError> {
+        let now = self.now;
+        let host = self.host_mut(party);
+        let Some(call) = host.calls.iter().find(|call| call.stage == Stage::Offered) else {
+            return Ok(());
+        };
+        let output = host.engine.ring_at(&call.id, now);
+        self.send(party, setup(output)?, None)
     }
 
     /// Answers the first call that the party got, if any waits for an answer.
