@@ -268,7 +268,11 @@ fn a_registrar_needs_a_unicast_address() {
 fn an_ipv6_port_needs_digits() -> Result<(), RegistrationUriError> {
     let source = "sip:[2001:db8::1]:5060";
     assert_eq!(RegistrarUri::parse(Protocol::Udp, source)?.as_str(), source);
-    for source in ["sip:[2001:db8::1]:", "sip:[2001:db8::1]:5o60"] {
+    for source in [
+        "sip:[2001:db8::1]:",
+        "sip:[2001:db8::1]:5o60",
+        "sip:[2001:db8::1]:+5060",
+    ] {
         assert_eq!(
             RegistrarUri::parse(Protocol::Udp, source),
             Err(RegistrationUriError::Invalid),
