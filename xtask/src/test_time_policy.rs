@@ -50,27 +50,31 @@ fn paused(attributes: &[syn::Attribute]) -> bool {
 #[derive(Default)]
 struct ClockName {
     epoch: bool,
-    read: bool,
+    nanoseconds: bool,
     separate: bool,
 }
 
-impl<'ast> Visit<'ast> for ClockName {
-    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
-        if call.method == "as_nanos" {
-            let mut receiver = Self::default();
-            receiver.visit_expr(&call.receiver);
-            self.read |= receiver.epoch;
+impl ClockName {
+    fn tokens(&mut self, stream: TokenStream) {
+        for token in stream {
+            match token {
+                TokenTree::Ident(name) => self.visit_ident(&name),
+                TokenTree::Group(group) => self.tokens(group.stream()),
+                TokenTree::Punct(_) | TokenTree::Literal(_) => {}
+            }
         }
-        self.separate |= call.method == "fetch_add";
-        visit::visit_expr_method_call(self, call);
+    }
+}
+
+impl<'ast> Visit<'ast> for ClockName {
+    fn visit_ident(&mut self, name: &'ast syn::Ident) {
+        self.epoch |= name == "UNIX_EPOCH";
+        self.nanoseconds |= name == "as_nanos";
+        self.separate |= name == "fetch_add" || name == "AlreadyExists";
     }
 
-    fn visit_path(&mut self, path: &'ast syn::Path) {
-        if let Some(name) = path.segments.last() {
-            self.epoch |= name.ident == "UNIX_EPOCH";
-            self.separate |= name.ident == "AlreadyExists";
-        }
-        visit::visit_path(self, path);
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        self.tokens(mac.tokens.clone());
     }
 
     fn visit_item_fn(&mut self, _: &'ast syn::ItemFn) {}
@@ -91,7 +95,7 @@ impl Policy {
     fn clock_name(&mut self, block: &syn::Block) {
         let mut name = ClockName::default();
         name.visit_block(block);
-        if self.test && name.read && !name.separate {
+        if self.test && name.epoch && name.nanoseconds && !name.separate {
             self.findings.push(Finding {
                 rule: "test-time",
                 detail: "as_nanos: reserve a numbered fixture directory".to_owned(),

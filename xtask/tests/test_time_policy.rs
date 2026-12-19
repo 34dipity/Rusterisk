@@ -88,6 +88,38 @@ fn a_test_directory_never_takes_its_name_from_the_clock_alone() -> Result<(), sy
 }
 
 #[test]
+fn a_clock_reading_inside_a_macro_names_no_test_directory() -> Result<(), syn::Error> {
+    let path = Path::new("xtask/tests/cli.rs");
+    for argument in [
+        "format!(\"fixture-{}\", SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos())",
+        "path(format!(\"{}\", path(format!(\"{}\", UNIX_EPOCH.elapsed()?.as_nanos()))))",
+    ] {
+        let source = format!("fn fixture() {{ fs::create_dir({argument})?; }}");
+        assert_eq!(inspect(path, &source)?.len(), 1, "{source}");
+        let numbered = format!(
+            "fn fixture() {{ fs::create_dir(format!(\"{{}}{{}}\", {argument}, NEXT.fetch_add(1, Ordering::Relaxed)))?; }}"
+        );
+        assert!(inspect(path, &numbered)?.is_empty(), "{numbered}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_clock_reading_in_several_steps_names_no_test_directory() -> Result<(), syn::Error> {
+    let path = Path::new("xtask/tests/cli.rs");
+    for steps in [
+        "let elapsed = now.duration_since(UNIX_EPOCH)?; let stamp = elapsed.as_nanos();",
+        "let stamp = now.duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_nanos())?;",
+        "let stamp = match now.duration_since(UNIX_EPOCH) { Ok(elapsed) => elapsed.as_nanos(), Err(_) => 0 };",
+        "let stamp = now.duration_since(UNIX_EPOCH).as_ref().map(Duration::as_nanos)?;",
+    ] {
+        let source = format!("fn fixture() {{ {steps} fs::create_dir(path(stamp))?; }}");
+        assert_eq!(inspect(path, &source)?.len(), 1, "{source}");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_numbered_or_retried_test_directory_may_show_the_time() -> Result<(), syn::Error> {
     for (path, source) in [
         (
