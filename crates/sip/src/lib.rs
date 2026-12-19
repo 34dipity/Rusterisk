@@ -1,6 +1,6 @@
 use hmac::{Hmac, KeyInit, Mac};
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Method, Request, SipMessage};
-use rusterisk_config::{Codec, Config, Protocol};
+use rusterisk_config::{Codec, Config, Endpoint, Protocol};
 use rusterisk_core::ContactPresence;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -611,20 +611,29 @@ impl Engine {
         self.receive_routed(bytes, SignalingRoute::stream(peer, flow), None, now)
     }
 
-    /// Receives a packet and advertises `local` to its peer.
-    /// A wildcard listener needs this form to accept calls.
+    /// Receives a packet and advertises `local` to the peer that starts a call.
+    /// Without `local`, a wildcard listener refuses new calls and still serves existing ones.
     pub fn receive_at(
         &mut self,
         bytes: &[u8],
         peer: SocketAddr,
         flow: Option<StreamFlowId>,
-        local: ReachableAddress,
+        local: Option<ReachableAddress>,
         now: u64,
     ) -> Result<Output, SipError> {
         if flow.is_some() && self.protocol == Protocol::Udp {
             return Err(SipError::Unsupported);
         }
-        self.receive_routed(bytes, SignalingRoute { peer, flow }, Some(local), now)
+        self.receive_routed(bytes, SignalingRoute { peer, flow }, local, now)
+    }
+
+    fn listening_address(&self, endpoint: &Endpoint) -> Option<ReachableAddress> {
+        let transport = self
+            .config
+            .transports
+            .iter()
+            .find(|transport| transport.name == endpoint.transport)?;
+        ReachableAddress::new(transport.bind).ok()
     }
 
     fn receive_routed(
@@ -851,7 +860,8 @@ impl Engine {
                         self.register(&request, &endpoint, route, now, &mut events)?
                     } else if self.pending.len() + self.incoming.len() >= 64 {
                         self.render_response(&request, 486, "Busy Here", "", "")?
-                    } else {
+                    } else if let Some(local) = local.or_else(|| self.listening_address(&endpoint))
+                    {
                         let session = match Session::parse(
                             std::str::from_utf8(&request.body)?,
                             &endpoint.codecs,
@@ -894,16 +904,6 @@ impl Engine {
                         let identity = auth.username.clone();
                         let authority = ReferAuthority::authenticated(&endpoint, auth);
                         let local_tag = self.token()?;
-                        let listener = self
-                            .config
-                            .transports
-                            .iter()
-                            .find(|transport| transport.name == endpoint.transport)
-                            .ok_or(SipError::InvalidPacket)?;
-                        let local = match local {
-                            Some(local) => local,
-                            None => ReachableAddress::new(listener.bind)?,
-                        };
                         let incoming_target = incoming_target.ok_or(SipError::InvalidPacket)?;
                         events.push(SipEvent::Incoming {
                             id: id.clone(),
@@ -932,6 +932,8 @@ impl Engine {
                             },
                         );
                         self.render_response(&request, 100, "Trying", "", "")?
+                    } else {
+                        self.render_response(&request, 500, "Server Internal Error", "", "")?
                     }
                 } else {
                     self.challenge(&request, route, now)?

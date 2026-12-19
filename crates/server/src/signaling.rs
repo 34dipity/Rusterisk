@@ -1468,11 +1468,15 @@ impl Signaling {
                                 continue;
                             }
                             let flow = packet.route().flow()?;
+                            let local = match self.network.reachable_addr(packet.listener, packet.peer) {
+                                Ok(local) => Some(local),
+                                Err(error) => {
+                                    tracing::debug!(transport = %self.listeners[packet.listener].name, %error, "no reachable address for a new call");
+                                    None
+                                }
+                            };
                             let engine = &mut self.listeners[packet.listener].engine;
-                            let output = self.network.reachable_addr(packet.listener, packet.peer).and_then(|local| {
-                                engine.receive_at(&packet.bytes, packet.peer, flow, local, now).map_err(failure)
-                            });
-                            match output {
+                            match engine.receive_at(&packet.bytes, packet.peer, flow, local, now) {
                             Ok(output) => self.output(packet.listener, output, now).await?,
                             Err(error) => {
                                 drops = 1;

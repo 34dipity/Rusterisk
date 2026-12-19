@@ -16,7 +16,7 @@ Registration and audio already query the route to each peer.
 Write call headers from a type that refuses wildcard addresses, multicast addresses, and port zero.
 Keep a specific listening address.
 For a wildcard listener, query the route to the phone in the network adapter.
-Drop a packet when no route exists.
+Without a route, refuse new calls and keep serving existing ones.
 
 ## Alternatives
 
