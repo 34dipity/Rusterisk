@@ -7,7 +7,7 @@ use super::{
     start_invitation_as,
     transfer_peer::Peer,
     transfer_signals::acknowledge,
-    AudioPeer, BranchNamespace, Invitation,
+    AudioPeer, BranchNamespace, Invitation, RemoteTarget,
 };
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Method, Response};
 use rusterisk_config::{Auth, Config};
@@ -22,24 +22,18 @@ use std::{
 
 pub(super) async fn dialog_request(
     phone: &Peer,
-    target: SocketAddr,
     answer: &Response,
     method: Method,
     sequence: u32,
 ) -> Result<String, ControlError> {
-    let remote = answer
-        .contact_header()
-        .map_err(failure)?
-        .typed()
-        .map_err(failure)?
-        .uri;
+    let remote = RemoteTarget::received(answer).map_err(failure)?;
     let branch = BranchNamespace::random()?.branch(0).to_string();
-    let packet = format!("{method} {remote} SIP/2.0\r\nVia: SIP/2.0/UDP {};branch={branch};rport\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {sequence} {method}\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n",
-        phone.contact()?, answer.from_header().map_err(failure)?.value(),
+    let packet = format!("{method} {} SIP/2.0\r\nVia: SIP/2.0/UDP {};branch={branch};rport\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {sequence} {method}\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n",
+        remote.uri, phone.contact()?, answer.from_header().map_err(failure)?.value(),
         answer.to_header().map_err(failure)?.value(), answer.call_id_header().map_err(failure)?.value());
     phone
         .signal
-        .send_to(packet.as_bytes(), target)
+        .send_to(packet.as_bytes(), remote.address)
         .await
         .map_err(failure)?;
     Ok(branch)
@@ -145,7 +139,7 @@ pub(super) async fn call_during(
     )
     .await
     .map_err(|error| failure(format!("INVITE {number} authentication: {error}")))?;
-    connected_call(target, caller, number, callee, expected_user, connected).await
+    connected_call(caller, number, callee, expected_user, connected).await
 }
 
 /// Answers one phone of a group after both phones ring.
@@ -170,7 +164,7 @@ pub(super) async fn group_call_during(
     }
     tokio::try_join!(
         test_line::ring_until_cancelled(other, other_user),
-        connected_call(target, caller, number, callee, expected_user, connected)
+        connected_call(caller, number, callee, expected_user, connected)
     )?;
     Ok(())
 }
@@ -208,11 +202,10 @@ pub(super) async fn call_after(
         elapsed < expected + Wait::Io.duration(),
         "Phone rang late after {elapsed:?}"
     );
-    connected_call(target, caller, number, callee, expected_user, connected).await
+    connected_call(caller, number, callee, expected_user, connected).await
 }
 
 async fn connected_call(
-    target: SocketAddr,
     caller: &Peer,
     number: &str,
     callee: &Peer,
@@ -227,7 +220,7 @@ async fn connected_call(
                 answer.status_code
             )));
         }
-        dialog_request(caller, target, &answer, Method::Ack, 2).await?;
+        dialog_request(caller, &answer, Method::Ack, 2).await?;
         Ok(answer)
     };
     let callee_answer = async {
@@ -265,7 +258,7 @@ async fn connected_call(
         .map_err(|error| failure(format!("RTP {number}: {error}")))?;
     connected(dialog).await?;
     recover_after_reordered_audio(&mut left, &mut right).await?;
-    let branch = dialog_request(caller, target, &answer, Method::Bye, 3).await?;
+    let branch = dialog_request(caller, &answer, Method::Bye, 3).await?;
     let call_id = answer.call_id_header().map_err(failure)?.value();
     let (reply, ()) = tokio::try_join!(
         bye_response(&caller.signal, call_id, 3, &branch),

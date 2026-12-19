@@ -1,13 +1,18 @@
-use rsipstack::sip::Uri;
+use rsipstack::sip::{headers::typed::Contact, HeadersExt, Uri};
 use rusterisk_sip::SipError;
 use std::net::SocketAddr;
 
 /// The destination of each request after a phone receives Contact.
 pub(crate) struct RemoteTarget {
+    pub(crate) uri: Uri,
     pub(crate) address: SocketAddr,
 }
 
 impl RemoteTarget {
+    pub(crate) fn received(message: &impl HeadersExt) -> Result<Self, SipError> {
+        Self::new(Contact::parse(message.contact_header()?.value())?.uri)
+    }
+
     // A host can route `0.0.0.0` to itself, so delivery alone would accept a wildcard address.
     // The check stays independent of the server's own address type.
     pub(crate) fn new(uri: Uri) -> Result<Self, SipError> {
@@ -16,7 +21,7 @@ impl RemoteTarget {
         if address.port() == 0 || ip.is_unspecified() || ip.is_multicast() {
             return Err(SipError::InvalidPacket);
         }
-        Ok(Self { address })
+        Ok(Self { uri, address })
     }
 }
 
