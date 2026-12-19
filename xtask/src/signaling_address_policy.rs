@@ -130,6 +130,24 @@ impl Policy {
 }
 
 impl<'ast> Visit<'ast> for Policy {
+    fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
+        if !timer_policy::test_only(&node.attrs) {
+            visit::visit_item_mod(self, node);
+        }
+    }
+
+    fn visit_item_fn(&mut self, node: &'ast syn::ItemFn) {
+        if !timer_policy::test_only(&node.attrs) {
+            visit::visit_item_fn(self, node);
+        }
+    }
+
+    fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
+        if !timer_policy::test_only(&node.attrs) {
+            visit::visit_impl_item_fn(self, node);
+        }
+    }
+
     fn visit_item_struct(&mut self, node: &'ast syn::ItemStruct) {
         self.fields(&node.ident.to_string(), &node.fields);
     }
