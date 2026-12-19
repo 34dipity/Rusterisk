@@ -54,11 +54,14 @@ pub fn calls(bytes: &[u8]) -> Result<Exercised, OracleError> {
 pub fn calls_with(_bytes: &[u8], defect: Option<Defect>) -> Result<Exercised, OracleError> {
     let mut network = Network::new(defect)?;
     let mut run = Exercised::default();
-    for line in 0..2 {
-        let phone = Party::Phone(line);
-        for leaving in [phone, Party::Server] {
+    for (caller, line) in [
+        (Party::Phone(0), 0),
+        (Party::Phone(1), 1),
+        (Party::Server, 1),
+    ] {
+        for leaving in [caller, caller.other(line)] {
             network.rest()?;
-            complete(&mut network, phone, line, leaving)?;
+            complete(&mut network, caller, line, leaving)?;
             run.completed += 1;
         }
     }
