@@ -565,6 +565,15 @@ impl Network {
         (self.server.answered(dialog), phone)
     }
 
+    /// The number of answered calls that only one side still keeps.
+    pub fn abandoned(&self) -> usize {
+        Party::ALL
+            .into_iter()
+            .flat_map(|party| self.host(party).active())
+            .filter(|call| matches!(self.sides(&call.dialog), (true, false) | (false, true)))
+            .count()
+    }
+
     /// The calls that both sides take for answered.
     pub fn shared(&self) -> Vec<String> {
         self.server

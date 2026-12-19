@@ -70,6 +70,7 @@ pub fn calls_with(bytes: &[u8], defect: Option<Defect>) -> Result<Exercised, Ora
         lost: network.lost,
         repeated: network.repeated,
         survived: survivors(&mut network)?,
+        abandoned: network.abandoned(),
         ..Exercised::default()
     };
     network.settle()?;
@@ -103,7 +104,11 @@ fn step(network: &mut Network, byte: u8) -> Result<(), OracleError> {
         3 => network.repeat(position),
         5 => network.wait(u64::from(operand) * 250),
         8 => network.place(Party::Phone(line), line),
+        9 => network.place(Party::Server, 1),
         10 => network.answer(Party::Server),
+        11 => network.answer(Party::Phone(line)),
+        13 => network.leave(Party::Server),
+        14 => network.leave(Party::Phone(line)),
         _ => Ok(()),
     }
 }
