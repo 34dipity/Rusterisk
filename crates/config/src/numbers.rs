@@ -8,8 +8,8 @@ use std::net::SocketAddr;
 use toml::Spanned;
 
 mod routes;
-use routes::Route;
 pub use routes::{AppPermissions, CallRoute, Delegation, Destination};
+use routes::{PrefixRoute, Route};
 
 use crate::FILE;
 
@@ -18,7 +18,7 @@ pub struct PhoneRoutes {
     extensions: BTreeSet<String>,
     rings: BTreeMap<String, RingGroup>,
     routes: BTreeMap<String, BTreeMap<String, CallRoute>>,
-    prefixes: BTreeMap<String, BTreeMap<String, String>>,
+    prefixes: BTreeMap<String, BTreeMap<String, PrefixRoute>>,
     apps: BTreeMap<String, AppPermissions>,
 }
 

@@ -10,6 +10,14 @@ pub enum Destination {
     },
 }
 
+impl Destination {
+    pub fn dialed(&self) -> &str {
+        match self {
+            Self::Local(number) | Self::Trunk { dialed: number, .. } => number,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CallRoute {
     pub destination: Destination,
@@ -64,10 +72,48 @@ impl Route {
         }
         Ok(())
     }
+
+    fn delegation(
+        &self,
+        settings: &Settings,
+        source: &Source<'_>,
+        position: usize,
+    ) -> Result<Option<Delegation>, ConfigError> {
+        match &self.application {
+            Some(name) if settings.applications.contains_key(name.get_ref()) => {
+                Ok(Some(Delegation {
+                    name: name.get_ref().clone(),
+                    timeout: source.timeout(self.timeout.as_ref(), 5)?,
+                }))
+            }
+            None if self.timeout.is_none() => Ok(None),
+            Some(_) | None => Err(source.error(position, "app routes need a configured app")),
+        }
+    }
 }
 
 fn dialable(value: &str) -> bool {
     number(value.strip_prefix('+').unwrap_or(value))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct PrefixRoute {
+    trunk: String,
+    delegation: Option<Delegation>,
+}
+
+fn explain_app(
+    output: &mut impl std::io::Write,
+    delegation: Option<&Delegation>,
+) -> std::io::Result<()> {
+    let Some(app) = delegation else {
+        return Ok(());
+    };
+    write!(
+        output,
+        " -> app {} (fallback if offline or after {}s)",
+        app.name, app.timeout
+    )
 }
 
 impl PhoneRoutes {
@@ -80,13 +126,7 @@ impl PhoneRoutes {
         for (from, routes) in &self.routes {
             for (number, route) in routes {
                 write!(output, "{from} -> {number}")?;
-                if let Some(app) = &route.delegation {
-                    write!(
-                        output,
-                        " -> app {} (fallback if offline or after {}s)",
-                        app.name, app.timeout
-                    )?;
-                }
+                explain_app(&mut output, route.delegation.as_ref())?;
                 match &route.destination {
                     Destination::Local(target) => writeln!(output, " -> {target}")?,
                     Destination::Trunk { trunk, send, .. } => {
@@ -96,11 +136,9 @@ impl PhoneRoutes {
             }
         }
         for (from, prefixes) in &self.prefixes {
-            for (prefix, trunk) in prefixes {
-                writeln!(
-                    output,
-                    "{from} -> {prefix}... -> {trunk} -> the dialed number"
-                )?;
+            for (prefix, line) in prefixes {
+                write!(output, "{from} -> {prefix}...")?;
+                writeln!(output, " -> {} -> the dialed number", line.trunk)?;
             }
         }
         for (number, ring) in &self.rings {
@@ -180,6 +218,13 @@ impl PhoneRoutes {
         Ok(())
     }
 
+    pub fn invitations(&self, destination: &Destination) -> Option<usize> {
+        match destination {
+            Destination::Local(number) => self.ring(number).map(|ring| ring.members.len()),
+            Destination::Trunk { .. } => Some(1),
+        }
+    }
+
     pub fn lookup(&self, source: &str, number: &str) -> Option<CallRoute> {
         if let Some(route) = self
             .routes
@@ -188,22 +233,24 @@ impl PhoneRoutes {
         {
             return Some(route.clone());
         }
-        let destination = if self.extensions.contains(source) && self.rings.contains_key(number) {
-            Destination::Local(number.to_owned())
-        } else {
-            Destination::Trunk {
-                dialed: number.to_owned(),
-                trunk: self.trunk_for_prefix(source, number)?.clone(),
-                send: number.to_owned(),
-            }
-        };
+        if self.extensions.contains(source) && self.rings.contains_key(number) {
+            return Some(CallRoute {
+                destination: Destination::Local(number.to_owned()),
+                delegation: None,
+            });
+        }
+        let line = self.prefix_route(source, number)?;
         Some(CallRoute {
-            destination,
-            delegation: None,
+            destination: Destination::Trunk {
+                dialed: number.to_owned(),
+                trunk: line.trunk.clone(),
+                send: number.to_owned(),
+            },
+            delegation: line.delegation.clone(),
         })
     }
 
-    fn trunk_for_prefix(&self, source: &str, number: &str) -> Option<&String> {
+    fn prefix_route(&self, source: &str, number: &str) -> Option<&PrefixRoute> {
         let prefixes = self.prefixes.get(source).filter(|_| dialable(number))?;
         (1..=number.len())
             .rev()
@@ -257,24 +304,7 @@ impl PhoneRoutes {
                     ))
                 }
             };
-            let delegation = match &rule.application {
-                Some(name)
-                    if settings.applications.contains_key(name.get_ref())
-                        && matches!(destination, Destination::Local(_)) =>
-                {
-                    Some(Delegation {
-                        name: name.get_ref().clone(),
-                        timeout: source.timeout(rule.timeout.as_ref(), 5)?,
-                    })
-                }
-                None if rule.timeout.is_none() => None,
-                _ => {
-                    return Err(source.error(
-                        entry.span().start,
-                        "app routes need a configured app and local fallback",
-                    ))
-                }
-            };
+            let delegation = rule.delegation(settings, source, entry.span().start)?;
             count += rule.from.get_ref().len();
             rule.check_sources(source, count)?;
             for from in rule.from.get_ref() {
@@ -321,8 +351,6 @@ impl PhoneRoutes {
                 settings.trunks.contains_key(*trunk)
                     && rule.destination.is_none()
                     && rule.send.is_none()
-                    && rule.application.is_none()
-                    && rule.timeout.is_none()
             })
             .ok_or_else(|| {
                 source.error(
@@ -330,6 +358,10 @@ impl PhoneRoutes {
                     "a number prefix needs a configured trunk and no other destination",
                 )
             })?;
+        let line = PrefixRoute {
+            trunk: trunk.clone(),
+            delegation: rule.delegation(settings, source, entry.span().start)?,
+        };
         for from in rule.from.get_ref() {
             if !self.extensions.contains(from) {
                 return Err(source.error(
@@ -339,7 +371,7 @@ impl PhoneRoutes {
             }
             let prefixes = self.prefixes.entry(from.clone()).or_default();
             if prefixes
-                .insert(prefix.get_ref().clone(), trunk.clone())
+                .insert(prefix.get_ref().clone(), line.clone())
                 .is_some()
             {
                 return Err(source.error(prefix.span().start, "duplicate number prefix for source"));
