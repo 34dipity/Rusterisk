@@ -67,6 +67,7 @@ fn a_call_fails_if_the_phone_cannot_reach_the_received_contact() {
 const NEXT: u8 = 0x00;
 const DELIVER: u8 = 0x10;
 const LOSE: u8 = 0x20;
+const REPEAT: u8 = 0x30;
 const WAIT_TWO_SECONDS: u8 = 0x58;
 const PHONE_CALLS: u8 = 0x80;
 const SERVER_ANSWERS: u8 = 0xa0;
@@ -83,4 +84,18 @@ fn a_call_survives_a_lost_acknowledgment() {
         DELIVER,
     ];
     assert!(matches!(calls(&steps), Ok(run) if run.lost == 1 && run.survived == 1));
+}
+
+#[test]
+fn a_repeated_packet_changes_nothing() {
+    let steps = [
+        PHONE_CALLS,
+        REPEAT,
+        DELIVER,
+        SERVER_ANSWERS,
+        REPEAT,
+        DELIVER,
+        REPEAT,
+    ];
+    assert!(matches!(calls(&steps), Ok(run) if run.repeated == 2 && run.survived == 1));
 }

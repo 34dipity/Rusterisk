@@ -35,6 +35,7 @@ pub struct Exercised {
     /// Calls from the steps that outlasted every timer after the repair.
     pub survived: usize,
     pub lost: usize,
+    pub repeated: usize,
 }
 
 /// Longer than the 32 seconds that a server waits for an acknowledgment.
