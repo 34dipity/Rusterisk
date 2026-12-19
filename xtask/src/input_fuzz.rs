@@ -210,6 +210,8 @@ impl FuzzPlan {
             "--env=CARGO_BUILD_JOBS=1",
             "--env=CARGO_PROFILE_DEV_DEBUG=line-tables-only",
             "--env=CARGO_PROFILE_DEV_INCREMENTAL=false",
+            // The simulated calls need the speed, and the dev profile keeps its overflow checks.
+            "--env=CARGO_PROFILE_DEV_OPT_LEVEL=1",
             if fetch { "--env=CARGO_NET_OFFLINE=false" } else { "--env=CARGO_NET_OFFLINE=true" },
             "--env=TMPDIR=/state/tmp",
             "--env=ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:abort_on_error=1:detect_odr_violation=1",
