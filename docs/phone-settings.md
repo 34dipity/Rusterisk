@@ -92,6 +92,22 @@ Calls between local extensions and groups need no route entries.
 A trunk needs an explicit incoming route and can reach only local numbers.
 Add the [registration settings](outbound-registration-settings.md) if your provider requires registration.
 
+Use `prefix` instead of `number` to let a phone call every outside number that starts with the same digits.
+
+```toml
+[[routes]]
+from = ["101"]
+prefix = "0"
+trunk = "gateway"
+```
+
+Phone 101 can now dial `0312345678`, and the gateway receives the same number.
+A route for the exact number wins over a local number, and a local number wins over a prefix.
+The longest matching prefix wins over a shorter one.
+Use `prefix = "+"` for every international number.
+A prefix needs a trunk and accepts neither `send` nor an app.
+A trunk can't use a prefix.
+
 ## Check before starting
 
 ```sh
@@ -100,11 +116,12 @@ rusterisk --check-config --explain --config-dir config
 
 Read the lines starting with the caller's number or trunk name to check who can call each destination.
 The lines with `rings` show group membership, timeouts, and forwarding.
+A line such as `101 -> 0... -> gateway -> the dialed number` shows a prefix.
 The command checks the settings without opening listeners or creating call data.
 Correct the reported file and line if a setting fails.
 A live call is still necessary to check registration and received audio.
 
-The file can contain 1 to 64 extensions, up to 16 trunks and up to 4096 explicit source and number pairs.
+The file can contain 1 to 64 extensions, up to 16 trunks and up to 4096 pairs of a source with a number or a prefix.
 Local numbers contain 1 to 32 digits.
 Outside numbers can start with `+`.
 Quote numbers in values to preserve leading zeros.
