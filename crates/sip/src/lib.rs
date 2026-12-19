@@ -304,6 +304,9 @@ impl Session {
     }
 }
 
+/// The Q.850 cause of a call whose peer never acknowledged a final answer.
+pub const UNACKNOWLEDGED_ANSWER: u16 = 102;
+
 pub enum SipEvent {
     ForkTeardownFailed {
         id: String,
