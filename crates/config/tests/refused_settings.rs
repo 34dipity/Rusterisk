@@ -159,3 +159,29 @@ fn an_error_shows_its_place_and_hides_passwords() -> Result<(), ConfigError> {
     assert_eq!(format!("{password:?}"), "[redacted]");
     Ok(())
 }
+
+#[test]
+fn an_app_needs_a_plain_name_a_bounded_password_and_at_most_64_callers() {
+    let app = |name: &str, password: &str, callers: usize| {
+        let callers = ["'101'"].repeat(callers).join(",");
+        format!("{PHONE}[applications.{name}]\npassword=\"{password}\"\ndestinations=['101']\noriginate_from=[{callers}]\n")
+    };
+    let longest = "x".repeat(256);
+    assert_eq!(refused(&app("desk", &longest, 64)), None);
+    let credentials = Some((4, "invalid app name or password".to_owned()));
+    assert_eq!(refused(&app("'two words'", "sample", 1)), credentials);
+    for password in ["", "line\\nbreak", &format!("{longest}x")] {
+        assert_eq!(
+            refused(&app("desk", password, 1)),
+            credentials,
+            "{password}"
+        );
+    }
+    assert_eq!(
+        refused(&app("desk", "sample", 65)),
+        Some((
+            3,
+            "apps can only originate from local extensions".to_owned()
+        ))
+    );
+}
