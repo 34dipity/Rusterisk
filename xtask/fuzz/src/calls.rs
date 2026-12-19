@@ -75,6 +75,7 @@ pub fn calls_with(bytes: &[u8], defect: Option<Defect>) -> Result<Exercised, Ora
         repeated: network.repeated,
         damaged: network.damaged,
         registered: network.registrations(),
+        rang: network.rang,
         survived: survivors(&mut network)?,
         abandoned: network.abandoned(),
         ..Exercised::default()

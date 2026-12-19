@@ -187,6 +187,7 @@ pub struct Network {
     pub lost: usize,
     pub repeated: usize,
     pub damaged: usize,
+    pub rang: usize,
     /// Whether a damaged packet can still explain what a host does.
     suspect: bool,
 }
@@ -256,6 +257,7 @@ impl Network {
             lost: 0,
             repeated: 0,
             damaged: 0,
+            rang: 0,
             suspect: false,
         })
     }
@@ -365,8 +367,8 @@ impl Network {
                 }
             }
             SipEvent::Ended { id, .. } | SipEvent::IncomingEnded { id, .. } => host.forget(&id)?,
-            SipEvent::Ringing { .. }
-            | SipEvent::PeerDirection { .. }
+            SipEvent::Ringing { .. } => self.rang += 1,
+            SipEvent::PeerDirection { .. }
             | SipEvent::DtmfReceived { .. }
             | SipEvent::EndpointContact { .. }
             | SipEvent::BlindTransferRequested { .. }
