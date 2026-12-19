@@ -12,7 +12,7 @@ use rsipstack::sip::{
 };
 use rusterisk_api::ChannelId;
 use rusterisk_config::Config;
-use rusterisk_sip::{Engine, PreparedEngineConfiguration, SipEvent};
+use rusterisk_sip::{Engine, PreparedEngineConfiguration, ReachableAddress, SipEvent};
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
@@ -50,6 +50,11 @@ fn configuration(revision: usize) -> Result<Config, ControlError> {
 fn peer(index: usize) -> Result<SocketAddr, ControlError> {
     let port = u16::try_from(20_000 + index).map_err(failure)?;
     Ok(SocketAddr::from(([127, 0, 0, 1], port)))
+}
+
+fn audio(port: usize) -> Result<ReachableAddress, ControlError> {
+    let port = u16::try_from(port).map_err(failure)?;
+    ReachableAddress::new(SocketAddr::from(([127, 0, 0, 1], port))).map_err(failure)
 }
 
 fn invite(index: usize, peer: SocketAddr, sequence: u32, authorization: &str) -> String {
@@ -240,10 +245,7 @@ impl Combined {
                         generation: destination.generation,
                         endpoint: endpoint.clone(),
                         caller: caller.clone(),
-                        local_rtp: SocketAddr::new(
-                            local.ip(),
-                            u16::try_from(42_000 + index * 2).map_err(failure)?,
-                        ),
+                        local_rtp: audio(42_000 + index * 2)?,
                     },
                     now,
                 )

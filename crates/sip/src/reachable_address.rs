@@ -32,6 +32,14 @@ impl ReachableAddress {
             IpAddr::V6(address) => format!("[{address}]"),
         }
     }
+
+    /// Formats the network, address type, and address of an `SDP` origin or connection.
+    pub(super) fn sdp_connection(self) -> String {
+        match self.ip() {
+            IpAddr::V4(address) => format!("IN IP4 {address}"),
+            IpAddr::V6(address) => format!("IN IP6 {address}"),
+        }
+    }
 }
 
 impl From<ReachableAddress> for SocketAddr {

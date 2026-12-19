@@ -98,7 +98,7 @@ impl Signaling {
         )
         .map_err(failure)?;
         let local = sockets.local_addr().map_err(failure)?;
-        let advertised = profile.advertised(local);
+        let advertised = std::net::SocketAddr::from(profile.advertised(local)?);
         let (admission, answer) = match &offered.security {
             SessionSecurity::Rtp => (
                 MediaAdmission::Rtp(sockets),
