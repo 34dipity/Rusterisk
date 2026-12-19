@@ -18,6 +18,8 @@ mod identity;
 mod limits;
 #[path = "outbound_registration/minimum_expiration.rs"]
 mod minimum_expiration;
+#[path = "outbound_registration/renewal_times.rs"]
+mod renewal_times;
 #[path = "outbound_registration/resolved_retry.rs"]
 mod resolved_retry;
 #[path = "outbound_registration/responses.rs"]
