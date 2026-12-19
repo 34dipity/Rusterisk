@@ -48,6 +48,7 @@ pub fn count(target: Target) -> u64 {
         Target::Controls => 1002,
         Target::Sip => 1003,
         Target::Media => 1004,
+        Target::Calls => 1005,
     }
 }
 pub fn phases(scope: Scope) -> Vec<Phase> {

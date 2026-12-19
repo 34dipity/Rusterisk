@@ -23,6 +23,10 @@ fn maintained_corpora_have_valid_and_boundary_inputs_for_every_target() {
                 Target::Media => rusterisk_input_fuzz::media(seed.bytes),
                 #[cfg(not(feature = "media"))]
                 Target::Media => continue,
+                #[cfg(feature = "signaling")]
+                Target::Calls => rusterisk_input_fuzz::calls(seed.bytes).map(|run| run.survived),
+                #[cfg(not(feature = "signaling"))]
+                Target::Calls => continue,
             };
             assert!(
                 outcome.is_ok(),

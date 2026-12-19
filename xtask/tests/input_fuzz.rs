@@ -169,12 +169,12 @@ fn fuzz_vendor_patch_is_rebased_only_from_the_owned_project_relative_path() -> R
 
 #[test]
 fn native_fuzz_discovery_and_completion_refuse_empty_or_incomplete_runs() -> Result<(), FuzzError> {
-    validate_inventory(b"media_controls\nmedia_packets\nsettings\nsip\n")?;
+    validate_inventory(b"calls\nmedia_controls\nmedia_packets\nsettings\nsip\n")?;
     for invalid in [
         b"".as_slice(),
         b"settings\n",
-        b"media_controls\nmedia_packets\nsettings\nsip\nsip\n",
-        b"media_controls\nmedia_packets\nsettings\nsip\nunknown\n",
+        b"calls\nmedia_controls\nmedia_packets\nsettings\nsip\nsip\n",
+        b"calls\nmedia_controls\nmedia_packets\nsettings\nsip\nunknown\n",
     ] {
         assert!(validate_inventory(invalid).is_err());
     }

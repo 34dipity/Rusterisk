@@ -34,6 +34,7 @@ fn fuzz_dry_runs_bind_real_inputs_without_a_daemon() -> Result<(), std::io::Erro
         "phase=fetch",
         "phase=build-settings",
         "phase=run-media_packets",
+        "phase=run-calls",
         "budget=900s",
         "budget=90s",
         "--network=none",
