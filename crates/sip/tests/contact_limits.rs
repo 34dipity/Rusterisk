@@ -47,3 +47,14 @@ fn a_contact_address_can_have_32_parameters_and_16_headers() {
         assert_eq!(refusal(&refused), Some(ContactError::Capacity));
     }
 }
+
+#[test]
+fn a_phone_registers_a_sip_address_without_a_password() {
+    for address in ["sip:phone:secret@one.invalid", "tel:+12125550123"] {
+        assert_eq!(
+            refusal(&format!("<{address}>")),
+            Some(ContactError::Unsupported),
+            "{address}"
+        );
+    }
+}
