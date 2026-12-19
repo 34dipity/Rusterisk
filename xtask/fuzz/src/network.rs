@@ -1,11 +1,12 @@
 use crate::{
     calls::{advertises_only, Defect},
+    registration::{answers, Registration},
     OracleError,
 };
 use rusterisk_config::Config;
 use rusterisk_sip::{
-    Engine, Outbound, OutboundProfile, Output, ReachableAddress, RejectReason, Retained, SipError,
-    SipEvent, Wake, MAX_MESSAGE,
+    Datagram, Engine, Outbound, OutboundProfile, Output, ReachableAddress, RejectReason, Retained,
+    SipError, SipEvent, Wake, MAX_MESSAGE,
 };
 use std::{
     collections::VecDeque,
@@ -124,7 +125,13 @@ struct Host {
 
 impl Host {
     fn new(settings: &str, seed: u8) -> Result<Self, OracleError> {
-        let config = Config::from_toml(settings).map_err(|_| OracleError::CallSetup)?;
+        let mut config = Config::from_toml(settings).map_err(|_| OracleError::CallSetup)?;
+        // Every phone here runs an engine, which challenges the caller of an extension too.
+        for endpoint in &mut config.endpoints {
+            if endpoint.outbound_auth.is_empty() {
+                endpoint.outbound_auth.push(endpoint.auth.clone());
+            }
+        }
         Ok(Self {
             engine: Engine::new(config.clone(), [seed; 32]),
             config,
@@ -171,6 +178,8 @@ struct Packet {
 pub struct Network {
     server: Host,
     phones: [Host; 2],
+    /// The first phone registers, and the gateway has a fixed address.
+    registration: Registration,
     packets: VecDeque<Packet>,
     now: u64,
     placed: u64,
@@ -197,7 +206,8 @@ fn request_target(message: &[u8]) -> Result<Option<SocketAddr>, OracleError> {
     }
     line.split(' ')
         .nth(1)
-        .and_then(|uri| uri.split_once('@')?.1.split(';').next()?.parse().ok())
+        .and_then(|uri| uri.strip_prefix("sip:"))
+        .and_then(|uri| uri.rsplit('@').next()?.split(';').next()?.parse().ok())
         .map(Some)
         .ok_or(OracleError::CallDestination)
 }
@@ -228,9 +238,17 @@ fn plant(
 
 impl Network {
     pub fn new(defect: Option<Defect>) -> Result<Self, OracleError> {
+        let phone = Host::new(PHONE, 2)?;
+        let mut credentials = phone.config.auth.clone();
+        credentials.retain(|credential| credential.username == LINES[0].endpoint);
         Ok(Self {
             server: Host::new(SERVER, 1)?,
-            phones: [Host::new(PHONE, 2)?, Host::new(GATEWAY, 3)?],
+            phones: [phone, Host::new(GATEWAY, 3)?],
+            registration: setup(Registration::new(
+                LINES[0].endpoint,
+                LINES[0].server,
+                credentials,
+            ))?,
             packets: VecDeque::new(),
             now: 0,
             placed: 0,
@@ -263,38 +281,48 @@ impl Network {
         output: Output,
         received: Option<&[u8]>,
     ) -> Result<(), OracleError> {
+        for datagram in output.datagrams {
+            self.transmit(party, datagram)?;
+        }
+        for event in output.events {
+            self.observe(party, event, received)?;
+        }
+        Ok(())
+    }
+
+    /// Checks one message of a host and gives it to the network.
+    fn transmit(&mut self, party: Party, mut datagram: Datagram) -> Result<(), OracleError> {
         let (written, carried) = match (party, self.defect) {
             (Party::Server, Some(Defect::Written(from, to))) => (Some((from, to)), None),
             (Party::Server, Some(Defect::Carried(from, to))) => (None, Some((from, to))),
             (Party::Server, None) | (Party::Phone(_), _) => (None, None),
         };
-        for mut datagram in output.datagrams {
-            plant(&mut datagram.bytes, written)?;
-            if datagram.bytes.len() > MAX_MESSAGE {
-                return Err(OracleError::SignalingCapacity);
-            }
-            let line = party
-                .line(|line| line.phone == datagram.peer)
-                .ok_or(OracleError::CallDestination)?;
-            let from = party.signaling(line);
-            advertises_only(&datagram.bytes, from, party.audio(line))?;
-            plant(&mut datagram.bytes, carried)?;
-            let to = match party {
-                Party::Server => None,
-                Party::Phone(_) => match request_target(&datagram.bytes) {
-                    Err(_) if self.suspect => continue,
-                    target => target?,
-                },
+        plant(&mut datagram.bytes, written)?;
+        if datagram.bytes.len() > MAX_MESSAGE {
+            return Err(OracleError::SignalingCapacity);
+        }
+        let Some(line) = party.line(|line| line.phone == datagram.peer) else {
+            return if self.suspect {
+                Ok(())
+            } else {
+                Err(OracleError::CallDestination)
             };
-            self.packets.push_back(Packet {
-                from,
-                to: to.unwrap_or(datagram.peer),
-                bytes: datagram.bytes,
-            });
-        }
-        for event in output.events {
-            self.observe(party, event, received)?;
-        }
+        };
+        let from = party.signaling(line);
+        advertises_only(&datagram.bytes, from, party.audio(line))?;
+        plant(&mut datagram.bytes, carried)?;
+        let to = match party {
+            Party::Server => None,
+            Party::Phone(_) => match request_target(&datagram.bytes) {
+                Err(_) if self.suspect => return Ok(()),
+                target => target?,
+            },
+        };
+        self.packets.push_back(Packet {
+            from,
+            to: to.unwrap_or(datagram.peer),
+            bytes: datagram.bytes,
+        });
         Ok(())
     }
 
@@ -351,6 +379,15 @@ impl Network {
 
     fn deliver(&mut self, packet: Packet) -> Result<(), OracleError> {
         let now = self.now;
+        if packet.to == LINES[0].phone && answers(&packet.bytes) {
+            let retry = self.registration.receive(&packet.bytes, packet.from, now);
+            return match retry {
+                Err(_) if self.suspect => Ok(()),
+                Err(_) => Err(OracleError::CallRefused),
+                Ok(Some(request)) => self.transmit(Party::Phone(0), request),
+                Ok(None) => Ok(()),
+            };
+        }
         let (party, output) =
             if let Some(line) = LINES.iter().position(|line| line.phone == packet.to) {
                 let engine = &mut self.phones[line].engine;
@@ -426,11 +463,10 @@ impl Network {
     }
 
     fn wake(&self) -> Option<u64> {
-        let wake = self
-            .phones
-            .iter()
-            .fold(self.server.engine.wake(), |wake, phone| {
-                wake.earliest(phone.engine.wake())
+        let wake = Party::ALL
+            .into_iter()
+            .fold(self.registration.wake(), |wake, party| {
+                wake.earliest(self.host(party).engine.wake())
             });
         match wake {
             Wake::Now => Some(self.now),
@@ -445,7 +481,11 @@ impl Network {
             let output = self.host_mut(party).engine.tick(now);
             self.send(party, output.map_err(|_| OracleError::CallClock)?, None)?;
         }
-        Ok(())
+        let renewal = self.registration.tick(now);
+        match renewal.map_err(|_| OracleError::CallClock)? {
+            Some(request) => self.transmit(Party::Phone(0), request),
+            None => Ok(()),
+        }
     }
 
     fn pass(
@@ -515,8 +555,33 @@ impl Network {
         Ok(())
     }
 
+    /// Starts a registration of the first phone, unless one still runs.
+    pub fn register(&mut self) -> Result<(), OracleError> {
+        let local = setup(ReachableAddress::new(LINES[0].phone))?;
+        let request = self.registration.start(local, LINES[0].server, self.now);
+        match setup(request)? {
+            Some(request) => self.transmit(Party::Phone(0), request),
+            None => Ok(()),
+        }
+    }
+
+    /// The number of registrations that the server accepted.
+    pub const fn registrations(&self) -> usize {
+        self.registration.accepted
+    }
+
+    fn registered(&self) -> bool {
+        let peer = self
+            .server
+            .engine
+            .registered_peer(LINES[0].endpoint, self.now);
+        peer.is_some()
+    }
+
     pub fn place(&mut self, caller: Party, line: usize) -> Result<(), OracleError> {
-        if self.host(caller).active().count() >= MAX_CALLS {
+        if self.host(caller).active().count() >= MAX_CALLS
+            || (caller, line) == (Party::Server, 0) && !self.registered()
+        {
             return Ok(());
         }
         self.placed += 1;

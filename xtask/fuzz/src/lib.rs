@@ -8,6 +8,8 @@ mod network;
 #[cfg(feature = "media")]
 mod packets;
 #[cfg(feature = "signaling")]
+mod registration;
+#[cfg(feature = "signaling")]
 mod registration_responses;
 mod settings;
 #[cfg(feature = "signaling")]

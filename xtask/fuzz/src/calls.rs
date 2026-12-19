@@ -72,6 +72,7 @@ pub fn calls_with(bytes: &[u8], defect: Option<Defect>) -> Result<Exercised, Ora
         lost: network.lost,
         repeated: network.repeated,
         damaged: network.damaged,
+        registered: network.registrations(),
         survived: survivors(&mut network)?,
         abandoned: network.abandoned(),
         ..Exercised::default()
@@ -80,10 +81,13 @@ pub fn calls_with(bytes: &[u8], defect: Option<Defect>) -> Result<Exercised, Ora
     for (caller, line) in [
         (Party::Phone(0), 0),
         (Party::Phone(1), 1),
+        (Party::Server, 0),
         (Party::Server, 1),
     ] {
         for leaving in [caller, caller.other(line)] {
             network.rest()?;
+            network.register()?;
+            network.deliver_all()?;
             complete(&mut network, caller, line, leaving)?;
             run.completed += 1;
         }
@@ -113,14 +117,14 @@ fn step(network: &mut Network, byte: u8) -> Result<(), OracleError> {
         6 => network.wait_for_deadline(),
         7 => network.wait((u64::from(operand) + 1) * 4_000),
         8 => network.place(Party::Phone(line), line),
-        9 => network.place(Party::Server, 1),
+        9 => network.place(Party::Server, 1 - line),
         10 => network.answer(Party::Server),
         11 => network.answer(Party::Phone(line)),
         12 if operand & 2 == 0 => network.ring(Party::Server),
         12 => network.ring(Party::Phone(line)),
         13 => network.leave(Party::Server),
         14 => network.leave(Party::Phone(line)),
-        _ => Ok(()),
+        _ => network.register(),
     }
 }
 
