@@ -1,5 +1,46 @@
 use std::path::Path;
-use xtask::signaling_address_policy::covers;
+use xtask::signaling_address_policy::{covers, inspect};
+
+fn rules(source: &str) -> Result<Vec<&'static str>, syn::Error> {
+    Ok(inspect(source)?
+        .into_iter()
+        .map(|finding| finding.rule)
+        .collect())
+}
+
+#[test]
+fn rejects_an_unchecked_local_address() -> Result<(), syn::Error> {
+    for source in [
+        "fn answer(local: SocketAddr) {}",
+        "fn answer(local: std::net::SocketAddr) {}",
+        "fn answer(local: Option<&SocketAddr>) {}",
+        "fn answer(local: impl Into<SocketAddr>) {}",
+        "fn answer(local: IpAddr) {}",
+        "fn answer((local, port): (Ipv4Addr, u16)) {}",
+        "impl Engine { fn answer(&self, local: SocketAddr) {} }",
+        "trait Answer { fn answer(&self, local: SocketAddr); }",
+        "fn answer() { let local: SocketAddr = address(); }",
+        "fn answer() { let write = |local: SocketAddr| contact(local); }",
+    ] {
+        assert_eq!(rules(source)?, ["unchecked-local-address"], "{source}");
+    }
+    Ok(())
+}
+
+#[test]
+fn permits_checked_addresses_and_peers() -> Result<(), syn::Error> {
+    for source in [
+        "fn answer(local: ReachableAddress) {}",
+        "fn receive(bytes: &[u8], peer: SocketAddr) {}",
+        "fn originate(resolved_peer: Option<SocketAddr>) {}",
+        "impl Route { fn peer(&self) -> SocketAddr { self.peer } }",
+        "use std::net::{IpAddr, SocketAddr};",
+        "fn matches(host: &Host) -> bool { matches!(host, Host::IpAddr(_)) }",
+    ] {
+        assert!(rules(source)?.is_empty(), "{source}");
+    }
+    Ok(())
+}
 
 #[test]
 fn covers_the_production_signaling_sources() {
