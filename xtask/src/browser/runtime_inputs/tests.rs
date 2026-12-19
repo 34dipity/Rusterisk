@@ -3,7 +3,6 @@ use std::{
     fs, io,
     net::{Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 pub(crate) fn wave(path: &Path, rate: u32, frequencies: &[f64]) -> io::Result<()> {
@@ -40,15 +39,7 @@ struct Fixture {
 }
 
 fn using(test: impl FnOnce(&Fixture) -> io::Result<()>) -> io::Result<()> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let root = fs::canonicalize(std::env::temp_dir())?.join(format!(
-        "rusterisk-browser-inputs-{}-{stamp}",
-        std::process::id()
-    ));
-    fs::create_dir(&root)?;
+    let root = fs::canonicalize(crate::fixture_directory::reserve("browser-inputs")?)?;
     let recordings = root.join("recordings");
     fs::create_dir(&recordings)?;
     let alice = recordings.join("alice-microphone.wav");

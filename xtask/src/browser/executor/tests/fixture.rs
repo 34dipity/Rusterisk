@@ -5,7 +5,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     process::Command,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -304,20 +304,10 @@ impl Fixture {
     }
 }
 
-#[track_caller]
 pub(super) fn using_fixture(
     operation: impl FnOnce(&mut Fixture) -> io::Result<()>,
 ) -> io::Result<()> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "rusterisk-browser-outcome-{}-{stamp}-{}",
-        std::process::id(),
-        std::panic::Location::caller().line()
-    ));
-    std::fs::create_dir(&root)?;
+    let root = crate::fixture_directory::reserve("browser-outcome")?;
     let mut fixture = Fixture {
         root,
         image: format!("sha256:{}", "a".repeat(64)),
