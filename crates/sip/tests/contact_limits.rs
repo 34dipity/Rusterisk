@@ -136,3 +136,12 @@ fn a_refused_contact_states_its_reason() {
         assert_eq!(error.to_string(), reason);
     }
 }
+
+#[test]
+fn a_shown_contact_names_its_limits_and_hides_its_address() -> Result<(), ContactError> {
+    let shown = format!("{:?}", first(&format!("<{ADDRESS}>;expires=30;q=0.5"))?);
+    assert!(shown.contains("expires: Some(30)"), "{shown}");
+    assert!(shown.contains("preference: 500"), "{shown}");
+    assert!(!shown.contains("phone"), "{shown}");
+    Ok(())
+}
