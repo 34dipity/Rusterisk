@@ -291,4 +291,6 @@ fn value(source: &str, extended: bool) -> Result<(AttributeValue, &str), DigestE
 
 mod challenge;
 #[cfg(test)]
+mod limits_tests;
+#[cfg(test)]
 mod tests;
