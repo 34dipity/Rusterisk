@@ -225,3 +225,30 @@ fn a_trunk_preserves_checked_registration_uri_octets() -> Result<(), ConfigError
     assert_eq!(config.registrations[0].client_uri.as_str(), client);
     Ok(())
 }
+
+#[test]
+fn a_domain_label_can_have_63_octets() -> Result<(), RegistrationUriError> {
+    let source = |length| format!("sip:{}.example", "a".repeat(length));
+    let longest = source(63);
+    assert_eq!(
+        RegistrarUri::parse(Protocol::Udp, &longest)?.as_str(),
+        longest
+    );
+    assert_eq!(
+        RegistrarUri::parse(Protocol::Udp, &source(64)),
+        Err(RegistrationUriError::Invalid)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_user_parameter_needs_a_token() {
+    for parameter in ["user", "user=pho:ne"] {
+        let source = format!("sip:account@provider.example;{parameter}");
+        assert_eq!(
+            RegistrationAddress::parse(&source),
+            Err(RegistrationUriError::Invalid),
+            "{source}"
+        );
+    }
+}
