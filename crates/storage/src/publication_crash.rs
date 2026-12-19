@@ -1,4 +1,4 @@
-use super::*;
+use super::{released_locks::open, *};
 use rusterisk_api::RecordingIfExists;
 use rusterisk_test_support::{accept, child_exit, Wait};
 use std::net::{TcpListener, TcpStream};
@@ -11,7 +11,7 @@ const PHASE: &str = "RUSTERISK_TEST_PUBLICATION_PHASE";
 fn a_failed_stage_directory_sync_preserves_the_previous_publication() -> Result<(), StorageError> {
     let directory = tempfile::tempdir()?;
     let root = directory.path();
-    let store = Store::open(root)?;
+    let store = open(root)?;
     let mut original = store.prepare_recording("clip", 8000, RecordingIfExists::Fail)?;
     original.write(Frame::new(&[4321; 160], 8000)?)?;
     let path = original.finish()?;
@@ -30,7 +30,7 @@ fn a_failed_stage_directory_sync_preserves_the_previous_publication() -> Result<
         matches!(failed, Err(StorageError::Io(error)) if error.kind() == std::io::ErrorKind::StorageFull)
     );
     drop(store);
-    let restarted = Store::open(root)?;
+    let restarted = open(root)?;
     assert_eq!(std::fs::read(path)?, expected);
     assert_eq!(restarted.open_archive("clip")?.1, generation);
     restarted
@@ -107,7 +107,8 @@ fn killing_a_writer_at_each_publication_step_preserves_audio_across_two_restarts
 ) -> Result<(), StorageError> {
     use rusqlite::OptionalExtension;
     let fixture = tempfile::tempdir()?;
-    let mut reference = Recorder::create(fixture.path(), "reference", 8000)?;
+    let mut reference =
+        open(fixture.path())?.prepare_recording("reference", 8000, RecordingIfExists::Fail)?;
     reference.write(Frame::new(&[1234; 160], 8000)?)?;
     let expected = std::fs::read(reference.finish()?)?;
     for (phase, outcome) in [
@@ -143,7 +144,7 @@ fn killing_a_writer_at_each_publication_step_preserves_audio_across_two_restarts
         assert!(!status.success());
         let mut generation = None;
         for _ in 0..2 {
-            let store = Store::open(root)?;
+            let store = open(root)?;
             let row: Option<String> = store
                 .connection
                 .query_row(

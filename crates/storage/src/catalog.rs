@@ -195,7 +195,7 @@ impl CatalogReconciliation {
 fn a_missing_file_observed_before_publication_cannot_retire_the_new_generation(
 ) -> Result<(), StorageError> {
     let root = tempfile::tempdir()?;
-    let mut store = Store::open(root.path())?;
+    let mut store = crate::released_locks::open(root.path())?;
     let path = crate::Recorder::create(root.path(), "clip", 8000)?.finish()?;
     let (_, original) = store.open_archive("clip")?;
     std::fs::remove_file(path)?;
