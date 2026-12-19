@@ -337,3 +337,6 @@ fn valid_value(source: &str) -> bool {
                 .all(|byte| token(byte) || b"[]:".contains(&byte))
     }
 }
+
+#[cfg(test)]
+mod response_tests;
