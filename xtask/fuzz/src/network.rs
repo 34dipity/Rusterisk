@@ -177,6 +177,9 @@ pub struct Network {
     defect: Option<Defect>,
     pub lost: usize,
     pub repeated: usize,
+    pub damaged: usize,
+    /// Whether a damaged packet can still explain what a host does.
+    suspect: bool,
 }
 
 fn setup<T>(result: Result<T, SipError>) -> Result<T, OracleError> {
@@ -234,6 +237,8 @@ impl Network {
             defect,
             lost: 0,
             repeated: 0,
+            damaged: 0,
+            suspect: false,
         })
     }
 
@@ -276,7 +281,10 @@ impl Network {
             plant(&mut datagram.bytes, carried)?;
             let to = match party {
                 Party::Server => None,
-                Party::Phone(_) => request_target(&datagram.bytes)?,
+                Party::Phone(_) => match request_target(&datagram.bytes) {
+                    Err(_) if self.suspect => continue,
+                    target => target?,
+                },
             };
             self.packets.push_back(Packet {
                 from,
@@ -296,6 +304,7 @@ impl Network {
         event: SipEvent,
         received: Option<&[u8]>,
     ) -> Result<(), OracleError> {
+        let suspect = self.suspect;
         let host = self.host_mut(party);
         match event {
             SipEvent::Incoming {
@@ -307,7 +316,7 @@ impl Network {
                 let line = party
                     .line(|line| line.endpoint == endpoint)
                     .ok_or(OracleError::CallUnknown)?;
-                if session.remote != party.other(line).audio(line) {
+                if !suspect && session.remote != party.other(line).audio(line) {
                     return Err(OracleError::CallAudio);
                 }
                 host.calls.push(Call {
@@ -320,7 +329,7 @@ impl Network {
             }
             SipEvent::Answered { id, session, .. } => {
                 let call = host.call(&id)?;
-                if session.remote != party.other(call.line).audio(call.line) {
+                if !suspect && session.remote != party.other(call.line).audio(call.line) {
                     return Err(OracleError::CallAudio);
                 }
                 if call.stage != Stage::Left {
@@ -355,7 +364,10 @@ impl Network {
             } else {
                 return Ok(());
             };
-        let output = output.map_err(|_| OracleError::CallRefused)?;
+        let output = match output {
+            Err(_) if self.suspect => return Ok(()),
+            output => output.map_err(|_| OracleError::CallRefused)?,
+        };
         self.send(party, output, Some(&packet.bytes))
     }
 
@@ -382,6 +394,24 @@ impl Network {
         self.repeated += 1;
         self.packets.push_back(packet.clone());
         self.deliver(packet)
+    }
+
+    /// Changes one byte of the next packet in the given sixteenth of its length.
+    pub fn damage(&mut self, sixteenth: usize) {
+        let offset = self.damaged;
+        let Some(packet) = self.packets.front_mut() else {
+            return;
+        };
+        let part = packet.bytes.len() / 16;
+        let Some(byte) = offset
+            .checked_rem(part)
+            .and_then(|offset| packet.bytes.get_mut(sixteenth * part + offset))
+        else {
+            return;
+        };
+        *byte ^= 1;
+        self.damaged += 1;
+        self.suspect = true;
     }
 
     /// Delivers every packet, including the replies that arrive meanwhile.
@@ -475,7 +505,9 @@ impl Network {
                 self.leave(party)?;
             }
         }
-        self.rest()
+        self.rest()?;
+        self.suspect = false;
+        Ok(())
     }
 
     pub fn place(&mut self, caller: Party, line: usize) -> Result<(), OracleError> {
