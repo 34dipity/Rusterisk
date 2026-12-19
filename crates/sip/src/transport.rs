@@ -1,5 +1,6 @@
 use crate::{
-    dialog_target::DialogTarget, ContactError, ReachableAddress, RegistrationContacts, SipError,
+    dialog_target::DialogTarget, route_set::RouteSet, ContactError, ReachableAddress,
+    RegistrationContacts, SipError,
 };
 use rsipstack::sip::{
     uri::{Param, Scheme},
@@ -16,6 +17,7 @@ pub(super) enum UriSecurity {
 pub(super) struct IncomingTarget {
     pub(super) security: UriSecurity,
     pub(super) target: DialogTarget,
+    pub(super) routes: RouteSet,
 }
 
 pub(super) enum IncomingSecurityError {
@@ -134,25 +136,10 @@ impl UriSecurity {
         if target == Self::Sips && contact_security != Self::Sips {
             return Err(IncomingSecurityError::Invalid);
         }
-        let routes = crate::parse_registration_contacts(
-            request
-                .headers
-                .iter()
-                .filter(|header| header.name().eq_ignore_ascii_case("Record-Route"))
-                .map(|header| header.value()),
-            None,
-        )?;
-        let route = match &routes {
-            RegistrationContacts::Query => contact_security,
-            RegistrationContacts::Bindings(routes) => Self::address(
-                routes
-                    .as_slice()
-                    .first()
-                    .ok_or(IncomingSecurityError::Invalid)?
-                    .uri(),
-            )
-            .map_err(|_| IncomingSecurityError::Invalid)?,
-            RegistrationContacts::RemoveAll => return Err(IncomingSecurityError::Invalid),
+        let routes = RouteSet::from_request(&request.headers)?;
+        let route = match routes.nearest() {
+            None => contact_security,
+            Some(nearest) => Self::address(nearest).map_err(|_| IncomingSecurityError::Invalid)?,
         };
         let security = if target == Self::Sips || route == Self::Sips {
             Self::Sips
@@ -163,7 +150,11 @@ impl UriSecurity {
         };
         let target = DialogTarget::new(protocol, security, contact)
             .map_err(|_| IncomingSecurityError::Invalid)?;
-        Ok(IncomingTarget { security, target })
+        Ok(IncomingTarget {
+            security,
+            target,
+            routes,
+        })
     }
 }
 
