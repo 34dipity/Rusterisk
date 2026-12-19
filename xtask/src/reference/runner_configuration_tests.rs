@@ -1,20 +1,8 @@
 use super::ReferenceRunner;
-use std::{
-    fs, io,
-    path::Path,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{fs, io, path::Path};
 
 fn using_configuration(test: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let directory = fs::canonicalize(std::env::temp_dir())?.join(format!(
-        "rusterisk-reference-preparation-{}-{stamp}",
-        std::process::id()
-    ));
-    fs::create_dir(&directory)?;
+    let directory = fs::canonicalize(crate::fixture_directory::reserve("reference-preparation")?)?;
     match (test(&directory), fs::remove_dir_all(directory)) {
         (operation, Ok(())) => operation,
         (Ok(()), Err(error)) => Err(error),
