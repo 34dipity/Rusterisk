@@ -65,6 +65,7 @@ pub fn calls_with(_bytes: &[u8], defect: Option<Defect>) -> Result<Exercised, Or
             run.completed += 1;
         }
     }
+    network.rest()?;
     Ok(run)
 }
 

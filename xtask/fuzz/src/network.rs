@@ -4,8 +4,8 @@ use crate::{
 };
 use rusterisk_config::Config;
 use rusterisk_sip::{
-    Engine, Outbound, OutboundProfile, Output, ReachableAddress, SipError, SipEvent, Wake,
-    MAX_MESSAGE,
+    Engine, Outbound, OutboundProfile, Output, ReachableAddress, Retained, SipError, SipEvent,
+    Wake, MAX_MESSAGE,
 };
 use std::{
     collections::VecDeque,
@@ -352,12 +352,23 @@ impl Network {
         Err(OracleError::Progress)
     }
 
-    /// Lets time pass until no host waits for a deadline.
+    fn released(&self) -> Result<(), OracleError> {
+        let hosts = [&self.server, &self.phones[0], &self.phones[1]];
+        if hosts
+            .iter()
+            .any(|host| host.engine.retained() != Retained::default())
+        {
+            return Err(OracleError::CallRetained);
+        }
+        Ok(())
+    }
+
+    /// Lets time pass until no host waits for a deadline, and expects every host to hold nothing.
     pub fn rest(&mut self) -> Result<(), OracleError> {
         self.deliver_all()?;
         for _ in 0..TURNS {
             let Some(wake) = self.wake() else {
-                return Ok(());
+                return self.released();
             };
             self.advance(wake)?;
         }
