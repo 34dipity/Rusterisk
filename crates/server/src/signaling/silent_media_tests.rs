@@ -789,6 +789,46 @@ async fn events_for_a_waiting_call_follow_its_answer_in_arrival_order() -> Resul
     .await
 }
 
+struct UnacknowledgedAnswers(watch::Sender<u32>);
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for UnacknowledgedAnswers {
+    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        if event.metadata().name() == "answer_unacknowledged"
+            && *event.metadata().level() == tracing::Level::WARN
+            && event.metadata().fields().field("channel").is_some()
+        {
+            self.0.send_modify(|count| *count = count.saturating_add(1));
+        }
+    }
+}
+
+#[tokio::test]
+async fn only_a_call_without_an_acknowledgement_warns_about_its_channel() -> Result<(), ControlError>
+{
+    use tracing::instrument::WithSubscriber as _;
+    use tracing_subscriber::layer::SubscriberExt as _;
+
+    for (cause, warnings) in [(102, 1), (16, 0)] {
+        let (observer, warned) = watch::channel(0);
+        let subscriber = tracing_subscriber::registry().with(UnacknowledgedAnswers(observer));
+        silent(async |fixture: &mut Silent| {
+            let (key, mut subscription, _answered) = dialed(fixture).await?;
+            let event = SipEvent::Ended {
+                id: key.id.as_str().into(),
+                generation: key.generation,
+                cause,
+            };
+            fixture.receive(event, 0).await?;
+            assert_eq!(ended(&mut subscription).await?, cause);
+            Ok(())
+        })
+        .with_subscriber(subscriber)
+        .await?;
+        assert_eq!(*warned.borrow(), warnings, "cause {cause}");
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_direction_change_leaves_the_turn_free() -> Result<(), ControlError> {
     silent(async |fixture: &mut Silent| {
