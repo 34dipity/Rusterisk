@@ -6,7 +6,7 @@ use std::{
     io::{self, Read, Write},
     path::{Component, Path},
     process::Command,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 const ARCHIVE_SHA256: &str = "357c7e453c033c8bb59e912312f9f9ff07c2a9ce7268bcb94f0c828a5b47e58f";
@@ -218,15 +218,11 @@ fn copy_with_permissions(source: &Path, target: &Path) -> Result<(), VendorError
 fn temporary(
     operation: impl FnOnce(&Path) -> Result<usize, VendorError>,
 ) -> Result<usize, VendorError> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let root =
-        std::env::temp_dir().join(format!("rusterisk-vendor-{}-{stamp}", std::process::id()));
-    std::fs::create_dir(&root)?;
-    let operation = operation(&root);
-    match (operation, std::fs::remove_dir_all(root)) {
+    let root = tempfile::Builder::new()
+        .prefix("rusterisk-vendor-")
+        .tempdir()?;
+    let operation = operation(root.path());
+    match (operation, root.close()) {
         (Ok(count), Ok(())) => Ok(count),
         (Err(error), Ok(())) => Err(error),
         (Ok(_), Err(error)) => Err(VendorError::Io(error)),

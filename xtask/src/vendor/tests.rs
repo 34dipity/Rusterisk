@@ -10,6 +10,12 @@ fn fixture(
     outcome.and(cleanup)
 }
 
+#[test]
+fn vendored_source_checks_that_start_together_use_separate_directories() {
+    let failures = crate::together::failures(20, || super::temporary(|_| Ok(0)).map(drop));
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
 fn record() -> Record {
     Record {
         name: "str0m".into(),
