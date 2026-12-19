@@ -49,3 +49,17 @@ fn a_digest_attribute_has_a_name_of_1_to_32_octets() {
         );
     }
 }
+
+#[test]
+fn a_digest_attribute_has_a_value_of_2048_octets_at_most() {
+    for quote in ["", "\""] {
+        let valued =
+            |length| authorization(&format!(", extension={quote}{}{quote}", "v".repeat(length)));
+        assert_eq!(refusal(&valued(2048)), None, "{quote}");
+        assert_eq!(
+            refusal(&valued(2049)),
+            Some(DigestError::Invalid),
+            "{quote}"
+        );
+    }
+}
