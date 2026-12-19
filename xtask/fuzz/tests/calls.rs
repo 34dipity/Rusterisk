@@ -69,11 +69,13 @@ const DELIVER: u8 = 0x10;
 const LOSE: u8 = 0x20;
 const REPEAT: u8 = 0x30;
 const WAIT_TWO_SECONDS: u8 = 0x58;
+const WAIT_ONE_MINUTE: u8 = 0x7e;
 const PHONE_CALLS: u8 = 0x80;
 const GATEWAY_CALLS: u8 = 0x81;
 const SERVER_CALLS: u8 = 0x90;
 const SERVER_ANSWERS: u8 = 0xa0;
 const GATEWAY_ANSWERS: u8 = 0xb1;
+const GATEWAY_RINGS: u8 = 0xc3;
 const SERVER_LEAVES: u8 = 0xd0;
 const PHONE_LEAVES: u8 = 0xe0;
 const GATEWAY_LEAVES: u8 = 0xe1;
@@ -128,6 +130,42 @@ fn a_call_ends_on_both_sides_though_the_network_loses_the_first_goodbye() {
             );
         }
     }
+}
+
+#[test]
+fn one_side_keeps_a_call_only_after_a_long_outage() {
+    let mut steps = vec![
+        PHONE_CALLS,
+        DELIVER,
+        SERVER_ANSWERS,
+        DELIVER,
+        SERVER_LEAVES,
+        WAIT_ONE_MINUTE,
+    ];
+    steps.extend([LOSE; 16]);
+    let run = calls(&steps);
+    assert!(
+        matches!(run, Ok(run) if run.survived == 0 && run.abandoned == 1),
+        "{run:?}"
+    );
+}
+
+#[test]
+fn a_ringing_call_outlasts_every_retransmission() {
+    let steps = [
+        SERVER_CALLS,
+        DELIVER,
+        GATEWAY_RINGS,
+        DELIVER,
+        WAIT_ONE_MINUTE,
+        DELIVER,
+        GATEWAY_ANSWERS,
+    ];
+    let run = calls(&steps);
+    assert!(
+        matches!(run, Ok(run) if run.rang == 1 && run.survived == 1),
+        "{run:?}"
+    );
 }
 
 /// Yields the same steps on every run.
