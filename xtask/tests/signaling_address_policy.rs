@@ -21,6 +21,10 @@ fn rejects_an_unchecked_local_address() -> Result<(), syn::Error> {
         "trait Answer { fn answer(&self, local: SocketAddr); }",
         "fn answer() { let local: SocketAddr = address(); }",
         "fn answer() { let write = |local: SocketAddr| contact(local); }",
+        "struct Incoming { local: SocketAddr }",
+        "enum Call { Incoming { local: SocketAddr } }",
+        "enum Call { Incoming(SocketAddr) }",
+        "struct Local(SocketAddr);",
     ] {
         assert_eq!(rules(source)?, ["unchecked-local-address"], "{source}");
     }
@@ -33,6 +37,8 @@ fn permits_checked_addresses_and_peers() -> Result<(), syn::Error> {
         "fn answer(local: ReachableAddress) {}",
         "fn receive(bytes: &[u8], peer: SocketAddr) {}",
         "fn originate(resolved_peer: Option<SocketAddr>) {}",
+        "struct Session { remote: SocketAddr }",
+        "enum Destination { Registered(SocketAddr) }",
         "impl Route { fn peer(&self) -> SocketAddr { self.peer } }",
         "use std::net::{IpAddr, SocketAddr};",
         "fn matches(host: &Host) -> bool { matches!(host, Host::IpAddr(_)) }",
