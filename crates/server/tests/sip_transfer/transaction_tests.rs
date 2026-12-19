@@ -162,7 +162,7 @@ async fn direction_updates_replace_the_actual_ack_branch_for_each_transaction(
         };
         let outgoing = async {
             for (sequence, version, direction) in [(1, 2, "sendonly"), (2, 3, "sendrecv")] {
-                update_direction(&client, target, &ack, advertised, sequence, version, direction).await?;
+                update_direction(&client, &ack, advertised, sequence, version, direction).await?;
             }
             Ok::<_, ControlError>(())
         };

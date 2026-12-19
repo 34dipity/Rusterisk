@@ -166,7 +166,6 @@ fn drain_received_audio(peer: &SocketPair) -> Result<(), ControlError> {
 
 async fn update_direction(
     signal: &UdpSocket,
-    target: SocketAddr,
     ack: &str,
     audio: SocketAddr,
     sequence: u32,
@@ -191,6 +190,9 @@ async fn update_direction(
     let SipMessage::Request(mut template) = SipMessage::try_from(ack).map_err(failure)? else {
         return Err(ControlError::Invalid("Expected direction acknowledgement"));
     };
+    let target = RemoteTarget::new(template.uri.clone())
+        .map_err(failure)?
+        .address;
     let transactions = BranchNamespace::random()?;
     let call_id = template
         .call_id_header()
