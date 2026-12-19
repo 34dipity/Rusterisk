@@ -226,11 +226,11 @@ impl SelectedOutbound {
     pub(super) fn route(
         &self,
         contacts: &Bindings,
-        resolved: Option<SocketAddr>,
+        resolved_peer: Option<SocketAddr>,
         flow: Option<StreamFlowId>,
         now: u64,
     ) -> Result<SignalingRoute, SipError> {
-        let route = match (&self.route, resolved) {
+        let route = match (&self.route, resolved_peer) {
             (SelectedRoute::Registered(binding), None)
                 if binding.route.flow == flow && contacts.contains(binding, now) =>
             {
