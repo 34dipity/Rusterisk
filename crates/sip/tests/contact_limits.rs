@@ -119,3 +119,20 @@ fn a_contact_address_refuses_ambiguous_parts() {
     }
     assert_eq!(refusal("<sip:%70hone@one.invalid;name=1;other>"), None);
 }
+
+#[test]
+fn a_refused_contact_states_its_reason() {
+    for (error, reason) in [
+        (ContactError::Invalid, "Invalid registration contacts"),
+        (
+            ContactError::Unsupported,
+            "Unsupported registration contact",
+        ),
+        (
+            ContactError::Capacity,
+            "Registration contact capacity exceeded",
+        ),
+    ] {
+        assert_eq!(error.to_string(), reason);
+    }
+}
