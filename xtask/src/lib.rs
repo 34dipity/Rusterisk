@@ -8,6 +8,9 @@ pub mod core_miri;
 pub mod core_mutation;
 pub mod core_proofs;
 pub mod distribution;
+#[cfg(test)]
+#[path = "../tests/fixtures/directory.rs"]
+mod fixture_directory;
 pub mod input_fuzz;
 pub mod javascript_audit;
 pub mod native_sanitizers;
