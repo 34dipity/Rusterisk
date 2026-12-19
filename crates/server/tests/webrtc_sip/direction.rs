@@ -1,13 +1,13 @@
-use super::{failure, Application, APPLICATION_FRAME_CAPACITY};
-use rsipstack::sip::{headers::typed::Contact, HeadersExt, Request, Response, SipMessage};
+use super::{failure, remote_target::RemoteTarget, Application, APPLICATION_FRAME_CAPACITY};
+use rsipstack::sip::{HeadersExt, Request, Response, SipMessage};
 use rusterisk_media::{Frame, MediaError};
 use rusterisk_sip::{Direction, DtlsSetup, WebRtcDescription};
 use std::{net::SocketAddr, time::Duration};
 use tokio::{net::UdpSocket, sync::mpsc::error::TryRecvError};
 
 pub(super) struct Dialog {
-    target: SocketAddr,
-    uri: String,
+    server: SocketAddr,
+    remote: RemoteTarget,
     from: String,
     to: String,
     call_id: String,
@@ -33,7 +33,7 @@ impl Dialog {
     pub(super) fn outgoing(
         invite: &Request,
         answer: &str,
-        target: SocketAddr,
+        server: SocketAddr,
     ) -> Result<Self, MediaError> {
         let offered = std::str::from_utf8(&invite.body).map_err(failure)?;
         let setup = match WebRtcDescription::parse(answer).map_err(failure)?.setup() {
@@ -42,11 +42,8 @@ impl Dialog {
             DtlsSetup::ActPass => return Err(MediaError::InvalidPacket),
         };
         Ok(Self {
-            target,
-            uri: Contact::parse(invite.contact_header().map_err(failure)?.value())
-                .map_err(failure)?
-                .uri
-                .to_string(),
+            server,
+            remote: RemoteTarget::received(invite).map_err(failure)?,
             from: format!("{};tag=phone", invite.to_header().map_err(failure)?.value()),
             to: invite.from_header().map_err(failure)?.value().into(),
             call_id: invite.call_id_header().map_err(failure)?.value().into(),
@@ -60,15 +57,12 @@ impl Dialog {
     pub(super) fn incoming(
         answer: &Response,
         offered: &str,
-        target: SocketAddr,
+        server: SocketAddr,
     ) -> Result<Self, MediaError> {
         let local = std::str::from_utf8(&answer.body).map_err(failure)?;
         Ok(Self {
-            target,
-            uri: Contact::parse(answer.contact_header().map_err(failure)?.value())
-                .map_err(failure)?
-                .uri
-                .to_string(),
+            server,
+            remote: RemoteTarget::received(answer).map_err(failure)?,
             from: answer.from_header().map_err(failure)?.value().into(),
             to: answer.to_header().map_err(failure)?.value().into(),
             call_id: answer.call_id_header().map_err(failure)?.value().into(),
@@ -115,15 +109,15 @@ impl Dialog {
         body.push_str(&format!("a={direction}\r\n"));
         let peer = signal.local_addr().map_err(failure)?;
         let sequence = self.sequence;
-        let request = format!("INVITE {} SIP/2.0\r\nVia: SIP/2.0/UDP {peer};branch=z9hG4bK-hold-{sequence};rport\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {sequence} INVITE\r\nContact: <sip:phone@{peer}>\r\nMax-Forwards: 70\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{body}", self.uri, self.from, self.to, self.call_id, body.len());
+        let request = format!("INVITE {} SIP/2.0\r\nVia: SIP/2.0/UDP {peer};branch=z9hG4bK-hold-{sequence};rport\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {sequence} INVITE\r\nContact: <sip:phone@{peer}>\r\nMax-Forwards: 70\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{body}", self.remote.uri, self.from, self.to, self.call_id, body.len());
         signal
-            .send_to(request.as_bytes(), self.target)
+            .send_to(request.as_bytes(), self.remote.address)
             .await
             .map_err(failure)?;
         let mut bytes = [0; 16385];
         let answered = loop {
             let (size, source) = signal.recv_from(&mut bytes).await.map_err(failure)?;
-            assert_eq!(source, self.target);
+            assert_eq!(source, self.server);
             let response = match SipMessage::try_from(&bytes[..size]).map_err(failure)? {
                 SipMessage::Response(response) => response,
                 SipMessage::Request(request) if request.method == rsipstack::sip::Method::Ack => {
@@ -142,9 +136,9 @@ impl Dialog {
             WebRtcDescription::parse(answer).map_err(failure)?.setup(),
             self.setup
         );
-        let ack = format!("ACK {} SIP/2.0\r\nVia: SIP/2.0/UDP {peer};branch=z9hG4bK-hold-ack-{sequence};rport\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {sequence} ACK\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n", self.uri, self.from, self.to, self.call_id);
+        let ack = format!("ACK {} SIP/2.0\r\nVia: SIP/2.0/UDP {peer};branch=z9hG4bK-hold-ack-{sequence};rport\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {sequence} ACK\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n", self.remote.uri, self.from, self.to, self.call_id);
         signal
-            .send_to(ack.as_bytes(), self.target)
+            .send_to(ack.as_bytes(), self.remote.address)
             .await
             .map_err(failure)?;
         self.description = body;
