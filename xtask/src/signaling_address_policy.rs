@@ -99,6 +99,18 @@ impl<'ast> Visit<'ast> for Policy {
         }
     }
 
+    fn visit_item_type(&mut self, node: &'ast syn::ItemType) {
+        if raw(&node.ty) {
+            self.reject(&node.ident.to_string());
+        }
+    }
+
+    fn visit_use_rename(&mut self, node: &'ast syn::UseRename) {
+        if listed(RAW, &node.ident) {
+            self.reject(&node.rename.to_string());
+        }
+    }
+
     // Parameters, closure parameters, and annotated bindings all name their type here.
     fn visit_pat_type(&mut self, node: &'ast syn::PatType) {
         if raw(&node.ty) {
