@@ -179,7 +179,10 @@ fn a_ringing_call_outlasts_every_retransmission() {
         DELIVER,
     ];
     let run = calls(&steps);
-    assert!(matches!(run, Ok(run) if run.survived == 1), "{run:?}");
+    assert!(
+        matches!(run, Ok(run) if run.survived == 1 && run.rang == 1),
+        "{run:?}"
+    );
 }
 
 /// Yields the same steps on every run.

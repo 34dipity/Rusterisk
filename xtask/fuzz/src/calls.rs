@@ -40,6 +40,8 @@ pub struct Exercised {
     pub repeated: usize,
     pub damaged: usize,
     pub registered: usize,
+    /// Calls whose caller heard the other side ring.
+    pub rang: usize,
 }
 
 /// Longer than the 32 seconds that a server waits for an acknowledgment.
