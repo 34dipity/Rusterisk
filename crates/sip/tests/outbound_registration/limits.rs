@@ -2,7 +2,10 @@ use super::{
     responses::{final_response, response},
     settings, transaction, transmitted,
 };
-use rusterisk_sip::{Datagram, RegistrationIdentity, RegistrationTransaction, SipError};
+use rusterisk_sip::{
+    Datagram, RegistrationIdentity, RegistrationTransaction, RegistrationTransactionEvent,
+    SipError, MAX_MESSAGE,
+};
 
 fn named(user: &str) -> Result<Datagram, SipError> {
     let mut changed = settings("udp", 3600)?;
@@ -60,5 +63,36 @@ fn a_response_can_arrive_in_the_moment_of_its_request_and_not_before() -> Result
         final_response(pending.receive(&reply, packet.peer, 1000)?)?.status(),
         200
     );
+    Ok(())
+}
+
+#[test]
+fn a_registration_response_can_fill_one_message() -> Result<(), SipError> {
+    for (length, accepted) in [(MAX_MESSAGE, true), (MAX_MESSAGE + 1, false)] {
+        let mut pending = transaction("udp", 0)?;
+        let packet = transmitted(pending.poll(0)?)?;
+        let shortest = response(&packet, 200, "Subject: \r\n")?.len();
+        let padding = length.checked_sub(shortest).ok_or(SipError::Capacity)?;
+        let reply = response(
+            &packet,
+            200,
+            &format!("Subject: {}\r\n", "s".repeat(padding)),
+        )?;
+        assert_eq!(reply.len(), length);
+        let received = pending.receive(&reply, packet.peer, 0);
+        assert_eq!(
+            matches!(
+                received,
+                Ok(Some(RegistrationTransactionEvent::Response(_)))
+            ),
+            accepted,
+            "{length}"
+        );
+        assert_eq!(
+            matches!(received, Err(SipError::Capacity)),
+            !accepted,
+            "{length}"
+        );
+    }
     Ok(())
 }
