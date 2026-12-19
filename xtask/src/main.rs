@@ -3,6 +3,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use xtask::distribution::SdkConsumerPlan;
 use xtask::server_distribution::NativeServerBuildLimits;
+#[cfg(test)]
+#[path = "../tests/fixtures/directory.rs"]
+mod fixture_directory;
 mod interop;
 mod release_cli;
 mod release_publication;
