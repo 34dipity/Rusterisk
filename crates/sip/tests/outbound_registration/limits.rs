@@ -96,3 +96,18 @@ fn a_registration_response_can_fill_one_message() -> Result<(), SipError> {
     }
     Ok(())
 }
+
+#[test]
+fn a_registration_response_has_a_status_from_100_to_699() -> Result<(), SipError> {
+    for status in [99, 700] {
+        let mut pending = transaction("udp", 0)?;
+        let packet = transmitted(pending.poll(0)?)?;
+        let reply = response(&packet, status, "")?;
+        assert!(pending.receive(&reply, packet.peer, 1).is_err(), "{status}");
+        let mut retired = pending
+            .prepare_retirement(1)?
+            .ok_or(SipError::InvalidPacket)?;
+        assert!(retired.receive(&reply, packet.peer, 1).is_err(), "{status}");
+    }
+    Ok(())
+}
