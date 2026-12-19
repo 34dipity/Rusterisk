@@ -44,3 +44,17 @@ fn a_registration_path_stays_within_its_limits() -> Result<(), SipError> {
     }
     Ok(())
 }
+
+#[test]
+fn a_registration_path_names_a_loose_secure_route_without_a_password() -> Result<(), SipError> {
+    assert!(accepted("<sips:first@one.invalid;lr>")?);
+    for path in [
+        "<sips:first:password@one.invalid;lr>",
+        "<sips:first@one.invalid>",
+        "<http:first@one.invalid;lr>",
+        "sips:first@one.invalid;lr",
+    ] {
+        assert!(!accepted(path)?, "{path}");
+    }
+    Ok(())
+}
