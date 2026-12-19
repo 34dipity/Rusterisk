@@ -32,3 +32,18 @@ fn a_contact_address_can_have_2048_octets() {
     assert_eq!(refusal(&address(2048)), None);
     assert_eq!(refusal(&address(2049)), Some(ContactError::Capacity));
 }
+
+#[test]
+fn a_contact_address_can_have_32_parameters_and_16_headers() {
+    let list = |count: usize| {
+        (0..count)
+            .map(|index| format!("name{index}=value"))
+            .collect::<Vec<_>>()
+    };
+    let parameters = |count| format!("<{ADDRESS};{}>", list(count).join(";"));
+    let headers = |count| format!("<{ADDRESS}?{}>", list(count).join("&"));
+    for (accepted, refused) in [(parameters(32), parameters(33)), (headers(16), headers(17))] {
+        assert_eq!(refusal(&accepted), None);
+        assert_eq!(refusal(&refused), Some(ContactError::Capacity));
+    }
+}
