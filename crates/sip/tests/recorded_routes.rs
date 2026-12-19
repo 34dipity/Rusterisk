@@ -2,7 +2,7 @@ pub mod profiles;
 use md5::Md5;
 use rsipstack::sip::{headers::typed::WwwAuthenticate, Method, Request, SipMessage};
 use rusterisk_config::Protocol;
-use rusterisk_sip::{Datagram, Engine, Output, SipError, SipEvent};
+use rusterisk_sip::{Datagram, Engine, Outbound, Output, SipError, SipEvent};
 use sha2::Digest;
 
 const SERVER: &str = "sip:101@192.0.2.15:5060";
@@ -176,5 +176,95 @@ fn an_unusable_recorded_route_is_refused_before_a_phone_rings() -> Result<(), Si
     }
     let most = "Record-Route: <sip:edge.example;lr>\r\n".repeat(32);
     admitted(&invited(&mut engine()?, &most)?)?;
+    Ok(())
+}
+
+fn outgoing(engine: &mut Engine) -> Result<String, SipError> {
+    let output = engine.originate(
+        Outbound {
+            id: "outgoing".into(),
+            generation: 7,
+            endpoint: "phone".into(),
+            caller: "100".into(),
+            local_rtp: "192.0.2.15:10000".parse()?,
+        },
+        0,
+    )?;
+    Ok(text(first(&output)?)?.to_owned())
+}
+
+fn reply(invite: &str, code: u16, tag: &str, recorded: &str) -> String {
+    let header = |name| values(invite, name).join("");
+    let body = if code < 300 { OFFER } else { "" };
+    format!("SIP/2.0 {code} Reply\r\nVia: {}\r\nFrom: {}\r\nTo: {};tag={tag}\r\nCall-ID: {}\r\nCSeq: {}\r\nContact: <{PHONE}>\r\n{recorded}Content-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{body}", header("Via"), header("From"), header("To"), header("Call-ID"), header("CSeq"), body.len())
+}
+
+#[test]
+fn a_call_to_a_phone_follows_the_route_in_reverse() -> Result<(), SipError> {
+    let reversed = [ROUTES[2], ROUTES[1], ROUTES[0]].join(", ");
+    let peer = PROXY.parse()?;
+    let mut engine = engine()?;
+    let invite = outgoing(&mut engine)?;
+    assert!(values(&invite, "Route").is_empty());
+    let answer = reply(&invite, 200, "callee", RECORDED);
+    for now in [1, 2] {
+        let acknowledged = engine.receive(answer.as_bytes(), peer, now)?;
+        let ack = first(&acknowledged)?;
+        assert_eq!(ack.peer, peer);
+        assert_eq!(parsed(ack)?.method, Method::Ack);
+        assert_eq!(parsed(ack)?.uri.to_string(), PHONE);
+        assert_eq!(values(text(ack)?, "Route").join(", "), reversed);
+    }
+
+    let other = "Record-Route: <sip:fork.example;lr>\r\n";
+    let fork = engine.receive(reply(&invite, 200, "other", other).as_bytes(), peer, 3)?;
+    assert_eq!(fork.datagrams.len(), 2);
+    for request in &fork.datagrams {
+        assert_eq!(values(text(request)?, "Route"), ["<sip:fork.example;lr>"]);
+    }
+
+    let ended = engine.cancel("outgoing", 7, 4)?;
+    let bye = first(&ended)?;
+    assert_eq!(parsed(bye)?.method, Method::Bye);
+    assert_eq!(values(text(bye)?, "Route").join(", "), reversed);
+    Ok(())
+}
+
+#[test]
+fn a_failed_or_cancelled_call_names_no_route() -> Result<(), SipError> {
+    let peer = PROXY.parse()?;
+    let mut busy = engine()?;
+    let invite = outgoing(&mut busy)?;
+    let acknowledged = busy.receive(reply(&invite, 486, "callee", RECORDED).as_bytes(), peer, 1)?;
+    let ack = first(&acknowledged)?;
+    assert_eq!(parsed(ack)?.method, Method::Ack);
+    assert!(values(text(ack)?, "Route").is_empty());
+
+    let mut ringing = engine()?;
+    let invite = outgoing(&mut ringing)?;
+    let early = reply(&invite, 180, "callee", RECORDED);
+    ringing.receive(early.as_bytes(), peer, 1)?;
+    let cancelled = ringing.cancel("outgoing", 7, 2)?;
+    let cancel = first(&cancelled)?;
+    assert_eq!(parsed(cancel)?.method, Method::Cancel);
+    assert!(values(text(cancel)?, "Route").is_empty());
+    Ok(())
+}
+
+#[test]
+fn an_answer_with_an_unusable_route_ends_the_call() -> Result<(), SipError> {
+    let mut engine = engine()?;
+    let invite = outgoing(&mut engine)?;
+    let strict = "Record-Route: <sip:strict.example>\r\n";
+    let refused = engine.receive(
+        reply(&invite, 200, "callee", strict).as_bytes(),
+        PROXY.parse()?,
+        1,
+    )?;
+    assert!(matches!(
+        refused.events.as_slice(),
+        [SipEvent::Ended { generation: 7, .. }]
+    ));
+    assert!(engine.active_session("outgoing", 7).is_none());
     Ok(())
 }

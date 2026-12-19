@@ -1,7 +1,7 @@
 use super::{related_to, request, Outgoing};
 use crate::{
-    dialog_target::DialogTarget, transactions::Transactions, Datagram, DatagramOrigin, Output,
-    SignalingRoute, SipError, SipEvent, MAX_MESSAGE,
+    dialog_target::DialogTarget, route_set::RouteSet, transactions::Transactions, Datagram,
+    DatagramOrigin, Output, SignalingRoute, SipError, SipEvent, MAX_MESSAGE,
 };
 use rsipstack::sip::{headers::untyped::ToTypedHeader, Header, HeadersExt, Method, Response};
 use sha2::{Digest, Sha256};
@@ -144,10 +144,10 @@ fn packet(
     method: Method,
     to: &str,
     sequence: u32,
-    target: &DialogTarget,
+    (target, routes): (&DialogTarget, &RouteSet),
     fingerprint: [u8; 32],
 ) -> Result<Vec<u8>, SipError> {
-    let bytes = related_to(dialog, method, to, sequence, true, target)?;
+    let bytes = related_to(dialog, method, to, sequence, true, target, routes)?;
     let mut packet = request(std::str::from_utf8(&bytes)?)?;
     let via = packet.top_via_header()?.typed()?;
     let branch = via.branch().ok_or(SipError::InvalidPacket)?;
@@ -191,9 +191,17 @@ pub(super) fn receive(
     }
     let target = DialogTarget::from_response(dialog.protocol, dialog.uri_security, response)?
         .ok_or(SipError::InvalidPacket)?;
+    let routes = RouteSet::from_response(&response.headers)?;
     let remote = response.to_header()?.value();
     let sequence = dialog.invite.cseq_header()?.typed()?.seq;
-    let ack = packet(dialog, Method::Ack, remote, sequence, &target, fingerprint)?;
+    let ack = packet(
+        dialog,
+        Method::Ack,
+        remote,
+        sequence,
+        (&target, &routes),
+        fingerprint,
+    )?;
     match forks.retain(fingerprint, until, ack, dialog.route) {
         Retention::Stored(retained) => Ok(acknowledge(dialog, retained, transactions, now)),
         Retention::Refused(ack) => {
@@ -225,12 +233,13 @@ fn acknowledge(
             .filter(|sequence| *sequence < 1 << 31)
             .ok_or(SipError::Capacity)?;
         let target = DialogTarget::from_uri(dialog.protocol, dialog.uri_security, &ack.uri)?;
+        let routes = RouteSet::from_sent(&ack.headers)?;
         packet(
             dialog,
             Method::Bye,
             ack.to_header()?.value(),
             sequence,
-            &target,
+            (&target, &routes),
             retained.fingerprint,
         )
     })();

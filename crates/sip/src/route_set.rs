@@ -1,4 +1,4 @@
-use crate::{contact::route_entries, ContactError};
+use crate::{contact::route_entries, ContactError, SipError};
 use rsipstack::sip::{Headers, Uri};
 
 /// The proxies that asked to stay on the path of one dialog, nearest proxy first.
@@ -14,6 +14,17 @@ struct Proxy {
 impl RouteSet {
     pub(crate) fn from_request(headers: &Headers) -> Result<Self, ContactError> {
         Self::named(headers, "Record-Route")
+    }
+
+    /// A response reaches the caller with the route of the request, which starts at the far end.
+    pub(crate) fn from_response(headers: &Headers) -> Result<Self, SipError> {
+        let mut routes = Self::named(headers, "Record-Route").map_err(refused)?;
+        routes.0.reverse();
+        Ok(routes)
+    }
+
+    pub(crate) fn from_sent(headers: &Headers) -> Result<Self, SipError> {
+        Self::named(headers, "Route").map_err(refused)
     }
 
     fn named(headers: &Headers, name: &str) -> Result<Self, ContactError> {
@@ -51,5 +62,13 @@ impl RouteSet {
             .iter()
             .map(|proxy| format!("{name}: {}\r\n", proxy.entry))
             .collect()
+    }
+}
+
+fn refused(error: ContactError) -> SipError {
+    match error {
+        ContactError::Invalid => SipError::InvalidPacket,
+        ContactError::Unsupported => SipError::Unsupported,
+        ContactError::Capacity => SipError::Capacity,
     }
 }
