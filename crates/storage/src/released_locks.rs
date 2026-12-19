@@ -1,15 +1,24 @@
 use super::{StorageError, Store};
 use rusterisk_test_support::Wait;
+use std::time::Instant;
 
 /// Opens a store that the same test closed before.
 ///
 /// A child process of another test holds a copy of every open file until its own program starts.
 /// The closed store's lock can outlast the store for that moment.
 pub(crate) fn unlocked(
-    _limit: Wait,
+    limit: Wait,
     mut open: impl FnMut() -> Result<Store, StorageError>,
 ) -> Result<Store, StorageError> {
-    open()
+    let started = Instant::now();
+    loop {
+        match open() {
+            Err(StorageError::InUse) if started.elapsed() < limit.duration() => {
+                std::thread::yield_now();
+            }
+            result => return result,
+        }
+    }
 }
 
 #[test]
