@@ -134,3 +134,29 @@ destinations = ["0312345678"]
     }
     Ok(())
 }
+
+#[test]
+fn an_invalid_prefix_route_names_its_line() {
+    let first = PHONES.lines().count() + 1;
+    let added = |text: &str| OUTSIDE.replace("trunk = \"gateway\"", text);
+    for (routes, line) in [
+        (OUTSIDE.replace("101", "gateway"), first + 2),
+        (OUTSIDE.replace("\"0\"", "\"\""), first + 3),
+        (OUTSIDE.replace("\"0\"", "\"0*\""), first + 3),
+        (OUTSIDE.replace("\"0\"", "\"+\""), first + 3),
+        (added("trunk = \"gateway\"\nsend = \"5551200\""), first + 1),
+        (added("trunk = \"gateway\"\nnumber = \"0312\""), first + 1),
+        (added("destination = \"102\""), first + 1),
+        (added("trunk = \"unknown\""), first + 1),
+        (OUTSIDE.replace("prefix = \"0\"\n", ""), first + 1),
+        (format!("{OUTSIDE}{OUTSIDE}"), first + 8),
+    ] {
+        let error = settings(&routes).err();
+        assert!(
+            error
+                .as_ref()
+                .is_some_and(|error| error.file == "rusterisk.toml" && error.line == line),
+            "{routes}\nexpected line {line}, received {error:?}"
+        );
+    }
+}
