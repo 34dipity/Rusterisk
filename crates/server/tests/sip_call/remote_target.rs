@@ -8,8 +8,14 @@ pub(crate) struct RemoteTarget {
 }
 
 impl RemoteTarget {
+    // A host can route `0.0.0.0` to itself, so delivery alone would accept a wildcard address.
+    // The check stays independent of the server's own address type.
     pub(crate) fn new(uri: Uri) -> Result<Self, SipError> {
         let address: SocketAddr = uri.host_with_port.to_string().parse()?;
+        let ip = address.ip().to_canonical();
+        if address.port() == 0 || ip.is_unspecified() || ip.is_multicast() {
+            return Err(SipError::InvalidPacket);
+        }
         Ok(Self { address })
     }
 }
