@@ -1,5 +1,5 @@
 use rusterisk_api::history::CallOutcome;
-use rusterisk_client::{Client, MediaRequest};
+use rusterisk_client::{CallEvent, CallState, Client, MediaRequest};
 use rusterisk_media::{AudioFormat, Frame, RtpSender};
 use rusterisk_server::{rtp::SocketPair, ControlError};
 use rusterisk_test_support::Wait;
@@ -118,6 +118,19 @@ async fn recovery(binary: &Path, backup: bool) -> Result<(), ControlError> {
         .supervise(async {
             phones::dial(&client, target, 0).await?.end(&client).await?;
             let call = phones::dial(&client, target, 1).await?;
+            // The second phone can receive its ACK before the server pairs the two phones.
+            loop {
+                let event = events.next().await.map_err(failure)?;
+                if let CallEvent::Updated { call: update } =
+                    event.ok_or(ControlError::ServiceClosed)?
+                {
+                    if update.id == call.id
+                        && matches!(update.state, CallState::Answered | CallState::Connected)
+                    {
+                        break;
+                    }
+                }
+            }
             let mut senders = [
                 RtpSender::new(AudioFormat::Pcmu, 0, [31; 10])?,
                 RtpSender::new(AudioFormat::Pcmu, 0, [32; 10])?,
@@ -156,9 +169,7 @@ async fn recovery(binary: &Path, backup: bool) -> Result<(), ControlError> {
                             .await
                             .map_err(failure)?
                             .ok_or(ControlError::ServiceClosed)?;
-                        if let rusterisk_client::CallEvent::RecordingFinished { id, name, stored } =
-                            event
-                        {
+                        if let CallEvent::RecordingFinished { id, name, stored } = event {
                             assert_eq!(id, call.id);
                             assert_eq!(name.as_str(), "complete");
                             assert!(stored);
