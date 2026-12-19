@@ -252,3 +252,69 @@ fn a_user_parameter_needs_a_token() {
         );
     }
 }
+
+#[test]
+fn a_registrar_needs_a_unicast_address() {
+    for source in ["sip:0.0.0.0", "sip:[::]", "sip:224.0.0.1", "sip:[ff02::1]"] {
+        assert_eq!(
+            RegistrarUri::parse(Protocol::Udp, source),
+            Err(RegistrationUriError::Invalid),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn an_ipv6_port_needs_digits() -> Result<(), RegistrationUriError> {
+    let source = "sip:[2001:db8::1]:5060";
+    assert_eq!(RegistrarUri::parse(Protocol::Udp, source)?.as_str(), source);
+    for source in ["sip:[2001:db8::1]:", "sip:[2001:db8::1]:5o60"] {
+        assert_eq!(
+            RegistrarUri::parse(Protocol::Udp, source),
+            Err(RegistrationUriError::Invalid),
+            "{source}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn an_empty_header_list_is_unsupported() {
+    assert_eq!(
+        RegistrarUri::parse(Protocol::Udp, "sip:provider.example?"),
+        Err(RegistrationUriError::Unsupported)
+    );
+}
+
+#[test]
+fn a_domain_can_have_253_octets() -> Result<(), RegistrationUriError> {
+    let source = |last| format!("sip:{}{}", "a23456789.".repeat(25), "b".repeat(last));
+    let longest = source(3);
+    assert_eq!(
+        RegistrarUri::parse(Protocol::Udp, &longest)?.as_str(),
+        longest
+    );
+    assert_eq!(
+        RegistrarUri::parse(Protocol::Udp, &source(4)),
+        Err(RegistrationUriError::Invalid)
+    );
+    Ok(())
+}
+
+#[test]
+fn an_escaped_letter_has_the_same_value_in_either_case() -> Result<(), RegistrationUriError> {
+    for escape in ["%6e", "%6E"] {
+        let source = format!("sip:provider.example;name=one;{escape}ote=two");
+        assert_eq!(
+            RegistrarUri::parse(Protocol::Udp, &source)?.as_str(),
+            source
+        );
+        let repeated = format!("sip:provider.example;name=one;{escape}ame=two");
+        assert_eq!(
+            RegistrarUri::parse(Protocol::Udp, &repeated),
+            Err(RegistrationUriError::Invalid),
+            "{repeated}"
+        );
+    }
+    Ok(())
+}
