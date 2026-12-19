@@ -32,6 +32,18 @@ fn rejects_an_unchecked_local_address() -> Result<(), syn::Error> {
 }
 
 #[test]
+fn rejects_an_alias_that_hides_a_raw_address() -> Result<(), syn::Error> {
+    for source in [
+        "use std::net::SocketAddr as Local;",
+        "use std::{net::{IpAddr as Local}, fmt};",
+        "type Local = std::net::SocketAddr;",
+    ] {
+        assert_eq!(rules(source)?, ["unchecked-local-address"], "{source}");
+    }
+    Ok(())
+}
+
+#[test]
 fn permits_checked_addresses_and_peers() -> Result<(), syn::Error> {
     for source in [
         "fn answer(local: ReachableAddress) {}",
