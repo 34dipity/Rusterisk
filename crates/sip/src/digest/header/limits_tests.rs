@@ -1,5 +1,5 @@
 use super::Header;
-use crate::digest::DigestError;
+use crate::digest::{CredentialEncoding, Credentials, DigestError};
 
 const RESPONSE: &str = "877579be0585f470537b474714e1b081f147be3e64929fc7fd7feef79fa16404";
 
@@ -74,4 +74,27 @@ fn a_digest_response_is_a_whole_lowercase_hash() {
         let source = authorization("").replace(RESPONSE, &changed);
         assert_eq!(refusal(&source), Some(DigestError::Invalid), "{changed}");
     }
+}
+
+#[test]
+fn a_hash_for_the_right_password_is_refused_under_another_realm_or_user() -> Result<(), DigestError>
+{
+    let credentials = Credentials::new("alice", "sample-password", "example.net")?;
+    let accepted = |source: &str| {
+        Header::parse(source)?.authorization()?.verify_credentials(
+            "REGISTER",
+            b"v=0\r\ns=call\r\n",
+            &credentials,
+            CredentialEncoding::Unspecified,
+        )
+    };
+    let source = authorization("");
+    assert!(accepted(&source)?);
+    assert!(!accepted(
+        &source.replace("realm=\"example.net\"", "realm=\"other.invalid\"")
+    )?);
+    assert!(!accepted(
+        &source.replace("username=\"alice\"", "username=\"bob\"")
+    )?);
+    Ok(())
 }
