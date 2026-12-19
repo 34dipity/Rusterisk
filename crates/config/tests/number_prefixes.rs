@@ -177,3 +177,22 @@ fn prefixes_count_toward_the_route_limit() -> Result<(), ConfigError> {
     );
     Ok(())
 }
+
+#[test]
+fn an_explanation_shows_each_prefix_and_its_trunk() -> std::io::Result<()> {
+    let mobile = OUTSIDE
+        .replace("\"0\"", "\"090\"")
+        .replace("gateway", "mobile");
+    let config = settings(&format!("{OUTSIDE}{mobile}")).map_err(std::io::Error::other)?;
+    let mut output = Vec::new();
+    config.phone_routes().explain(&mut output)?;
+    let text = String::from_utf8(output).map_err(std::io::Error::other)?;
+    for expected in [
+        "101 -> 0... -> gateway -> the dialed number\n",
+        "101 -> 090... -> mobile -> the dialed number\n",
+    ] {
+        assert!(text.contains(expected), "{expected}: {text}");
+    }
+    assert!(!text.contains("102 -> 0"), "{text}");
+    Ok(())
+}

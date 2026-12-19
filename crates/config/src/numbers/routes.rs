@@ -95,6 +95,14 @@ impl PhoneRoutes {
                 }
             }
         }
+        for (from, prefixes) in &self.prefixes {
+            for (prefix, trunk) in prefixes {
+                writeln!(
+                    output,
+                    "{from} -> {prefix}... -> {trunk} -> the dialed number"
+                )?;
+            }
+        }
         for (number, ring) in &self.rings {
             write!(
                 output,
