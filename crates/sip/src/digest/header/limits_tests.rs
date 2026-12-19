@@ -63,3 +63,15 @@ fn a_digest_attribute_has_a_value_of_2048_octets_at_most() {
         );
     }
 }
+
+#[test]
+fn a_digest_response_is_a_whole_lowercase_hash() {
+    for changed in [
+        RESPONSE[1..].to_owned(),
+        format!("{RESPONSE}0"),
+        RESPONSE.to_uppercase(),
+    ] {
+        let source = authorization("").replace(RESPONSE, &changed);
+        assert_eq!(refusal(&source), Some(DigestError::Invalid), "{changed}");
+    }
+}
