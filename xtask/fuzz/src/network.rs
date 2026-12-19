@@ -4,8 +4,8 @@ use crate::{
 };
 use rusterisk_config::Config;
 use rusterisk_sip::{
-    Engine, Outbound, OutboundProfile, Output, ReachableAddress, Retained, SipError, SipEvent,
-    Wake, MAX_MESSAGE,
+    Engine, Outbound, OutboundProfile, Output, ReachableAddress, RejectReason, Retained, SipError,
+    SipEvent, Wake, MAX_MESSAGE,
 };
 use std::{
     collections::VecDeque,
@@ -18,6 +18,9 @@ const GATEWAY: &str = "sip = '198.51.100.20:5062'\n[extensions.900]\npassword = 
 
 /// The most packets or timer turns that one wait may take.
 const TURNS: usize = 4096;
+
+/// The most calls that one host places or keeps at a time.
+const MAX_CALLS: usize = 4;
 
 /// One phone and the two server addresses that reach it.
 struct Line {
@@ -100,10 +103,14 @@ enum Stage {
     Placed,
     Offered,
     Answered,
+    /// This side ended the call, and its engine can still report the end once.
+    Left,
 }
 
 struct Call {
     id: String,
+    /// The Call-ID that both sides share.
+    dialog: String,
     generation: u64,
     line: usize,
     stage: Stage,
@@ -123,6 +130,15 @@ impl Host {
             config,
             calls: Vec::new(),
         })
+    }
+
+    fn active(&self) -> impl Iterator<Item = &Call> {
+        self.calls.iter().filter(|call| call.stage != Stage::Left)
+    }
+
+    fn answered(&self, dialog: &str) -> bool {
+        self.active()
+            .any(|call| call.stage == Stage::Answered && call.dialog == dialog)
     }
 
     fn call(&mut self, id: &str) -> Result<&mut Call, OracleError> {
@@ -158,6 +174,7 @@ pub struct Network {
     now: u64,
     placed: u64,
     defect: Option<Defect>,
+    pub lost: usize,
 }
 
 fn setup<T>(result: Result<T, SipError>) -> Result<T, OracleError> {
@@ -178,6 +195,18 @@ fn request_target(message: &[u8]) -> Result<Option<SocketAddr>, OracleError> {
         .and_then(|uri| uri.split_once('@')?.1.split(';').next()?.parse().ok())
         .map(Some)
         .ok_or(OracleError::CallDestination)
+}
+
+fn dialog(message: &[u8]) -> Result<String, OracleError> {
+    std::str::from_utf8(message)
+        .ok()
+        .and_then(|message| {
+            message
+                .lines()
+                .find_map(|line| line.strip_prefix("Call-ID: "))
+        })
+        .map(Into::into)
+        .ok_or(OracleError::CallUnknown)
 }
 
 /// Replaces the planted text wherever a message carries it.
@@ -201,17 +230,31 @@ impl Network {
             now: 0,
             placed: 0,
             defect,
+            lost: 0,
         })
     }
 
-    fn host(&mut self, party: Party) -> &mut Host {
+    const fn host(&self, party: Party) -> &Host {
+        match party {
+            Party::Server => &self.server,
+            Party::Phone(line) => &self.phones[line],
+        }
+    }
+
+    const fn host_mut(&mut self, party: Party) -> &mut Host {
         match party {
             Party::Server => &mut self.server,
             Party::Phone(line) => &mut self.phones[line],
         }
     }
 
-    fn send(&mut self, party: Party, output: Output) -> Result<(), OracleError> {
+    /// Sends what a host wrote on its own or in reply to a received packet.
+    fn send(
+        &mut self,
+        party: Party,
+        output: Output,
+        received: Option<&[u8]>,
+    ) -> Result<(), OracleError> {
         let (written, carried) = match (party, self.defect) {
             (Party::Server, Some(Defect::Written(from, to))) => (Some((from, to)), None),
             (Party::Server, Some(Defect::Carried(from, to))) => (None, Some((from, to))),
@@ -239,13 +282,18 @@ impl Network {
             });
         }
         for event in output.events {
-            self.observe(party, event)?;
+            self.observe(party, event, received)?;
         }
         Ok(())
     }
 
-    fn observe(&mut self, party: Party, event: SipEvent) -> Result<(), OracleError> {
-        let host = self.host(party);
+    fn observe(
+        &mut self,
+        party: Party,
+        event: SipEvent,
+        received: Option<&[u8]>,
+    ) -> Result<(), OracleError> {
+        let host = self.host_mut(party);
         match event {
             SipEvent::Incoming {
                 id,
@@ -261,6 +309,7 @@ impl Network {
                 }
                 host.calls.push(Call {
                     id,
+                    dialog: dialog(received.ok_or(OracleError::CallUnknown)?)?,
                     generation: 0,
                     line,
                     stage: Stage::Offered,
@@ -271,7 +320,9 @@ impl Network {
                 if session.remote != party.other(call.line).audio(call.line) {
                     return Err(OracleError::CallAudio);
                 }
-                call.stage = Stage::Answered;
+                if call.stage != Stage::Left {
+                    call.stage = Stage::Answered;
+                }
             }
             SipEvent::Ended { id, .. } | SipEvent::IncomingEnded { id, .. } => host.forget(&id)?,
             SipEvent::Ringing { .. }
@@ -301,7 +352,23 @@ impl Network {
             } else {
                 return Ok(());
             };
-        self.send(party, output.map_err(|_| OracleError::CallRefused)?)
+        let output = output.map_err(|_| OracleError::CallRefused)?;
+        self.send(party, output, Some(&packet.bytes))
+    }
+
+    /// Takes one packet out of the network, so a later packet can overtake an earlier one.
+    fn take(&mut self, position: usize) -> Option<Packet> {
+        let position = position.checked_rem(self.packets.len())?;
+        self.packets.remove(position)
+    }
+
+    pub fn deliver_one(&mut self, position: usize) -> Result<(), OracleError> {
+        self.take(position)
+            .map_or(Ok(()), |packet| self.deliver(packet))
+    }
+
+    pub fn lose(&mut self, position: usize) {
+        self.lost += usize::from(self.take(position).is_some());
     }
 
     /// Delivers every packet, including the replies that arrive meanwhile.
@@ -332,19 +399,22 @@ impl Network {
     fn advance(&mut self, now: u64) -> Result<(), OracleError> {
         self.now = now;
         for party in Party::ALL {
-            let output = self.host(party).engine.tick(now);
-            self.send(party, output.map_err(|_| OracleError::CallClock)?)?;
+            let output = self.host_mut(party).engine.tick(now);
+            self.send(party, output.map_err(|_| OracleError::CallClock)?, None)?;
         }
-        self.deliver_all()
+        Ok(())
     }
 
-    /// Lets time pass on a network that delivers every packet.
-    pub fn hold(&mut self, duration: u64) -> Result<(), OracleError> {
-        self.deliver_all()?;
+    fn pass(
+        &mut self,
+        duration: u64,
+        after_each_turn: impl Fn(&mut Self) -> Result<(), OracleError>,
+    ) -> Result<(), OracleError> {
         let until = self.now + duration;
         for _ in 0..TURNS {
             let next = self.wake().map_or(until, |wake| wake.min(until));
             self.advance(next)?;
+            after_each_turn(self)?;
             if next == until {
                 return Ok(());
             }
@@ -352,12 +422,20 @@ impl Network {
         Err(OracleError::Progress)
     }
 
+    /// Lets time pass while every packet stays in the network.
+    pub fn wait(&mut self, duration: u64) -> Result<(), OracleError> {
+        self.pass(duration, |_| Ok(()))
+    }
+
+    /// Lets time pass on a network that delivers every packet.
+    pub fn hold(&mut self, duration: u64) -> Result<(), OracleError> {
+        self.deliver_all()?;
+        self.pass(duration, Self::deliver_all)
+    }
+
     fn released(&self) -> Result<(), OracleError> {
-        let hosts = [&self.server, &self.phones[0], &self.phones[1]];
-        if hosts
-            .iter()
-            .any(|host| host.engine.retained() != Retained::default())
-        {
+        let held = |party| self.host(party).engine.retained() != Retained::default();
+        if Party::ALL.into_iter().any(held) {
             return Err(OracleError::CallRetained);
         }
         Ok(())
@@ -371,15 +449,30 @@ impl Network {
                 return self.released();
             };
             self.advance(wake)?;
+            self.deliver_all()?;
         }
         Err(OracleError::Progress)
     }
 
+    /// Ends every call on a repaired network and expects every host to hold nothing.
+    pub fn settle(&mut self) -> Result<(), OracleError> {
+        self.deliver_all()?;
+        for party in Party::ALL {
+            while !self.idle(party) {
+                self.leave(party)?;
+            }
+        }
+        self.rest()
+    }
+
     pub fn place(&mut self, caller: Party, line: usize) -> Result<(), OracleError> {
+        if self.host(caller).active().count() >= MAX_CALLS {
+            return Ok(());
+        }
         self.placed += 1;
         let (now, generation) = (self.now, self.placed);
         let endpoint = caller.endpoint(line);
-        let host = self.host(caller);
+        let host = self.host_mut(caller);
         let profile = setup(OutboundProfile::capture(&host.config, endpoint))?;
         let prepared = setup(host.engine.prepare_outbound(profile, now))?
             .advertise(setup(ReachableAddress::new(caller.signaling(line)))?);
@@ -391,54 +484,81 @@ impl Network {
             caller: "100".into(),
             local_rtp: setup(ReachableAddress::new(caller.audio(line)))?,
         };
-        let output = host
-            .engine
-            .originate_prepared(outbound, prepared, None, None, now);
+        let output = setup(
+            host.engine
+                .originate_prepared(outbound, prepared, None, None, now),
+        )?;
+        let invitation = output.datagrams.first().ok_or(OracleError::CallSetup)?;
         host.calls.push(Call {
             id,
+            dialog: dialog(&invitation.bytes)?,
             generation,
             line,
             stage: Stage::Placed,
         });
-        self.send(caller, setup(output)?)
+        self.send(caller, output, None)
     }
 
+    /// Answers the first call that the party got, if any waits for an answer.
     pub fn answer(&mut self, party: Party) -> Result<(), OracleError> {
         self.placed += 1;
         let (now, generation) = (self.now, self.placed);
-        let host = self.host(party);
-        let call = host
+        let host = self.host_mut(party);
+        let Some(call) = host
             .calls
             .iter_mut()
             .find(|call| call.stage == Stage::Offered)
-            .ok_or(OracleError::CallUnknown)?;
+        else {
+            return Ok(());
+        };
         call.generation = generation;
         let audio = setup(ReachableAddress::new(party.audio(call.line)))?;
         let output = host.engine.answer(&call.id, generation, audio, now);
-        self.send(party, setup(output)?)
+        self.send(party, setup(output)?, None)
     }
 
-    pub fn hang_up(&mut self, party: Party) -> Result<(), OracleError> {
+    /// Ends the first call that the party still has, if any.
+    pub fn leave(&mut self, party: Party) -> Result<(), OracleError> {
         let now = self.now;
-        let host = self.host(party);
-        let call = host.calls.pop().ok_or(OracleError::CallUnknown)?;
-        let output = host.engine.cancel(&call.id, call.generation, now);
-        self.send(party, setup(output)?)
+        let host = self.host_mut(party);
+        let Some(call) = host.calls.iter_mut().find(|call| call.stage != Stage::Left) else {
+            return Ok(());
+        };
+        let output = if call.stage == Stage::Offered {
+            host.engine.reject(&call.id, RejectReason::Busy, now)
+        } else {
+            host.engine.cancel(&call.id, call.generation, now)
+        };
+        call.stage = Stage::Left;
+        self.send(party, setup(output)?, None)
     }
 
     /// Whether the party is in exactly one call and someone answered it.
-    pub fn connected(&mut self, party: Party) -> bool {
-        matches!(
-            self.host(party).calls.as_slice(),
-            [Call {
-                stage: Stage::Answered,
-                ..
-            }]
-        )
+    pub fn connected(&self, party: Party) -> bool {
+        let mut active = self.host(party).active();
+        active
+            .next()
+            .is_some_and(|call| call.stage == Stage::Answered)
+            && active.next().is_none()
     }
 
-    pub fn idle(&mut self, party: Party) -> bool {
-        self.host(party).calls.is_empty()
+    pub fn idle(&self, party: Party) -> bool {
+        self.host(party).active().next().is_none()
+    }
+
+    /// Whether the server, and whether a phone, takes the call for answered.
+    pub fn sides(&self, dialog: &str) -> (bool, bool) {
+        let phone = self.phones.iter().any(|phone| phone.answered(dialog));
+        (self.server.answered(dialog), phone)
+    }
+
+    /// The calls that both sides take for answered.
+    pub fn shared(&self) -> Vec<String> {
+        self.server
+            .active()
+            .filter(|call| self.sides(&call.dialog) == (true, true))
+            .map(|call| call.dialog.clone())
+            .collect()
     }
 }
 

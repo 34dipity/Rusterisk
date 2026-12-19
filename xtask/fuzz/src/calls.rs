@@ -40,6 +40,9 @@ pub struct Exercised {
 /// Longer than the 32 seconds that a server waits for an acknowledgment.
 const HOLD: u64 = 40_000;
 
+/// The most steps that one input takes.
+const MAX_STEPS: usize = 128;
+
 /// A defect that a test plants in the messages of the server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Defect {
@@ -55,9 +58,17 @@ pub fn calls(bytes: &[u8]) -> Result<Exercised, OracleError> {
 }
 
 /// Drives the same calls with a planted defect, which every run has to refuse.
-pub fn calls_with(_bytes: &[u8], defect: Option<Defect>) -> Result<Exercised, OracleError> {
+pub fn calls_with(bytes: &[u8], defect: Option<Defect>) -> Result<Exercised, OracleError> {
     let mut network = Network::new(defect)?;
-    let mut run = Exercised::default();
+    for &byte in bytes.iter().take(MAX_STEPS) {
+        step(&mut network, byte)?;
+    }
+    let mut run = Exercised {
+        lost: network.lost,
+        survived: survivors(&mut network)?,
+        ..Exercised::default()
+    };
+    network.settle()?;
     for (caller, line) in [
         (Party::Phone(0), 0),
         (Party::Phone(1), 1),
@@ -71,6 +82,41 @@ pub fn calls_with(_bytes: &[u8], defect: Option<Defect>) -> Result<Exercised, Or
     }
     network.rest()?;
     Ok(run)
+}
+
+/// Reads an operation from the high half of a byte and its operand from the low half.
+fn step(network: &mut Network, byte: u8) -> Result<(), OracleError> {
+    let operand = byte & 15;
+    let position = usize::from(operand);
+    let line = position % 2;
+    match byte >> 4 {
+        0 => network.deliver_one(position),
+        1 => network.deliver_all(),
+        2 => {
+            network.lose(position);
+            Ok(())
+        }
+        5 => network.wait(u64::from(operand) * 250),
+        8 => network.place(Party::Phone(line), line),
+        10 => network.answer(Party::Server),
+        _ => Ok(()),
+    }
+}
+
+/// Repairs the network and counts the answered calls that both sides still keep after the timers.
+/// A side that gave up has told the other, so the two sides never disagree.
+fn survivors(network: &mut Network) -> Result<usize, OracleError> {
+    let shared = network.shared();
+    network.hold(HOLD)?;
+    let mut survived = 0;
+    for dialog in shared {
+        match network.sides(&dialog) {
+            (true, true) => survived += 1,
+            (false, false) => {}
+            (true, false) | (false, true) => return Err(OracleError::CallLost),
+        }
+    }
+    Ok(survived)
 }
 
 /// Places one call, answers it, and expects it to last until one side hangs up.
@@ -88,7 +134,7 @@ fn complete(
     if !network.connected(caller) || !network.connected(callee) {
         return Err(OracleError::CallLost);
     }
-    network.hang_up(leaving)?;
+    network.leave(leaving)?;
     network.deliver_all()?;
     if !network.idle(caller) || !network.idle(callee) {
         return Err(OracleError::CallRetained);
