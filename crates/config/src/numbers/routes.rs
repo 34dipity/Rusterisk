@@ -138,6 +138,7 @@ impl PhoneRoutes {
         for (from, prefixes) in &self.prefixes {
             for (prefix, line) in prefixes {
                 write!(output, "{from} -> {prefix}...")?;
+                explain_app(&mut output, line.delegation.as_ref())?;
                 writeln!(output, " -> {} -> the dialed number", line.trunk)?;
             }
         }

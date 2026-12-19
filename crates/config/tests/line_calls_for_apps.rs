@@ -91,3 +91,19 @@ fn an_app_cannot_place_a_call_that_would_wait_for_an_app() {
     let error = Config::from_toml(&settings).err();
     assert!(error.is_some_and(|error| error.reason == "invalid app destinations"));
 }
+
+#[test]
+fn an_explanation_names_the_app_of_a_prefix() -> std::io::Result<()> {
+    let config = Config::from_toml(&route("prefix = \"0\"\napplication = \"history\""))
+        .map_err(std::io::Error::other)?;
+    let mut output = Vec::new();
+    config.phone_routes().explain(&mut output)?;
+    let text = String::from_utf8(output).map_err(std::io::Error::other)?;
+    assert!(
+        text.contains(
+            "101 -> 0... -> app history (fallback if offline or after 5s) -> gateway -> the dialed number\n"
+        ),
+        "{text}"
+    );
+    Ok(())
+}
