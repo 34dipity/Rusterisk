@@ -58,3 +58,20 @@ fn a_phone_registers_a_sip_address_without_a_password() {
         );
     }
 }
+
+#[test]
+fn a_contact_keeps_its_address_beside_an_unknown_parameter() -> Result<(), ContactError> {
+    for parameter in [
+        "+sip.instance=\"<urn:uuid:00000000-0000-1000-8000-000A95A0E128>\"",
+        "reg-id=1",
+        "received=[2001:db8::1]:5060",
+        "extension=\"\"",
+        "extension=\"a \\\"quoted\\\" value\"",
+        "extension",
+    ] {
+        let contact = first(&format!("<{ADDRESS}>;{parameter};expires=30"))?;
+        assert_eq!(contact.source_uri(), ADDRESS, "{parameter}");
+        assert_eq!(contact.expires(), Some(30), "{parameter}");
+    }
+    Ok(())
+}
