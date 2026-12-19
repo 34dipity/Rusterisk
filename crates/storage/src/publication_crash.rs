@@ -1,4 +1,4 @@
-use super::*;
+use super::{released_locks::unlocked, *};
 use rusterisk_api::RecordingIfExists;
 use rusterisk_test_support::{accept, child_exit, Wait};
 use std::net::{TcpListener, TcpStream};
@@ -30,7 +30,7 @@ fn a_failed_stage_directory_sync_preserves_the_previous_publication() -> Result<
         matches!(failed, Err(StorageError::Io(error)) if error.kind() == std::io::ErrorKind::StorageFull)
     );
     drop(store);
-    let restarted = Store::open(root)?;
+    let restarted = unlocked(Wait::Ready, || Store::open(root))?;
     assert_eq!(std::fs::read(path)?, expected);
     assert_eq!(restarted.open_archive("clip")?.1, generation);
     restarted
