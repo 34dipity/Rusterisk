@@ -1,20 +1,12 @@
-use std::{
-    process::Command,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::process::Command;
+
+#[path = "fixtures/directory.rs"]
+mod directory;
 
 #[test]
 fn vendor_import_refuses_an_unverified_archive_before_writing_the_vendor_tree(
 ) -> Result<(), std::io::Error> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(std::io::Error::other)?
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "rusterisk-vendor-cli-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&root)?;
+    let root = directory::reserve("vendor-cli")?;
     let result = (|| {
         let archive = root.join("unverified.crate");
         std::fs::write(&archive, b"not the published crate")?;

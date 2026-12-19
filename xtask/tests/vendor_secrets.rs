@@ -2,9 +2,12 @@ use std::{
     io,
     path::Path,
     process::{Command, Stdio},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 use xtask::process::{run, ProcessError};
+
+#[path = "fixtures/directory.rs"]
+mod directory;
 
 fn scan(root: &Path, config: &Path) -> Result<(), ProcessError> {
     run(
@@ -25,15 +28,7 @@ fn using_fixture(
     let project = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .ok_or_else(|| std::io::Error::other("missing project directory"))?;
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(std::io::Error::other)?
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "rusterisk-vendor-secrets-{case}-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&root)?;
+    let root = directory::reserve(&format!("vendor-secrets-{case}"))?;
     let outcome = perform(project, &root);
     let cleanup = std::fs::remove_dir_all(root);
     match (outcome, cleanup) {
