@@ -75,3 +75,21 @@ fn a_contact_keeps_its_address_beside_an_unknown_parameter() -> Result<(), Conta
     }
     Ok(())
 }
+
+#[test]
+fn a_contact_parameter_needs_a_token_name_and_a_whole_value() {
+    for parameter in [
+        "=value",
+        "ext[ension=value",
+        "extension=",
+        "extension=a(b",
+        "extension=\"a\"b",
+        "extension=\"a\" \"b\"",
+    ] {
+        assert_eq!(
+            refusal(&format!("<{ADDRESS}>;{parameter}")),
+            Some(ContactError::Invalid),
+            "{parameter}"
+        );
+    }
+}
