@@ -25,6 +25,9 @@ pub mod server_distribution;
 pub mod signaling_address_policy;
 pub mod test_time_policy;
 pub mod timer_policy;
+#[cfg(test)]
+#[path = "../tests/fixtures/together.rs"]
+mod together;
 pub const WORKSPACE_FORMAT_CHECK: &[&str] = &["fmt", "--", "--check"];
 mod sip_domain_policy;
 mod tls_client_policy;

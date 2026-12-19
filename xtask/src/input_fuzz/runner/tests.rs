@@ -35,31 +35,8 @@ fn verify_with(
 
 #[test]
 fn fixtures_that_start_together_use_separate_directories() {
-    let start = std::sync::Barrier::new(8);
-    let failures = std::thread::scope(|scope| {
-        let workers: Vec<_> = (0..8)
-            .map(|_| {
-                scope.spawn(|| {
-                    (0..20)
-                        .filter_map(|_| {
-                            start.wait();
-                            using_fixture(|_| Ok(())).err()
-                        })
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        workers
-            .into_iter()
-            .map(std::thread::ScopedJoinHandle::join)
-            .collect::<Vec<_>>()
-    });
-    assert!(
-        failures
-            .iter()
-            .all(|worker| worker.as_ref().is_ok_and(Vec::is_empty)),
-        "{failures:?}"
-    );
+    let failures = crate::together::failures(20, || using_fixture(|_| Ok(())));
+    assert!(failures.is_empty(), "{failures:?}");
 }
 
 fn diagnostic_case(fault: Fault, phase: &str, expected: &str) -> io::Result<()> {
