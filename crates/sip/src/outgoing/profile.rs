@@ -1,7 +1,8 @@
 use crate::{
     registrar::{BindingIdentity, Bindings},
     transport::UriSecurity,
-    Destination, ReferAuthority, SignalingRoute, SipError, StaticTarget, StreamFlowId,
+    Destination, ReachableAddress, ReferAuthority, SignalingRoute, SipError, StaticTarget,
+    StreamFlowId,
 };
 use rsipstack::sip::Uri;
 use rusterisk_config::{Auth, Config, Endpoint, Transport};
@@ -83,6 +84,7 @@ pub(super) struct SelectedOutbound {
     pub(super) uri: Uri,
     pub(super) security: UriSecurity,
     route: SelectedRoute,
+    advertised: Option<ReachableAddress>,
 }
 
 impl OutboundProfile {
@@ -194,11 +196,19 @@ impl OutboundProfile {
             uri,
             security,
             route,
+            advertised: None,
         })
     }
 }
 
 impl SelectedOutbound {
+    pub(super) fn local(&self) -> Result<ReachableAddress, SipError> {
+        match self.advertised {
+            Some(local) => Ok(local),
+            None => ReachableAddress::new(self.profile.transport.bind),
+        }
+    }
+
     pub(super) fn prepare(self) -> Result<PreparedOutbound, SipError> {
         let destination = match &self.route {
             SelectedRoute::Registered(binding) => Destination::Registered(binding.route.peer),
@@ -233,10 +243,7 @@ impl SelectedOutbound {
                 flow,
             },
         };
-        let peer = route.peer;
-        if peer.port() == 0 || peer.ip().is_unspecified() || peer.ip().is_multicast() {
-            return Err(SipError::InvalidPacket);
-        }
+        ReachableAddress::new(route.peer)?;
         Ok(route)
     }
 }
@@ -244,6 +251,14 @@ impl SelectedOutbound {
 impl PreparedOutbound {
     pub fn destination(&self) -> &Destination {
         &self.destination
+    }
+
+    /// Advertises `local` instead of the listening address.
+    /// A wildcard listener needs an address that reaches the selected destination.
+    #[must_use]
+    pub fn advertise(mut self, local: ReachableAddress) -> Self {
+        self.selected.advertised = Some(local);
+        self
     }
 
     /// Returns the captured registration's stream flow.

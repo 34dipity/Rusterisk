@@ -16,6 +16,7 @@ mod info;
 mod media_direction;
 mod outgoing;
 mod peer_lifetime;
+mod reachable_address;
 mod registrar;
 mod registration_client;
 mod request_identity;
@@ -42,6 +43,7 @@ pub use incoming::RejectReason;
 pub use outgoing::{
     DialResource, ForkTeardownFailure, Outbound, OutboundProfile, PreparedOutbound,
 };
+pub use reachable_address::ReachableAddress;
 pub use registration_client::{
     RegistrationAuthentication, RegistrationGrant, RegistrationIdentity, RegistrationResponse,
     RegistrationRetirement, RegistrationRetirementReceipt, RegistrationRetirementStatus,
@@ -505,7 +507,7 @@ pub struct PendingInvite {
     pub request: Request,
     pub session: Session,
     pub local_tag: String,
-    local: SocketAddr,
+    local: ReachableAddress,
     protocol: Protocol,
     uri_security: transport::UriSecurity,
     remote_target: dialog_target::DialogTarget,
@@ -593,7 +595,7 @@ impl Engine {
         peer: SocketAddr,
         now: u64,
     ) -> Result<Output, SipError> {
-        self.receive_routed(bytes, SignalingRoute::legacy(peer), now)
+        self.receive_routed(bytes, SignalingRoute::legacy(peer), None, now)
     }
 
     pub fn receive_on_flow(
@@ -606,16 +608,33 @@ impl Engine {
         if self.protocol == Protocol::Udp {
             return Err(SipError::Unsupported);
         }
-        self.receive_routed(bytes, SignalingRoute::stream(peer, flow), now)
+        self.receive_routed(bytes, SignalingRoute::stream(peer, flow), None, now)
+    }
+
+    /// Receives a packet and advertises `local` to its peer.
+    /// A wildcard listener needs this form to accept calls.
+    pub fn receive_at(
+        &mut self,
+        bytes: &[u8],
+        peer: SocketAddr,
+        flow: Option<StreamFlowId>,
+        local: ReachableAddress,
+        now: u64,
+    ) -> Result<Output, SipError> {
+        if flow.is_some() && self.protocol == Protocol::Udp {
+            return Err(SipError::Unsupported);
+        }
+        self.receive_routed(bytes, SignalingRoute { peer, flow }, Some(local), now)
     }
 
     fn receive_routed(
         &mut self,
         bytes: &[u8],
         route: SignalingRoute,
+        local: Option<ReachableAddress>,
         now: u64,
     ) -> Result<Output, SipError> {
-        let output = self.receive_inner(bytes, route, now)?;
+        let output = self.receive_inner(bytes, route, local, now)?;
         self.track_output(&output, now)?;
         Ok(output)
     }
@@ -645,6 +664,7 @@ impl Engine {
         &mut self,
         bytes: &[u8],
         route: SignalingRoute,
+        local: Option<ReachableAddress>,
         now: u64,
     ) -> Result<Output, SipError> {
         if bytes.len() > MAX_MESSAGE {
@@ -874,13 +894,16 @@ impl Engine {
                         let identity = auth.username.clone();
                         let authority = ReferAuthority::authenticated(&endpoint, auth);
                         let local_tag = self.token()?;
-                        let local = self
+                        let listener = self
                             .config
                             .transports
                             .iter()
                             .find(|transport| transport.name == endpoint.transport)
-                            .ok_or(SipError::InvalidPacket)?
-                            .bind;
+                            .ok_or(SipError::InvalidPacket)?;
+                        let local = match local {
+                            Some(local) => local,
+                            None => ReachableAddress::new(listener.bind)?,
+                        };
                         let incoming_target = incoming_target.ok_or(SipError::InvalidPacket)?;
                         events.push(SipEvent::Incoming {
                             id: id.clone(),

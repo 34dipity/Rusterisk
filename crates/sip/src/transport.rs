@@ -1,10 +1,11 @@
-use crate::{dialog_target::DialogTarget, ContactError, RegistrationContacts, SipError};
+use crate::{
+    dialog_target::DialogTarget, ContactError, ReachableAddress, RegistrationContacts, SipError,
+};
 use rsipstack::sip::{
     uri::{Param, Scheme},
     Request, Transport, Uri,
 };
 use rusterisk_config::Protocol;
-use std::net::SocketAddr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum UriSecurity {
@@ -176,7 +177,11 @@ pub(super) fn token(protocol: Protocol) -> &'static str {
     }
 }
 
-pub(super) fn contact(protocol: Protocol, local: SocketAddr, security: UriSecurity) -> String {
+pub(super) fn contact(
+    protocol: Protocol,
+    local: ReachableAddress,
+    security: UriSecurity,
+) -> String {
     let parameter = match protocol {
         Protocol::Udp => "",
         Protocol::Tcp => ";transport=tcp",

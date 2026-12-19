@@ -5,7 +5,9 @@ use crate::{
     ControlError,
 };
 use rusterisk_config::{Config, Protocol};
-use rusterisk_sip::{Datagram, SipStreamDecoder, StreamFlowId, StreamItem, MAX_MESSAGE};
+use rusterisk_sip::{
+    Datagram, ReachableAddress, SipStreamDecoder, StreamFlowId, StreamItem, MAX_MESSAGE,
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     net::SocketAddr,
@@ -535,6 +537,19 @@ impl Network {
             } => socket.local_addr(),
         }
         .map_err(failure)
+    }
+
+    /// Returns the address that `peer` can use for later requests to the listener.
+    pub(super) fn reachable_addr(
+        &self,
+        listener: usize,
+        peer: SocketAddr,
+    ) -> Result<ReachableAddress, ControlError> {
+        let mut local = self.local_addr(listener)?;
+        if local.ip().is_unspecified() {
+            local.set_ip(super::media::local_ip(peer)?);
+        }
+        ReachableAddress::new(local).map_err(failure)
     }
 
     fn reserve(&mut self, listener: usize, peer: SocketAddr) -> Result<Reserved, ControlError> {

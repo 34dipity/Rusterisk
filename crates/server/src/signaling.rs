@@ -789,16 +789,18 @@ impl Signaling {
             binding,
         } = native;
         let listener = binding.listener();
+        let peer = match (prepared.destination(), resolved_peer) {
+            (rusterisk_sip::Destination::Registered(peer), None) => *peer,
+            (rusterisk_sip::Destination::Static(_), Some(peer)) => peer,
+            (rusterisk_sip::Destination::Registered(_), Some(_))
+            | (rusterisk_sip::Destination::Static(_), None) => {
+                return Err(ControlError::Invalid("Signaling destination changed"))
+            }
+        };
+        let signaling = self.network.reachable_addr(listener, peer)?;
+        let prepared = prepared.advertise(signaling);
         let bind = if profile.bind_ip().is_unspecified() {
-            let peer = match (prepared.destination(), resolved_peer) {
-                (rusterisk_sip::Destination::Registered(peer), None) => *peer,
-                (rusterisk_sip::Destination::Static(_), Some(peer)) => peer,
-                (rusterisk_sip::Destination::Registered(_), Some(_))
-                | (rusterisk_sip::Destination::Static(_), None) => {
-                    return Err(ControlError::Invalid("Signaling destination changed"))
-                }
-            };
-            media::local_ip(peer)?
+            signaling.ip()
         } else {
             profile.bind_ip()
         };
@@ -1465,11 +1467,11 @@ impl Signaling {
                                 self.control.activity.signaling.turn(false, 0);
                                 continue;
                             }
+                            let flow = packet.route().flow()?;
                             let engine = &mut self.listeners[packet.listener].engine;
-                            let output = match packet.route().flow()? {
-                                Some(flow) => engine.receive_on_flow(&packet.bytes, packet.peer, flow, now),
-                                None => engine.receive(&packet.bytes, packet.peer, now),
-                            };
+                            let output = self.network.reachable_addr(packet.listener, packet.peer).and_then(|local| {
+                                engine.receive_at(&packet.bytes, packet.peer, flow, local, now).map_err(failure)
+                            });
                             match output {
                             Ok(output) => self.output(packet.listener, output, now).await?,
                             Err(error) => {

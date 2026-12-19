@@ -1,4 +1,4 @@
-use crate::{Datagram, SipError, MAX_MESSAGE};
+use crate::{Datagram, ReachableAddress, SipError, MAX_MESSAGE};
 use rusterisk_config::{Protocol, Registration};
 use std::net::SocketAddr;
 mod authentication_state;
@@ -185,9 +185,7 @@ fn request(
     identity: RegistrationIdentity,
 ) -> Result<Datagram, SipError> {
     for address in [local, peer] {
-        if address.port() == 0 || address.ip().is_unspecified() || address.ip().is_multicast() {
-            return Err(SipError::InvalidPacket);
-        }
+        ReachableAddress::new(address)?;
     }
     let protocol = settings.server_uri.protocol();
     if settings.client_uri.is_secure() && protocol != Protocol::Tls {
