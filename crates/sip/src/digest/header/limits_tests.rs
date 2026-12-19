@@ -21,3 +21,16 @@ fn a_digest_header_can_have_4096_octets() {
     assert_eq!(refusal(&padded(4096)), None);
     assert_eq!(refusal(&padded(4097)), Some(DigestError::Invalid));
 }
+
+#[test]
+fn a_digest_header_separates_attributes_with_tabs_and_refuses_other_controls() {
+    assert_eq!(refusal(&authorization("").replace(", ", ",\t")), None);
+    for source in [
+        format!("\u{1}{}", authorization("")),
+        authorization(", opaque=\"a\tb\""),
+        authorization(", opaque=\"a\\\tb\""),
+        authorization(", opaque=\"\\é\""),
+    ] {
+        assert_eq!(refusal(&source), Some(DigestError::Invalid), "{source:?}");
+    }
+}
