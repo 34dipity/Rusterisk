@@ -7,7 +7,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     process::Command,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 pub const IMAGE: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -271,18 +271,8 @@ impl Fixture {
         std::fs::remove_dir_all(self.root)
     }
 }
-#[track_caller]
 pub fn using_fixture(test: impl FnOnce(&mut Fixture) -> io::Result<()>) -> io::Result<()> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let root = std::fs::canonicalize(std::env::temp_dir())?.join(format!(
-        "rusterisk-proof-fixture-{}-{stamp}-{}",
-        std::process::id(),
-        std::panic::Location::caller().line()
-    ));
-    std::fs::create_dir(&root)?;
+    let root = std::fs::canonicalize(crate::fixture_directory::reserve("proof-fixture")?)?;
     let mut fixture = Fixture {
         root,
         fault: Fault::None,

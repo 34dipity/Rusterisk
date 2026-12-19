@@ -3,7 +3,6 @@ use crate::core_assurance::{CapturedAssurance, FieldMutation};
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 struct Fixture {
@@ -13,15 +12,7 @@ struct Fixture {
 }
 
 fn using_fixture(test: impl FnOnce(Fixture) -> io::Result<()>) -> io::Result<()> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "rusterisk-assurance-tree-fixture-{}-{stamp}",
-        std::process::id()
-    ));
-    fs::create_dir(&root)?;
+    let root = crate::fixture_directory::reserve("assurance-tree-fixture")?;
     let operation = (|| {
         let project = root.join("project");
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/core");
