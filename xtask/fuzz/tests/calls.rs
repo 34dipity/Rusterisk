@@ -1,0 +1,42 @@
+#![cfg(feature = "signaling")]
+
+use rusterisk_input_fuzz::{advertises_only, OracleError};
+
+const INVITE: &str = "INVITE sip:line@198.51.100.20:5062 SIP/2.0\r\nVia: SIP/2.0/UDP 198.51.100.15:5060;branch=z9hG4bK-1;rport\r\nFrom: <sip:101@198.51.100.15>;tag=1\r\nTo: <sip:line@198.51.100.20:5062>\r\nContact: <sip:rusterisk@198.51.100.15:5060>\r\n\r\nv=0\r\no=- 1 1 IN IP4 203.0.113.2\r\nc=IN IP4 203.0.113.2\r\nm=audio 10002 RTP/AVP 0\r\n";
+
+fn check(message: &str) -> Result<(), OracleError> {
+    advertises_only(
+        message.as_bytes(),
+        ([198, 51, 100, 15], 5060).into(),
+        ([203, 0, 113, 2], 10002).into(),
+    )
+}
+
+#[test]
+fn a_message_names_only_the_addresses_that_reach_the_server() {
+    assert_eq!(check(INVITE), Ok(()));
+    for (from, to) in [
+        ("UDP 198.51.100.15:5060", "UDP 0.0.0.0:5060"),
+        ("<sip:101@198.51.100.15>", "<sip:101@0.0.0.0>"),
+        (
+            "<sip:rusterisk@198.51.100.15:5060>",
+            "<sip:rusterisk@0.0.0.0:5060>",
+        ),
+        (
+            "<sip:rusterisk@198.51.100.15:5060>",
+            "<sip:rusterisk@192.0.2.15:5060>",
+        ),
+        (
+            "<sip:rusterisk@198.51.100.15:5060>",
+            "<sip:rusterisk@198.51.100.15:5061>",
+        ),
+        ("o=- 1 1 IN IP4 203.0.113.2", "o=- 1 1 IN IP4 0.0.0.0"),
+        ("c=IN IP4 203.0.113.2", "c=IN IP4 198.51.100.15"),
+        ("m=audio 10002", "m=audio 0"),
+        ("Contact: <sip:rusterisk@198.51.100.15:5060>", "Contact: *"),
+    ] {
+        let message = INVITE.replace(from, to);
+        assert_ne!(message, INVITE, "{from}");
+        assert_eq!(check(&message), Err(OracleError::Advertised), "{to}");
+    }
+}

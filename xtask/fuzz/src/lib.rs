@@ -1,3 +1,5 @@
+#[cfg(feature = "signaling")]
+mod calls;
 mod control;
 #[cfg(feature = "media")]
 mod packets;
@@ -10,6 +12,8 @@ mod signaling;
 mod stream;
 mod targets;
 
+#[cfg(feature = "signaling")]
+pub use calls::advertises_only;
 pub use control::controls;
 #[cfg(feature = "media")]
 pub use packets::media;
@@ -32,6 +36,7 @@ pub enum OracleError {
     SessionEncoding,
     SessionChanged,
     SignalingCapacity,
+    Advertised,
     RegistrationSetup,
     RegistrationReceipt,
     RegistrationClock,
