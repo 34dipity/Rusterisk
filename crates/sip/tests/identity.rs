@@ -635,6 +635,32 @@ fn provisional(invite: &[u8]) -> Result<Vec<u8>, SipError> {
 }
 
 #[test]
+fn ringing_is_reported_once_after_the_phone_accepted_the_invitation() -> Result<(), SipError> {
+    let peer = "127.0.0.1:5061".parse()?;
+    let mut config = config()?;
+    config.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
+    let mut engine = Engine::new(config, [9; 32]);
+    let invite = engine.originate(outbound()?, 0)?.datagrams.remove(0).bytes;
+    let ringing = provisional(&invite)?;
+    let trying = std::str::from_utf8(&ringing)?.replace("180 Ringing", "100 Trying");
+    assert!(engine
+        .receive(trying.as_bytes(), peer, 100)?
+        .events
+        .is_empty());
+    let reported = engine.receive(&ringing, peer, 200)?;
+    assert!(
+        matches!(reported.events.as_slice(), [SipEvent::Ringing { id, generation: 7 }] if id == "outgoing")
+    );
+    assert!(engine.receive(&ringing, peer, 300)?.events.is_empty());
+    let answered = engine.receive(&answered(&invite)?, peer, 400)?;
+    assert!(matches!(
+        answered.events.as_slice(),
+        [SipEvent::Answered { .. }]
+    ));
+    Ok(())
+}
+
+#[test]
 fn cancellation_waits_for_a_provisional_response_and_never_announces_a_late_answer(
 ) -> Result<(), SipError> {
     let mut config = config()?;
