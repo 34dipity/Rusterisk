@@ -47,6 +47,35 @@ fn paused(attributes: &[syn::Attribute]) -> bool {
     })
 }
 
+#[derive(Default)]
+struct ClockName {
+    epoch: bool,
+    read: bool,
+    separate: bool,
+}
+
+impl<'ast> Visit<'ast> for ClockName {
+    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        if call.method == "as_nanos" {
+            let mut receiver = Self::default();
+            receiver.visit_expr(&call.receiver);
+            self.read |= receiver.epoch;
+        }
+        self.separate |= call.method == "fetch_add";
+        visit::visit_expr_method_call(self, call);
+    }
+
+    fn visit_path(&mut self, path: &'ast syn::Path) {
+        if let Some(name) = path.segments.last() {
+            self.epoch |= name.ident == "UNIX_EPOCH";
+            self.separate |= name.ident == "AlreadyExists";
+        }
+        visit::visit_path(self, path);
+    }
+
+    fn visit_item_fn(&mut self, _: &'ast syn::ItemFn) {}
+}
+
 struct Policy {
     test: bool,
     paused: bool,
@@ -59,6 +88,17 @@ struct Policy {
 }
 
 impl Policy {
+    fn clock_name(&mut self, block: &syn::Block) {
+        let mut name = ClockName::default();
+        name.visit_block(block);
+        if self.test && name.read && !name.separate {
+            self.findings.push(Finding {
+                rule: "test-time",
+                detail: "as_nanos: reserve a numbered fixture directory".to_owned(),
+            });
+        }
+    }
+
     fn io_deadline(
         &mut self,
         method: &syn::Ident,
@@ -292,6 +332,7 @@ impl<'ast> Visit<'ast> for Policy {
         }) || crate::timer_policy::test_only(&item.attrs);
         self.paused = paused(&item.attrs);
         self.common = self.shared_virtual && item.sig.ident == "virtual_window";
+        self.clock_name(&item.block);
         visit::visit_item_fn(self, item);
         (self.test, self.paused, self.common) = (test, clock, common);
     }
@@ -301,6 +342,7 @@ impl<'ast> Visit<'ast> for Policy {
         self.test |= crate::timer_policy::test_only(&item.attrs);
         self.paused = paused(&item.attrs);
         self.common = self.shared_bounds && self.wait_impl && item.sig.ident == "bounded";
+        self.clock_name(&item.block);
         visit::visit_impl_item_fn(self, item);
         (self.test, self.paused, self.common) = (test, clock, common);
     }

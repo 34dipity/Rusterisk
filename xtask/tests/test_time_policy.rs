@@ -62,6 +62,56 @@ fn test_modules_are_checked_and_paused_timers_preserve_their_clock() -> Result<(
     Ok(())
 }
 
+const CLOCK_NAME: &str = "let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();";
+
+#[test]
+fn a_test_directory_never_takes_its_name_from_the_clock_alone() -> Result<(), syn::Error> {
+    let name = format!("fn fixture() {{ {CLOCK_NAME} fs::create_dir(path(stamp))?; }}");
+    for (path, source) in [
+        ("xtask/tests/cli.rs", name.clone()),
+        ("xtask/src/runner/tests/fixture.rs", name.clone()),
+        (
+            "xtask/src/runner.rs",
+            format!("#[cfg(test)] mod tests {{ {name} }}"),
+        ),
+        ("xtask/tests/cli.rs", format!("impl Fixture {{ {name} }}")),
+        (
+            "xtask/tests/cli.rs",
+            format!("fn counted() {{ NEXT.fetch_add(1, Ordering::Relaxed); }} {name}"),
+        ),
+    ] {
+        let findings = inspect(Path::new(path), &source)?;
+        assert_eq!(findings.len(), 1, "{source}");
+        assert!(findings[0].detail.contains("numbered"), "{source}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_numbered_or_retried_test_directory_may_show_the_time() -> Result<(), syn::Error> {
+    for (path, source) in [
+        (
+            "xtask/tests/fixtures/directory.rs",
+            format!("fn reserve() {{ {CLOCK_NAME} let next = NEXT.fetch_add(1, Ordering::Relaxed); }}"),
+        ),
+        (
+            "xtask/tests/cli.rs",
+            format!("fn reserve() {{ {CLOCK_NAME} match made {{ Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {{}} }} }}"),
+        ),
+        (
+            "xtask/tests/cli.rs",
+            "fn measured() { let nanoseconds = started.elapsed().as_nanos(); }".to_owned(),
+        ),
+        (
+            "xtask/src/runner.rs",
+            format!("fn reserve() {{ {CLOCK_NAME} }}"),
+        ),
+    ] {
+        assert!(inspect(Path::new(path), &source)?.is_empty(), "{source}");
+    }
+    Ok(())
+}
+
 #[test]
 fn applied_clocks_and_aliases_do_not_hide_real_waits() -> Result<(), syn::Error> {
     let path = Path::new("crates/server/src/relay_tests/driver.rs");
