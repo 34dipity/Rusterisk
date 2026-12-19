@@ -66,16 +66,7 @@ fn copying_an_archive_rejects_nonregular_empty_and_oversized_input() -> io::Resu
 }
 
 fn using_root(name: &str) -> io::Result<std::path::PathBuf> {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let root = std::fs::canonicalize(std::env::temp_dir())?.join(format!(
-        "rusterisk-oci-{name}-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&root)?;
-    Ok(root)
+    std::fs::canonicalize(crate::fixture_directory::reserve(&format!("oci-{name}"))?)
 }
 
 fn runtime_case(case: &str) -> io::Result<()> {

@@ -1,22 +1,10 @@
 use super::{digest, verify_tree, Record, ARCHIVE_SHA256};
-use std::{
-    collections::BTreeMap,
-    path::Path,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{collections::BTreeMap, path::Path};
 
 fn fixture(
     operation: impl FnOnce(&Path) -> Result<(), super::VendorError>,
 ) -> Result<(), super::VendorError> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(std::io::Error::other)?
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "rusterisk-vendor-test-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&root)?;
+    let root = crate::fixture_directory::reserve("vendor-test")?;
     let outcome = operation(&root);
     let cleanup = std::fs::remove_dir_all(&root).map_err(super::VendorError::from);
     outcome.and(cleanup)
