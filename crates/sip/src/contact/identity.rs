@@ -66,16 +66,13 @@ fn next(source: &mut std::slice::Iter<'_, u8>, fold: bool) -> Option<(bool, u8)>
     ))
 }
 
+fn decoded(source: &str, fold: bool) -> impl Iterator<Item = (bool, u8)> + '_ {
+    let mut bytes = source.as_bytes().iter();
+    std::iter::from_fn(move || next(&mut bytes, fold)).take(source.len())
+}
+
 pub(super) fn component(left: &str, right: &str, fold: bool) -> bool {
-    let mut left = left.as_bytes().iter();
-    let mut right = right.as_bytes().iter();
-    loop {
-        match (next(&mut left, fold), next(&mut right, fold)) {
-            (None, None) => return true,
-            (Some(left), Some(right)) if left == right => {}
-            (None, Some(_)) | (Some(_), None) | (Some(_), Some(_)) => return false,
-        }
-    }
+    decoded(left, fold).eq(decoded(right, fold))
 }
 
 fn optional(left: Option<&str>, right: Option<&str>, fold: bool) -> bool {
