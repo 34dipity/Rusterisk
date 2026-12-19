@@ -712,7 +712,7 @@ fn a_full_database_rejects_recording_intent_before_replacing_published_audio(
 ) -> Result<(), StorageError> {
     use rusterisk_api::{diagnosis::RecordingFailure, RecordingIfExists};
     let directory = tempfile::tempdir()?;
-    let store = Store::open(directory.path())?;
+    let store = released_locks::open(directory.path())?;
     let mut recording = store.prepare_recording("clip", 8000, RecordingIfExists::Fail)?;
     recording.write(Frame::new(&[4321; 160], 8000)?)?;
     let path = recording.finish()?;
