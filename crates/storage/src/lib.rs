@@ -129,6 +129,8 @@ fn parse_outcome(value: &str) -> Result<CallOutcome, StorageError> {
 
 #[cfg(test)]
 mod publication_crash;
+#[cfg(test)]
+mod released_locks;
 
 pub struct Store {
     connection: rusqlite::Connection,
