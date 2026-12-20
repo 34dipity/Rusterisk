@@ -1,4 +1,4 @@
-use rusterisk_config::{Config, ConfigError};
+use rusterisk_config::{Config, ConfigError, Reload};
 
 const PHONES: &str = r#"
 [extensions.101]
@@ -45,4 +45,27 @@ fn an_unusable_audio_port_range_names_its_line() {
             "{range}"
         );
     }
+}
+
+#[test]
+fn a_changed_audio_port_range_needs_a_restart() -> Result<(), ConfigError> {
+    let current = settings("audio_ports = { first = 10000, last = 10099 }\n")?;
+    for (top, expected) in [
+        (
+            "audio_ports = { first = 10000, last = 10099 }\n",
+            Reload::Apply,
+        ),
+        (
+            "audio_ports = { first = 10000, last = 10199 }\n",
+            Reload::RestartRequired,
+        ),
+        (
+            "audio_ports = { first = 10002, last = 10099 }\n",
+            Reload::RestartRequired,
+        ),
+        ("", Reload::RestartRequired),
+    ] {
+        assert_eq!(current.reload(&settings(top)?), expected, "{top}");
+    }
+    Ok(())
 }
