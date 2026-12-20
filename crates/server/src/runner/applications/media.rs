@@ -109,7 +109,8 @@ impl Runner {
 
     /// Returns each held person whose app can no longer resume the call to the conversation.
     pub(in crate::runner) fn end_lost_holds(&mut self, now: u64) -> Result<(), ControlError> {
-        loop {
+        // Both people need a gate and may need a stopped sound.
+        while self.effect_room() >= 4 {
             let Some(id) = self.apps.lost_holds().next().cloned() else {
                 break;
             };

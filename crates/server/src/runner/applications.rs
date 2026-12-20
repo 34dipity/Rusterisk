@@ -233,6 +233,7 @@ impl Applications {
                 let connected = self.listening(app);
                 Some(pending.wait.wake_for_stream(connected, admissions_paused))
             })
+            .chain(self.lost_holds().map(|_| Wake::Now))
             .fold(Wake::Idle, Wake::earliest)
     }
 

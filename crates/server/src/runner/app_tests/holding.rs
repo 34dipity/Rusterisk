@@ -7,7 +7,7 @@ use rusterisk_api::{
     calls::{CallEvent, CallId, CallSide, MediaRequest},
     MediaUri, SoundId,
 };
-use rusterisk_core::{AudioGate, MediaTaskToken};
+use rusterisk_core::{AudioGate, MediaTaskToken, Wake};
 use tokio::sync::mpsc::Receiver;
 
 struct Pair {
@@ -287,5 +287,27 @@ fn losing_the_event_stream_returns_both_people_to_the_call() -> Result<(), Contr
         pair.hold(CallSide::Source),
         Err(ControlError::Conflict(_))
     ));
+    Ok(())
+}
+
+#[test]
+fn a_full_turn_delays_the_end_of_a_lost_hold() -> Result<(), ControlError> {
+    let mut pair = connected()?;
+    let source = pair.source.clone();
+    pair.hold(CallSide::Source)?;
+    assert_eq!(pair.runner.wake()?, Wake::Idle);
+    let (_, unused) = tokio::sync::mpsc::channel(1);
+    drop(std::mem::replace(&mut pair.events, unused));
+    assert_eq!(pair.runner.wake()?, Wake::Now);
+    while pair.runner.effect_room() > 3 {
+        let key = source.clone();
+        pair.runner.emit_effect(Effect::Ring { key })?;
+    }
+    pair.runner.settle(4)?;
+    assert!(gates(&pair.effects(), &source).is_empty());
+    assert_eq!(pair.runner.wake()?, Wake::Now);
+    pair.runner.settle(5)?;
+    assert_eq!(gates(&pair.effects(), &source), [TALKING]);
+    assert_eq!(pair.runner.wake()?, Wake::Idle);
     Ok(())
 }
