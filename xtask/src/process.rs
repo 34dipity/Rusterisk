@@ -172,4 +172,47 @@ mod tests {
         assert!(super::run_as_owner(&arguments, &missing).is_err());
         Ok(())
     }
+
+    /// Only a removal and the version query may start `docker` without the user of the results.
+    #[test]
+    fn verification_containers_start_through_the_shared_helper() -> std::io::Result<()> {
+        let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut directories = [
+            "core_assurance",
+            "core_miri",
+            "core_mutation",
+            "core_proofs",
+            "decision_mutation",
+            "input_fuzz",
+            "native_sanitizers",
+        ]
+        .map(|module| sources.join(module))
+        .to_vec();
+        let mut direct = Vec::new();
+        while let Some(directory) = directories.pop() {
+            for entry in std::fs::read_dir(directory)? {
+                let path = entry?.path();
+                if path.is_dir() {
+                    if !path.ends_with("tests") {
+                        directories.push(path);
+                    }
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path)?;
+                let lines: Vec<_> = text.lines().collect();
+                for (index, line) in lines.iter().enumerate() {
+                    let nearby = &lines[index.saturating_sub(2)..=index];
+                    if line.contains("Command::new(\"docker\")")
+                        && !nearby.iter().any(|line| {
+                            line.contains("cleanup") || line.contains("Tool::Docker =>")
+                        })
+                    {
+                        direct.push(format!("{}:{}", path.display(), index + 1));
+                    }
+                }
+            }
+        }
+        assert_eq!(direct, Vec::<String>::new());
+        Ok(())
+    }
 }
