@@ -47,6 +47,21 @@ fn paused(attributes: &[syn::Attribute]) -> bool {
     })
 }
 
+struct SocketWait(bool);
+
+impl<'ast> Visit<'ast> for SocketWait {
+    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        self.0 |= matches!(call.method.to_string().as_str(), "recv_from" | "accept");
+        visit::visit_expr_method_call(self, call);
+    }
+
+    fn visit_expr_path(&mut self, expr: &'ast syn::ExprPath) {
+        let mut names = expr.path.segments.iter().rev().map(|part| &part.ident);
+        self.0 |= names.next().is_some_and(|name| name == "connect")
+            && names.next().is_some_and(|name| name == "TcpStream");
+    }
+}
+
 struct Policy {
     test: bool,
     paused: bool,
@@ -78,6 +93,23 @@ impl Policy {
             self.findings.push(Finding {
                 rule: "test-time",
                 detail: format!("{method}: use a shared I/O deadline"),
+            });
+        }
+    }
+
+    // A paused clock runs ahead to the bound while the system still delivers the bytes.
+    fn socket_wait(&mut self, call: &syn::ExprMethodCall) {
+        if !(self.test && self.paused && call.method == "bounded") {
+            return;
+        }
+        let mut wait = SocketWait(false);
+        for argument in &call.args {
+            wait.visit_expr(argument);
+        }
+        if wait.0 {
+            self.findings.push(Finding {
+                rule: "test-time",
+                detail: "bounded: wait for a socket only while the clock runs".into(),
             });
         }
     }
@@ -237,6 +269,7 @@ impl<'ast> Visit<'ast> for Policy {
 
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
         self.io_deadline(&call.method, &call.args);
+        self.socket_wait(call);
         visit::visit_expr_method_call(self, call);
     }
 
