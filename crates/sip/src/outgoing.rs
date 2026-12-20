@@ -1,7 +1,7 @@
 use crate::{
-    dialog_target::DialogTarget, transport::UriSecurity, Datagram, DialogReply, Disconnection,
-    Engine, Output, ReachableAddress, Session, SessionSecurity, SignalingRoute, SipError, SipEvent,
-    StreamFlowId,
+    dialog_target::DialogTarget, route_set::RouteSet, transport::UriSecurity, Datagram,
+    DialogReply, Disconnection, Engine, Output, ReachableAddress, Session, SessionSecurity,
+    SignalingRoute, SipError, SipEvent, StreamFlowId,
 };
 use rsipstack::sip::{
     headers::untyped::ToTypedHeader, Header, HeadersExt, Method, Request, Response, SipMessage,
@@ -65,6 +65,7 @@ pub(crate) struct Outgoing {
     bytes: Vec<u8>,
     remote_to: String,
     remote_contact: DialogTarget,
+    routes: RouteSet,
     codecs: Vec<Codec>,
     transaction_deadline: u64,
     state: State,
@@ -462,6 +463,7 @@ fn related(
         cseq,
         fresh_branch,
         &dialog.remote_contact,
+        &dialog.routes,
     )
 }
 
@@ -472,6 +474,7 @@ fn related_to(
     cseq: u32,
     fresh_branch: bool,
     target: &DialogTarget,
+    routes: &RouteSet,
 ) -> Result<Vec<u8>, SipError> {
     let via = dialog.invite.top_via_header()?;
     let via = if fresh_branch {
@@ -482,13 +485,13 @@ fn related_to(
     } else {
         via.value().into()
     };
-    let uri = if matches!(method, Method::Cancel) || (method == Method::Ack && !fresh_branch) {
-        &dialog.invite.uri
+    let (uri, route) = if method == Method::Cancel || (method == Method::Ack && !fresh_branch) {
+        (&dialog.invite.uri, String::new())
     } else {
-        target.uri()
+        (target.uri(), routes.route())
     };
     let bytes = format!(
-        "{method} {uri} SIP/2.0\r\nVia: {via}\r\nFrom: {}\r\nTo: {to}\r\nCall-ID: {}\r\nCSeq: {cseq} {method}\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n",
+        "{method} {uri} SIP/2.0\r\nVia: {via}\r\n{route}From: {}\r\nTo: {to}\r\nCall-ID: {}\r\nCSeq: {cseq} {method}\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n",
         dialog.invite.from_header()?.value(),
         dialog.invite.call_id_header()?.value()
     );
@@ -775,6 +778,7 @@ impl Engine {
             uri_security,
             remote_to: invite.to_header()?.value().into(),
             remote_contact: DialogTarget::from_uri(protocol, uri_security, &uri)?,
+            routes: RouteSet::default(),
             invite,
             bytes: bytes.as_bytes().to_vec(),
             codecs: endpoint.codecs,
@@ -1119,14 +1123,12 @@ impl Engine {
             return Ok(output);
         }
         let remote_to = response.to_header()?.value().to_owned();
-        let target = if code < 300 {
-            let target = match DialogTarget::from_response(
-                dialog.protocol,
-                dialog.uri_security,
-                &response,
-            ) {
-                Ok(Some(target)) => target,
-                Ok(None) | Err(_) => {
+        let accepted = if code < 300 {
+            let target =
+                DialogTarget::from_response(dialog.protocol, dialog.uri_security, &response);
+            let path = match (target, RouteSet::from_response(&response.headers)) {
+                (Ok(Some(target)), Ok(routes)) => (target, routes),
+                (Ok(None) | Err(_), _) | (_, Err(_)) => {
                     dialog.state = State::RejectedTarget {
                         expires: now.saturating_add(32_000),
                     };
@@ -1138,21 +1140,21 @@ impl Engine {
                     return Ok(output);
                 }
             };
-            Some(target)
+            Some(path)
         } else {
             None
         };
-        let ack = related_to(
+        if let Some((target, routes)) = accepted {
+            dialog.remote_contact = target;
+            dialog.routes = routes;
+        }
+        let ack = related(
             dialog,
             Method::Ack,
             &remote_to,
             dialog.invite.cseq_header()?.typed()?.seq,
             code < 300,
-            target.as_ref().unwrap_or(&dialog.remote_contact),
         )?;
-        if let Some(target) = target {
-            dialog.remote_contact = target;
-        }
         dialog.remote_to = remote_to;
         output
             .datagrams

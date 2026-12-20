@@ -9,7 +9,7 @@ use super::{
     transfer_signals::acknowledge,
     AudioPeer, BranchNamespace, Invitation, RemoteTarget,
 };
-use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Method, Response};
+use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Method, Response, Uri};
 use rusterisk_config::{Auth, Config};
 use rusterisk_media::{AudioFormat, RtpSender};
 use rusterisk_server::ControlError;
@@ -20,6 +20,7 @@ use std::{
     path::Path,
 };
 
+/// Sends a later request of the call through the proxies that the answer recorded.
 pub(super) async fn dialog_request(
     phone: &Peer,
     answer: &Response,
@@ -27,13 +28,29 @@ pub(super) async fn dialog_request(
     sequence: u32,
 ) -> Result<String, ControlError> {
     let remote = RemoteTarget::received(answer).map_err(failure)?;
+    let mut recorded: Vec<&str> = answer
+        .headers
+        .iter()
+        .filter(|header| header.name().eq_ignore_ascii_case("Record-Route"))
+        .map(|header| header.value())
+        .collect();
+    recorded.reverse();
+    let target = recorded.first().map_or(Ok(remote.address), |nearest| {
+        let uri = nearest.trim_start_matches('<').trim_end_matches('>');
+        let uri = Uri::try_from(uri).map_err(failure)?;
+        uri.host_with_port.to_string().parse().map_err(failure)
+    })?;
+    let routes: String = recorded
+        .iter()
+        .map(|entry| format!("Route: {entry}\r\n"))
+        .collect();
     let branch = BranchNamespace::random()?.branch(0).to_string();
-    let packet = format!("{method} {} SIP/2.0\r\nVia: SIP/2.0/UDP {};branch={branch};rport\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {sequence} {method}\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n",
+    let packet = format!("{method} {} SIP/2.0\r\nVia: SIP/2.0/UDP {};branch={branch};rport\r\n{routes}From: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {sequence} {method}\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n",
         remote.uri, phone.contact()?, answer.from_header().map_err(failure)?.value(),
         answer.to_header().map_err(failure)?.value(), answer.call_id_header().map_err(failure)?.value());
     phone
         .signal
-        .send_to(packet.as_bytes(), remote.address)
+        .send_to(packet.as_bytes(), target)
         .await
         .map_err(failure)?;
     Ok(branch)

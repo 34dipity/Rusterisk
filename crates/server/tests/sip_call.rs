@@ -25,6 +25,8 @@ mod loopback_extensions;
 mod normal_logs;
 #[path = "process_recovery/process.rs"]
 mod process;
+#[path = "sip_call/recorded_route.rs"]
+mod recorded_route;
 #[path = "outbound_registration/registrar.rs"]
 mod registrar;
 #[path = "sip_call/ringing.rs"]
@@ -132,7 +134,13 @@ async fn answer_dialog_at(
     .map_err(failure)?;
     let local = ReachableAddress::new(audio).map_err(failure)?;
     let body = offered.answer(local, 1).map_err(failure)?;
-    let reply = format!("SIP/2.0 200 OK\r\nVia: {}\r\nFrom: {}\r\nTo: {tagged_to}\r\nCall-ID: {}\r\nCSeq: {}\r\nContact: <sip:phone@{contact}>\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{body}", request.top_via_header().map_err(failure)?.value(), request.from_header().map_err(failure)?.value(), request.call_id_header().map_err(failure)?.value(), request.cseq_header().map_err(failure)?.value(), body.len());
+    let recorded: String = request
+        .headers
+        .iter()
+        .filter(|header| header.name().eq_ignore_ascii_case("Record-Route"))
+        .map(|header| format!("Record-Route: {}\r\n", header.value()))
+        .collect();
+    let reply = format!("SIP/2.0 200 OK\r\nVia: {}\r\n{recorded}From: {}\r\nTo: {tagged_to}\r\nCall-ID: {}\r\nCSeq: {}\r\nContact: <sip:phone@{contact}>\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{body}", request.top_via_header().map_err(failure)?.value(), request.from_header().map_err(failure)?.value(), request.call_id_header().map_err(failure)?.value(), request.cseq_header().map_err(failure)?.value(), body.len());
     signal
         .send_to(reply.as_bytes(), peer)
         .await

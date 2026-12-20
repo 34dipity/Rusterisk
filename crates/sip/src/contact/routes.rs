@@ -4,6 +4,14 @@ use rsipstack::sip::{headers::typed::RecordRoute, uri::Scheme, Uri};
 pub(crate) fn parse_paths<'a>(
     values: impl IntoIterator<Item = &'a str>,
 ) -> Result<Vec<Uri>, ContactError> {
+    let routes = route_entries(values)?;
+    Ok(routes.into_iter().map(|(_, uri)| uri).collect())
+}
+
+/// Returns each route as the peer wrote it, together with its checked address.
+pub(crate) fn route_entries<'a>(
+    values: impl IntoIterator<Item = &'a str>,
+) -> Result<Vec<(&'a str, Uri)>, ContactError> {
     let entries = entries(values)?;
     let mut paths = Vec::with_capacity(entries.len());
     for entry in entries {
@@ -34,7 +42,7 @@ pub(crate) fn parse_paths<'a>(
         if uri.params.len() > 32 || uri.headers.len() > 16 {
             return Err(ContactError::Capacity);
         }
-        paths.push(uri);
+        paths.push((entry, uri));
     }
     Ok(paths)
 }
