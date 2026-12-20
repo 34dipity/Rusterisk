@@ -39,12 +39,15 @@ fn each_message_kind_accepts_only_its_own_payload() {
 
 #[test]
 fn a_message_declares_its_exact_length() {
-    let mut bytes = message(0x10, &[1, 2, 3, 4]);
-    assert!(AudioSocket::parse(&bytes).is_ok());
-    bytes.push(0);
-    assert!(AudioSocket::parse(&bytes).is_err());
-    bytes.truncate(bytes.len() - 2);
-    assert_eq!(AudioSocket::parse(&bytes), Err(MediaError::InvalidPacket));
+    let samples = [1, 2, 3, 4, 5, 6, 7, 8];
+    let declared = message(0x10, &samples[..4]);
+    for received in [2, 3, 4, 5, 6] {
+        let bytes = [&declared[..HEADER], &samples[..received]].concat();
+        let parsed = AudioSocket::parse(&bytes);
+        assert_eq!(parsed.is_ok(), received == 4, "{received}");
+    }
+    let larger = message(0x16, &vec![0; 2 * MAX_SAMPLES + 2]);
+    assert_eq!(AudioSocket::parse(&larger), Err(MediaError::InvalidPacket));
 }
 
 #[test]
