@@ -1,7 +1,7 @@
 use super::{
     CapturedCoreProofs, CoreProofPlan, ProofError, ProofSuite, HARNESSES, RESULTS_BYTE_LIMIT,
 };
-use crate::process::{CommandSupervisor, ProcessError};
+use crate::process::{run_as_owner, CommandSupervisor, ProcessError};
 use std::{
     io::{self, Read},
     path::{Path, PathBuf},
@@ -203,7 +203,7 @@ fn perform_suite(
     let step = plan.step_after(suite, elapsed)?;
     println!("{} budget={}s", suite.directory(), step.budget.as_secs());
     let result = perform(
-        Command::new("docker").args(&step.arguments),
+        &mut run_as_owner(&step.arguments, Path::new(&plan.results))?,
         step.budget,
         CommandMode::Work,
     );

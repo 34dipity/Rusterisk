@@ -40,7 +40,9 @@ fn the_core_root_must_run_the_checked_proofs_module() -> io::Result<()> {
 fn the_next_container_gets_only_whole_seconds_left_before_the_shared_deadline(
 ) -> Result<(), ProofError> {
     use std::time::Duration;
-    let plan = super::plan(IMAGE)?;
+    let results = std::env::temp_dir();
+    let results = results.to_str().ok_or(ProofError::Plan)?;
+    let plan = super::CoreProofPlan::new("fixture", "/source", results, IMAGE)?;
     for (spent_ms, remaining) in [
         (0, 510),
         (390_000, 510),
@@ -82,6 +84,25 @@ fn the_next_container_gets_only_whole_seconds_left_before_the_shared_deadline(
         }
     }
     Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn each_proof_container_runs_as_the_owner_of_its_results() -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    using_fixture(|fixture| {
+        let owner = std::fs::metadata(&fixture.root)?;
+        let user = format!("--user={}:{}", owner.uid(), owner.gid());
+        let captured = CapturedCoreProofs::read(&fixture.root).map_err(io::Error::other)?;
+        let mut owned = Vec::new();
+        let checked = verify_with(captured, IMAGE, |command, budget, mode| {
+            owned.push(command.get_args().nth(1) == Some(std::ffi::OsStr::new(&user)));
+            fixture.perform(command, budget, mode)
+        });
+        finish(checked, Ok(())).map_err(io::Error::other)?;
+        assert_eq!(owned, ProofSuite::ALL.map(|_| true));
+        Ok(())
+    })
 }
 
 #[test]
