@@ -4,9 +4,11 @@ use crate::process::ProcessError;
 
 mod outcomes;
 mod plan;
+mod runner;
 mod scope;
 pub use outcomes::{Campaign, Inventory};
 pub use plan::{Phase, Plan, Step};
+pub use runner::execute;
 pub use scope::{Equivalent, Group, Scope, Unselected, SCOPE};
 
 #[derive(Debug)]
