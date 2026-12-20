@@ -47,6 +47,21 @@ fn test_module(path: &str) -> bool {
 }
 
 impl Scope {
+    /// Requires the scope file that this tool contains, so that an older tool can't judge a newer source.
+    pub fn check_tool<'a>(
+        mut files: impl Iterator<Item = (&'a Path, &'a [u8])>,
+    ) -> Result<(), DecisionMutationError> {
+        const PATH: &str = "xtask/src/decision_mutation/scope.rs";
+        let own = (Path::new(PATH), &include_bytes!("scope.rs")[..]);
+        if files.any(|file| file == own) {
+            Ok(())
+        } else {
+            Err(DecisionMutationError::Scope(format!(
+                "{PATH}: the source has another scope than this tool"
+            )))
+        }
+    }
+
     /// Requires one place for every source file of the selected packages.
     pub fn check<'a>(
         &self,
@@ -83,6 +98,15 @@ impl Scope {
                 if !files.contains(path.as_str()) {
                     return refuse(&path, "the scope names a missing test");
                 }
+            }
+        }
+        for entry in self.equivalent {
+            if !self
+                .groups
+                .iter()
+                .any(|group| group.files.contains(&entry.file))
+            {
+                return refuse(entry.file, "select the file of the harmless change");
             }
         }
         let packages: BTreeSet<&str> = places
@@ -152,6 +176,22 @@ pub const SCOPE: Scope = Scope {
                 "websocket_contact",
             ],
             shards: 10,
+        },
+        Group {
+            label: "media",
+            package: "rusterisk-media",
+            files: &[
+                "crates/media/src/audiosocket_stream.rs",
+                "crates/media/src/lib.rs",
+                "crates/media/src/mixing.rs",
+                "crates/media/src/pcm_framing.rs",
+                "crates/media/src/rtcp.rs",
+                "crates/media/src/rtcp/validation.rs",
+                "crates/media/src/streams.rs",
+                "crates/media/src/telephone_events.rs",
+            ],
+            tests: &[],
+            shards: 12,
         },
     ],
     unselected: &[
@@ -240,5 +280,64 @@ pub const SCOPE: Scope = Scope {
             reason: "No survey has changed the description and framing decisions yet.",
         },
     ],
-    equivalent: &[],
+    equivalent: &[
+        Equivalent {
+            file: "crates/media/src/lib.rs",
+            change: "replace | with ^ in mulaw_encode",
+            reason: SEPARATE_BITS,
+        },
+        Equivalent {
+            file: "crates/media/src/lib.rs",
+            change: "replace | with ^ in alaw_encode",
+            reason: SEPARATE_BITS,
+        },
+        Equivalent {
+            file: "crates/media/src/lib.rs",
+            change: "replace | with ^ in RtpPacket::encode",
+            reason: SEPARATE_BITS,
+        },
+        Equivalent {
+            file: "crates/media/src/telephone_events.rs",
+            change: "replace | with ^ in TelephoneEvent::encode",
+            reason: SEPARATE_BITS,
+        },
+        Equivalent {
+            file: "crates/media/src/mixing.rs",
+            change: "replace > with >= in write_clamped",
+            reason: "Equal lengths leave an empty range to clear.",
+        },
+        Equivalent {
+            file: "crates/media/src/rtcp.rs",
+            change: "replace > with == in sender_reports",
+            reason: SHORT_REPORTS,
+        },
+        Equivalent {
+            file: "crates/media/src/rtcp.rs",
+            change: "replace > with >= in sender_reports",
+            reason: SHORT_REPORTS,
+        },
+        Equivalent {
+            file: "crates/media/src/rtcp.rs",
+            change: "replace > with == in goodbye_reports",
+            reason: SHORT_REPORTS,
+        },
+        Equivalent {
+            file: "crates/media/src/rtcp.rs",
+            change: "replace > with >= in goodbye_reports",
+            reason: SHORT_REPORTS,
+        },
+        Equivalent {
+            file: "crates/media/src/rtcp.rs",
+            change: "replace + with - in goodbye_reports",
+            reason: SHORT_REPORTS,
+        },
+        Equivalent {
+            file: "crates/media/src/streams.rs",
+            change: "replace || with && in Codec::decoded_samples",
+            reason: "The decoder counts at least one sample and at most one full Opus packet.",
+        },
+    ],
 };
+
+const SEPARATE_BITS: &str = "The two operands never set the same bit.";
+const SHORT_REPORTS: &str = "Four sources with the longest name stay far below the packet limit.";

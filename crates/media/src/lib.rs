@@ -55,11 +55,20 @@ impl std::error::Error for MediaError {}
 
 pub type Frame = PcmFrame<MAX_SAMPLES>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct PcmFrame<const N: usize> {
     samples: [i16; N],
     len: usize,
     rate: u32,
+}
+
+impl<const N: usize> std::fmt::Debug for PcmFrame<N> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PcmFrame")
+            .field("len", &self.len)
+            .field("rate", &self.rate)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<const N: usize> PcmFrame<N> {
@@ -115,22 +124,11 @@ impl Frame {
             let position = index as u64 * u64::from(self.rate);
             let first = (position / u64::from(rate)) as usize;
             let fraction = (position % u64::from(rate)) as i64;
-            let a = i64::from(self.samples[first.min(self.len - 1)]);
+            let a = i64::from(self.samples[first]);
             let b = i64::from(self.samples[(first + 1).min(self.len - 1)]);
             *sample = (a + (b - a) * fraction / i64::from(rate)) as i16;
         }
         Self::new(&output[..len], rate)
-    }
-
-    pub fn mix(&self, other: &Self) -> Result<Self, MediaError> {
-        if self.rate != other.rate || self.len != other.len {
-            return Err(MediaError::InvalidFrame);
-        }
-        let mut output = *self;
-        for (sample, other) in output.samples[..self.len].iter_mut().zip(other.samples()) {
-            *sample = sample.saturating_add(*other);
-        }
-        Ok(output)
     }
 }
 
@@ -164,7 +162,6 @@ pub fn alaw_decode(value: u8) -> i16 {
     let segment = (value & 0x70) >> 4;
     match segment {
         0 => magnitude += 8,
-        1 => magnitude += 0x108,
         _ => {
             magnitude += 0x108;
             magnitude <<= segment - 1;
@@ -293,45 +290,42 @@ impl OpusCodec {
 // The fixed part of a Real-time Transport Protocol header.
 const RTP_HEADER: usize = 12;
 
+fn one_byte_elements_fit(mut elements: &[u8]) -> bool {
+    while let [first, following @ ..] = elements {
+        let length = match first {
+            0 => 0,
+            0xf0..=0xff => return true,
+            _ => usize::from(first & 0x0f) + 1,
+        };
+        let Some(rest) = following.get(length..) else {
+            return false;
+        };
+        elements = rest;
+    }
+    true
+}
+
+fn two_byte_elements_fit(mut elements: &[u8]) -> bool {
+    while let [first, following @ ..] = elements {
+        let rest = match (first, following) {
+            (0, _) => Some(following),
+            (_, [length, value @ ..]) => value.get(usize::from(*length)..),
+            (_, []) => None,
+        };
+        let Some(rest) = rest else {
+            return false;
+        };
+        elements = rest;
+    }
+    true
+}
+
 // Whether the elements of a one-byte or two-byte header extension stay inside it (RFC 8285).
 // A receiver ignores their contents, and refuses a packet whose element runs past the extension.
 fn extension_elements_fit(profile: u16, elements: &[u8]) -> bool {
-    let mut offset = 0;
     match profile {
-        0xbede => {
-            while let Some(&first) = elements.get(offset) {
-                offset += 1;
-                if first == 0 {
-                    continue;
-                }
-                if first >> 4 == 0x0f {
-                    return true;
-                }
-                let length = usize::from(first & 0x0f) + 1;
-                if length > elements.len() - offset {
-                    return false;
-                }
-                offset += length;
-            }
-            true
-        }
-        0x1000 => {
-            while let Some(&first) = elements.get(offset) {
-                offset += 1;
-                if first == 0 {
-                    continue;
-                }
-                let Some(&length) = elements.get(offset) else {
-                    return false;
-                };
-                offset += 1;
-                if usize::from(length) > elements.len() - offset {
-                    return false;
-                }
-                offset += usize::from(length);
-            }
-            true
-        }
+        0xbede => one_byte_elements_fit(elements),
+        0x1000 => two_byte_elements_fit(elements),
         _ => true,
     }
 }
@@ -358,8 +352,8 @@ impl std::fmt::Debug for RtpPacket {
             .field("sequence", &self.sequence)
             .field("timestamp", &self.timestamp)
             .field("ssrc", &self.ssrc)
-            .field("payload", &self.payload())
-            .finish()
+            .field("length", &self.length)
+            .finish_non_exhaustive()
     }
 }
 
@@ -500,70 +494,6 @@ impl RtpPacket {
     }
     pub const fn payload_type(&self) -> u8 {
         self.payload_type
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum QueueState {
-    Playing,
-    Paused,
-}
-
-pub struct MediaQueue {
-    frames: [Option<Frame>; 50],
-    head: usize,
-    len: usize,
-    state: QueueState,
-}
-
-impl Default for MediaQueue {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl MediaQueue {
-    pub const fn new() -> Self {
-        Self {
-            frames: [None; 50],
-            head: 0,
-            len: 0,
-            state: QueueState::Playing,
-        }
-    }
-    pub fn push(&mut self, frame: Frame) -> Result<(), MediaError> {
-        if self.len == self.frames.len() {
-            return Err(MediaError::Capacity);
-        }
-        self.frames[(self.head + self.len) % self.frames.len()] = Some(frame);
-        self.len += 1;
-        Ok(())
-    }
-    pub fn pop(&mut self) -> Option<Frame> {
-        if self.state == QueueState::Paused || self.len == 0 {
-            return None;
-        }
-        let frame = self.frames[self.head].take();
-        self.head = (self.head + 1) % self.frames.len();
-        self.len -= 1;
-        frame
-    }
-    pub fn pause(&mut self) {
-        self.state = QueueState::Paused;
-    }
-    pub fn resume(&mut self) {
-        self.state = QueueState::Playing;
-    }
-    pub fn flush(&mut self) {
-        self.frames.fill(None);
-        self.head = 0;
-        self.len = 0;
-    }
-    pub const fn len(&self) -> usize {
-        self.len
-    }
-    pub const fn is_empty(&self) -> bool {
-        self.len == 0
     }
 }
 
@@ -780,5 +710,22 @@ impl Srtp {
             return Err(MediaError::Capacity);
         }
         self.process(packet, CipherOperation::Decrypt)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{one_byte_elements_fit, two_byte_elements_fit};
+
+    #[test]
+    fn padding_ends_and_the_reserved_identifier_stops_the_check() {
+        for elements in [&[][..], &[0, 0], &[0x10, 1, 0], &[0xff, 0x1f]] {
+            assert!(one_byte_elements_fit(elements), "{elements:?}");
+        }
+        for elements in [&[][..], &[0, 0], &[1, 0, 2, 1, 9], &[0xf0, 0]] {
+            assert!(two_byte_elements_fit(elements), "{elements:?}");
+        }
+        assert!(!one_byte_elements_fit(&[0x11, 1]));
+        assert!(!two_byte_elements_fit(&[1, 2, 1]));
     }
 }

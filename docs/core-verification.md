@@ -250,14 +250,14 @@ The runner rejects mutations outside the selected functions.
 The [outbox fixture](../crates/core/src/digit_admission.rs) assigns the counter directly to keep the fixture out of the production inventory.
 The unit test compares the counter with completed commands.
 
-## Change settings and address decisions
+## Change settings, address, and media decisions
 
 ```sh
 mise x -- just decision-mutation --dry-run --image "$test_image"
 mise x -- just decision-mutation --run --image "$test_image"
 ```
 
-A [second campaign](adr/change-settings-and-address-decisions-in-their-own-campaign.md) changes every decision in the settings crate and in the signaling files that choose an address.
+A [second campaign](adr/change-settings-and-address-decisions-in-their-own-campaign.md) changes every decision in the settings and media crates and in the signaling files that choose an address.
 Each part first passes the unchanged tests and then runs its share of the changes in a fresh container.
 Use a Docker Engine that runs as root, because each container writes its results as the calling user.
 Run the campaign on code that you trust, because build scripts and tests can write to the same results.
@@ -265,3 +265,4 @@ The campaign refuses a change that no test notices, unless the [scope](../xtask/
 The scope also names every file that stays outside the campaign with the reason.
 Those files can still hold changes that no test notices.
 The [release check](releasing.md#verify-a-candidate) keeps the reports of a complete campaign and judges them again for the exact candidate source and image.
+It refuses a candidate whose scope file differs from the scope in the running tool.

@@ -114,12 +114,12 @@ fn sources(root: &Path, directory: &Path, found: &mut Vec<PathBuf>) -> std::io::
 }
 
 #[test]
-fn every_settings_and_signaling_source_is_selected_or_has_a_reason() -> std::io::Result<()> {
+fn every_source_of_a_changed_package_is_selected_or_has_a_reason() -> std::io::Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .ok_or_else(|| std::io::Error::other("workspace missing"))?;
     let mut found = Vec::new();
-    for package in ["config", "sip"] {
+    for package in ["config", "media", "sip"] {
         for directory in ["src", "tests"] {
             let directory = Path::new("crates").join(package).join(directory);
             sources(root, &directory, &mut found)?;
@@ -128,6 +128,20 @@ fn every_settings_and_signaling_source_is_selected_or_has_a_reason() -> std::io:
     SCOPE
         .check(found.iter().map(PathBuf::as_path))
         .map_err(std::io::Error::other)
+}
+
+#[test]
+fn the_campaign_changes_every_media_source() -> std::io::Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .ok_or_else(|| std::io::Error::other("workspace missing"))?;
+    let mut found = Vec::new();
+    sources(root, Path::new("crates/media/src"), &mut found)?;
+    let selected = SCOPE.groups.iter().flat_map(|group| group.files);
+    let selected: Vec<_> = selected.map(PathBuf::from).collect();
+    found.retain(|path| !selected.contains(path));
+    assert_eq!(found, Vec::<PathBuf>::new());
+    Ok(())
 }
 
 #[test]
@@ -175,6 +189,29 @@ fn a_source_file_has_one_place_in_the_scope() {
     refused(
         TWICE.check(files.iter().map(Path::new)),
         "crates/sip/src/contact.rs",
+    );
+}
+
+#[test]
+fn a_harmless_change_stays_inside_the_selected_files() {
+    const UNSELECTED: Scope = Scope {
+        equivalent: &[Equivalent {
+            file: "crates/sip/src/wake.rs",
+            change: "replace at with None",
+            reason: "No campaign changes the file.",
+        }],
+        ..SMALL
+    };
+    let files = [
+        "crates/sip/src/contact.rs",
+        "crates/sip/src/wake.rs",
+        "crates/sip/tests/contact_limits.rs",
+    ];
+    let result = UNSELECTED.check(files.iter().map(Path::new));
+    let refusal = result.err().map(|error| error.to_string());
+    assert_eq!(
+        refusal.map(|text| text.contains("wake.rs: select the file of the harmless change")),
+        Some(true)
     );
 }
 

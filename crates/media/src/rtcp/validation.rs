@@ -64,50 +64,41 @@ fn inspect(
     Ok(kinds)
 }
 
+fn unpadded_length(packet: &[u8]) -> Result<usize, MediaError> {
+    let [flags, _, _, _, content @ ..] = packet else {
+        return Err(MediaError::InvalidPacket);
+    };
+    if flags & 0x20 == 0 {
+        return Ok(packet.len());
+    }
+    let padding = content.last().copied().map_or(0, usize::from);
+    if padding == 0 || padding > content.len() {
+        return Err(MediaError::InvalidPacket);
+    }
+    Ok(packet.len() - padding)
+}
+
 fn inspect_packet(
     packet: &[u8],
     report: &mut impl FnMut(u32, rtcp_types::ReportBlock<'_>),
 ) -> Result<ControlKind, MediaError> {
-    if packet.len() > MAX_PACKET {
-        return Err(MediaError::Capacity);
-    }
     let [flags, kind, _high, _low, ..] = packet else {
         return Err(MediaError::InvalidPacket);
     };
-    let padding = if flags & 0x20 == 0 {
-        0
-    } else {
-        let count = usize::from(*packet.last().ok_or(MediaError::InvalidPacket)?);
-        if count == 0 || count > packet.len() - 4 {
-            return Err(MediaError::InvalidPacket);
-        }
-        count
-    };
-    let body = &packet[4..packet.len() - padding];
+    let size = unpadded_length(packet)?;
+    let body = &packet[4..size];
     let count = usize::from(flags & 0x1f);
     if *kind == 202 {
         inspect_descriptions(body, count)?;
         return Ok(ControlKind::Description);
     }
-    let minimum = match kind {
-        200 => 24 + count * 24,
-        201 => 4 + count * 24,
-        203 => count * 4,
-        204..=206 => 8,
-        207 => 4,
-        _ => 0,
-    };
-    if body.len() < minimum {
-        return Err(MediaError::InvalidPacket);
-    }
     if *kind == 203 {
         inspect_goodbye(body, count)?;
     }
     let mut scratch = [0; MAX_PACKET];
-    let unpadded = if padding == 0 {
+    let unpadded = if size == packet.len() {
         packet
     } else {
-        let size = packet.len() - padding;
         if !size.is_multiple_of(4) {
             return Err(MediaError::InvalidPacket);
         }
@@ -225,7 +216,7 @@ fn parse_chunk<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::parse_chunk;
+    use super::{parse_chunk, unpadded_length};
     use crate::{MediaError, MAX_PACKET};
 
     #[test]
@@ -247,6 +238,37 @@ mod tests {
             assert_eq!(item.value(), &chunk[6..10]);
         }
         Ok(())
+    }
+
+    #[test]
+    fn padding_leaves_the_header_of_its_packet() {
+        for (padded, last, expected) in [
+            (false, 0, Some(12)),
+            (false, 9, Some(12)),
+            (true, 1, Some(11)),
+            (true, 8, Some(4)),
+            (true, 0, None),
+            (true, 9, None),
+        ] {
+            let flags = if padded { 0xa1 } else { 0x81 };
+            let packet = [flags, 201, 0, 2, 0, 0, 0, 0, 0, 0, 0, last];
+            assert_eq!(unpadded_length(&packet).ok(), expected, "{padded} {last}");
+        }
+        assert_eq!(unpadded_length(&[0x80, 203, 0, 0]).ok(), Some(4));
+        for header in [0, 1] {
+            assert_eq!(unpadded_length(&[0xa0, 203, 0, header]).ok(), None);
+        }
+    }
+
+    #[test]
+    fn a_chunk_fills_the_fixed_scratch_in_whole_words() {
+        let mut scratch = [0; MAX_PACKET];
+        let largest = parse_chunk(&[0; MAX_PACKET - 4], &mut scratch).err();
+        assert_ne!(largest, Some(MediaError::Capacity));
+        for chunk in [&[0; 4][..], &[0; 10]] {
+            let refused = parse_chunk(chunk, &mut scratch).err();
+            assert_eq!(refused, Some(MediaError::InvalidPacket));
+        }
     }
 
     #[test]

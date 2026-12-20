@@ -148,6 +148,34 @@ fn a_retained_campaign_covers_every_source_file_of_its_scope() -> io::Result<()>
 }
 
 #[test]
+fn a_tool_judges_only_a_source_with_its_own_scope() -> io::Result<()> {
+    using(|captured, parent| {
+        let source = parent.join("source");
+        captured
+            .write(&source, &parent.join("browser"))
+            .map_err(io::Error::other)?;
+        let path = source.join("xtask/src/decision_mutation/scope.rs");
+        let scope = fs::read_to_string(&path)?;
+        fs::write(&path, format!("{scope}\n"))?;
+        let candidate = CapturedReleaseSource::read(&source).map_err(io::Error::other)?;
+        let artifact = parent.join("decisions");
+        let started = produce(&candidate, &parent.join("started"), Fault::None);
+        let campaign = Container::new(Fault::None)
+            .verify(&SMALL, captured)
+            .map_err(io::Error::other)?;
+        let image = ImageIdentity::parse(IMAGE).ok_or_else(|| io::Error::other("fixture image"))?;
+        super::record(&candidate, &image, &campaign, &artifact).map_err(io::Error::other)?;
+        let retained = read_with(&SMALL, &candidate, &artifact, IMAGE);
+        for outcome in [started, retained] {
+            let refusal = outcome.err().map(|error| error.to_string());
+            let named = refusal.map(|text| text.contains("another scope than this tool"));
+            assert_eq!(named, Some(true));
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn an_incomplete_campaign_leaves_no_artifact() -> io::Result<()> {
     using(|captured, parent| {
         for fault in [Fault::Missed, Fault::WithoutReport, Fault::Interrupted] {

@@ -517,11 +517,7 @@ mod tests {
             }
             mixer.passes = 0;
             mixer.tick()?;
-            assert!(
-                mixer.passes <= 2 * members as usize,
-                "{members} members took {} frame passes",
-                mixer.passes
-            );
+            assert_eq!(mixer.passes, 2 * members as usize);
         }
         Ok(())
     }

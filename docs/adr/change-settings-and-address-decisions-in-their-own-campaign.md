@@ -12,7 +12,7 @@ The wildcard Contact was a wrong decision in the signaling crate, outside that c
 
 ## Decision
 
-Run a [second campaign](../../xtask/src/decision_mutation.rs) over whole files of the settings and signaling crates.
+Run a [second campaign](../../xtask/src/decision_mutation.rs) over whole files of the settings, signaling, and media crates.
 Split each group into parts that fit the 900-second container limit.
 Pass the unchanged tests before every part.
 Require a reason for each file outside the campaign and for each harmless change.
