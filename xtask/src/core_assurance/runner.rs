@@ -3,7 +3,7 @@ use super::{
     validate_miri_discovery, validate_miri_execution, validate_mutation_inventory, AssuranceError,
     CoreAssurancePlan, Execution, FieldMutation, Phase,
 };
-use crate::process::{run, ProcessError};
+use crate::process::{run, run_as_owner, ProcessError};
 use std::{path::Path, process::Command};
 
 #[derive(Clone, Copy)]
@@ -109,8 +109,8 @@ pub fn execute(task: Task, execution: Execution, image: &str) -> Result<(), Assu
                 .write(true)
                 .create_new(true)
                 .open(&output)?;
-            let mut command = Command::new("docker");
-            command.args(&step.arguments).stdout(capture);
+            let mut command = run_as_owner(&step.arguments, &state)?;
+            command.stdout(capture);
             let started = std::time::Instant::now();
             let outcome = run(&mut command, step.budget);
             println!(
