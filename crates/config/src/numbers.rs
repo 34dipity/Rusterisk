@@ -445,7 +445,8 @@ impl Config {
             let phones = settings
                 .sip
                 .map(|bind| bind.ip())
-                .filter(|ip| !ip.is_loopback() && !ip.is_unspecified());
+                .filter(|ip| !ip.is_loopback() && !ip.is_unspecified())
+                .filter(|_| config.http.bind.ip().is_loopback());
             config.transports.push(Transport {
                 name: "browser".into(),
                 protocol: if config.http.tls.is_some() {

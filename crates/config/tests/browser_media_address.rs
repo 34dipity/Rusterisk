@@ -52,3 +52,12 @@ fn a_browser_keeps_the_web_address_without_a_specific_phone_address() -> Result<
     }
     Ok(())
 }
+
+#[test]
+fn a_browser_keeps_an_encrypted_web_address_outside_loopback() -> Result<(), ConfigError> {
+    assert_eq!(
+        media(&format!("sip = \"192.0.2.10:5060\"{ENCRYPTED}"))?,
+        [None, None]
+    );
+    Ok(())
+}
