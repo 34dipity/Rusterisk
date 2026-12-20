@@ -93,7 +93,7 @@ impl Engine {
             .iter()
             .filter(|aor| endpoint.aors.contains(&aor.name))
             .find_map(|aor| aor.contact.as_deref())
-            .ok_or(SipError::InvalidPacket)?;
+            .ok_or(SipError::Unregistered)?;
         StaticTarget::from_uri(transport.protocol, contact).map(Destination::Static)
     }
 }
