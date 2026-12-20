@@ -28,6 +28,7 @@ mod stream_framing;
 mod telephone;
 mod transactions;
 mod wake;
+pub use rusterisk_core::Wake;
 pub use signaling_flow::StreamFlowId;
 use signaling_flow::{Disconnection, SignalingRoute};
 pub use wake::Retained;

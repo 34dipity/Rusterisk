@@ -54,6 +54,14 @@ doc = false
 bench = false
 required-features = ["fuzz", "media"]
 
+[[bin]]
+name = "calls"
+path = "fuzz_targets/calls.rs"
+test = false
+doc = false
+bench = false
+required-features = ["fuzz", "signaling"]
+
 [workspace]
 
 [patch.crates-io]
