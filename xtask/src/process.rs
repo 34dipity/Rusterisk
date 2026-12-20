@@ -96,11 +96,14 @@ fn stop(child: &mut Child) -> Result<(), ProcessError> {
 /// Without capabilities, Linux also keeps root out of a directory of another user.
 pub(crate) fn run_as_owner(arguments: &[String], results: &Path) -> io::Result<Command> {
     let mut command = Command::new("docker");
-    command
-        .args(arguments.iter().take(1))
-        .args(user(results)?)
-        .args(arguments.iter().skip(1));
+    command.args(as_owner(arguments, results)?);
     Ok(command)
+}
+
+pub(crate) fn as_owner(arguments: &[String], results: &Path) -> io::Result<Vec<String>> {
+    let (subcommand, options) = arguments.split_at(arguments.len().min(1));
+    let user = user(results)?.into_iter().collect::<Vec<_>>();
+    Ok([subcommand, &user, options].concat())
 }
 
 #[cfg(unix)]

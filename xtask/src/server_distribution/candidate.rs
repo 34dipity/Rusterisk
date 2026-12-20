@@ -3,7 +3,7 @@ use super::{
     ArchiveFormat, CapturedServer, NativeServerBuildLimits, ServerBuildCommandMode,
     ServerBuildPhase, ServerBuildPlan, ServerContainerBuildPlan, ServerPayload,
 };
-use crate::process::{cargo_path, CommandStream, ProcessError, SupervisedCommand};
+use crate::process::{as_owner, cargo_path, CommandStream, ProcessError, SupervisedCommand};
 use sha2::{Digest, Sha256};
 use std::{
     io::{self, Read, Write},
@@ -201,10 +201,13 @@ impl CapturedServer {
                     )?;
                     output.flush()?;
                 }
-                let step = match &container {
+                let mut step = match &container {
                     Some(container) => container.step(phase),
                     None => plan.step(phase),
                 };
+                if container.is_some() {
+                    step.arguments = as_owner(&step.arguments, &state)?;
+                }
                 let mut command = SupervisedCommand::new(if container.is_some() {
                     "docker"
                 } else {

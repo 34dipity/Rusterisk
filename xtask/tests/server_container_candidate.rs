@@ -56,6 +56,13 @@ fn captured_linux_builds_package_the_container_output_and_remove_owned_state(
             let state = state(&command)?;
             assert!(state.join("cargo").is_dir());
             assert!(state.join("tmp").is_dir());
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                let owner = std::fs::metadata(&state)?;
+                let user = format!("--user={}:{}", owner.uid(), owner.gid());
+                assert_eq!(command.get_args().nth(1), Some(std::ffi::OsStr::new(&user)));
+            }
             execution = state.parent().map(PathBuf::from);
             if calls == 1 {
                 for path in [
