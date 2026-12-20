@@ -40,4 +40,23 @@ impl CapturedReleaseSource {
             ))
         }
     }
+
+    /// Judges the retained reports again for the same source and image.
+    pub fn read_decision_mutation_artifact(
+        &self,
+        directory: &Path,
+        image: &str,
+    ) -> Result<DecisionMutationOutcome<'_>, DecisionMutationError> {
+        #[cfg(unix)]
+        {
+            artifacts::read(self, directory, image)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (directory, image);
+            Err(DecisionMutationError::Process(
+                crate::process::ProcessError::UnsupportedSupervision,
+            ))
+        }
+    }
 }

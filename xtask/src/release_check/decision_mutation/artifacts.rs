@@ -1,16 +1,19 @@
 use super::{CapturedReleaseSource, DecisionMutationOutcome};
 use crate::{
-    decision_mutation::{follow, verify, CompletedCampaign, DecisionMutationError},
+    decision_mutation::{follow, verify, CompletedCampaign, DecisionMutationError, Scope, SCOPE},
     reference::ImageIdentity,
-    release_check::native_artifacts::{fingerprints, FileFingerprint, NativeArtifactPublication},
+    release_check::native_artifacts::{
+        fingerprints, read_regular, FileFingerprint, NativeArtifactPublication,
+    },
 };
 use serde::{Deserialize, Serialize};
-use std::{fs, io, path::Path};
+use std::{collections::BTreeMap, fs, io, path::Path};
 
 const METADATA: &str = "native-check.toml";
 const KIND: &str = "decision-mutation";
 const SOURCE: &str = "native/release-source";
 const REPORTS: &str = "native/reports";
+const MAX_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -38,6 +41,11 @@ fn record(
     for (label, report) in campaign.reports() {
         fs::write(root.join(REPORTS).join(format!("{label}.json")), report)?;
     }
+    list(root, image)
+}
+
+/// Names each retained file and its content.
+fn list(root: &Path, image: &ImageIdentity) -> Result<(), DecisionMutationError> {
     let metadata = Metadata {
         format: 1,
         kind: KIND.to_owned(),
@@ -77,6 +85,53 @@ pub(super) fn produce<'source>(
     destination: &Path,
 ) -> Result<DecisionMutationOutcome<'source>, DecisionMutationError> {
     produce_with(captured, image, destination, || verify(captured, image))
+}
+
+fn read_with<'source>(
+    scope: &Scope,
+    captured: &'source CapturedReleaseSource,
+    directory: &Path,
+    image: &str,
+) -> Result<DecisionMutationOutcome<'source>, DecisionMutationError> {
+    let image = ImageIdentity::parse(image).ok_or(DecisionMutationError::Plan)?;
+    let refuse = |reason: &str| Err(DecisionMutationError::Results(reason.to_owned()));
+    let mut retained = fingerprints(directory)?;
+    retained.retain(|file| file.path() != METADATA);
+    let metadata = read_regular(&directory.join(METADATA), MAX_BYTES)?;
+    let metadata: Metadata =
+        toml::from_str(std::str::from_utf8(&metadata).map_err(io::Error::other)?)
+            .map_err(io::Error::other)?;
+    if metadata.format != 1 || metadata.kind != KIND || metadata.image != image.as_str() {
+        return refuse("the artifact has another format, check, or image");
+    }
+    if metadata.files != retained {
+        return refuse("the retained files changed");
+    }
+    captured
+        .check(&directory.join(SOURCE))
+        .map_err(source_error)?;
+    let mut reports = BTreeMap::new();
+    for file in &retained {
+        let label = Path::new(file.path())
+            .strip_prefix(REPORTS)
+            .ok()
+            .and_then(Path::to_str)
+            .and_then(|name| name.strip_suffix(".json"));
+        if let Some(label) = label {
+            let report = read_regular(&directory.join(file.path()), MAX_BYTES)?;
+            reports.insert(label.to_owned(), report);
+        }
+    }
+    CompletedCampaign::judge(scope, reports)?;
+    Ok(DecisionMutationOutcome { captured, image })
+}
+
+pub(super) fn read<'source>(
+    captured: &'source CapturedReleaseSource,
+    directory: &Path,
+    image: &str,
+) -> Result<DecisionMutationOutcome<'source>, DecisionMutationError> {
+    read_with(&SCOPE, captured, directory, image)
 }
 
 #[cfg(test)]

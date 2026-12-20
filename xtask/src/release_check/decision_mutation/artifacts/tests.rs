@@ -1,9 +1,10 @@
-use super::produce_with;
+use super::{produce_with, read_with};
 use crate::{
     decision_mutation::{
-        fixture::{workspace, Container, Fault, IMAGE, SMALL},
+        fixture::{workspace, Container, Fault, IMAGE, SECOND, SMALL},
         DecisionMutationError,
     },
+    reference::ImageIdentity,
     release_check::CapturedReleaseSource,
 };
 use std::{fs, io, path::Path};
@@ -50,6 +51,56 @@ fn a_complete_campaign_keeps_its_source_and_each_report() -> io::Result<()> {
         reports.sort();
         assert_eq!(reports, REPORTS);
         assert_eq!(fs::read_dir(parent)?.count(), 1);
+        Ok(())
+    })
+}
+
+/// Writes the list of files again, so that only the judgement can refuse the change.
+fn relist(artifact: &Path) -> io::Result<()> {
+    fs::remove_file(artifact.join(super::METADATA))?;
+    let image = ImageIdentity::parse(IMAGE).ok_or_else(|| io::Error::other("fixture image"))?;
+    super::list(artifact, &image).map_err(io::Error::other)
+}
+
+#[test]
+fn a_retained_campaign_is_judged_again() -> io::Result<()> {
+    type Change = (&'static str, fn(&Path) -> io::Result<()>);
+    const CHANGES: [Change; 4] = [
+        ("small-2-of-2", |artifact| {
+            fs::remove_file(artifact.join("native/reports/small-2-of-2.json"))
+        }),
+        ("small-3-of-3", |artifact| {
+            fs::write(artifact.join("native/reports/small-3-of-3.json"), "{}")
+        }),
+        (SECOND, |artifact| {
+            let path = artifact.join("native/reports/small-2-of-2.json");
+            let report = fs::read_to_string(&path)?
+                .replace("CaughtMutant", "MissedMutant")
+                .replace("{\"Failure\":101}", "\"Success\"");
+            fs::write(path, report)
+        }),
+        ("source", |artifact| {
+            fs::write(artifact.join("native/release-source/justfile"), "")
+        }),
+    ];
+    using(|captured, parent| {
+        for (index, (reason, change)) in CHANGES.into_iter().enumerate() {
+            let artifact = parent.join(format!("decisions-{index}"));
+            produce(captured, &artifact, Fault::None).map_err(io::Error::other)?;
+            let read = || read_with(&SMALL, captured, &artifact, IMAGE);
+            let retained = read().map_err(io::Error::other)?;
+            assert_eq!(retained.image(), IMAGE);
+            assert!(retained.inputs().eq(captured.files()));
+            change(&artifact)?;
+            let unlisted = read().err().map(|error| error.to_string());
+            assert!(unlisted.is_some(), "{reason}");
+            relist(&artifact)?;
+            let error = read().err().map(|error| error.to_string());
+            assert!(
+                error.as_ref().is_some_and(|error| error.contains(reason)),
+                "{reason}: {error:?}"
+            );
+        }
         Ok(())
     })
 }
