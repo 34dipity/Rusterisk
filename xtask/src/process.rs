@@ -92,6 +92,29 @@ fn stop(child: &mut Child) -> Result<(), ProcessError> {
     Ok(())
 }
 
+/// Starts a container as the user who owns the directory of its results.
+/// Without capabilities, Linux also keeps root out of a directory of another user.
+pub(crate) fn run_as_owner(arguments: &[String], results: &Path) -> io::Result<Command> {
+    let mut command = Command::new("docker");
+    command
+        .args(arguments.iter().take(1))
+        .args(user(results)?)
+        .args(arguments.iter().skip(1));
+    Ok(command)
+}
+
+#[cfg(unix)]
+fn user(results: &Path) -> io::Result<Option<String>> {
+    use std::os::unix::fs::MetadataExt;
+    let owner = std::fs::metadata(results)?;
+    Ok(Some(format!("--user={}:{}", owner.uid(), owner.gid())))
+}
+
+#[cfg(not(unix))]
+fn user(results: &Path) -> io::Result<Option<String>> {
+    std::fs::metadata(results).map(|_| None)
+}
+
 /// Reaps one child without process group or signal supervision.
 pub fn run(command: &mut Command, budget: Duration) -> Result<(), ProcessError> {
     let deadline = Instant::now()
@@ -129,3 +152,24 @@ pub use supervisor::CommandSupervisor;
 pub use supervisor::RunningCommand;
 #[cfg(windows)]
 pub use supervisor::{signal_owned_console, WINDOWS_CONSOLE_SIGNAL_COMMAND};
+
+#[cfg(test)]
+mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn a_container_runs_as_the_owner_of_its_results() -> std::io::Result<()> {
+        use std::os::unix::fs::MetadataExt;
+
+        let results = tempfile::tempdir()?;
+        let owner = std::fs::metadata(results.path())?;
+        let arguments = ["run", "--rm", "image"].map(str::to_owned);
+        let command = super::run_as_owner(&arguments, results.path())?;
+        let user = format!("--user={}:{}", owner.uid(), owner.gid());
+        let started: Vec<_> = command.get_args().collect();
+        assert_eq!(command.get_program(), "docker");
+        assert_eq!(started, ["run", user.as_str(), "--rm", "image"]);
+        let missing = results.path().join("missing");
+        assert!(super::run_as_owner(&arguments, &missing).is_err());
+        Ok(())
+    }
+}
