@@ -343,3 +343,34 @@ fn a_replacement_stream_keeps_the_hold() -> Result<(), ControlError> {
     assert_eq!(pair.resume(CallSide::Source)?.effects.len(), 2);
     Ok(())
 }
+
+#[test]
+fn a_transfer_ends_the_hold_of_the_remaining_person() -> Result<(), ControlError> {
+    let mut pair = connected()?;
+    let destination = pair.destination.clone();
+    let held = pair.hold(CallSide::Destination)?.effects;
+    let [(token, _)] = started(&held, &destination)
+        .try_into()
+        .map_err(|_| absent())?;
+    let source = pair.source.clone();
+    super::super::number_tests::transfer(&mut pair.runner, &source, "103")?;
+    let moved = pair.effects();
+    assert_eq!(gates(&moved, &destination), [TALKING]);
+    assert_eq!(stopped(&moved), [token]);
+    assert!(pair
+        .finish(&destination, token, PlaybackCompletion::Completed)?
+        .is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_failed_transfer_returns_a_held_phone_to_the_original_call() -> Result<(), ControlError> {
+    let mut pair = connected()?;
+    let source = pair.source.clone();
+    pair.hold(CallSide::Source)?;
+    super::super::number_tests::transfer(&mut pair.runner, &source, "103")?;
+    let moved = pair.effects();
+    assert_eq!(gates(&moved, &source), [TALKING]);
+    assert_eq!(stopped(&moved).len(), 1);
+    Ok(())
+}
