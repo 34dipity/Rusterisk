@@ -68,6 +68,9 @@ impl Runner {
                 let phone = self.control.participant(call.binding.current(), side)?;
                 self.control.play_sound(phone.id, sound)?
             }
+            MediaRequest::Hold { .. } | MediaRequest::Resume { .. } => {
+                return Err(ControlError::Unsupported)
+            }
             MediaRequest::Record { name } => {
                 if self.recording_admissions.len() >= 64 || now.checked_add(5000).is_none() {
                     return Err(ControlError::Capacity);

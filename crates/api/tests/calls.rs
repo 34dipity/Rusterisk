@@ -133,6 +133,9 @@ fn media_requests_select_a_side_or_a_recording_without_accepting_paths(
     for text in [
         r#"{"operation":"send_digits","side":"destination","digits":"1*2#"}"#,
         r#"{"operation":"play","side":"source","sound":"en/welcome"}"#,
+        r#"{"operation":"hold","side":"source","sound":"hold"}"#,
+        r#"{"operation":"hold","side":"destination"}"#,
+        r#"{"operation":"resume","side":"source"}"#,
         r#"{"operation":"record","name":"visit-1"}"#,
         r#"{"operation":"stop_recording","name":"visit-1"}"#,
     ] {
@@ -143,6 +146,8 @@ fn media_requests_select_a_side_or_a_recording_without_accepting_paths(
         r#"{"operation":"record","name":"../other"}"#,
         r#"{"operation":"record","name":"a","overwrite":true}"#,
         r#"{"operation":"play","side":"source","sound":"/tmp/other"}"#,
+        r#"{"operation":"hold","side":"source","sound":"../other"}"#,
+        r#"{"operation":"resume","side":"source","sound":"hold"}"#,
         r#"{"operation":"send_digits","side":"other","digits":"1"}"#,
     ] {
         assert!(serde_json::from_str::<MediaRequest>(bad).is_err());

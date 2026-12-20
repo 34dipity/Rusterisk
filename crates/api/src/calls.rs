@@ -109,6 +109,15 @@ pub enum MediaRequest {
         side: CallSide,
         sound: crate::SoundId,
     },
+    /// Separates one person from the conversation until `resume` or the end of the event stream.
+    Hold {
+        side: CallSide,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sound: Option<crate::SoundId>,
+    },
+    Resume {
+        side: CallSide,
+    },
     Record {
         name: crate::ChannelId,
     },
