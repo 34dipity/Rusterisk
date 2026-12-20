@@ -18,6 +18,7 @@ pub struct PhoneRoutes {
     extensions: BTreeSet<String>,
     rings: BTreeMap<String, RingGroup>,
     routes: BTreeMap<String, BTreeMap<String, CallRoute>>,
+    prefixes: BTreeMap<String, BTreeMap<String, String>>,
     apps: BTreeMap<String, AppPermissions>,
 }
 
