@@ -2,7 +2,7 @@ use super::sip_websocket::{Scheme, SipWebSocketPort, UpgradeRequest};
 use super::{failure, Received};
 use crate::{
     encryption::{TlsClientContext, TlsContext},
-    ControlError,
+    incoming, ControlError,
 };
 use rusterisk_config::{Config, Protocol};
 use rusterisk_sip::{
@@ -198,13 +198,17 @@ pub(super) struct Network {
     prepared: mpsc::Receiver<setup::SetupEvent>,
 }
 
-async fn listen(listeners: &[ListenerSocket]) -> Result<ListenerInput, ControlError> {
+/// Waits for the next message or connection and reports a pause after the system refuses a connection.
+async fn next_input(
+    listeners: &[ListenerSocket],
+    accepting: bool,
+) -> Result<ListenerInput, Duration> {
     std::future::poll_fn(|context| {
         let mut bytes = [0; MAX_MESSAGE + 1];
         for (index, listener) in listeners.iter().enumerate() {
-            let result = match listener {
-                ListenerSocket::WebSocket { .. } => continue,
-                ListenerSocket::Datagram(socket) => {
+            match listener {
+                ListenerSocket::WebSocket { .. } => {}
+                ListenerSocket::Datagram(socket) => loop {
                     let mut buffer = ReadBuf::new(&mut bytes);
                     match socket.poll_recv_from(context, &mut buffer) {
                         Poll::Ready(Ok(peer)) => {
@@ -218,29 +222,50 @@ async fn listen(listeners: &[ListenerSocket]) -> Result<ListenerInput, ControlEr
                                 bytes: buffer.filled().to_vec(),
                             })));
                         }
-                        Poll::Ready(Err(error)) => return Poll::Ready(Err(failure(error))),
-                        Poll::Pending => continue,
+                        Poll::Ready(Err(error)) => {
+                            tracing::warn!(%error, "signaling datagram not received");
+                        }
+                        Poll::Pending => break,
+                    }
+                },
+                ListenerSocket::Stream(_) | ListenerSocket::Encrypted { .. } if !accepting => {}
+                ListenerSocket::Stream(listener) | ListenerSocket::Encrypted { listener, .. } => {
+                    loop {
+                        match listener.poll_accept(context) {
+                            Poll::Ready(Ok((stream, peer))) => {
+                                return Poll::Ready(Ok(ListenerInput::Accepted {
+                                    listener: index,
+                                    peer,
+                                    stream,
+                                }));
+                            }
+                            Poll::Ready(Err(error)) => {
+                                if let Some(pause) = incoming::pause_after(&error) {
+                                    return Poll::Ready(Err(pause));
+                                }
+                            }
+                            Poll::Pending => break,
+                        }
                     }
                 }
-                ListenerSocket::Stream(listener) | ListenerSocket::Encrypted { listener, .. } => {
-                    listener.poll_accept(context)
-                }
-            };
-            match result {
-                Poll::Ready(Ok((stream, peer))) => {
-                    return Poll::Ready(Ok(ListenerInput::Accepted {
-                        listener: index,
-                        peer,
-                        stream,
-                    }));
-                }
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(failure(error))),
-                Poll::Pending => {}
             }
         }
         Poll::Pending
     })
     .await
+}
+
+async fn listen(listeners: &[ListenerSocket]) -> ListenerInput {
+    loop {
+        let pause = match next_input(listeners, true).await {
+            Ok(input) => return input,
+            Err(pause) => pause,
+        };
+        tokio::select! {
+            Ok(input) = next_input(listeners, false) => return input,
+            () = tokio::time::sleep(pause) => {}
+        }
+    }
 }
 
 impl Network {
@@ -747,7 +772,7 @@ impl Network {
                     let request = upgrade.ok_or(ControlError::Capacity)?;
                     return Ok(Input::Upgrade(request));
                 },
-                received = listen(listeners) => match received? {
+                received = listen(listeners) => match received {
                     ListenerInput::Datagram(packet) => return Ok(Input::Packet(packet)),
                     ListenerInput::Accepted { listener, peer, stream } => {
                         if let Err(error) = self.accepted(listener, peer, stream) { tracing::debug!(%error, "signaling connection refused"); }

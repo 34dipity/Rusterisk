@@ -213,7 +213,7 @@ async fn a_full_event_queue_cannot_hold_shutdown_open() -> Result<(), ControlErr
         listener,
         peer: source,
         stream,
-    } = listen(&network.listeners).await?
+    } = listen(&network.listeners).await
     else {
         return Err(ControlError::Capacity);
     };

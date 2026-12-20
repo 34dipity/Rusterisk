@@ -17,15 +17,20 @@ fn ended_connection(error: &io::Error) -> bool {
     )
 }
 
+/// Logs a refused connection and returns the pause that the listener needs before its next attempt.
+pub(crate) fn pause_after(error: &io::Error) -> Option<Duration> {
+    tracing::warn!(%error, "incoming connection refused");
+    (!ended_connection(error)).then_some(PAUSE)
+}
+
 /// Waits for the next connection and keeps the listener open when the system refuses one.
 pub(crate) async fn accept(listener: &TcpListener) -> (TcpStream, SocketAddr) {
     loop {
         match listener.accept().await {
             Ok(accepted) => return accepted,
             Err(error) => {
-                tracing::warn!(%error, "incoming connection refused");
-                if !ended_connection(&error) {
-                    tokio::time::sleep(PAUSE).await;
+                if let Some(pause) = pause_after(&error) {
+                    tokio::time::sleep(pause).await;
                 }
             }
         }
@@ -34,7 +39,7 @@ pub(crate) async fn accept(listener: &TcpListener) -> (TcpStream, SocketAddr) {
 
 #[cfg(test)]
 mod tests {
-    use super::ended_connection;
+    use super::{pause_after, PAUSE};
     use std::io::{Error, ErrorKind};
 
     #[test]
@@ -47,14 +52,14 @@ mod tests {
             ErrorKind::NetworkDown,
             ErrorKind::NetworkUnreachable,
         ] {
-            assert!(ended_connection(&Error::from(kind)), "{kind}");
+            assert_eq!(pause_after(&Error::from(kind)), None, "{kind}");
         }
     }
 
     #[test]
     fn an_exhausted_resource_needs_a_pause() {
         for kind in [ErrorKind::OutOfMemory, ErrorKind::Other] {
-            assert!(!ended_connection(&Error::from(kind)), "{kind}");
+            assert_eq!(pause_after(&Error::from(kind)), Some(PAUSE), "{kind}");
         }
     }
 }
