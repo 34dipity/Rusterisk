@@ -286,7 +286,12 @@ impl PhoneRoutes {
                 }
             };
             let dialed = number.get_ref();
-            if !(dialable(dialed) || gateway_name(dialed)) {
+            let only_trunks = rule
+                .from
+                .get_ref()
+                .iter()
+                .all(|from| settings.trunks.contains_key(from));
+            if !(dialable(dialed) || (only_trunks && gateway_name(dialed))) {
                 return Err(source.error(number.span().start, "invalid dialed number"));
             }
             let destination = match (&rule.destination, &rule.trunk, &rule.send) {

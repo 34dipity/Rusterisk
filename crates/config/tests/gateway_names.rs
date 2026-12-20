@@ -42,3 +42,18 @@ fn a_gateway_calls_the_name_in_its_route() -> Result<(), ConfigError> {
     assert!(!rings(&config, "mobile", "home"));
     Ok(())
 }
+
+#[test]
+fn a_phone_still_dials_a_number() {
+    for from in [r#"["101"]"#, r#"["gateway", "101"]"#] {
+        let refused = settings(from, "home")
+            .map(|_| ())
+            .map_err(|e| e.to_string());
+        assert!(
+            refused
+                .as_ref()
+                .is_err_and(|error| error.contains("invalid dialed number")),
+            "{from}: {refused:?}"
+        );
+    }
+}
