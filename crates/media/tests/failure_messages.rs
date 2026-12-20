@@ -25,7 +25,7 @@ fn a_codec_decodes_one_frame_from_at_most_one_datagram() -> Result<(), MediaErro
     const ONE_PADDED_FRAME: [u8; 2] = [0x7b, 0x41];
     const WITHOUT_PADDING: [u8; 2] = [0x78, 0];
     let padded = |length: usize| {
-        let padding = length - ONE_PADDED_FRAME.len();
+        let padding = length - ONE_PADDED_FRAME.len() - 1;
         let mut packet = Vec::from(ONE_PADDED_FRAME);
         packet.extend(std::iter::repeat_n(255, padding / 255));
         packet.push((padding % 255) as u8);
@@ -33,8 +33,9 @@ fn a_codec_decodes_one_frame_from_at_most_one_datagram() -> Result<(), MediaErro
         packet
     };
     let mut codec = OpusCodec::new()?;
-    assert_eq!(codec.decode(&WITHOUT_PADDING)?.samples().len(), 960);
-    assert_ne!(codec.decode(&padded(LARGEST)), Err(MediaError::Capacity));
+    for accepted in [&WITHOUT_PADDING[..], &padded(258), &padded(LARGEST)] {
+        assert_eq!(codec.decode(accepted)?.samples().len(), 960);
+    }
     for refused in [Vec::new(), padded(LARGEST + 1)] {
         assert_eq!(codec.decode(&refused), Err(MediaError::Capacity));
     }
