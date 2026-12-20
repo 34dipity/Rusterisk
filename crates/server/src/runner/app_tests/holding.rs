@@ -374,3 +374,23 @@ fn a_failed_transfer_returns_a_held_phone_to_the_original_call() -> Result<(), C
     assert_eq!(stopped(&moved).len(), 1);
     Ok(())
 }
+
+#[test]
+fn a_hangup_during_a_hold_leaves_no_sound_behind() -> Result<(), ControlError> {
+    let mut pair = connected()?;
+    let source = pair.source.clone();
+    let held = pair.hold(CallSide::Source)?.effects;
+    let [(token, _)] = started(&held, &source).try_into().map_err(|_| absent())?;
+    let key = pair.destination.clone();
+    pair.runner
+        .apply_signal(Signal::Terminated { key, cause: 16 }, 4)?;
+    assert!(pair
+        .effects()
+        .iter()
+        .any(|effect| matches!(effect, Effect::Release { key } if *key == source)));
+    assert!(pair
+        .finish(&source, token, PlaybackCompletion::Completed)?
+        .is_empty());
+    assert_eq!(pair.runner.control.call_slots().active, 0);
+    Ok(())
+}
