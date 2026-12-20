@@ -38,3 +38,24 @@ fn a_trunk_without_a_contact_accepts_one_registration() -> Result<(), ConfigErro
     assert!(config.registrations.is_empty());
     Ok(())
 }
+
+#[test]
+fn a_registered_trunk_cannot_share_a_registration_address() {
+    let trunk_user = OFFICE.lines().count() - 1;
+    for (settings, line) in [
+        (OFFICE.replace("\"line\"", "\"desk\""), trunk_user),
+        (
+            format!(
+                "{}{FIXED}",
+                OFFICE.replace("\"line\"", "\"trunk.provider\"")
+            ),
+            OFFICE.lines().count() + 3,
+        ),
+    ] {
+        let error = Config::from_toml(&settings).err();
+        assert!(
+            error.as_ref().is_some_and(|error| error.line == line),
+            "{settings}\nexpected line {line}, received {error:?}"
+        );
+    }
+}

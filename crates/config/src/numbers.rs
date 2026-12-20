@@ -519,6 +519,7 @@ impl Config {
             };
             if !crate::registration::valid_contact_user(user)
                 || config.auth.iter().any(|auth| &auth.username == user)
+                || config.aors.iter().any(|entry| entry.name == aor)
             {
                 return Err(source.error(
                     trunk.username.span().start,
