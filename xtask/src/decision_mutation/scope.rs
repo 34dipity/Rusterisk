@@ -55,7 +55,12 @@ impl Scope {
         let refuse = |path: &str, reason: &str| {
             Err(DecisionMutationError::Scope(format!("{path}: {reason}")))
         };
-        let files: BTreeSet<&str> = files.filter_map(Path::to_str).collect();
+        // Windows reports the same files with its own separator.
+        let files: Vec<_> = files
+            .filter_map(Path::to_str)
+            .map(|path| path.replace('\\', "/"))
+            .collect();
+        let files: BTreeSet<&str> = files.iter().map(String::as_str).collect();
         let mut places = BTreeMap::new();
         let selected = self.groups.iter().flat_map(|group| group.files);
         let unselected = self.unselected.iter().flat_map(|entry| entry.files);

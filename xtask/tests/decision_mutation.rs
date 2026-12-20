@@ -148,6 +148,19 @@ fn a_source_file_outside_the_scope_is_refused() {
 }
 
 #[test]
+fn a_windows_path_names_the_same_source_file() {
+    let windows = [
+        r"crates\sip\src\contact.rs",
+        r"crates\sip\src\wake.rs",
+        r"crates\sip\tests\contact_limits.rs",
+    ];
+    let check = |files: &[&str]| SMALL.check(files.iter().map(Path::new));
+    assert!(check(&windows).is_ok());
+    let added = [&windows[..], &[r"crates\sip\src\contact\parking.rs"]].concat();
+    refused(check(&added), "crates/sip/src/contact/parking.rs");
+}
+
+#[test]
 fn a_source_file_has_one_place_in_the_scope() {
     const TWICE: Scope = Scope {
         groups: &[ADDRESSES, ADDRESSES],
