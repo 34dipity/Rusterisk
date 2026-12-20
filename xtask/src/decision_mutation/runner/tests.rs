@@ -55,6 +55,8 @@ struct Container {
     started: Vec<String>,
     removed: Vec<String>,
     directory: Option<PathBuf>,
+    #[cfg(unix)]
+    users: Vec<[Option<String>; 2]>,
 }
 
 fn exit(code: i32) -> Result<(), ProcessError> {
@@ -93,6 +95,8 @@ impl Container {
             started: Vec::new(),
             removed: Vec::new(),
             directory: None,
+            #[cfg(unix)]
+            users: Vec::new(),
         }
     }
 
@@ -117,6 +121,18 @@ impl Container {
         let source = mount(",target=/project,readonly")?;
         let state = mount(",target=/state")?;
         self.directory = state.parent().map(Path::to_owned);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let owner = fs::metadata(&state)?;
+            let given = arguments
+                .iter()
+                .find_map(|argument| argument.strip_prefix("--user="));
+            self.users.push([
+                given.map(str::to_owned),
+                Some(format!("{}:{}", owner.uid(), owner.gid())),
+            ]);
+        }
         let name = arguments
             .iter()
             .skip_while(|argument| *argument != "--name")
@@ -239,6 +255,18 @@ fn a_missed_change_names_itself_after_every_part() -> io::Result<()> {
         .verify(&HARMLESS)
         .map_err(io::Error::other)?;
     assert_eq!(caught, 1);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn every_container_writes_as_the_user_of_the_state_directory() -> io::Result<()> {
+    let mut container = Container::new(Fault::None);
+    container.verify(&SMALL).map_err(io::Error::other)?;
+    assert_eq!(container.users.len(), 4);
+    for [given, expected] in container.users {
+        assert_eq!(given, expected);
+    }
     Ok(())
 }
 

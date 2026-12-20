@@ -150,8 +150,16 @@ fn run_phase(
     };
     let step = plan.step(phase);
     let mut command = Command::new("docker");
+    command.args(step.arguments.iter().take(1));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // Without capabilities, Linux also keeps root out of a directory of another user.
+        let owner = fs::metadata(state)?;
+        command.arg(format!("--user={}:{}", owner.uid(), owner.gid()));
+    }
     command
-        .args(step.arguments)
+        .args(step.arguments.iter().skip(1))
         .stdout(create(".txt")?)
         .stderr(create(".stderr.txt")?);
     let started = Instant::now();
