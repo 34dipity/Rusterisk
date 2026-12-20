@@ -96,6 +96,10 @@ fn dialable(value: &str) -> bool {
     number(value.strip_prefix('+').unwrap_or(value))
 }
 
+fn gateway_name(value: &str) -> bool {
+    !value.is_empty()
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct PrefixRoute {
     trunk: String,
@@ -282,7 +286,7 @@ impl PhoneRoutes {
                 }
             };
             let dialed = number.get_ref();
-            if !dialable(dialed) {
+            if !(dialable(dialed) || gateway_name(dialed)) {
                 return Err(source.error(number.span().start, "invalid dialed number"));
             }
             let destination = match (&rule.destination, &rule.trunk, &rule.send) {
