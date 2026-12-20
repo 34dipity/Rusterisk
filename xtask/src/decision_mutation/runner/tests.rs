@@ -43,6 +43,7 @@ const SMALL: Scope = Scope {
 enum Fault {
     None,
     Missed,
+    Rewritten,
     WithoutReport,
     FailingBaseline,
     ChangedSource,
@@ -152,13 +153,28 @@ impl Container {
         if last && self.fault == Fault::WithoutReport {
             return Ok(());
         }
-        let missed = last && self.fault == Fault::Missed;
+        let missed = match self.fault {
+            Fault::Missed => last,
+            Fault::Rewritten => !last,
+            Fault::None
+            | Fault::WithoutReport
+            | Fault::FailingBaseline
+            | Fault::ChangedSource
+            | Fault::Interrupted => false,
+        };
         let change = if last { SECOND } else { FIRST };
         let written = if missed {
             report(change, "MissedMutant", serde_json::json!("Success"))
         } else {
             report(change, "CaughtMutant", serde_json::json!({"Failure": 101}))
         };
+        if last && self.fault == Fault::Rewritten {
+            let caught = report(FIRST, "CaughtMutant", serde_json::json!({"Failure": 101}));
+            fs::write(
+                state.join("small-1-of-2/mutants.out/outcomes.json"),
+                caught.to_string(),
+            )?;
+        }
         let directory = state.join(label).join("mutants.out");
         fs::create_dir_all(&directory)?;
         fs::write(directory.join("outcomes.json"), written.to_string())?;
@@ -224,6 +240,16 @@ fn a_missed_change_names_itself_after_every_part() -> io::Result<()> {
         .map_err(io::Error::other)?;
     assert_eq!(caught, 1);
     Ok(())
+}
+
+#[test]
+fn a_later_part_never_replaces_an_earlier_report() {
+    let error = Container::new(Fault::Rewritten).verify(&SMALL).err();
+    let error = error.map(|error| error.to_string());
+    assert!(
+        error.as_ref().is_some_and(|error| error.contains(FIRST)),
+        "{error:?}"
+    );
 }
 
 #[test]

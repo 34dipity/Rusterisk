@@ -5,6 +5,7 @@ use crate::{
     release_check::CapturedReleaseSource,
 };
 use std::{
+    collections::BTreeMap,
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
@@ -98,6 +99,16 @@ fn plan_in(identity: &str, directory: &Path, image: &str) -> Result<Plan, Decisi
     Plan::new(identity, &path("source")?, &path("state")?, image)
 }
 
+/// Names the file in the state directory that holds the evidence of a phase.
+fn report(phase: Phase) -> Option<PathBuf> {
+    let label = phase.label();
+    match phase {
+        Phase::Fetch => None,
+        Phase::List(_) => Some(format!("{label}.txt").into()),
+        Phase::Part(..) => Some(Path::new(&label).join("mutants.out/outcomes.json")),
+    }
+}
+
 fn print(scope: &Scope, plan: &Plan) {
     for group in scope.groups {
         println!(
@@ -188,21 +199,29 @@ fn run(
         .write(&source, &directory.join("browser"))
         .map_err(source_error)?;
     fs::create_dir_all(state.join("cargo"))?;
+    let mut reports = BTreeMap::new();
     for phase in Phase::all(scope) {
         follow(
             run_phase(plan, phase, &state, perform),
             captured.check(&source).map_err(source_error),
             "decision mutation source check failed",
         )?;
+        // The next container can write to the same directory.
+        if let Some(path) = report(phase) {
+            reports.insert(phase.label(), read(&state.join(path))?);
+        }
     }
+    let reported = |phase: Phase| {
+        reports
+            .get(&phase.label())
+            .ok_or(DecisionMutationError::Plan)
+    };
     let mut caught = 0;
     for group in scope.groups {
-        let list = read(&state.join(format!("{}.txt", Phase::List(group).label())))?;
-        let inventory = Inventory::read(group, &list)?;
+        let inventory = Inventory::read(group, reported(Phase::List(group))?)?;
         let mut campaign = Campaign::new(&inventory);
         for part in 0..group.shards {
-            let label = Phase::Part(group, part).label();
-            campaign.add(&read(&state.join(label).join("mutants.out/outcomes.json"))?)?;
+            campaign.add(reported(Phase::Part(group, part))?)?;
         }
         let equivalent: Vec<_> = scope
             .equivalent
