@@ -153,6 +153,22 @@ pub const SCOPE: Scope = Scope {
             ],
             shards: 10,
         },
+        Group {
+            label: "media",
+            package: "rusterisk-media",
+            files: &[
+                "crates/media/src/audiosocket_stream.rs",
+                "crates/media/src/lib.rs",
+                "crates/media/src/mixing.rs",
+                "crates/media/src/pcm_framing.rs",
+                "crates/media/src/rtcp.rs",
+                "crates/media/src/rtcp/validation.rs",
+                "crates/media/src/streams.rs",
+                "crates/media/src/telephone_events.rs",
+            ],
+            tests: &[],
+            shards: 12,
+        },
     ],
     unselected: &[
         Unselected {
