@@ -28,6 +28,9 @@ impl Control {
         sound: SoundId,
     ) -> Result<Outcome, ControlError> {
         let owner = self.key(&channel)?;
+        if self.held(&owner) {
+            return Err(ControlError::Conflict("Phone is on hold"));
+        }
         self.queue_playback(&owner, sound, PlaybackMode::Once)?;
         let mut outcome = Outcome::empty();
         self.next_playback(&owner, &mut outcome)?;

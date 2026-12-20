@@ -195,3 +195,31 @@ fn a_hold_without_a_playable_sound_is_silent() -> Result<(), ControlError> {
     assert_eq!(resumed.len(), 1);
     Ok(())
 }
+
+#[test]
+fn a_hold_waits_for_an_earlier_sound_and_refuses_a_later_one() -> Result<(), ControlError> {
+    let mut pair = connected()?;
+    let source = pair.source.clone();
+    let side = CallSide::Source;
+    let notice = || -> Result<MediaRequest, ControlError> {
+        let sound = sound("notice")?;
+        Ok(MediaRequest::Play { side, sound })
+    };
+    let playing = pair.request(notice()?)?.effects;
+    let [(earlier, _)] = started(&playing, &source)
+        .try_into()
+        .map_err(|_| absent())?;
+    let held = pair.hold(side)?.effects;
+    assert_eq!(gates(&held, &source), [HELD]);
+    assert!(started(&held, &source).is_empty());
+    assert!(matches!(
+        pair.request(notice()?),
+        Err(ControlError::Conflict(_))
+    ));
+    let music = pair.finish(&source, earlier, PlaybackCompletion::Completed)?;
+    assert_eq!(started(&music, &source).len(), 1);
+
+    pair.resume(side)?;
+    pair.request(notice()?)?;
+    Ok(())
+}
