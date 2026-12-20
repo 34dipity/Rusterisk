@@ -223,3 +223,23 @@ fn a_hold_waits_for_an_earlier_sound_and_refuses_a_later_one() -> Result<(), Con
     pair.request(notice()?)?;
     Ok(())
 }
+
+#[test]
+fn resuming_before_the_sound_starts_never_plays_it() -> Result<(), ControlError> {
+    let mut pair = connected()?;
+    let source = pair.source.clone();
+    let side = CallSide::Source;
+    let sound = sound("notice")?;
+    let playing = pair.request(MediaRequest::Play { side, sound })?.effects;
+    let [(earlier, _)] = started(&playing, &source)
+        .try_into()
+        .map_err(|_| absent())?;
+    pair.hold(side)?;
+    let resumed = pair.resume(side)?.effects;
+    assert_eq!(gates(&resumed, &source), [TALKING]);
+    assert!(stopped(&resumed).is_empty());
+    assert!(pair
+        .finish(&source, earlier, PlaybackCompletion::Completed)?
+        .is_empty());
+    Ok(())
+}
