@@ -6,8 +6,8 @@ use crate::{
     input_fuzz::InputFuzzOutcome,
     native_sanitizers::NativeOutcome,
     release_check::{
-        FastOutcome, InputError, OciOutcome, ReferenceOutcome, RequiredGate, SdkOutcome,
-        SecurityOutcome, ServerOutcome, SourceInputs,
+        DecisionMutationOutcome, FastOutcome, InputError, OciOutcome, ReferenceOutcome,
+        RequiredGate, SdkOutcome, SecurityOutcome, ServerOutcome, SourceInputs,
     },
 };
 
@@ -20,6 +20,7 @@ pub enum RunnerOutcome<'run, 'source: 'run> {
     CoreProofs(&'run CoreProofOutcome),
     CoreMiri(&'run CoreMiriOutcome),
     CoreMutation(&'run CoreMutationOutcome),
+    DecisionMutation(&'run DecisionMutationOutcome<'source>),
     InputFuzz(&'run InputFuzzOutcome),
     NativeSanitizers(&'run NativeOutcome),
     Sdk(&'run SdkOutcome<'source>),
@@ -37,6 +38,7 @@ impl<'run, 'source: 'run> RunnerOutcome<'run, 'source> {
             Self::CoreProofs(_) => RequiredGate::CoreProofs,
             Self::CoreMiri(_) => RequiredGate::CoreMiri,
             Self::CoreMutation(_) => RequiredGate::CoreMutation,
+            Self::DecisionMutation(_) => RequiredGate::DecisionMutation,
             Self::InputFuzz(_) => RequiredGate::InputFuzz,
             Self::NativeSanitizers(_) => RequiredGate::NativeSanitizers,
             Self::Sdk(_) => RequiredGate::Sdk,
@@ -54,6 +56,7 @@ impl<'run, 'source: 'run> RunnerOutcome<'run, 'source> {
             Self::CoreProofs(outcome) => SourceInputs::new(outcome.inputs()),
             Self::CoreMiri(outcome) => SourceInputs::new(outcome.inputs()),
             Self::CoreMutation(outcome) => SourceInputs::new(outcome.inputs()),
+            Self::DecisionMutation(outcome) => SourceInputs::new(outcome.inputs()),
             Self::InputFuzz(outcome) => SourceInputs::new(outcome.inputs()),
             Self::NativeSanitizers(outcome) => SourceInputs::new(outcome.inputs()),
             Self::Sdk(outcome) => SourceInputs::new(outcome.inputs()),
@@ -69,6 +72,7 @@ impl<'run, 'source: 'run> RunnerOutcome<'run, 'source> {
             Self::CoreProofs(outcome) => Some(outcome.image()),
             Self::CoreMiri(outcome) => Some(outcome.image()),
             Self::CoreMutation(outcome) => Some(outcome.image()),
+            Self::DecisionMutation(outcome) => Some(outcome.image()),
             Self::InputFuzz(outcome) => Some(outcome.image()),
             Self::NativeSanitizers(outcome) => Some(outcome.image()),
             Self::Fast(_) | Self::Security(_) | Self::Sdk(_) | Self::Server(_) | Self::Oci(_) => {
@@ -82,6 +86,7 @@ impl<'run, 'source: 'run> RunnerOutcome<'run, 'source> {
             Self::Fast(_)
             | Self::Security(_)
             | Self::Reference(_)
+            | Self::DecisionMutation(_)
             | Self::Sdk(_)
             | Self::Server(_)
             | Self::Oci(_) => true,

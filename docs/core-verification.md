@@ -264,4 +264,4 @@ Run the campaign on code that you trust, because build scripts and tests can wri
 The campaign refuses a change that no test notices, unless the [scope](../xtask/src/decision_mutation/scope.rs) records why the change is harmless.
 The scope also names every file that stays outside the campaign with the reason.
 Those files can still hold changes that no test notices.
-The release gate doesn't read the result of the campaign yet.
+The [release check](releasing.md#verify-a-candidate) keeps the reports of a complete campaign and judges them again for the exact candidate source and image.

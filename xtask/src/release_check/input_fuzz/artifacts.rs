@@ -12,7 +12,6 @@ use std::{
     fs,
     io::{self, Write},
     path::Path,
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 const METADATA: &str = "native-check.toml";
@@ -43,34 +42,6 @@ fn profile(metadata: &Metadata, image: &str, architecture: LinuxTarget) -> Resul
         ));
     }
     metadata.execution.check(image, architecture)
-}
-
-fn publication(destination: &Path) -> Result<NativeArtifactPublication, FuzzError> {
-    let parent = destination.parent().ok_or(FuzzError::Plan)?;
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    for attempt in 0..32 {
-        let staging = parent.join(format!(
-            "fuzz-artifact-{}-{stamp}-{attempt}",
-            std::process::id()
-        ));
-        match NativeArtifactPublication::create(&staging, destination) {
-            Ok(publication) => return Ok(publication),
-            Err(error)
-                if error.kind() == io::ErrorKind::AlreadyExists
-                    && fs::symlink_metadata(&staging).is_ok()
-                    && fs::symlink_metadata(destination)
-                        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound) => {}
-            Err(error) => return Err(error.into()),
-        }
-    }
-    Err(io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        "input fuzz artifact reservation limit exceeded",
-    )
-    .into())
 }
 
 fn check_inputs(
@@ -157,7 +128,7 @@ pub(super) fn produce(
     destination: &Path,
 ) -> Result<InputFuzzOutcome, FuzzError> {
     let image = ImageIdentity::parse(image).ok_or(FuzzError::Plan)?;
-    let publication = publication(destination)?;
+    let publication = NativeArtifactPublication::reserve(destination, "fuzz")?;
     println!(
         "input fuzz reusable artifacts: {}",
         publication.staging().display()

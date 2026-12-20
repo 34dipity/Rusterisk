@@ -1,4 +1,4 @@
-use super::{Campaign, DecisionMutationError, Inventory, Phase, Plan, Scope, SCOPE};
+use super::{CompletedCampaign, DecisionMutationError, Phase, Plan, Scope, SCOPE};
 use crate::{
     core_assurance::Execution,
     process::{CommandSupervisor, ProcessError},
@@ -27,7 +27,7 @@ fn source_error(error: impl std::fmt::Display) -> DecisionMutationError {
     DecisionMutationError::Source(error.to_string())
 }
 
-fn follow<T>(
+pub(crate) fn follow<T>(
     operation: Result<T, DecisionMutationError>,
     cleanup: Result<(), DecisionMutationError>,
     context: &'static str,
@@ -209,7 +209,7 @@ fn run(
     plan: &Plan,
     directory: &Path,
     perform: &mut impl FnMut(&mut Command, Duration, CommandMode) -> Result<(), ProcessError>,
-) -> Result<usize, DecisionMutationError> {
+) -> Result<CompletedCampaign, DecisionMutationError> {
     let source = directory.join("source");
     let state = directory.join("state");
     captured
@@ -228,43 +228,15 @@ fn run(
             reports.insert(phase.label(), read(&state.join(path))?);
         }
     }
-    let reported = |phase: Phase| {
-        reports
-            .get(&phase.label())
-            .ok_or(DecisionMutationError::Plan)
-    };
-    let mut caught = 0;
-    for group in scope.groups {
-        let inventory = Inventory::read(group, reported(Phase::List(group))?)?;
-        let mut campaign = Campaign::new(&inventory);
-        for part in 0..group.shards {
-            campaign.add(reported(Phase::Part(group, part))?)?;
-        }
-        let equivalent: Vec<_> = scope
-            .equivalent
-            .iter()
-            .filter(|entry| group.files.contains(&entry.file))
-            .copied()
-            .collect();
-        let noticed = campaign.finish(&equivalent)?;
-        println!(
-            "decision mutation: {}: {} changes; {noticed} noticed by a test; {} recorded as harmless",
-            group.label,
-            inventory.len(),
-            equivalent.len()
-        );
-        caught += noticed;
-    }
-    Ok(caught)
+    CompletedCampaign::judge(scope, reports)
 }
 
 fn verify_with(
     scope: &Scope,
-    root: &Path,
+    captured: &CapturedReleaseSource,
     image: &str,
     mut perform: impl FnMut(&mut Command, Duration, CommandMode) -> Result<(), ProcessError>,
-) -> Result<usize, DecisionMutationError> {
-    let captured = CapturedReleaseSource::read(root).map_err(source_error)?;
+) -> Result<CompletedCampaign, DecisionMutationError> {
     scope.check(captured.files().map(|(path, _)| path))?;
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -276,7 +248,7 @@ fn verify_with(
     )?;
     let operation = plan_in(&identity, &directory, image).and_then(|plan| {
         print(scope, &plan);
-        run(scope, &captured, &plan, &directory, &mut perform)
+        run(scope, captured, &plan, &directory, &mut perform)
     });
     follow(
         operation,
@@ -285,33 +257,49 @@ fn verify_with(
     )
 }
 
+/// Runs the complete campaign on the captured source in supervised containers.
+pub(crate) fn verify(
+    captured: &CapturedReleaseSource,
+    image: &str,
+) -> Result<CompletedCampaign, DecisionMutationError> {
+    let mut supervisor = CommandSupervisor::new().map_err(DecisionMutationError::Process)?;
+    let operation = verify_with(
+        &SCOPE,
+        captured,
+        image,
+        |command, budget, mode| match mode {
+            CommandMode::Work => supervisor.run(command, budget),
+            CommandMode::Cleanup => supervisor.run_cleanup(command, budget),
+        },
+    );
+    follow(
+        operation,
+        supervisor.finish().map_err(DecisionMutationError::Process),
+        "decision mutation supervisor cleanup failed",
+    )
+}
+
 pub fn execute(execution: Execution, image: &str) -> Result<(), DecisionMutationError> {
     let root = std::env::current_dir()?;
+    let captured = CapturedReleaseSource::read(&root).map_err(source_error)?;
     match execution {
         Execution::DryRun => {
-            let captured = CapturedReleaseSource::read(&root).map_err(source_error)?;
             SCOPE.check(captured.files().map(|(path, _)| path))?;
             let directory = std::env::temp_dir().join("rusterisk-decision-mutation-preview");
             print(&SCOPE, &plan_in("preview", &directory, image)?);
             Ok(())
         }
         Execution::Run => {
-            let mut supervisor =
-                CommandSupervisor::new().map_err(DecisionMutationError::Process)?;
-            let operation = verify_with(&SCOPE, &root, image, |command, budget, mode| match mode {
-                CommandMode::Work => supervisor.run(command, budget),
-                CommandMode::Cleanup => supervisor.run_cleanup(command, budget),
-            });
-            let caught = follow(
-                operation,
-                supervisor.finish().map_err(DecisionMutationError::Process),
-                "decision mutation supervisor cleanup failed",
-            )?;
-            println!("decision mutation: complete; a test notices {caught} changes");
+            println!(
+                "decision mutation: complete; a test notices {} changes",
+                verify(&captured, image)?.noticed()
+            );
             Ok(())
         }
     }
 }
 
+#[cfg(test)]
+pub(crate) mod fixture;
 #[cfg(test)]
 mod tests;

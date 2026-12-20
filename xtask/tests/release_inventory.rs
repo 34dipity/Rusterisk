@@ -6,7 +6,7 @@ use xtask::{
 #[test]
 fn candidate_verification_requires_the_complete_approved_inventory() {
     let required = RequiredGate::ALL;
-    assert_eq!(required.len(), 17);
+    assert_eq!(required.len(), 18);
     for (index, gate) in required.iter().enumerate() {
         assert!(!required[..index].contains(gate));
     }
@@ -18,6 +18,7 @@ fn candidate_verification_requires_the_complete_approved_inventory() {
         RequiredGate::CoreProofs,
         RequiredGate::CoreMiri,
         RequiredGate::CoreMutation,
+        RequiredGate::DecisionMutation,
         RequiredGate::InputFuzz,
         RequiredGate::NativeSanitizers,
         RequiredGate::Sdk,

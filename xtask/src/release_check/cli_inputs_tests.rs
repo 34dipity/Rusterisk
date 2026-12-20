@@ -10,21 +10,23 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const IMAGES: [(RequiredGate, char); 7] = [
+const IMAGES: [(RequiredGate, char); 8] = [
     (RequiredGate::Reference, 'a'),
     (RequiredGate::Browser, 'b'),
     (RequiredGate::CoreProofs, 'c'),
     (RequiredGate::CoreMiri, 'd'),
     (RequiredGate::CoreMutation, 'e'),
+    (RequiredGate::DecisionMutation, '1'),
     (RequiredGate::InputFuzz, 'f'),
     (RequiredGate::NativeSanitizers, '0'),
 ];
-const CHECKS: [RequiredGate; 7] = [
+const CHECKS: [RequiredGate; 8] = [
     RequiredGate::Reference,
     RequiredGate::Browser,
     RequiredGate::CoreProofs,
     RequiredGate::CoreMiri,
     RequiredGate::CoreMutation,
+    RequiredGate::DecisionMutation,
     RequiredGate::InputFuzz,
     RequiredGate::NativeSanitizers,
 ];
@@ -107,6 +109,7 @@ fn complete_inputs_bind_the_fixed_inventory_profile_and_candidate_paths() -> io:
             | RequiredGate::CoreProofs
             | RequiredGate::CoreMiri
             | RequiredGate::CoreMutation
+            | RequiredGate::DecisionMutation
             | RequiredGate::InputFuzz
             | RequiredGate::NativeSanitizers
             | RequiredGate::Sdk

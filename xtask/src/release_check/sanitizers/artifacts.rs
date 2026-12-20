@@ -11,7 +11,6 @@ use std::{
     fs,
     io::{self, Write},
     path::Path,
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 const METADATA: &str = "native-check.toml";
@@ -40,36 +39,6 @@ fn profile(metadata: &Metadata, image: &str) -> Result<(), NativeError> {
     }
     metadata.execution.check(image)?;
     Ok(())
-}
-
-fn publication(destination: &Path) -> Result<NativeArtifactPublication, NativeError> {
-    let parent = destination
-        .parent()
-        .ok_or_else(|| invalid("native sanitizer artifact destination has no parent"))?;
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    for attempt in 0..32 {
-        let staging = parent.join(format!(
-            "sanitizer-artifact-{}-{stamp}-{attempt}",
-            std::process::id()
-        ));
-        match NativeArtifactPublication::create(&staging, destination) {
-            Ok(publication) => return Ok(publication),
-            Err(error)
-                if error.kind() == io::ErrorKind::AlreadyExists
-                    && fs::symlink_metadata(&staging).is_ok()
-                    && fs::symlink_metadata(destination)
-                        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound) => {}
-            Err(error) => return Err(error.into()),
-        }
-    }
-    Err(io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        "native sanitizer staging reservation limit exceeded",
-    )
-    .into())
 }
 
 fn check_inputs(
@@ -150,7 +119,7 @@ pub(super) fn produce(
 ) -> Result<NativeOutcome, NativeError> {
     let selected = plan(image)?;
     let image = selected.image();
-    let publication = publication(destination)?;
+    let publication = NativeArtifactPublication::reserve(destination, "sanitizer")?;
     println!(
         "native sanitizer reusable artifacts: {}",
         publication.staging().display()

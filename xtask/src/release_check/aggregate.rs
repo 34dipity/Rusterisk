@@ -206,6 +206,7 @@ impl<'run, 'source: 'run> CandidateChecks<'run, 'source> {
             | RunnerOutcome::CoreProofs(_)
             | RunnerOutcome::CoreMiri(_)
             | RunnerOutcome::CoreMutation(_)
+            | RunnerOutcome::DecisionMutation(_)
             | RunnerOutcome::InputFuzz(_)
             | RunnerOutcome::NativeSanitizers(_) => Ok(()),
         }

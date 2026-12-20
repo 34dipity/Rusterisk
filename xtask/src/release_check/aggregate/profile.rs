@@ -11,6 +11,7 @@ pub struct CandidateImages<'a> {
     pub core_proofs: &'a str,
     pub core_miri: &'a str,
     pub core_mutation: &'a str,
+    pub decision_mutation: &'a str,
     pub input_fuzz: &'a str,
     pub native_sanitizers: &'a str,
 }
@@ -21,6 +22,7 @@ pub struct CandidateProfile {
     core_proofs: ImageIdentity,
     core_miri: ImageIdentity,
     core_mutation: ImageIdentity,
+    decision_mutation: ImageIdentity,
     input_fuzz: ImageIdentity,
     native_sanitizers: ImageIdentity,
     architecture: LinuxTarget,
@@ -41,6 +43,7 @@ impl CandidateProfile {
             core_proofs: image(images.core_proofs, RequiredGate::CoreProofs)?,
             core_miri: image(images.core_miri, RequiredGate::CoreMiri)?,
             core_mutation: image(images.core_mutation, RequiredGate::CoreMutation)?,
+            decision_mutation: image(images.decision_mutation, RequiredGate::DecisionMutation)?,
             input_fuzz: image(images.input_fuzz, RequiredGate::InputFuzz)?,
             native_sanitizers: image(images.native_sanitizers, RequiredGate::NativeSanitizers)?,
             architecture,
@@ -54,6 +57,7 @@ impl CandidateProfile {
             RequiredGate::CoreProofs => Some(self.core_proofs.as_str()),
             RequiredGate::CoreMiri => Some(self.core_miri.as_str()),
             RequiredGate::CoreMutation => Some(self.core_mutation.as_str()),
+            RequiredGate::DecisionMutation => Some(self.decision_mutation.as_str()),
             RequiredGate::InputFuzz => Some(self.input_fuzz.as_str()),
             RequiredGate::NativeSanitizers => Some(self.native_sanitizers.as_str()),
             RequiredGate::Fast

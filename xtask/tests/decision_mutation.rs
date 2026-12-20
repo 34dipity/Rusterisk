@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use xtask::decision_mutation::{
-    Campaign, DecisionMutationError, Equivalent, Group, Inventory, Phase, Plan, Scope, Unselected,
-    SCOPE,
+    Campaign, CompletedCampaign, DecisionMutationError, Equivalent, Group, Inventory, Phase, Plan,
+    Scope, Unselected, SCOPE,
 };
 
 const ADDRESSES: Group = Group {
@@ -213,6 +213,39 @@ fn every_listed_change_needs_a_failing_test() -> Result<(), DecisionMutationErro
     let unlisted = "crates/sip/src/contact.rs:99:1: delete ! in parts";
     let unlisted_shard = shard(&[baseline(), outcome(unlisted, "CaughtMutant")]);
     refused(campaign(&[unlisted_shard], &[]), unlisted);
+    Ok(())
+}
+
+#[test]
+fn a_campaign_is_complete_with_exactly_the_reports_of_its_scope(
+) -> Result<(), DecisionMutationError> {
+    let caught = |index: usize| outcome(CHANGES[index], "CaughtMutant");
+    let listed: Vec<_> = CHANGES.into_iter().map(mutant).collect();
+    let complete = std::collections::BTreeMap::from(
+        [
+            ("addresses-list", serde_json::json!(listed)),
+            (
+                "addresses-1-of-2",
+                shard(&[baseline(), caught(0), caught(1)]),
+            ),
+            ("addresses-2-of-2", shard(&[baseline(), caught(2)])),
+        ]
+        .map(|(label, report)| (label.to_owned(), report.to_string().into_bytes())),
+    );
+    let campaign = CompletedCampaign::judge(&SMALL, complete.clone())?;
+    assert_eq!(campaign.noticed(), 3);
+    assert_eq!(campaign.reports().count(), 3);
+    for label in complete.keys() {
+        let mut reports = complete.clone();
+        reports.remove(label);
+        refused(CompletedCampaign::judge(&SMALL, reports), label);
+    }
+    let mut reports = complete;
+    reports.insert("addresses-3-of-3".to_owned(), Vec::new());
+    refused(
+        CompletedCampaign::judge(&SMALL, reports),
+        "addresses-3-of-3",
+    );
     Ok(())
 }
 

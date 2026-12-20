@@ -12,7 +12,6 @@ use std::{
     fs,
     io::{self, Write},
     path::Path,
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 const METADATA: &str = "native-check.toml";
@@ -49,36 +48,6 @@ fn profile(metadata: &Metadata, image: &ImageIdentity) -> Result<(), CoreMiriErr
         ));
     }
     metadata.execution.check(image.as_str())
-}
-
-fn publication(destination: &Path) -> Result<NativeArtifactPublication, CoreMiriError> {
-    let parent = destination
-        .parent()
-        .ok_or_else(|| invalid("Miri artifact destination has no parent"))?;
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    for attempt in 0..32 {
-        let staging = parent.join(format!(
-            "miri-artifact-{}-{stamp}-{attempt}",
-            std::process::id()
-        ));
-        match NativeArtifactPublication::create(&staging, destination) {
-            Ok(publication) => return Ok(publication),
-            Err(error)
-                if error.kind() == io::ErrorKind::AlreadyExists
-                    && fs::symlink_metadata(&staging).is_ok()
-                    && fs::symlink_metadata(destination)
-                        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound) => {}
-            Err(error) => return Err(error.into()),
-        }
-    }
-    Err(io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        "Miri artifact staging reservation limit exceeded",
-    )
-    .into())
 }
 
 fn check_inputs(
@@ -158,7 +127,7 @@ pub(super) fn produce(
 ) -> Result<CoreMiriOutcome, CoreMiriError> {
     let image = ImageIdentity::parse(image).ok_or(CoreMiriError::Plan)?;
     recipe(captured)?;
-    let publication = publication(destination)?;
+    let publication = NativeArtifactPublication::reserve(destination, "miri")?;
     println!(
         "Miri reusable artifacts: {}",
         publication.staging().display()

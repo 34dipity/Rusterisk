@@ -24,7 +24,7 @@ fn a_release_preview_lists_every_required_gate_without_external_programs() -> io
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(output.stderr.is_empty());
-    assert!(stdout.contains("release-check plan: 17 required gates"));
+    assert!(stdout.contains("release-check plan: 18 required gates"));
     for gate in [
         "fast",
         "security",
@@ -33,6 +33,7 @@ fn a_release_preview_lists_every_required_gate_without_external_programs() -> io
         "core-proofs",
         "core-miri",
         "core-mutation",
+        "decision-mutation",
         "input-fuzz",
         "native-sanitizers",
         "sdk",
@@ -56,7 +57,7 @@ fn a_release_preview_lists_every_required_gate_without_external_programs() -> io
             .lines()
             .filter(|line| line.starts_with("required: "))
             .count(),
-        17
+        18
     );
     assert!(!stdout.contains("passed"));
     Ok(())

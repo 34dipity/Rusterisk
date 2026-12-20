@@ -11,16 +11,18 @@ enum ImageRole {
     CoreProofs,
     CoreMiri,
     CoreMutation,
+    DecisionMutation,
     InputFuzz,
     NativeSanitizers,
 }
 
 impl ImageRole {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Browser,
         Self::CoreProofs,
         Self::CoreMiri,
         Self::CoreMutation,
+        Self::DecisionMutation,
         Self::InputFuzz,
         Self::NativeSanitizers,
     ];
@@ -37,6 +39,7 @@ impl ImageRole {
             core_proofs: baseline,
             core_miri: baseline,
             core_mutation: baseline,
+            decision_mutation: baseline,
             input_fuzz: baseline,
             native_sanitizers: baseline,
         };
@@ -45,6 +48,7 @@ impl ImageRole {
             Self::CoreProofs => images.core_proofs = selected,
             Self::CoreMiri => images.core_miri = selected,
             Self::CoreMutation => images.core_mutation = selected,
+            Self::DecisionMutation => images.decision_mutation = selected,
             Self::InputFuzz => images.input_fuzz = selected,
             Self::NativeSanitizers => images.native_sanitizers = selected,
         }
@@ -121,6 +125,7 @@ fn owned_selection() -> io::Result<CandidateProfile> {
     let mutation = format!("sha256:{}", "4".repeat(64));
     let fuzz = format!("sha256:{}", "5".repeat(64));
     let native = format!("sha256:{}", "6".repeat(64));
+    let decisions = format!("sha256:{}", "7".repeat(64));
     CandidateProfile::new(
         CandidateImages {
             reference: &reference,
@@ -128,6 +133,7 @@ fn owned_selection() -> io::Result<CandidateProfile> {
             core_proofs: &proofs,
             core_miri: &miri,
             core_mutation: &mutation,
+            decision_mutation: &decisions,
             input_fuzz: &fuzz,
             native_sanitizers: &native,
         },

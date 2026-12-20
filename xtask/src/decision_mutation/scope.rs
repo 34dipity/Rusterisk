@@ -123,7 +123,7 @@ pub const SCOPE: Scope = Scope {
                 "crates/config/src/runtime_validation/signaling.rs",
             ],
             tests: &[],
-            shards: 6,
+            shards: 12,
         },
         Group {
             label: "addresses",
@@ -151,7 +151,7 @@ pub const SCOPE: Scope = Scope {
                 "uri_security",
                 "websocket_contact",
             ],
-            shards: 6,
+            shards: 10,
         },
     ],
     unselected: &[
