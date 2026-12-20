@@ -92,6 +92,11 @@ Calls between local extensions and groups need no route entries.
 A trunk needs an explicit incoming route and can reach only local numbers.
 Add the [registration settings](outbound-registration-settings.md) if your provider requires registration.
 
+Omit `contact` if the gateway registers with this server and its address can change.
+The gateway then registers the trunk's `username` as its address and uses the trunk's password.
+The server sends calls to the registered address and reports the trunk as unavailable without one.
+A trunk with `contact` refuses registrations.
+
 Use `prefix` instead of `number` to let a phone call every outside number that starts with the same digits.
 
 ```toml
