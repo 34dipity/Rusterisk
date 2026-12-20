@@ -13,10 +13,21 @@ impl CompletedCampaign {
         scope: &Scope,
         reports: BTreeMap<String, Vec<u8>>,
     ) -> Result<Self, DecisionMutationError> {
+        let expected: Vec<_> = Phase::all(scope)
+            .into_iter()
+            .filter(|phase| !matches!(phase, Phase::Fetch))
+            .map(Phase::label)
+            .collect();
+        if let Some(label) = reports.keys().find(|label| !expected.contains(label)) {
+            return Err(DecisionMutationError::Results(format!(
+                "{label}: the scope has no such report"
+            )));
+        }
         let reported = |phase: Phase| {
-            reports
-                .get(&phase.label())
-                .ok_or(DecisionMutationError::Plan)
+            let label = phase.label();
+            reports.get(&label).ok_or_else(|| {
+                DecisionMutationError::Results(format!("{label}: the report is missing"))
+            })
         };
         let mut caught = 0;
         for group in scope.groups {
