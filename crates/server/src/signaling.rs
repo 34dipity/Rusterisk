@@ -1,7 +1,6 @@
 mod calls;
 use crate::clock::Clock;
 use crate::media::{MediaNotice, MediaNotices, MediaPort, Order, Reservation};
-use crate::rtp::SocketPair;
 use crate::runner::Flow;
 use crate::storage::{PlaybackMedia, StoragePort};
 use crate::{
@@ -812,13 +811,9 @@ impl Signaling {
         } else {
             profile.bind_ip()
         };
-        let sockets = SocketPair::bind_for_slot(
-            bind,
-            profile.rtp.start,
-            profile.rtp.end,
-            key.handle().slot(),
-        )
-        .map_err(failure)?;
+        let sockets = profile
+            .sockets(bind, key.handle().slot())
+            .map_err(failure)?;
         let local = sockets.local_addr().map_err(failure)?;
         let local_rtp = profile.advertised(local)?;
         let dtmf = profile.dtmf;

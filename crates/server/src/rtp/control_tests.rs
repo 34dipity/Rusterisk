@@ -3,7 +3,8 @@ use rusterisk_test_support::Wait;
 mod driver;
 
 use super::{
-    ControlReception, LinkStats, Measurements, RtpChannels, RtpLeg, RtpSession, SocketPair,
+    AudioPeer, ControlReception, LinkStats, Measurements, RtpChannels, RtpLeg, RtpSession,
+    SocketPair,
 };
 use driver::RtpLink;
 use rusterisk_core::PeerMediaDirection;
@@ -53,12 +54,59 @@ async fn a_slot_reclaims_its_pair_only_after_the_control_port_closes() -> std::i
     let last = initial.control_addr()?.port();
     let (data, control) = initial.into_std()?;
     drop(data);
-    assert!(matches!(SocketPair::bind_for_slot(ip, first, last, 63),
-        Err(error) if error.kind() == std::io::ErrorKind::AddrInUse));
+    assert!(
+        matches!(SocketPair::bind_for_slot(ip, first, last, 63, AudioPeer::Phone),
+        Err(error) if error.kind() == std::io::ErrorKind::AddrInUse)
+    );
     drop(control);
-    let reclaimed = SocketPair::bind_for_slot(ip, first, last, 63)?;
+    let reclaimed = SocketPair::bind_for_slot(ip, first, last, 63, AudioPeer::Phone)?;
     assert_eq!(reclaimed.local_addr()?.port(), first);
     assert_eq!(reclaimed.control_addr()?.port(), last);
+    Ok(())
+}
+
+// The even ports from 1024 that https://fetch.spec.whatwg.org/#port-blocking lists.
+const BLOCKED: [u16; 8] = [1720, 4190, 5060, 6000, 6566, 6666, 6668, 10080];
+
+fn chosen(first: u16, last: u16, peer: AudioPeer) -> std::io::Result<Option<u16>> {
+    match SocketPair::bind_for_slot(Ipv4Addr::LOCALHOST.into(), first, last, 0, peer) {
+        Ok(pair) => Ok(Some(pair.local_addr()?.port())),
+        Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+#[tokio::test]
+async fn a_browser_never_receives_a_port_that_browsers_block() -> std::io::Result<()> {
+    for port in BLOCKED {
+        assert_eq!(chosen(port, port + 1, AudioPeer::Browser)?, None, "{port}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_browser_takes_the_next_pair_after_a_blocked_port() -> std::io::Result<()> {
+    let mut taken = 0;
+    for port in [1720, 4190, 5060, 6000, 10080] {
+        if let Some(next) = chosen(port, port + 3, AudioPeer::Browser)? {
+            assert_eq!(next, port + 2);
+            taken += 1;
+        }
+    }
+    assert!(taken > 0, "other programs hold every pair");
+    Ok(())
+}
+
+#[tokio::test]
+async fn another_phone_can_use_a_port_that_browsers_block() -> std::io::Result<()> {
+    let mut taken = 0;
+    for port in BLOCKED {
+        if let Some(own) = chosen(port, port + 1, AudioPeer::Phone)? {
+            assert_eq!(own, port);
+            taken += 1;
+        }
+    }
+    assert!(taken > 0, "other programs hold every pair");
     Ok(())
 }
 

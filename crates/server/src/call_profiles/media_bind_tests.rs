@@ -25,6 +25,23 @@ fn bind_ip(arrangement: &Arrangement) -> Result<IpAddr, ControlError> {
     Ok(NativeMediaProfile::requested(&config, "101")?.bind_ip())
 }
 
+#[tokio::test]
+async fn a_browser_call_finds_no_audio_port_in_a_blocked_range() -> Result<(), ControlError> {
+    let mut config = Config::from_toml(
+        "origins = ['https://browser.example']\naudio_ports = { first = 10080, last = 10081 }
+        [extensions.101]\npassword = 'test'\nwebrtc = true",
+    )
+    .map_err(ControlError::Configuration)?;
+    let refused = |config: &Config| {
+        let profile = NativeMediaProfile::requested(config, "101")?;
+        Ok::<_, ControlError>(profile.sockets(LOOPBACK, 0).err().map(|error| error.kind()))
+    };
+    assert_eq!(refused(&config)?, Some(std::io::ErrorKind::AddrInUse));
+    (config.rtp.start, config.rtp.end) = (0, 0);
+    assert_eq!(refused(&config)?, None);
+    Ok(())
+}
+
 #[test]
 fn a_browser_endpoint_behind_loopback_signaling_binds_media_to_the_external_address(
 ) -> Result<(), ControlError> {
