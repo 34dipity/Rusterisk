@@ -66,6 +66,7 @@ fn produce_with<'source>(
     campaign: impl FnOnce() -> Result<CompletedCampaign, DecisionMutationError>,
 ) -> Result<DecisionMutationOutcome<'source>, DecisionMutationError> {
     let image = ImageIdentity::parse(image).ok_or(DecisionMutationError::Plan)?;
+    Scope::check_tool(captured.files())?;
     let publication = NativeArtifactPublication::reserve(destination, KIND)?;
     let staging = publication.staging().to_owned();
     let published = campaign().and_then(|campaign| {
@@ -126,6 +127,7 @@ fn read_with<'source>(
         let report = read_regular(&directory.join(file.path()), MAX_BYTES)?;
         reports.insert(label.to_owned(), report);
     }
+    Scope::check_tool(captured.files())?;
     scope.check(captured.files().map(|(path, _)| path))?;
     CompletedCampaign::judge(scope, reports)?;
     Ok(DecisionMutationOutcome { captured, image })

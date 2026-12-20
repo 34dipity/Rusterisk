@@ -47,6 +47,21 @@ fn test_module(path: &str) -> bool {
 }
 
 impl Scope {
+    /// Requires the scope file that this tool contains, so that an older tool can't judge a newer source.
+    pub fn check_tool<'a>(
+        mut files: impl Iterator<Item = (&'a Path, &'a [u8])>,
+    ) -> Result<(), DecisionMutationError> {
+        const PATH: &str = "xtask/src/decision_mutation/scope.rs";
+        let own = (Path::new(PATH), &include_bytes!("scope.rs")[..]);
+        if files.any(|file| file == own) {
+            Ok(())
+        } else {
+            Err(DecisionMutationError::Scope(format!(
+                "{PATH}: the source has another scope than this tool"
+            )))
+        }
+    }
+
     /// Requires one place for every source file of the selected packages.
     pub fn check<'a>(
         &self,
