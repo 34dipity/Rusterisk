@@ -110,18 +110,22 @@ impl Dialog {
         let peer = signal.local_addr().map_err(failure)?;
         let sequence = self.sequence;
         let request = format!("INVITE {} SIP/2.0\r\nVia: SIP/2.0/UDP {peer};branch=z9hG4bK-hold-{sequence};rport\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {sequence} INVITE\r\nContact: <sip:phone@{peer}>\r\nMax-Forwards: 70\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{body}", self.remote.uri, self.from, self.to, self.call_id, body.len());
+        let destination = self.remote.address;
         signal
-            .send_to(request.as_bytes(), self.remote.address)
+            .send_to(request.as_bytes(), destination)
             .await
             .map_err(failure)?;
         let mut bytes = [0; 16385];
         let answered = loop {
             let (size, source) = signal.recv_from(&mut bytes).await.map_err(failure)?;
-            assert_eq!(source, self.server);
             let response = match SipMessage::try_from(&bytes[..size]).map_err(failure)? {
-                SipMessage::Response(response) => response,
+                SipMessage::Response(response) => {
+                    assert_eq!(source, destination);
+                    response
+                }
                 SipMessage::Request(request) if request.method == rsipstack::sip::Method::Ack => {
-                    continue
+                    assert_eq!(source, self.server);
+                    continue;
                 }
                 SipMessage::Request(_) => return Err(MediaError::InvalidPacket),
             };
@@ -277,7 +281,7 @@ async fn resumed(left: &mut Application, right: &mut Application) -> Result<(), 
 mod tests {
     use super::{
         begin_measurement, failure, security, validate_samples, Dialog, Direction, DtlsSetup,
-        Frame, HeadersExt, MediaError, RemoteTarget, Request, SipMessage, UdpSocket,
+        Frame, HeadersExt, MediaError, RemoteTarget, Request, SipMessage, SocketAddr, UdpSocket,
     };
     use crate::{channels, APPLICATION_FRAME_CAPACITY};
     use rsipstack::sip::{Method, Uri};
@@ -291,6 +295,25 @@ mod tests {
             SipMessage::Request(request) => Ok(request),
             SipMessage::Response(_) => Err(MediaError::InvalidPacket),
         }
+    }
+
+    async fn accept(
+        socket: &UdpSocket,
+        next: SocketAddr,
+        description: &str,
+    ) -> Result<(), MediaError> {
+        let mut bytes = [0; 4096];
+        let (size, phone) = socket.recv_from(&mut bytes).await.map_err(failure)?;
+        let SipMessage::Request(invite) = SipMessage::try_from(&bytes[..size]).map_err(failure)?
+        else {
+            return Err(MediaError::InvalidPacket);
+        };
+        let response = format!("SIP/2.0 200 OK\r\nVia: {}\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {}\r\nContact: <sip:fixture@{next}>\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{description}", invite.top_via_header().map_err(failure)?.value(), invite.from_header().map_err(failure)?.value(), invite.to_header().map_err(failure)?.value(), invite.call_id_header().map_err(failure)?.value(), invite.cseq_header().map_err(failure)?.value(), description.len());
+        socket
+            .send_to(response.as_bytes(), phone)
+            .await
+            .map_err(failure)?;
+        Ok(())
     }
 
     #[tokio::test]
@@ -314,12 +337,7 @@ mod tests {
             setup: DtlsSetup::Active,
         };
         let answer = async {
-            let invite = request(&server).await?;
-            let response = format!("SIP/2.0 200 OK\r\nVia: {}\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {}\r\nContact: <sip:fixture@{next}>\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{description}", invite.top_via_header().map_err(failure)?.value(), invite.from_header().map_err(failure)?.value(), invite.to_header().map_err(failure)?.value(), invite.call_id_header().map_err(failure)?.value(), invite.cseq_header().map_err(failure)?.value(), description.len());
-            server
-                .send_to(response.as_bytes(), phone.local_addr().map_err(failure)?)
-                .await
-                .map_err(failure)?;
+            accept(&server, next, &description).await?;
             request(&moved).await
         };
         let ((), acknowledgement) = Wait::Io
@@ -328,6 +346,15 @@ mod tests {
             .map_err(failure)??;
         assert_eq!(acknowledgement.method, Method::Ack);
         assert_eq!(dialog.remote.address, next);
+        let answer = async {
+            accept(&moved, next, &description).await?;
+            request(&moved).await
+        };
+        let ((), acknowledgement) = Wait::Io
+            .bounded(async { tokio::try_join!(dialog.update(&phone, Direction::SendRecv), answer) })
+            .await
+            .map_err(failure)??;
+        assert_eq!(acknowledgement.method, Method::Ack);
         Ok(())
     }
 
