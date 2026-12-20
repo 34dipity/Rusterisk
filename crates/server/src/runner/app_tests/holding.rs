@@ -174,3 +174,24 @@ fn repeating_a_hold_or_a_resume_changes_nothing() -> Result<(), ControlError> {
     assert!(pair.resume(CallSide::Source)?.effects.is_empty());
     Ok(())
 }
+
+#[test]
+fn a_hold_without_a_playable_sound_is_silent() -> Result<(), ControlError> {
+    let mut pair = connected()?;
+    let source = pair.source.clone();
+    let side = CallSide::Source;
+    let silent = pair.request(MediaRequest::Hold { side, sound: None })?;
+    assert_eq!(gates(&silent.effects, &source), [HELD]);
+    assert_eq!(silent.effects.len(), 1);
+    assert_eq!(pair.resume(side)?.effects.len(), 1);
+
+    let held = pair.hold(side)?.effects;
+    let [(token, _)] = started(&held, &source).try_into().map_err(|_| absent())?;
+    assert!(pair
+        .finish(&source, token, PlaybackCompletion::Failed)?
+        .is_empty());
+    let resumed = pair.resume(side)?.effects;
+    assert_eq!(gates(&resumed, &source), [TALKING]);
+    assert_eq!(resumed.len(), 1);
+    Ok(())
+}

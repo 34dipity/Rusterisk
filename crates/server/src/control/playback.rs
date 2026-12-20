@@ -1,4 +1,4 @@
-use super::{CallKey, Control, ControlError, Effect, MediaOwner, Outcome};
+use super::{CallKey, Control, ControlError, Effect, MediaOwner, Outcome, PlaybackCompletion};
 use rusterisk_api::{ChannelId, MediaUri, SoundId};
 use rusterisk_core::{MediaTaskKind, MediaTaskToken, MediaTasks};
 
@@ -109,6 +109,7 @@ impl Control {
         &mut self,
         owner: &MediaOwner,
         token: MediaTaskToken,
+        completion: PlaybackCompletion,
     ) -> Result<Outcome, ControlError> {
         let mut outcome = Outcome::empty();
         let MediaOwner::Channel(owner) = owner else {
@@ -121,7 +122,10 @@ impl Control {
         else {
             return Ok(outcome);
         };
-        let repeated = (finished.mode == PlaybackMode::WhileHeld).then(|| finished.sound.clone());
+        // A sound that failed once would fail at once again, so the hold continues in silence.
+        let repeated = (finished.mode == PlaybackMode::WhileHeld
+            && completion == PlaybackCompletion::Completed)
+            .then(|| finished.sound.clone());
         self.forget_playback(owner, token)?;
         if let Some(sound) = repeated {
             self.queue_playback(owner, sound, PlaybackMode::WhileHeld)?;
