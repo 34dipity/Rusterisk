@@ -9,7 +9,8 @@ use std::collections::BTreeMap;
 use tokio::sync::{mpsc, oneshot};
 
 const MAX_RECORDINGS: usize = 64;
-const AUDIO_SLOTS: usize = 3;
+// One second of 20 ms frames.
+const AUDIO_SLOTS: usize = 50;
 pub(super) const MESSAGE_CAPACITY: usize = MAX_RECORDINGS * (AUDIO_SLOTS + 1);
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -609,6 +610,64 @@ mod tests {
             );
         }
         assert!(reader.read_frame()?.is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_recording_keeps_one_second_of_audio_while_the_disk_pauses() -> Result<(), WorkerError>
+    {
+        for (frames, kept) in [(50, true), (51, false)] {
+            let root = tempfile::tempdir()?;
+            let mut store = Store::open(root.path())?;
+            let (recording, inbox) = mpsc::channel(MESSAGE_CAPACITY);
+            let mut recordings = RecordingSet::new(inbox);
+            let mut playbacks = crate::storage::PlaybackSet::new(root.path().to_owned());
+            let (commands, mut receiver) = mpsc::channel(1);
+            let (stored, _stored_receiver) = mpsc::channel(1);
+            let (_stop, stop) = watch::channel(false);
+            let (wake, _wakes) = mpsc::channel(1);
+            let port = StoragePort {
+                phone_realm_id: [0; 16],
+                commands,
+                stored,
+                stop,
+                wake,
+                recording,
+            };
+            let (sink, admitted) = tokio::join!(port.record(name()?, 8000), async {
+                let next = receiver.recv().await.ok_or(WorkerError::Closed)?;
+                crate::storage::command(&mut store, &mut recordings, &mut playbacks, next);
+                Ok::<_, WorkerError>(())
+            });
+            admitted?;
+            let mut sink = sink?;
+            let mut written = Ok(());
+            for sample in 1..=frames {
+                let frame = Frame::new(&[sample; 160], 8000).map_err(StorageError::from)?;
+                written = written.and_then(|()| sink.try_write(frame));
+            }
+            assert_eq!(written.is_ok(), kept, "{frames} frames");
+            let (finished, ()) = tokio::join!(biased; sink.finish(), async { recordings.pump(); });
+            assert_eq!(finished.is_ok(), kept, "{frames} frames");
+            recordings.pump();
+            let path = root.path().join("recordings/bounded.wav");
+            if !kept {
+                assert!(!path.exists());
+                assert_eq!(
+                    recordings.observation().last_failure,
+                    Some(super::RecordingFailure::Capacity)
+                );
+                continue;
+            }
+            let mut reader = rusterisk_storage::WaveReader::open(&path)?;
+            for sample in 1..=frames {
+                assert_eq!(
+                    reader.read_frame()?.ok_or(WorkerError::Invalid)?.samples(),
+                    [sample; 160]
+                );
+            }
+            assert!(reader.read_frame()?.is_none());
+        }
         Ok(())
     }
 
