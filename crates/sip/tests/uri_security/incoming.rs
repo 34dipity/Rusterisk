@@ -98,6 +98,62 @@ fn established(protocol: Protocol, scheme: &str) -> Result<DialogFixture, SipErr
     established_with_contact(protocol, scheme, "")
 }
 
+/// Admits an invitation and returns its call identifier and the challenge it answered.
+fn admit(
+    engine: &mut Engine,
+    peer: SocketAddr,
+    transport: &str,
+    (uri, remote_contact): (&str, &str),
+    recorded: &str,
+) -> Result<(String, WwwAuthenticate), SipError> {
+    let to = format!("<{uri}>");
+    let first = engine.receive(
+        invite(uri, remote_contact, transport, 1, recorded, &to, "sendrecv").as_bytes(),
+        peer,
+        0,
+    )?;
+    let rejected = response(&first)?;
+    assert_eq!(
+        rejected.status_code.code(),
+        401,
+        "{uri} {remote_contact} {recorded}"
+    );
+    let challenge = WwwAuthenticate::parse(
+        rejected
+            .www_authenticate_header()
+            .ok_or(SipError::InvalidPacket)?
+            .value(),
+    )?;
+    let ack = format!("ACK {uri} SIP/2.0\r\nVia: {}\r\nFrom: {}\r\nTo: {}\r\nCall-ID: incoming-uri-security\r\nCSeq: 1 ACK\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n", rejected.top_via_header()?.value(), rejected.from_header()?.value(), rejected.to_header()?.value());
+    engine.receive(ack.as_bytes(), peer, 0)?;
+    let accepted = engine.receive(
+        invite(
+            uri,
+            remote_contact,
+            transport,
+            2,
+            &format!("{recorded}{}", authorization(uri, &challenge, 1)),
+            &to,
+            "sendrecv",
+        )
+        .as_bytes(),
+        peer,
+        1,
+    )?;
+    let id = accepted
+        .events
+        .iter()
+        .find_map(|event| {
+            if let SipEvent::Incoming { id, .. } = event {
+                Some(id.clone())
+            } else {
+                None
+            }
+        })
+        .ok_or(SipError::InvalidPacket)?;
+    Ok((id, challenge))
+}
+
 fn established_with_contact(
     protocol: Protocol,
     scheme: &str,
@@ -119,47 +175,7 @@ fn established_with_contact(
     let transport = token(protocol)?;
     let uri = format!("{scheme}:100@{local}");
     let remote_contact = format!("{scheme}:phone@127.0.0.2:5070;transport={parameter}{suffix}");
-    let to = format!("<{uri}>");
-    let first = engine.receive(
-        invite(&uri, &remote_contact, transport, 1, "", &to, "sendrecv").as_bytes(),
-        peer,
-        0,
-    )?;
-    let rejected = response(&first)?;
-    assert_eq!(rejected.status_code.code(), 401);
-    let challenge = WwwAuthenticate::parse(
-        rejected
-            .www_authenticate_header()
-            .ok_or(SipError::InvalidPacket)?
-            .value(),
-    )?;
-    let ack = format!("ACK {uri} SIP/2.0\r\nVia: {}\r\nFrom: {}\r\nTo: {}\r\nCall-ID: incoming-uri-security\r\nCSeq: 1 ACK\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n", rejected.top_via_header()?.value(), rejected.from_header()?.value(), rejected.to_header()?.value());
-    engine.receive(ack.as_bytes(), peer, 0)?;
-    let accepted = engine.receive(
-        invite(
-            &uri,
-            &remote_contact,
-            transport,
-            2,
-            &authorization(&uri, &challenge, 1),
-            &to,
-            "sendrecv",
-        )
-        .as_bytes(),
-        peer,
-        1,
-    )?;
-    let id = accepted
-        .events
-        .iter()
-        .find_map(|event| {
-            if let SipEvent::Incoming { id, .. } = event {
-                Some(id.clone())
-            } else {
-                None
-            }
-        })
-        .ok_or(SipError::InvalidPacket)?;
+    let (id, challenge) = admit(&mut engine, peer, transport, (&uri, &remote_contact), "")?;
     let answered = engine.answer(&id, 7, "127.0.0.1:10000".parse()?, 2)?;
     let answered = response(&answered)?;
     assert_eq!(answered.status_code.code(), 200);
@@ -207,6 +223,41 @@ fn incoming_sip_dialogs_keep_sip_contacts_over_tls_and_secure_websockets() -> Re
 fn incoming_sips_dialogs_preserve_secure_contacts_during_target_refresh() -> Result<(), SipError> {
     for protocol in [Protocol::Tls, Protocol::Wss] {
         dialog(protocol, "sips")?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_secure_request_nearest_route_or_direct_contact_secures_the_answer() -> Result<(), SipError> {
+    for (request, contact, route, expected) in [
+        ("sip", "sip", None, "sip"),
+        ("sip", "sips", None, "sips"),
+        ("sip", "sips", Some("sips"), "sips"),
+        ("sip", "sips", Some("sip"), "sip"),
+        ("sips", "sips", Some("sip"), "sips"),
+    ] {
+        let config = configuration(Protocol::Tls, "sip:phone@127.0.0.2:5070")?;
+        let mut engine = Engine::new(config, [7; 32]).with_transport(Protocol::Tls);
+        let recorded = route.map_or_else(String::new, |scheme| {
+            format!("Record-Route: <{scheme}:127.0.0.2:5070;lr>\r\n")
+        });
+        let addresses = (
+            format!("{request}:100@127.0.0.1:5061"),
+            format!("{contact}:phone@127.0.0.2:5070;transport=tcp"),
+        );
+        let (id, _) = admit(
+            &mut engine,
+            "127.0.0.2:5070".parse()?,
+            "TLS",
+            (&addresses.0, &addresses.1),
+            &recorded,
+        )?;
+        let answered = response(&engine.answer(&id, 7, "127.0.0.1:10000".parse()?, 2)?)?;
+        assert_eq!(
+            answered.contact_header()?.value(),
+            format!("<{expected}:rusterisk@127.0.0.1:5061;transport=tcp>"),
+            "{request} {contact} {route:?}"
+        );
     }
     Ok(())
 }

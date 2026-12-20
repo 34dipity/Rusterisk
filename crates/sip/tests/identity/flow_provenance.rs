@@ -18,6 +18,8 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 mod admission;
 #[path = "flow_provenance/bindings.rs"]
 mod bindings;
+#[path = "flow_provenance/closing.rs"]
+mod closing;
 #[path = "flow_provenance/outgoing.rs"]
 mod outgoing;
 #[path = "flow_provenance/refer.rs"]
