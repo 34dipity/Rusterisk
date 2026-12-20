@@ -55,6 +55,7 @@ struct LiveCall {
     binding: CallBinding<CallKey>,
     snapshot: CallSnapshot,
     route: AppRoute,
+    holding: bool,
 }
 
 impl LiveCall {
@@ -63,6 +64,7 @@ impl LiveCall {
             binding: CallBinding::new(root.handle(), root, media),
             snapshot,
             route,
+            holding: false,
         }
     }
 
@@ -215,6 +217,12 @@ impl Applications {
         });
     }
 
+    fn listening(&self, app: &str) -> bool {
+        self.streams
+            .get(app)
+            .is_some_and(|stream| !stream.is_closed())
+    }
+
     pub(super) fn wake(&self, admissions_paused: bool) -> Wake {
         self.active
             .iter()
@@ -222,13 +230,18 @@ impl Applications {
                 let AppRoute::Waiting(pending) = &call.route else {
                     return None;
                 };
-                let connected = self
-                    .streams
-                    .get(app)
-                    .is_some_and(|stream| !stream.is_closed());
+                let connected = self.listening(app);
                 Some(pending.wait.wake_for_stream(connected, admissions_paused))
             })
             .fold(Wake::Idle, Wake::earliest)
+    }
+
+    // The calls with a held person whose app can no longer resume them.
+    fn lost_holds(&self) -> impl Iterator<Item = &(String, CallId)> {
+        self.active
+            .iter()
+            .filter(|((app, _), call)| call.holding && !self.listening(app))
+            .map(|(id, _)| id)
     }
 
     pub(super) fn handoff(&mut self, previous: &CallKey, current: &CallKey) {

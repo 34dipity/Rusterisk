@@ -12,7 +12,7 @@ use tokio::sync::mpsc::Receiver;
 
 struct Pair {
     runner: Runner,
-    _events: Receiver<CallEvent>,
+    events: Receiver<CallEvent>,
     id: CallId,
     source: CallKey,
     destination: CallKey,
@@ -25,7 +25,7 @@ fn connected() -> Result<Pair, ControlError> {
     assert!(starts(&mut runner).is_empty());
     Ok(Pair {
         runner,
-        _events: events,
+        events,
         id,
         source,
         destination,
@@ -258,5 +258,34 @@ fn holding_again_waits_for_the_stopped_sound() -> Result<(), ControlError> {
     let music = pair.finish(&source, first, PlaybackCompletion::Failed)?;
     let [(second, _)] = started(&music, &source).try_into().map_err(|_| absent())?;
     assert_eq!(stopped(&pair.resume(side)?.effects), [second]);
+    Ok(())
+}
+
+#[test]
+fn losing_the_event_stream_returns_both_people_to_the_call() -> Result<(), ControlError> {
+    let mut pair = connected()?;
+    let phones = [pair.source.clone(), pair.destination.clone()];
+    let mut tokens = Vec::new();
+    for (phone, side) in phones.iter().zip([CallSide::Source, CallSide::Destination]) {
+        let held = pair.hold(side)?.effects;
+        tokens.extend(started(&held, phone).into_iter().map(|(token, _)| token));
+    }
+    pair.runner.settle(4)?;
+    assert!(pair.effects().is_empty());
+
+    let (_, unused) = tokio::sync::mpsc::channel(1);
+    drop(std::mem::replace(&mut pair.events, unused));
+    pair.runner.settle(5)?;
+    let ended = pair.effects();
+    for phone in &phones {
+        assert_eq!(gates(&ended, phone), [TALKING]);
+    }
+    assert_eq!(stopped(&ended), tokens);
+    pair.runner.settle(6)?;
+    assert!(pair.effects().is_empty());
+    assert!(matches!(
+        pair.hold(CallSide::Source),
+        Err(ControlError::Conflict(_))
+    ));
     Ok(())
 }

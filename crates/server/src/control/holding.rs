@@ -1,6 +1,6 @@
 use super::{playback::PlaybackMode, CallKey, Control, ControlError, Effect, Outcome};
 use crate::media::PlaybackControl;
-use rusterisk_api::SoundId;
+use rusterisk_api::{calls::CallSide, SoundId};
 use rusterisk_core::{Call, MediaState, MediaTaskState};
 
 fn gate(key: &CallKey, call: Call) -> Effect {
@@ -60,6 +60,21 @@ impl Control {
                 });
             }
             None => return Err(ControlError::Conflict("Hold sound ownership is missing")),
+        }
+        Ok(outcome)
+    }
+
+    pub(crate) fn pair_held(&self, root: &CallKey) -> bool {
+        self.held(root)
+            || self
+                .participant(root, CallSide::Destination)
+                .is_ok_and(|peer| self.held(&peer))
+    }
+
+    pub(crate) fn resume_pair(&mut self, root: &CallKey) -> Result<Outcome, ControlError> {
+        let mut outcome = self.resume_phone(root)?;
+        if let Ok(peer) = self.participant(root, CallSide::Destination) {
+            outcome.append(self.resume_phone(&peer)?);
         }
         Ok(outcome)
     }

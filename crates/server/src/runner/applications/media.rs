@@ -37,10 +37,11 @@ impl Runner {
         if !self.authorize_app(credentials)?.media {
             return Err(ControlError::Forbidden);
         }
+        let key = (credentials.username.clone(), id);
         let call = self
             .apps
             .active
-            .get(&(credentials.username.clone(), id))
+            .get(&key)
             .ok_or(ControlError::NotFound("Call not found"))?;
         if !self.media_permitted(&credentials.username, call) {
             return Err(ControlError::Forbidden);
@@ -69,12 +70,21 @@ impl Runner {
                 self.control.play_sound(phone.id, sound)?
             }
             MediaRequest::Hold { side, sound } => {
-                let phone = self.control.participant(call.binding.current(), side)?;
-                self.control.hold_phone(&phone, sound)?
+                if !self.apps.listening(&credentials.username) {
+                    return Err(ControlError::Conflict("A hold needs an open event stream"));
+                }
+                let root = call.binding.current().clone();
+                let phone = self.control.participant(&root, side)?;
+                let outcome = self.control.hold_phone(&phone, sound)?;
+                self.note_hold(&key, &root);
+                outcome
             }
             MediaRequest::Resume { side } => {
-                let phone = self.control.participant(call.binding.current(), side)?;
-                self.control.resume_phone(&phone)?
+                let root = call.binding.current().clone();
+                let phone = self.control.participant(&root, side)?;
+                let outcome = self.control.resume_phone(&phone)?;
+                self.note_hold(&key, &root);
+                outcome
             }
             MediaRequest::Record { name } => {
                 if self.recording_admissions.len() >= 64 || now.checked_add(5000).is_none() {
@@ -88,6 +98,30 @@ impl Runner {
                 .stop_recording_pair(call.binding.current(), &name)?,
         };
         Ok(result)
+    }
+
+    fn note_hold(&mut self, key: &(String, CallId), root: &CallKey) {
+        let holding = self.control.pair_held(root);
+        if let Some(call) = self.apps.active.get_mut(key) {
+            call.holding = holding;
+        }
+    }
+
+    /// Returns each held person whose app can no longer resume the call to the conversation.
+    pub(in crate::runner) fn end_lost_holds(&mut self, now: u64) -> Result<(), ControlError> {
+        loop {
+            let Some(id) = self.apps.lost_holds().next().cloned() else {
+                break;
+            };
+            let Some(call) = self.apps.active.get_mut(&id) else {
+                break;
+            };
+            call.holding = false;
+            let root = call.binding.current().clone();
+            let mut outcome = self.control.resume_pair(&root)?;
+            self.publish(&mut outcome, now)?;
+        }
+        Ok(())
     }
 
     pub(super) fn app_media_setting(&self, app: &str) -> bool {
