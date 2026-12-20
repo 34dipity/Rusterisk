@@ -159,6 +159,36 @@ fn an_incomplete_campaign_leaves_no_artifact() -> io::Result<()> {
 }
 
 #[test]
+fn a_campaign_that_cannot_be_kept_leaves_no_partial_copy() -> io::Result<()> {
+    type Obstacle = fn(&Path, &Path) -> io::Result<()>;
+    const OBSTACLES: [(&str, Obstacle); 2] = [
+        ("recording", |staging, _| {
+            fs::write(staging.join("native"), "")
+        }),
+        ("publication", |_, destination| fs::create_dir(destination)),
+    ];
+    for (failure, obstacle) in OBSTACLES {
+        using(|captured, parent| {
+            let artifact = parent.join("decisions");
+            let outcome = produce_with(captured, IMAGE, &artifact, || {
+                for entry in fs::read_dir(parent)? {
+                    obstacle(&entry?.path(), &artifact)?;
+                }
+                Container::new(Fault::None).verify(&SMALL, captured)
+            });
+            assert!(outcome.is_err(), "{failure}");
+            let mut kept = fs::read_dir(parent)?
+                .map(|entry| entry.map(|entry| entry.path()))
+                .collect::<io::Result<Vec<_>>>()?;
+            kept.retain(|path| *path != artifact);
+            assert_eq!(kept.len(), 0, "{failure}: {kept:?}");
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
 fn a_campaign_never_starts_without_a_free_destination_and_a_pinned_image() -> io::Result<()> {
     using(|captured, parent| {
         let artifact = parent.join("decisions");

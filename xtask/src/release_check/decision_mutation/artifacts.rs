@@ -67,15 +67,19 @@ fn produce_with<'source>(
 ) -> Result<DecisionMutationOutcome<'source>, DecisionMutationError> {
     let image = ImageIdentity::parse(image).ok_or(DecisionMutationError::Plan)?;
     let publication = NativeArtifactPublication::reserve(destination, KIND)?;
-    let campaign = campaign().or_else(|error| {
+    let staging = publication.staging().to_owned();
+    let published = campaign().and_then(|campaign| {
+        record(captured, &image, &campaign, &staging)?;
+        publication.publish_completed(Ok(()))?;
+        Ok(())
+    });
+    published.or_else(|error| {
         follow(
             Err(error),
-            fs::remove_dir(publication.staging()).map_err(DecisionMutationError::Io),
+            fs::remove_dir_all(&staging).map_err(DecisionMutationError::Io),
             "decision mutation staging cleanup failed",
         )
     })?;
-    record(captured, &image, &campaign, publication.staging())?;
-    publication.publish_completed(Ok(()))?;
     Ok(DecisionMutationOutcome { captured, image })
 }
 
