@@ -421,3 +421,21 @@ impl RtpReceiver {
         Ok(None)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{AudioFormat, Received, RtpReceiver};
+    use crate::{MediaError, RtpPacket};
+
+    #[test]
+    fn the_reserved_memory_counts_each_buffer_once() -> Result<(), MediaError> {
+        let mut receiver = RtpReceiver::new(AudioFormat::Pcmu, 0)?;
+        receiver.push(&RtpPacket::new(0, 1, 160, 7, &[0x55; 160])?)?;
+        assert!(receiver.pop()?.is_some());
+        let slots = size_of::<Received>() + size_of::<Vec<u8>>();
+        let frames = receiver.assembly.frames.reserved_bytes();
+        let payload = receiver.spare[0].capacity();
+        assert_eq!(receiver.reserved_bytes(), 16 * slots + frames + payload);
+        Ok(())
+    }
+}

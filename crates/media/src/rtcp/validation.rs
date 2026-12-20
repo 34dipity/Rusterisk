@@ -250,6 +250,17 @@ mod tests {
     }
 
     #[test]
+    fn a_chunk_fills_the_fixed_scratch_in_whole_words() {
+        let mut scratch = [0; MAX_PACKET];
+        let largest = parse_chunk(&[0; MAX_PACKET - 4], &mut scratch).err();
+        assert_ne!(largest, Some(MediaError::Capacity));
+        for chunk in [&[0; 4][..], &[0; 10]] {
+            let refused = parse_chunk(chunk, &mut scratch).err();
+            assert_eq!(refused, Some(MediaError::InvalidPacket));
+        }
+    }
+
+    #[test]
     fn oversized_chunks_leave_the_fixed_scratch_untouched() {
         let mut scratch = [0xa5; MAX_PACKET];
         assert_eq!(
