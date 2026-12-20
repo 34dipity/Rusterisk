@@ -188,6 +188,14 @@ Use `"side":"destination"` to play a sound to the other phone.
 The server can accept a request before it opens the sound file.
 If the file is missing, the server [tries the next sound](../crates/server/tests/sip_call/phone_media.rs).
 
+Send `{"operation":"hold","side":"destination","sound":"music"}` to take the destination phone out of the conversation and repeat `sounds/music.wav` there.
+Leave out `sound` for a silent hold.
+Send `{"operation":"resume","side":"destination"}` to bring the person back.
+You can send both requests again after a lost response.
+Keep the event stream open during a hold.
+The server [ends the hold](adr/hold-one-person-while-the-app-listens.md) when the stream closes or a phone transfers the call.
+It refuses `play` for a held person.
+
 Send `{"operation":"record","name":"desk-test"}` to record both sides and `{"operation":"stop_recording","name":"desk-test"}` to finish.
 While the call is active, wait for `recording_finished` with the matching ID and name and check `stored` before starting another recording.
 

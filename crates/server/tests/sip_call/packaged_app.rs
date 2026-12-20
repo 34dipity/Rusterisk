@@ -18,6 +18,7 @@ pub(crate) enum AppTrial {
     Digits,
     Playback,
     Recording,
+    Hold,
 }
 
 impl AppTrial {
@@ -61,7 +62,7 @@ destination = "101"
             Self::Offline | Self::Late => {
                 fallback(&phones, config, target, &client, self == Self::Late).await?
             }
-            Self::Originate | Self::Digits | Self::Playback | Self::Recording => {
+            Self::Originate | Self::Digits | Self::Playback | Self::Recording | Self::Hold => {
                 originate(&phones, &client, self, data).await?
             }
             Self::Choose | Self::Disconnected => {
@@ -144,6 +145,9 @@ async fn originate(
         caller.sample = 8000;
         peer.sample = -2000;
         exchange(&mut caller, &mut peer, (-2000, 8000)).await?;
+    }
+    if trial == AppTrial::Hold {
+        media::hold(client, &id, &mut caller, &mut peer).await?;
     }
     if trial == AppTrial::Digits {
         media::digits(client, &id, &mut caller, peer.socket, peer.target).await?;

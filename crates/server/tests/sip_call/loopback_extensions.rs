@@ -294,7 +294,7 @@ async fn connected_call(
 fn packaged_trials_use_both_shipped_directories_and_run_the_cli() {
     let root = Path::new("extracted");
     let trials = packaged_trials(root);
-    assert_eq!(trials.len(), 22);
+    assert_eq!(trials.len(), 23);
     assert!(trials.iter().any(|(kind, source)| matches!(
         kind,
         NativeTrial::Calls(CallPath::RegisteredExtensions)
@@ -321,6 +321,7 @@ fn packaged_trials_use_both_shipped_directories_and_run_the_cli() {
         NativeTrial::App(AppTrial::Digits),
         NativeTrial::App(AppTrial::Playback),
         NativeTrial::App(AppTrial::Recording),
+        NativeTrial::App(AppTrial::Hold),
     ] {
         assert!(trials.contains(&(trial, root.join("office"))));
     }
@@ -373,6 +374,12 @@ enum NativeTrial {
 #[tokio::test]
 async fn the_source_phone_receives_the_selected_local_sound() -> Result<(), ControlError> {
     run_native(NativeTrial::App(AppTrial::Playback)).await
+}
+
+#[tokio::test]
+async fn a_held_person_hears_only_the_hold_sound_until_the_app_resumes_or_leaves(
+) -> Result<(), ControlError> {
+    run_native(NativeTrial::App(AppTrial::Hold)).await
 }
 
 #[tokio::test]
@@ -469,7 +476,7 @@ async fn run_on(trial: NativeTrial, listener: Ipv4Addr) -> Result<(), ControlErr
     .await
 }
 
-fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 22] {
+fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 23] {
     let office = root.join("office");
     [
         (
@@ -505,6 +512,7 @@ fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 22] {
         (NativeTrial::App(AppTrial::Digits), office.clone()),
         (NativeTrial::App(AppTrial::Playback), office.clone()),
         (NativeTrial::App(AppTrial::Recording), office.clone()),
+        (NativeTrial::App(AppTrial::Hold), office.clone()),
         (NativeTrial::Cutover, office),
     ]
 }
@@ -594,7 +602,7 @@ contact_user = "line+1"
         matches!(trial, NativeTrial::Cutover | NativeTrial::App(_))
     );
     let data = root.path().join("data");
-    if let NativeTrial::App(AppTrial::Playback) = trial {
+    if let NativeTrial::App(AppTrial::Playback | AppTrial::Hold | AppTrial::Recording) = trial {
         AppTrial::prepare_sound(&data)?;
     }
     let log = root.path().join("phones.log");

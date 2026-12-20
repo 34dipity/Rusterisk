@@ -809,6 +809,9 @@ impl Runner {
         if self.effects_flowing() {
             self.settle_destinations(now)?;
         }
+        if self.effects_flowing() {
+            self.end_lost_holds(now)?;
+        }
         if self.effects_flowing() && !self.admissions_paused() {
             let mut outcome = self
                 .control
