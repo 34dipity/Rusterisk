@@ -90,6 +90,8 @@ The server matches the authenticated phone or trunk and the exact number dialed.
 The caller's displayed number has no authority to select a route.
 Calls between local extensions and groups need no route entries.
 A trunk needs an explicit incoming route and can reach only local numbers.
+If the gateway sends a name instead of digits, put the name in `number`, such as `number = "home"`.
+A route with a name needs trunks as its only sources.
 Add the [registration settings](outbound-registration-settings.md) if your provider requires registration.
 
 Omit `contact` if the gateway registers with this server and its address can change.
