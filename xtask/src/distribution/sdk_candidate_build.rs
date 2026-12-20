@@ -276,17 +276,11 @@ impl CapturedSdk {
             &destination.join("SOURCE.sha256"),
             format!("{}\n", self.source_digest()).as_bytes(),
         )?;
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(std::io::Error::other)?
-            .as_nanos();
-        let directory = std::env::temp_dir().join(format!(
-            "rusterisk-sdk-package-{}-{stamp}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&directory)?;
-        let source = directory.join("source");
-        let state = directory.join("state");
+        let directory = tempfile::Builder::new()
+            .prefix("rusterisk-sdk-package-")
+            .tempdir()?;
+        let source = directory.path().join("source");
+        let state = directory.path().join("state");
         let operation = (|| {
             self.source.write(&source, &state)?;
             let manifest = source.join("Cargo.toml");
@@ -325,7 +319,7 @@ impl CapturedSdk {
         );
         follow_up(
             operation,
-            std::fs::remove_dir_all(&directory),
+            directory.close(),
             "SDK execution directory cleanup failed",
         )
     }
