@@ -14,7 +14,7 @@ pub use runner::execute;
 #[cfg(test)]
 pub(crate) use runner::fixture;
 #[cfg(unix)]
-pub(crate) use runner::verify;
+pub(crate) use runner::{follow, verify};
 pub use scope::{Equivalent, Group, Scope, Unselected, SCOPE};
 
 #[derive(Debug)]

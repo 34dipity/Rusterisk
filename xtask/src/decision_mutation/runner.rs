@@ -27,7 +27,7 @@ fn source_error(error: impl std::fmt::Display) -> DecisionMutationError {
     DecisionMutationError::Source(error.to_string())
 }
 
-fn follow<T>(
+pub(crate) fn follow<T>(
     operation: Result<T, DecisionMutationError>,
     cleanup: Result<(), DecisionMutationError>,
     context: &'static str,

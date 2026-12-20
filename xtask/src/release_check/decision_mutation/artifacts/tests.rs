@@ -53,3 +53,31 @@ fn a_complete_campaign_keeps_its_source_and_each_report() -> io::Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn an_incomplete_campaign_leaves_no_artifact() -> io::Result<()> {
+    using(|captured, parent| {
+        for fault in [Fault::Missed, Fault::WithoutReport, Fault::Interrupted] {
+            assert!(produce(captured, &parent.join("decisions"), fault).is_err());
+            assert_eq!(fs::read_dir(parent)?.count(), 0);
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_campaign_never_starts_without_a_free_destination_and_a_pinned_image() -> io::Result<()> {
+    using(|captured, parent| {
+        let artifact = parent.join("decisions");
+        let unstarted = || Err(DecisionMutationError::Results("started".to_owned()));
+        let refused = |image: &str| {
+            let error = produce_with(captured, image, &artifact, unstarted).err();
+            error.is_some_and(|error| !error.to_string().contains("started"))
+        };
+        assert!(refused("rusterisk-input-verification:latest"));
+        fs::create_dir(&artifact)?;
+        assert!(refused(IMAGE));
+        assert_eq!(fs::read_dir(parent)?.count(), 1);
+        Ok(())
+    })
+}

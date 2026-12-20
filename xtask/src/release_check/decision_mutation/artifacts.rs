@@ -1,6 +1,6 @@
 use super::{CapturedReleaseSource, DecisionMutationOutcome};
 use crate::{
-    decision_mutation::{self, CompletedCampaign, DecisionMutationError},
+    decision_mutation::{follow, verify, CompletedCampaign, DecisionMutationError},
     reference::ImageIdentity,
     release_check::native_artifacts::{fingerprints, FileFingerprint, NativeArtifactPublication},
 };
@@ -59,7 +59,14 @@ fn produce_with<'source>(
 ) -> Result<DecisionMutationOutcome<'source>, DecisionMutationError> {
     let image = ImageIdentity::parse(image).ok_or(DecisionMutationError::Plan)?;
     let publication = NativeArtifactPublication::reserve(destination, KIND)?;
-    record(captured, &image, &campaign()?, publication.staging())?;
+    let campaign = campaign().or_else(|error| {
+        follow(
+            Err(error),
+            fs::remove_dir(publication.staging()).map_err(DecisionMutationError::Io),
+            "decision mutation staging cleanup failed",
+        )
+    })?;
+    record(captured, &image, &campaign, publication.staging())?;
     publication.publish_completed(Ok(()))?;
     Ok(DecisionMutationOutcome { captured, image })
 }
@@ -69,9 +76,7 @@ pub(super) fn produce<'source>(
     image: &str,
     destination: &Path,
 ) -> Result<DecisionMutationOutcome<'source>, DecisionMutationError> {
-    produce_with(captured, image, destination, || {
-        decision_mutation::verify(captured, image)
-    })
+    produce_with(captured, image, destination, || verify(captured, image))
 }
 
 #[cfg(test)]
