@@ -243,3 +243,20 @@ fn resuming_before_the_sound_starts_never_plays_it() -> Result<(), ControlError>
         .is_empty());
     Ok(())
 }
+
+#[test]
+fn holding_again_waits_for_the_stopped_sound() -> Result<(), ControlError> {
+    let mut pair = connected()?;
+    let source = pair.source.clone();
+    let side = CallSide::Source;
+    let held = pair.hold(side)?.effects;
+    let [(first, _)] = started(&held, &source).try_into().map_err(|_| absent())?;
+    assert_eq!(stopped(&pair.resume(side)?.effects), [first]);
+    let again = pair.hold(side)?.effects;
+    assert_eq!(gates(&again, &source), [HELD]);
+    assert!(started(&again, &source).is_empty());
+    let music = pair.finish(&source, first, PlaybackCompletion::Failed)?;
+    let [(second, _)] = started(&music, &source).try_into().map_err(|_| absent())?;
+    assert_eq!(stopped(&pair.resume(side)?.effects), [second]);
+    Ok(())
+}
