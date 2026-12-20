@@ -3,7 +3,7 @@ use crate::{
     core_assurance::{
         validate_miri_discovery, validate_miri_execution, CoreAssurancePlan, MiriInventory, Phase,
     },
-    process::{CommandSupervisor, ProcessError},
+    process::{run_as_owner, CommandSupervisor, ProcessError},
     reference::ImageIdentity,
 };
 use std::{
@@ -344,8 +344,8 @@ impl WorkingMiri {
             .create_new(true)
             .open(&path)?;
         let step = plan.step(phase);
-        let mut command = Command::new("docker");
-        command.args(step.arguments).stdout(output);
+        let mut command = run_as_owner(&step.arguments, &state)?;
+        command.stdout(output);
         match self.files {
             NativeFiles::Phases => {}
             #[cfg(unix)]

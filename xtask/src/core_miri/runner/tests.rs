@@ -63,6 +63,39 @@ fn miri_completion_requires_native_discovery_execution_and_all_cleanup() -> io::
     })
 }
 
+#[cfg(unix)]
+#[test]
+fn each_miri_container_runs_as_the_owner_of_its_results() -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    using_fixture(|fixture| {
+        let owner = std::fs::metadata(&fixture.root)?;
+        let user = format!("--user={}:{}", owner.uid(), owner.gid());
+        let owned = |command: &std::process::Command| {
+            command.get_args().nth(1) == Some(std::ffi::OsStr::new(&user))
+        };
+        let captured = CapturedCoreMiri::read(&fixture.root).map_err(io::Error::other)?;
+        fixture.inventory(captured.targets().len(), captured.tests());
+        let mut phases = Vec::new();
+        let checked = verify_with(captured, IMAGE, |command, budget, mode| {
+            phases.push(owned(command));
+            fixture.perform(command, budget, mode)
+        });
+        finish(checked, Ok(())).map_err(io::Error::other)?;
+        let plan = crate::core_miri::plan(IMAGE).map_err(io::Error::other)?;
+        let mut tools = Vec::new();
+        let unanswered = super::tools::capture(&fixture.root, &plan, &mut |command, _, _| {
+            tools.push(owned(command));
+            Ok(())
+        });
+        assert!(unanswered.is_err());
+        assert_eq!(
+            (phases, tools),
+            ([true; 3].into(), [false, true, true, true].into())
+        );
+        Ok(())
+    })
+}
+
 #[test]
 fn miri_rejects_missing_native_tests_skips_and_truncated_execution() -> io::Result<()> {
     for fault in [Fault::MissingDiscovery, Fault::Skipped, Fault::Truncated] {

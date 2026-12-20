@@ -1,5 +1,8 @@
 use super::{container_result, CommandMode, CoreAssurancePlan, CoreMiriError, Phase};
-use crate::{core_assurance::NIGHTLY, process::ProcessError};
+use crate::{
+    core_assurance::NIGHTLY,
+    process::{run_as_owner, ProcessError},
+};
 use std::{fs, io, path::Path, process::Command, time::Duration};
 
 const RUSTC_COMMIT: &str = "8925ea358a0f265ca61026aadc7ecc506c545cbe";
@@ -169,11 +172,12 @@ pub(super) fn check(state: &Path) -> Result<(), CoreMiriError> {
     Ok(())
 }
 
-fn command(tool: Tool, plan: &CoreAssurancePlan) -> Result<Command, CoreMiriError> {
-    let mut command = Command::new("docker");
+fn command(tool: Tool, plan: &CoreAssurancePlan, state: &Path) -> Result<Command, CoreMiriError> {
     match tool {
         Tool::Docker => {
+            let mut command = Command::new("docker");
             command.args(tool.arguments());
+            Ok(command)
         }
         Tool::Rustc | Tool::Cargo | Tool::Miri => {
             let step = plan.step(Phase::MiriSetup);
@@ -203,10 +207,11 @@ fn command(tool: Tool, plan: &CoreAssurancePlan) -> Result<Command, CoreMiriErro
                     _ => {}
                 }
             }
-            command.args(arguments).args(tool.arguments());
+            let mut command = run_as_owner(&arguments, state)?;
+            command.args(tool.arguments());
+            Ok(command)
         }
     }
-    Ok(command)
 }
 
 pub(super) fn capture(
@@ -216,7 +221,7 @@ pub(super) fn capture(
 ) -> Result<(), CoreMiriError> {
     fs::create_dir(state.join("tools"))?;
     for tool in Tool::ALL {
-        let mut command = command(tool, plan)?;
+        let mut command = command(tool, plan, state)?;
         for stream in ["stdout", "stderr"] {
             let file = fs::OpenOptions::new()
                 .write(true)
