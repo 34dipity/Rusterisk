@@ -12,7 +12,7 @@ import { browserFailure, launchBrowser } from "./browser.ts";
 import { BrowserProcesses, usingBrowsers } from "./browser-lifetime.ts";
 import type { BrowserProcess } from "./browser-process.ts";
 import { usingCallChannels } from "./call-channels.ts";
-import { callIds, incoming } from "./call-events.ts";
+import { callIds, cancelled, incoming } from "./call-events.ts";
 import { captureCheckpoint } from "./capture-checkpoint.ts";
 import {
 	type CaptureState,
@@ -589,11 +589,17 @@ test("cancelling or disconnecting during native capture releases late tracks and
 		await phase(
 			"Cancel an outgoing SIP call and release the native microphone",
 			async (): Promise<void> => {
-				await page.getByRole("button", { name: "Call", exact: true }).click();
-				await expect.poll(outgoing).toBeDefined();
-				await page
-					.getByRole("button", { name: "End call", exact: true })
-					.click();
+				const dial = (): Promise<void> =>
+					page.getByRole("button", { name: "Call", exact: true }).click();
+				const cancel = (): Promise<void> =>
+					page.getByRole("button", { name: "End call", exact: true }).click();
+				if (reference) {
+					await dial();
+					await expect.poll(outgoing).toBeDefined();
+					await cancel();
+				} else {
+					await cancelled(await command("events", "GET"), dial, cancel);
+				}
 				await expect(page.locator("#call-status")).toHaveText("No active call");
 				await expect
 					.poll((): Promise<boolean> => captureStopped(page))

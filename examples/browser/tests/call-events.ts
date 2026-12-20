@@ -11,9 +11,28 @@ function callId(call: unknown): string {
 	return call.id;
 }
 
+/** Rejects any other update of the call, because it means that the app lost the destination choice. */
+function ended(event: unknown, id: string): boolean {
+	assert.ok(typeof event === "object" && event !== null && "event" in event);
+	if (event.event !== "updated" || !("call" in event)) return false;
+	const call = event.call;
+	if (callId(call) !== id) return false;
+	assert.ok(
+		typeof call === "object" &&
+			call !== null &&
+			"state" in call &&
+			call.state === "ended",
+	);
+	return true;
+}
+
 async function read(
 	response: Response,
-	trial?: { dial: () => Promise<void>; choose: (id: string) => Promise<void> },
+	trial?: {
+		dial: () => Promise<void>;
+		choose: (id: string) => Promise<void>;
+		ended?: boolean;
+	},
 ): Promise<readonly string[]> {
 	assert.equal(response.headers.get("content-type"), "application/x-ndjson");
 	assert.ok(response.body);
@@ -67,6 +86,8 @@ async function read(
 		);
 		const id = callId(call);
 		await trial.choose(id);
+		let open = trial.ended === true;
+		while (open) open = !ended(await line(), id);
 		return [id];
 	} finally {
 		try {
@@ -87,6 +108,17 @@ export async function incoming(
 	choose: (id: string) => Promise<void>,
 ): Promise<string> {
 	const [id] = await read(response, { dial, choose });
+	assert.ok(id);
+	return id;
+}
+
+/** Cancels the delegated call and keeps the stream open until the server reports its end. */
+export async function cancelled(
+	response: Response,
+	dial: () => Promise<void>,
+	cancel: (id: string) => Promise<void>,
+): Promise<string> {
+	const [id] = await read(response, { dial, choose: cancel, ended: true });
 	assert.ok(id);
 	return id;
 }
