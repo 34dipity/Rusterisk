@@ -57,3 +57,28 @@ fn a_phone_still_dials_a_number() {
         );
     }
 }
+
+#[test]
+fn a_name_that_an_address_would_encode_is_refused() {
+    let long = "n".repeat(65);
+    for name in [
+        "",
+        " ",
+        "home@office",
+        "home;user=phone",
+        "h%6Fme",
+        "家",
+        "a b",
+        &long,
+    ] {
+        let refused = settings(r#"["gateway"]"#, name)
+            .map(|_| ())
+            .map_err(|e| e.to_string());
+        assert!(
+            refused
+                .as_ref()
+                .is_err_and(|error| error.contains("invalid dialed number")),
+            "{name}: {refused:?}"
+        );
+    }
+}

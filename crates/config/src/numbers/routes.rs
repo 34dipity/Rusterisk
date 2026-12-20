@@ -96,8 +96,12 @@ fn dialable(value: &str) -> bool {
     number(value.strip_prefix('+').unwrap_or(value))
 }
 
+// A gateway can send a call to a name that a SIP address carries without encoding.
 fn gateway_name(value: &str) -> bool {
-    !value.is_empty()
+    (1..=64).contains(&value.len())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
