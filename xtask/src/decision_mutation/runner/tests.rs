@@ -270,6 +270,17 @@ fn every_container_writes_as_the_user_of_the_state_directory() -> io::Result<()>
     Ok(())
 }
 
+#[cfg(unix)]
+#[test]
+fn only_the_calling_user_reaches_the_campaign_directory() -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let parent = tempfile::tempdir()?;
+    let (_, directory) = super::reserve(parent.path(), "probe").map_err(io::Error::other)?;
+    let mode = fs::metadata(directory)?.permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+    Ok(())
+}
+
 #[test]
 fn a_later_part_never_replaces_an_earlier_report() {
     let error = Container::new(Fault::Rewritten).verify(&SMALL).err();

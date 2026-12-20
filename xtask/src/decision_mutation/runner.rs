@@ -44,6 +44,14 @@ fn follow<T>(
 }
 
 fn reserve(parent: &Path, identity: &str) -> Result<(String, PathBuf), DecisionMutationError> {
+    let builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    let builder = {
+        use std::os::unix::fs::DirBuilderExt;
+        let mut private = builder;
+        private.mode(0o700);
+        private
+    };
     for attempt in 0..32 {
         let identity = if attempt == 0 {
             identity.to_owned()
@@ -51,7 +59,7 @@ fn reserve(parent: &Path, identity: &str) -> Result<(String, PathBuf), DecisionM
             format!("{identity}-{attempt}")
         };
         let directory = parent.join(format!("rusterisk-decision-mutation-{identity}"));
-        match fs::create_dir(&directory) {
+        match builder.create(&directory) {
             Ok(()) => return Ok((identity, directory)),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error.into()),
