@@ -126,6 +126,9 @@ core-miri *arguments="--dry-run":
 core-mutation *arguments="--dry-run":
     cargo run --locked --target-dir target/xtask --package xtask -- core-mutation {{ arguments }}
 
+decision-mutation *arguments="--dry-run":
+    cargo run --locked --target-dir target/xtask --package xtask -- decision-mutation {{ arguments }}
+
 input-fuzz *arguments="all --dry-run":
     cargo run --locked --target-dir target/xtask --package xtask -- input-fuzz {{ arguments }}
 

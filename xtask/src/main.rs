@@ -357,6 +357,14 @@ fn execute() -> Result<(), TaskError> {
             };
             xtask::core_assurance::execute(kind, execution, image).map_err(|error| TaskError::Contract(error.to_string()))
         }
+        [task, mode, flag, image] if task == "decision-mutation" && flag == "--image" => {
+            let execution = match mode.as_str() {
+                "--dry-run" => xtask::core_assurance::Execution::DryRun,
+                "--run" => xtask::core_assurance::Execution::Run,
+                _ => return Err(TaskError::Contract("decision-mutation requires --dry-run or --run".into())),
+            };
+            xtask::decision_mutation::execute(execution, image).map_err(|error| TaskError::Contract(error.to_string()))
+        }
         [task, mode, flag, image] if task == "core-proofs" && flag == "--image" => {
             let execution = match mode.as_str() {
                 "--dry-run" => xtask::core_proofs::Execution::DryRun,
@@ -489,7 +497,7 @@ fn execute() -> Result<(), TaskError> {
             )
         }
         _ => Err(TaskError::Contract(
-            "usage: cargo xtask <check|policy|core-msrv|node-check|browser-types|browser-check|distribution-check|distribution cli verify|distribution sdk <plan|build|check-content --candidate <path>|verify --candidate <path> [--consumer-jobs <jobs>]>|distribution server <<plan|build> --target <triple> [--jobs <jobs> --build-timeout-seconds <seconds>]|<plan-container|build-container> --target <triple> --image <digest>|<check-content|export-oci> --candidate <path> --target <triple>|check-startup --candidate <path> [--target <triple> [--rosetta]]|verify --candidate <path> --sdk-candidate <path> [--consumer-jobs <jobs>]|verify-oci --candidate <path> --target <triple> --archive <path> --sdk-candidate <path>>|server-footprint <--pid <pid> --seconds <seconds> [--max-switches-per-minute <rate>]|--first-call <attachment>>|security|vendor-check|(vendor-import|vendor-patch) --archive <path>|(reference-build|verification-build|core-proofs-build|browser-build) <--dry-run|--run>|interop [--dry-run]|interop browser <--dry-run|--run> --image <digest> --reference-image <sha256:image-id> [--server-target <triple> --server-candidate <path> [--reference-first]]|(core-proofs|core-miri|core-mutation|browser|native-sanitizers) <--dry-run|--run> --image <name@sha256:digest|sha256:image-id>|input-fuzz <all|settings|media_controls|sip|media_packets|calls> <--dry-run|--run> --image <name@sha256:digest|sha256:image-id>>".into(),
+            "usage: cargo xtask <check|policy|core-msrv|node-check|browser-types|browser-check|distribution-check|distribution cli verify|distribution sdk <plan|build|check-content --candidate <path>|verify --candidate <path> [--consumer-jobs <jobs>]>|distribution server <<plan|build> --target <triple> [--jobs <jobs> --build-timeout-seconds <seconds>]|<plan-container|build-container> --target <triple> --image <digest>|<check-content|export-oci> --candidate <path> --target <triple>|check-startup --candidate <path> [--target <triple> [--rosetta]]|verify --candidate <path> --sdk-candidate <path> [--consumer-jobs <jobs>]|verify-oci --candidate <path> --target <triple> --archive <path> --sdk-candidate <path>>|server-footprint <--pid <pid> --seconds <seconds> [--max-switches-per-minute <rate>]|--first-call <attachment>>|security|vendor-check|(vendor-import|vendor-patch) --archive <path>|(reference-build|verification-build|core-proofs-build|browser-build) <--dry-run|--run>|interop [--dry-run]|interop browser <--dry-run|--run> --image <digest> --reference-image <sha256:image-id> [--server-target <triple> --server-candidate <path> [--reference-first]]|(core-proofs|core-miri|core-mutation|decision-mutation|browser|native-sanitizers) <--dry-run|--run> --image <name@sha256:digest|sha256:image-id>|input-fuzz <all|settings|media_controls|sip|media_packets|calls> <--dry-run|--run> --image <name@sha256:digest|sha256:image-id>>".into(),
         )),
     }
 }

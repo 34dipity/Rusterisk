@@ -7,6 +7,7 @@ pub mod core_assurance;
 pub mod core_miri;
 pub mod core_mutation;
 pub mod core_proofs;
+pub mod decision_mutation;
 pub mod distribution;
 #[cfg(test)]
 #[path = "../tests/fixtures/directory.rs"]
