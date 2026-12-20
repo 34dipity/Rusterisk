@@ -82,3 +82,13 @@ fn a_name_that_an_address_would_encode_is_refused() {
         );
     }
 }
+
+#[test]
+fn a_trunk_receives_only_numbers() {
+    let outside =
+        "[[routes]]\nfrom = [\"101\"]\nnumber = \"901\"\ntrunk = \"gateway\"\nsend = \"home\"\n";
+    let prefix = "[[routes]]\nfrom = [\"101\"]\nprefix = \"home\"\ntrunk = \"gateway\"\n";
+    for route in [outside, prefix] {
+        assert!(Config::from_toml(&format!("{PHONES}{route}")).is_err());
+    }
+}
