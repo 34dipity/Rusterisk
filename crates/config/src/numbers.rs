@@ -98,6 +98,7 @@ impl PhoneRoutes {
 #[serde(deny_unknown_fields)]
 struct Settings {
     sip: Option<SocketAddr>,
+    audio_ports: Option<AudioPorts>,
     http: Option<Spanned<SocketAddr>>,
     https: Option<crate::TlsFiles>,
     management: Option<Management>,
@@ -112,6 +113,13 @@ struct Settings {
     routes: Vec<Spanned<Route>>,
     #[serde(default)]
     applications: BTreeMap<String, Spanned<routes::App>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AudioPorts {
+    first: u16,
+    last: u16,
 }
 
 #[derive(Deserialize)]
@@ -411,6 +419,9 @@ impl Config {
             },
             numbers: PhoneRoutes::compile(&settings, &source)?,
         };
+        if let Some(ports) = settings.audio_ports {
+            (config.rtp.start, config.rtp.end) = (ports.first, ports.last);
+        }
         if let Some(bind) = settings.http {
             if !bind.get_ref().ip().is_loopback() && config.http.tls.is_none() {
                 return Err(source.error(
