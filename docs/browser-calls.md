@@ -60,6 +60,21 @@ Use `wss://phone.example.org:8443/ws` if the server certificate and host match t
 Browser signaling and web requests share the encrypted listener.
 The two sample phones call one another directly.
 
+## Put a local proxy in front
+
+A proxy on the server computer can supply the HTTPS address for remote browsers.
+Keep the default `http` address and set `sip` to an address that the browsers can reach.
+
+```toml
+sip = "192.0.2.15:5060"
+origins = ["https://phone.example.org"]
+```
+
+Forward `/ws` from the proxy to `127.0.0.1:8088`.
+The server then exchanges browser audio at `192.0.2.15`.
+With a loopback or unspecified `sip` address, browser audio stays on the server computer.
+Permit the User Datagram Protocol (UDP) ports 10000 through 20000 in the firewall for both kinds of phones.
+
 ## Verify the browser calls
 
 `mise x -- just browser-check` installs the lockfile, verifies the pinned signaling declarations, checks types and source rules, runs unit tests, and builds the bundle.

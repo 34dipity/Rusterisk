@@ -441,6 +441,12 @@ impl Config {
             {
                 config.transports.clear();
             }
+            // A proxy can connect remote browsers to a loopback listener, but their audio needs another address.
+            let phones = settings
+                .sip
+                .map(|bind| bind.ip())
+                .filter(|ip| !ip.is_loopback() && !ip.is_unspecified())
+                .filter(|_| config.http.bind.ip().is_loopback());
             config.transports.push(Transport {
                 name: "browser".into(),
                 protocol: if config.http.tls.is_some() {
@@ -449,7 +455,7 @@ impl Config {
                     Protocol::Ws
                 },
                 bind: config.http.bind,
-                external_media_address: None,
+                external_media_address: phones,
                 tls: None,
                 ca_list_file: None,
             });
