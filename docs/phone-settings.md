@@ -32,6 +32,16 @@ Substitute your own address on the server and on each phone.
 With `sip = "0.0.0.0:5060"`, the server listens on every IPv4 address and gives each phone the address that routes to it.
 The sample transport carries unencrypted signaling and audio.
 Use a trusted network.
+
+The server exchanges audio on the ports 10000 through 20000.
+If your firewall admits a smaller range, set it at the top of the file before any table.
+
+```toml
+audio_ports = { first = 10000, last = 10099 }
+```
+
+Each phone in a call uses two ports.
+Restart the server after changing the range.
 For a web phone, follow the [browser setup](browser-calls.md).
 
 ## Ring two desks together
