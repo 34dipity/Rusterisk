@@ -140,6 +140,15 @@ impl ChildServer {
         data: &Path,
         log: PathBuf,
     ) -> Result<Self, ControlError> {
+        Self::launch(Command::new(binary), settings, data, log).await
+    }
+
+    pub async fn launch(
+        command: Command,
+        settings: &Path,
+        data: &Path,
+        log: PathBuf,
+    ) -> Result<Self, ControlError> {
         let config =
             rusterisk_config::Config::load(settings).map_err(ControlError::Configuration)?;
         let address = if config.http_enabled() {
@@ -151,11 +160,19 @@ impl ChildServer {
                 .ok_or(ControlError::Invalid("Missing phone transport"))?
                 .bind
         };
-        Self::spawn(binary, settings, data, address, log, !config.http_enabled()).await
+        Self::spawn(
+            command,
+            settings,
+            data,
+            address,
+            log,
+            !config.http_enabled(),
+        )
+        .await
     }
 
     async fn spawn(
-        binary: &Path,
+        mut command: Command,
         settings: &Path,
         data: &Path,
         address: SocketAddr,
@@ -165,7 +182,7 @@ impl ChildServer {
         let output = File::create_new(&log).map_err(failure)?;
         let errors = File::create_new(log.with_extension("stderr")).map_err(failure)?;
         let mut changes = rusterisk_test_support::DirectoryChanges::new(&log).map_err(failure)?;
-        let child = Command::new(binary)
+        let child = command
             .arg("--config-dir")
             .arg(settings)
             .arg("--data-dir")

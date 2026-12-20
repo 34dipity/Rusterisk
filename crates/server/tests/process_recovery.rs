@@ -5,6 +5,9 @@ use rusterisk_server::{rtp::SocketPair, ControlError};
 use rusterisk_test_support::Wait;
 use std::{net::SocketAddr, path::Path, time::Duration};
 
+#[cfg(unix)]
+#[path = "process_recovery/exhausted_descriptors.rs"]
+mod exhausted_descriptors;
 #[path = "process_recovery/load.rs"]
 mod load;
 #[path = "rtp/pcmu.rs"]

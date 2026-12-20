@@ -4,6 +4,7 @@
 `poll` returns at most one owned transmission or timeout event.
 Construction starts a 32-second settlement deadline.
 User Datagram Protocol (UDP) retries follow the 500, 1000, 2000, and capped 4000 millisecond intervals in [RFC 3261](https://www.rfc-editor.org/rfc/rfc3261.html#section-17.1.2.2).
+A datagram that the system refuses counts as lost and follows the same intervals.
 TCP and TLS requests expire without retransmission.
 Delayed polling schedules from the observation time and avoids a catch-up burst.
 

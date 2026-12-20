@@ -34,6 +34,8 @@ mod ringing;
 #[path = "sip_call/wire.rs"]
 mod wire;
 use wire::{finish_bye, response};
+#[path = "sip_call/refused_datagrams.rs"]
+mod refused_datagrams;
 #[path = "sip_call/registration.rs"]
 mod registration;
 #[path = "sip_call/released_addresses.rs"]
