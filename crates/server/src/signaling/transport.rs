@@ -460,7 +460,6 @@ impl Network {
         if packet.flow().is_some() && packet.flow() != route.flow()? {
             return Err(ControlError::Invalid("Delivery flow changed"));
         }
-        // The transaction timers treat a message that never left like one that the network lost.
         if packet.bytes.len() > MAX_MESSAGE {
             tracing::warn!(
                 size = packet.bytes.len(),
@@ -469,11 +468,7 @@ impl Network {
             return Ok(true);
         }
         match route.0 {
-            Route::Datagram { listener, .. } => {
-                if let Err(error) = self.send(listener, packet).await {
-                    tracing::warn!(%error, "signaling datagram not sent");
-                }
-            }
+            Route::Datagram { listener, .. } => self.send(listener, packet).await?,
             Route::Stream(key) => self.send_stream(key, packet.bytes)?,
             Route::Closed { .. } => return Ok(false),
         }
@@ -717,20 +712,15 @@ impl Network {
                     .try_send((tokio::time::Instant::now(), packet))
                     .map_err(failure);
             }
-            let size = tokio::time::timeout(
-                Duration::from_millis(100),
-                socket.send_to(&packet.bytes, packet.peer),
-            )
-            .await
-            .map_err(failure)?
-            .map_err(failure)?;
-            return if size == packet.bytes.len() {
-                Ok(())
-            } else {
-                Err(ControlError::Adapter(
-                    "Incomplete signaling datagram".into(),
-                ))
-            };
+            // The transaction timers treat a message that never left like one that the network lost.
+            let sending = socket.send_to(&packet.bytes, packet.peer);
+            match tokio::time::timeout(Duration::from_millis(100), sending).await {
+                Ok(Ok(size)) if size == packet.bytes.len() => {}
+                Ok(Ok(size)) => tracing::warn!(size, "signaling datagram sent in part"),
+                Ok(Err(error)) => tracing::warn!(%error, "signaling datagram not sent"),
+                Err(error) => tracing::warn!(%error, "signaling datagram not sent"),
+            }
+            return Ok(());
         }
         let key = self
             .legacy_connection(listener, packet.peer)?
