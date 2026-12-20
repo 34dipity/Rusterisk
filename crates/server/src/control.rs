@@ -24,6 +24,7 @@ use rusterisk_core::{CallHandle, TeardownStep};
 mod diagnosis;
 mod dial;
 mod endpoints;
+mod holding;
 mod native_start;
 mod observation;
 pub(crate) use observation::Observations;
@@ -814,9 +815,11 @@ impl Control {
                 token,
                 result,
             } => self.finish_recording(&owner, token, result.is_ok()),
-            Signal::MediaPlaybackFinished { owner, token, .. } => {
-                self.finish_playback(&owner, token)
-            }
+            Signal::MediaPlaybackFinished {
+                owner,
+                token,
+                completion,
+            } => self.finish_playback(&owner, token, completion),
             Signal::DtmfReady { key, events } => {
                 if let Some(entry) = self.channels.by_key_mut(&key) {
                     if entry.dtmf.is_none() {

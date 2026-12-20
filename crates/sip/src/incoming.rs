@@ -92,7 +92,8 @@ impl LocalAnswer {
         phrase: &str,
     ) -> Result<Vec<u8>, SipError> {
         let extra = format!(
-            "Contact: {}\r\nAllow: INVITE, ACK, CANCEL, BYE, OPTIONS\r\nSupported: \r\n",
+            "{}Contact: {}\r\nAllow: INVITE, ACK, CANCEL, BYE, OPTIONS\r\nSupported: \r\n",
+            invite.routes.recorded(),
             crate::transport::contact(invite.protocol, invite.local, invite.uri_security)
         );
         response(
@@ -139,10 +140,11 @@ impl Incoming {
         let target = self.remote_target.uri();
         let transport = crate::transport::token(self.invite.protocol);
         let packet = format!(
-            "{method} {target} SIP/2.0\r\nVia: SIP/2.0/{transport} {};branch=z9hG4bK-{}-{method}-{};rport\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {} {method}\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n",
+            "{method} {target} SIP/2.0\r\nVia: SIP/2.0/{transport} {};branch=z9hG4bK-{}-{method}-{};rport\r\n{}From: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {} {method}\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n",
             self.invite.local,
             self.invite.local_tag,
             self.local_cseq,
+            self.invite.routes.route(),
             invite.to_header()?.value(),
             invite.from_header()?.value(),
             invite.call_id_header()?.value(),
@@ -436,7 +438,7 @@ impl Engine {
             &tagged(&invite.request, &invite.local_tag)?,
             180,
             "Ringing",
-            "",
+            &invite.routes.recorded(),
             "",
         )?;
         let route = invite.route();

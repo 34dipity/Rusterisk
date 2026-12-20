@@ -1,7 +1,7 @@
 use rsipstack::sip::{headers::typed::Contact, uri::Scheme, Uri};
 mod identity;
 mod routes;
-pub(super) use routes::parse_paths;
+pub(super) use routes::{parse_paths, route_entries};
 
 const MAX_ENTRIES: usize = 32;
 
@@ -337,3 +337,6 @@ fn valid_value(source: &str) -> bool {
                 .all(|byte| token(byte) || b"[]:".contains(&byte))
     }
 }
+
+#[cfg(test)]
+mod response_tests;

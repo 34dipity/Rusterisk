@@ -315,8 +315,6 @@ fn read(directory: &Path, file: &str) -> Result<String, ConfigError> {
                 0,
                 "configuration input must be a regular file",
             ))
-        } else if metadata.len() > MAX_FILE as u64 {
-            Err(ConfigError::at(file, 0, "file exceeds 1 MiB"))
         } else {
             Ok(())
         }

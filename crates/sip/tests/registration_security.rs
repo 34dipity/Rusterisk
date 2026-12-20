@@ -1,5 +1,7 @@
 use md5::Md5;
 use rsipstack::sip::{headers::typed::WwwAuthenticate, HeadersExt, Response, SipMessage};
+#[path = "registration_security/path_limits.rs"]
+mod path_limits;
 pub mod profiles;
 use rusterisk_config::Protocol;
 use rusterisk_sip::{parse_registration_contacts, Engine, Output, RegistrationContacts, SipError};

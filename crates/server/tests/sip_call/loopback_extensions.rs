@@ -7,9 +7,9 @@ use super::{
     start_invitation_as,
     transfer_peer::Peer,
     transfer_signals::acknowledge,
-    AudioPeer, BranchNamespace, Invitation,
+    AudioPeer, BranchNamespace, Invitation, RemoteTarget,
 };
-use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Method, Response};
+use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Method, Response, Uri};
 use rusterisk_config::{Auth, Config};
 use rusterisk_media::{AudioFormat, RtpSender};
 use rusterisk_server::ControlError;
@@ -20,22 +20,33 @@ use std::{
     path::Path,
 };
 
+/// Sends a later request of the call through the proxies that the answer recorded.
 pub(super) async fn dialog_request(
     phone: &Peer,
-    target: SocketAddr,
     answer: &Response,
     method: Method,
     sequence: u32,
 ) -> Result<String, ControlError> {
-    let remote = answer
-        .contact_header()
-        .map_err(failure)?
-        .typed()
-        .map_err(failure)?
-        .uri;
+    let remote = RemoteTarget::received(answer).map_err(failure)?;
+    let mut recorded: Vec<&str> = answer
+        .headers
+        .iter()
+        .filter(|header| header.name().eq_ignore_ascii_case("Record-Route"))
+        .map(|header| header.value())
+        .collect();
+    recorded.reverse();
+    let target = recorded.first().map_or(Ok(remote.address), |nearest| {
+        let uri = nearest.trim_start_matches('<').trim_end_matches('>');
+        let uri = Uri::try_from(uri).map_err(failure)?;
+        uri.host_with_port.to_string().parse().map_err(failure)
+    })?;
+    let routes: String = recorded
+        .iter()
+        .map(|entry| format!("Route: {entry}\r\n"))
+        .collect();
     let branch = BranchNamespace::random()?.branch(0).to_string();
-    let packet = format!("{method} {remote} SIP/2.0\r\nVia: SIP/2.0/UDP {};branch={branch};rport\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {sequence} {method}\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n",
-        phone.contact()?, answer.from_header().map_err(failure)?.value(),
+    let packet = format!("{method} {} SIP/2.0\r\nVia: SIP/2.0/UDP {};branch={branch};rport\r\n{routes}From: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {sequence} {method}\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n",
+        remote.uri, phone.contact()?, answer.from_header().map_err(failure)?.value(),
         answer.to_header().map_err(failure)?.value(), answer.call_id_header().map_err(failure)?.value());
     phone
         .signal
@@ -145,7 +156,7 @@ pub(super) async fn call_during(
     )
     .await
     .map_err(|error| failure(format!("INVITE {number} authentication: {error}")))?;
-    connected_call(target, caller, number, callee, expected_user, connected).await
+    connected_call(caller, number, callee, expected_user, connected).await
 }
 
 /// Answers one phone of a group after both phones ring.
@@ -170,7 +181,7 @@ pub(super) async fn group_call_during(
     }
     tokio::try_join!(
         test_line::ring_until_cancelled(other, other_user),
-        connected_call(target, caller, number, callee, expected_user, connected)
+        connected_call(caller, number, callee, expected_user, connected)
     )?;
     Ok(())
 }
@@ -208,11 +219,10 @@ pub(super) async fn call_after(
         elapsed < expected + Wait::Io.duration(),
         "Phone rang late after {elapsed:?}"
     );
-    connected_call(target, caller, number, callee, expected_user, connected).await
+    connected_call(caller, number, callee, expected_user, connected).await
 }
 
 async fn connected_call(
-    target: SocketAddr,
     caller: &Peer,
     number: &str,
     callee: &Peer,
@@ -227,7 +237,7 @@ async fn connected_call(
                 answer.status_code
             )));
         }
-        dialog_request(caller, target, &answer, Method::Ack, 2).await?;
+        dialog_request(caller, &answer, Method::Ack, 2).await?;
         Ok(answer)
     };
     let callee_answer = async {
@@ -265,7 +275,7 @@ async fn connected_call(
         .map_err(|error| failure(format!("RTP {number}: {error}")))?;
     connected(dialog).await?;
     recover_after_reordered_audio(&mut left, &mut right).await?;
-    let branch = dialog_request(caller, target, &answer, Method::Bye, 3).await?;
+    let branch = dialog_request(caller, &answer, Method::Bye, 3).await?;
     let call_id = answer.call_id_header().map_err(failure)?.value();
     let (reply, ()) = tokio::try_join!(
         bye_response(&caller.signal, call_id, 3, &branch),
@@ -284,7 +294,7 @@ async fn connected_call(
 fn packaged_trials_use_both_shipped_directories_and_run_the_cli() {
     let root = Path::new("extracted");
     let trials = packaged_trials(root);
-    assert_eq!(trials.len(), 22);
+    assert_eq!(trials.len(), 23);
     assert!(trials.iter().any(|(kind, source)| matches!(
         kind,
         NativeTrial::Calls(CallPath::RegisteredExtensions)
@@ -311,6 +321,7 @@ fn packaged_trials_use_both_shipped_directories_and_run_the_cli() {
         NativeTrial::App(AppTrial::Digits),
         NativeTrial::App(AppTrial::Playback),
         NativeTrial::App(AppTrial::Recording),
+        NativeTrial::App(AppTrial::Hold),
     ] {
         assert!(trials.contains(&(trial, root.join("office"))));
     }
@@ -348,7 +359,7 @@ async fn recover_after_reordered_audio(
     exchange(left, right, (8000, -3000)).await
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NativeTrial {
     Calls(CallPath),
     Cutover,
@@ -363,6 +374,12 @@ enum NativeTrial {
 #[tokio::test]
 async fn the_source_phone_receives_the_selected_local_sound() -> Result<(), ControlError> {
     run_native(NativeTrial::App(AppTrial::Playback)).await
+}
+
+#[tokio::test]
+async fn a_held_person_hears_only_the_hold_sound_until_the_app_resumes_or_leaves(
+) -> Result<(), ControlError> {
+    run_native(NativeTrial::App(AppTrial::Hold)).await
 }
 
 #[tokio::test]
@@ -420,7 +437,29 @@ pub(super) async fn native(path: CallPath) -> Result<(), ControlError> {
     run_native(NativeTrial::Calls(path)).await
 }
 
+#[tokio::test]
+async fn office_calls_and_transfers_work_on_a_wildcard_listener() -> Result<(), ControlError> {
+    for trial in [
+        NativeTrial::Calls(CallPath::RegisteredExtensions),
+        NativeTrial::Calls(CallPath::IncomingTrunk),
+        NativeTrial::Calls(CallPath::OutgoingTrunk),
+        NativeTrial::CrossedAnswers,
+        NativeTrial::Recovery(Recovery::Busy),
+        NativeTrial::Transfer(TransferTrial::Direct),
+        NativeTrial::Transfer(TransferTrial::Attended),
+    ] {
+        run_on(trial, Ipv4Addr::UNSPECIFIED)
+            .await
+            .map_err(|error| failure(format!("{trial:?}: {error}")))?;
+    }
+    Ok(())
+}
+
 async fn run_native(trial: NativeTrial) -> Result<(), ControlError> {
+    run_on(trial, Ipv4Addr::LOCALHOST).await
+}
+
+async fn run_on(trial: NativeTrial, listener: Ipv4Addr) -> Result<(), ControlError> {
     let directory = if matches!(trial, NativeTrial::Calls(CallPath::RegisteredExtensions)) {
         "../../config"
     } else {
@@ -429,6 +468,7 @@ async fn run_native(trial: NativeTrial) -> Result<(), ControlError> {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(directory);
     run(
         trial,
+        listener,
         &source,
         Path::new(env!("CARGO_BIN_EXE_rusterisk")),
         None,
@@ -436,7 +476,7 @@ async fn run_native(trial: NativeTrial) -> Result<(), ControlError> {
     .await
 }
 
-fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 22] {
+fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 23] {
     let office = root.join("office");
     [
         (
@@ -472,6 +512,7 @@ fn packaged_trials(root: &Path) -> [(NativeTrial, std::path::PathBuf); 22] {
         (NativeTrial::App(AppTrial::Digits), office.clone()),
         (NativeTrial::App(AppTrial::Playback), office.clone()),
         (NativeTrial::App(AppTrial::Recording), office.clone()),
+        (NativeTrial::App(AppTrial::Hold), office.clone()),
         (NativeTrial::Cutover, office),
     ]
 }
@@ -481,13 +522,21 @@ async fn packaged(root: &Path) -> Result<(), ControlError> {
     let executable = |name: &str| bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     let cli = executable("rusterisk-cli");
     for (trial, source) in packaged_trials(root) {
-        run(trial, &source, &executable("rusterisk"), Some(cli.clone())).await?;
+        run(
+            trial,
+            Ipv4Addr::LOCALHOST,
+            &source,
+            &executable("rusterisk"),
+            Some(cli.clone()),
+        )
+        .await?;
     }
     Ok(())
 }
 
 async fn run(
     trial: NativeTrial,
+    listener: Ipv4Addr,
     source: &Path,
     binary: &Path,
     cli: Option<std::path::PathBuf>,
@@ -544,7 +593,7 @@ contact_user = "line+1"
     };
     fs::write(
         settings.join("rusterisk.toml"),
-        format!("sip = \"127.0.0.1:0\"\n{access}{file}"),
+        format!("sip = \"{listener}:0\"\n{access}{file}"),
     )
     .map_err(failure)?;
     let config = Config::load(&settings).map_err(failure)?;
@@ -553,7 +602,7 @@ contact_user = "line+1"
         matches!(trial, NativeTrial::Cutover | NativeTrial::App(_))
     );
     let data = root.path().join("data");
-    if let NativeTrial::App(AppTrial::Playback) = trial {
+    if let NativeTrial::App(AppTrial::Playback | AppTrial::Hold | AppTrial::Recording) = trial {
         AppTrial::prepare_sound(&data)?;
     }
     let log = root.path().join("phones.log");
@@ -566,9 +615,11 @@ contact_user = "line+1"
         server.scenario_limit = rusterisk_test_support::Wait::Forwarding;
     }
     let management = server.address();
-    let target = server
+    let bound = server
         .phone
         .ok_or(ControlError::Invalid("Missing startup phone address"))?;
+    assert_eq!(bound.ip(), listener);
+    let target = SocketAddr::new(ip, bound.port());
     let mut workers = tokio::task::JoinSet::new();
     let snapshot = config.clone();
     match trial {
@@ -631,7 +682,7 @@ contact_user = "line+1"
         .await;
     workers.shutdown().await;
     let result = combine(result, super::normal_logs::files(root.path(), &config));
-    let result = combine(result, super::released_addresses::rebind([target]).await);
+    let result = combine(result, super::released_addresses::rebind([bound]).await);
     combine(result, root.close().map_err(failure))
 }
 

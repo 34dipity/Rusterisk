@@ -208,14 +208,13 @@ impl HttpServer {
                         Err(error) => break Err(error),
                     }
                 }
-                accepted = async {
+                (stream, peer) = async {
                     match &self.listener {
-                        Some(listener) => listener.accept().await,
+                        Some(listener) => crate::incoming::accept(listener).await,
                         None => std::future::pending().await,
                     }
                 }, if connections.len() < 64
                     && self.publication.as_ref().is_none_or(reload::HttpPublication::admitting) => {
-                    let (stream, peer) = match accepted { Ok(accepted) => accepted, Err(error) => break Err(failure(error)) };
                     let encryption = self.encryption.clone();
                     let application = application.clone();
                     let stop = self.controller.shutdown_signal();

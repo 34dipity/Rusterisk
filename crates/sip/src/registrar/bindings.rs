@@ -189,13 +189,13 @@ impl Bindings {
             if expires == 0 {
                 continue;
             }
-            while candidate
+            let held = candidate
                 .values
                 .iter()
                 .filter(|binding| binding.address == update.address.name)
-                .count()
-                >= usize::from(update.address.max_contacts)
-            {
+                .count();
+            let limit = usize::from(update.address.max_contacts);
+            for _ in 0..(held + 1).saturating_sub(limit) {
                 if !update.address.remove_existing {
                     return Err(Rejection::TooManyContacts);
                 }

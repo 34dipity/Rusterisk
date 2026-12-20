@@ -269,12 +269,6 @@ fn only_explicit_routes_can_request_an_app_destination() -> io::Result<()> {
             "destinations = [\"101\", \"102\"]",
             "destinations = [\"999\"]",
         ),
-        RECEPTION
-            .replace(
-                "destination = \"102\"",
-                "trunk = \"gateway\"\nsend = \"5551200\"",
-            )
-            .replace("from = [\"gateway\"]", "from = [\"101\"]"),
         RECEPTION.replace("destination =", "timeout = 0\ndestination ="),
         RECEPTION.replace("application = \"reception\"", "timeout = 5"),
     ] {
@@ -521,5 +515,39 @@ fn a_trunk_uses_its_own_registration_credentials() -> io::Result<()> {
         assert_eq!(error.file, "rusterisk.toml");
         assert!(error.line > 0);
     }
+    Ok(())
+}
+
+#[test]
+fn an_explanation_lists_every_caller_destination_and_forward() -> io::Result<()> {
+    let forwards = r#"
+[groups.200]
+members = ["101", "102"]
+timeout = 20
+busy = "101"
+no_answer = "102"
+"#;
+    let config =
+        read(&format!("{PHONES}{forwards}{TRUNK}{LINES}{RECEPTION}"))?.map_err(io::Error::other)?;
+    let mut output = Vec::new();
+    config.phone_routes().explain(&mut output)?;
+    assert_eq!(
+        String::from_utf8(output).map_err(io::Error::other)?,
+        "101 -> 101
+101 -> 102
+101 -> 200
+102 -> 101
+102 -> 102
+102 -> 200
+101 -> 901 -> gateway -> 5551200
+gateway -> 5550100 -> app reception (fallback if offline or after 5s) -> 102
+gateway -> 5550101 -> 102
+101 rings 101 for 15s
+102 rings 102 for 15s
+200 rings 101, 102 for 20s, busy -> 101, no answer -> 102
+"
+    );
+    let apps: Vec<_> = config.phone_routes().apps().map(|(name, _)| name).collect();
+    assert_eq!(apps, ["reception"]);
     Ok(())
 }

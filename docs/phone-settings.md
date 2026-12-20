@@ -32,6 +32,16 @@ Substitute your own address on the server and on each phone.
 With `sip = "0.0.0.0:5060"`, the server listens on every IPv4 address and gives each phone the address that routes to it.
 The sample transport carries unencrypted signaling and audio.
 Use a trusted network.
+
+The server exchanges audio on the ports 10000 through 20000.
+If your firewall admits a smaller range, set it at the top of the file before any table.
+
+```toml
+audio_ports = { first = 10000, last = 10099 }
+```
+
+Each phone in a call uses two ports.
+Restart the server after changing the range.
 For a web phone, follow the [browser setup](browser-calls.md).
 
 ## Ring two desks together
@@ -90,7 +100,30 @@ The server matches the authenticated phone or trunk and the exact number dialed.
 The caller's displayed number has no authority to select a route.
 Calls between local extensions and groups need no route entries.
 A trunk needs an explicit incoming route and can reach only local numbers.
+If the gateway sends a name instead of digits, put the name in `number`, such as `number = "home"`.
+A route with a name needs trunks as its only sources.
 Add the [registration settings](outbound-registration-settings.md) if your provider requires registration.
+
+Omit `contact` if the gateway registers with this server and its address can change.
+The gateway then registers the trunk's `username` as its address and uses the trunk's password.
+The server sends calls to the registered address and reports the trunk as unavailable without one.
+A trunk with `contact` refuses registrations.
+
+Use `prefix` instead of `number` to let a phone call every outside number that starts with the same digits.
+
+```toml
+[[routes]]
+from = ["101"]
+prefix = "0"
+trunk = "gateway"
+```
+
+Phone 101 can now dial `0312345678`, and the gateway receives the same number.
+A route for the exact number wins over a local number, and a local number wins over a prefix.
+The longest matching prefix wins over a shorter one.
+Use `prefix = "+"` for every international number.
+A prefix needs a trunk and refuses `send`.
+A trunk can't use a prefix.
 
 ## Check before starting
 
@@ -100,11 +133,12 @@ rusterisk --check-config --explain --config-dir config
 
 Read the lines starting with the caller's number or trunk name to check who can call each destination.
 The lines with `rings` show group membership, timeouts, and forwarding.
+A line such as `101 -> 0... -> gateway -> the dialed number` shows a prefix.
 The command checks the settings without opening listeners or creating call data.
 Correct the reported file and line if a setting fails.
 A live call is still necessary to check registration and received audio.
 
-The file can contain 1 to 64 extensions, up to 16 trunks and up to 4096 explicit source and number pairs.
+The file can contain 1 to 64 extensions, up to 16 trunks and up to 4096 pairs of a source with a number or a prefix.
 Local numbers contain 1 to 32 digits.
 Outside numbers can start with `+`.
 Quote numbers in values to preserve leading zeros.
