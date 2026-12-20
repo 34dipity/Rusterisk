@@ -291,45 +291,42 @@ impl OpusCodec {
 // The fixed part of a Real-time Transport Protocol header.
 const RTP_HEADER: usize = 12;
 
+fn one_byte_elements_fit(mut elements: &[u8]) -> bool {
+    while let [first, following @ ..] = elements {
+        let length = match first {
+            0 => 0,
+            0xf0..=0xff => return true,
+            _ => usize::from(first & 0x0f) + 1,
+        };
+        let Some(rest) = following.get(length..) else {
+            return false;
+        };
+        elements = rest;
+    }
+    true
+}
+
+fn two_byte_elements_fit(mut elements: &[u8]) -> bool {
+    while let [first, following @ ..] = elements {
+        let rest = match (first, following) {
+            (0, _) => Some(following),
+            (_, [length, value @ ..]) => value.get(usize::from(*length)..),
+            (_, []) => None,
+        };
+        let Some(rest) = rest else {
+            return false;
+        };
+        elements = rest;
+    }
+    true
+}
+
 // Whether the elements of a one-byte or two-byte header extension stay inside it (RFC 8285).
 // A receiver ignores their contents, and refuses a packet whose element runs past the extension.
 fn extension_elements_fit(profile: u16, elements: &[u8]) -> bool {
-    let mut offset = 0;
     match profile {
-        0xbede => {
-            while let Some(&first) = elements.get(offset) {
-                offset += 1;
-                if first == 0 {
-                    continue;
-                }
-                if first >> 4 == 0x0f {
-                    return true;
-                }
-                let length = usize::from(first & 0x0f) + 1;
-                if length > elements.len() - offset {
-                    return false;
-                }
-                offset += length;
-            }
-            true
-        }
-        0x1000 => {
-            while let Some(&first) = elements.get(offset) {
-                offset += 1;
-                if first == 0 {
-                    continue;
-                }
-                let Some(&length) = elements.get(offset) else {
-                    return false;
-                };
-                offset += 1;
-                if usize::from(length) > elements.len() - offset {
-                    return false;
-                }
-                offset += usize::from(length);
-            }
-            true
-        }
+        0xbede => one_byte_elements_fit(elements),
+        0x1000 => two_byte_elements_fit(elements),
         _ => true,
     }
 }
@@ -778,5 +775,22 @@ impl Srtp {
             return Err(MediaError::Capacity);
         }
         self.process(packet, CipherOperation::Decrypt)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{one_byte_elements_fit, two_byte_elements_fit};
+
+    #[test]
+    fn padding_ends_and_the_reserved_identifier_stops_the_check() {
+        for elements in [&[][..], &[0, 0], &[0x10, 1, 0], &[0xff, 0x1f]] {
+            assert!(one_byte_elements_fit(elements), "{elements:?}");
+        }
+        for elements in [&[][..], &[0, 0], &[1, 0, 2, 1, 9], &[0xf0, 0]] {
+            assert!(two_byte_elements_fit(elements), "{elements:?}");
+        }
+        assert!(!one_byte_elements_fit(&[0x11, 1]));
+        assert!(!two_byte_elements_fit(&[1, 2, 1]));
     }
 }
