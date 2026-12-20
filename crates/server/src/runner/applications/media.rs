@@ -59,14 +59,14 @@ impl Runner {
             MediaRequest::SendDigits { side, digits } => {
                 let phone = self.control.participant(call.binding.current(), side)?;
                 self.control.send_digits(
-                    phone,
+                    phone.id,
                     &digits,
                     rusterisk_core::DtmfTiming::new(0, 100, 100, 0)?,
                 )?
             }
             MediaRequest::Play { side, sound } => {
                 let phone = self.control.participant(call.binding.current(), side)?;
-                self.control.play_sound(phone, sound)?
+                self.control.play_sound(phone.id, sound)?
             }
             MediaRequest::Record { name } => {
                 if self.recording_admissions.len() >= 64 || now.checked_add(5000).is_none() {
