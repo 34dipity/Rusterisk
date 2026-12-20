@@ -3,7 +3,7 @@ use crate::{ControlError, Outcome};
 use rusterisk_api::calls::{CallEvent, CallId, CallSide, MediaRequest};
 use rusterisk_config::Config;
 
-fn replace(runner: &mut Runner, media: bool) -> Result<(), ControlError> {
+pub(super) fn replace(runner: &mut Runner, media: bool) -> Result<(), ControlError> {
     let text = super::super::number_tests::OFFICE.replace(
         "[applications.reception]",
         &format!("[applications.reception]\nmedia = {media}"),

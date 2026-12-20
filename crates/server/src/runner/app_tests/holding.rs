@@ -311,3 +311,23 @@ fn a_full_turn_delays_the_end_of_a_lost_hold() -> Result<(), ControlError> {
     assert_eq!(pair.runner.wake()?, Wake::Idle);
     Ok(())
 }
+
+#[test]
+fn removing_the_media_permission_ends_the_hold() -> Result<(), ControlError> {
+    let mut pair = connected()?;
+    let source = pair.source.clone();
+    pair.hold(CallSide::Source)?;
+    super::media_settings::replace(&mut pair.runner, true)?;
+    pair.runner.settle(4)?;
+    assert!(pair.effects().is_empty());
+    super::media_settings::replace(&mut pair.runner, false)?;
+    assert!(matches!(
+        pair.resume(CallSide::Source),
+        Err(ControlError::Forbidden)
+    ));
+    pair.runner.settle(5)?;
+    let ended = pair.effects();
+    assert_eq!(gates(&ended, &source), [TALKING]);
+    assert_eq!(stopped(&ended).len(), 1);
+    Ok(())
+}
