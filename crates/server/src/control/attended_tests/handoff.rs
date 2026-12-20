@@ -68,6 +68,37 @@ fn handoff(fixture: &mut Fixture) -> Result<(Outcome, u64), ControlError> {
     Ok((outcome, *bridge))
 }
 
+#[test]
+fn an_attended_transfer_connects_people_who_were_on_hold() -> Result<(), ControlError> {
+    let mut fixture = Fixture::new()?;
+    let held = [
+        fixture.source.peer.clone(),
+        fixture.consultation.peer.clone(),
+    ];
+    for phone in &held {
+        let sound = rusterisk_api::ChannelId::try_from("hold".to_owned())?.into();
+        fixture.control.hold_phone(phone, Some(sound))?;
+    }
+    let (outcome, _) = handoff(&mut fixture)?;
+    for phone in &held {
+        assert!(outcome.effects.iter().any(|effect| matches!(
+            effect,
+            Effect::Gate {
+                key,
+                gate: rusterisk_core::AudioGate::Open,
+                generated_audio_gate: rusterisk_core::AudioGate::Open,
+            } if key == phone
+        )));
+    }
+    let stops = outcome
+        .effects
+        .iter()
+        .filter(|effect| matches!(effect, Effect::ControlPlayback { .. }));
+    assert_eq!(stops.count(), 2);
+    fixture.control.shutdown("stop")?;
+    Ok(())
+}
+
 fn released(outcome: &Outcome, key: &CallKey) -> usize {
     outcome
         .effects

@@ -30,6 +30,24 @@ Set `timeout` in the route to change the wait to between 1 and 300 seconds.
 The original numbers `5550100` and `5550101` still call group 600 immediately.
 Omit `originate_from` to give the app no permission to place calls.
 
+## Delegate calls to the outside line
+
+Name the app in a route to a trunk if it needs to see calls from a phone to outside numbers.
+
+```toml
+[[routes]]
+from = ["101"]
+prefix = "0"
+trunk = "gateway"
+application = "desk"
+```
+
+The app receives the number that phone 101 dialed and can choose the same number to let the call continue.
+That choice needs no entry in `destinations`.
+The app can also choose a permitted local number.
+Every other outside number returns `403 Forbidden`.
+If the app is offline or never chooses, the call continues to the trunk.
+
 ## Read events
 
 The server publishes the [OpenAPI description](https://spec.openapis.org/oas/v3.2.0.html#media-type-object) at `GET /openapi.json`.
@@ -169,6 +187,14 @@ The server queues sounds for each phone in the order it accepts the requests.
 Use `"side":"destination"` to play a sound to the other phone.
 The server can accept a request before it opens the sound file.
 If the file is missing, the server [tries the next sound](../crates/server/tests/sip_call/phone_media.rs).
+
+Send `{"operation":"hold","side":"destination","sound":"music"}` to take the destination phone out of the conversation and repeat `sounds/music.wav` there.
+Leave out `sound` for a silent hold.
+Send `{"operation":"resume","side":"destination"}` to bring the person back.
+You can send both requests again after a lost response.
+Keep the event stream open during a hold.
+The server [ends the hold](adr/hold-one-person-while-the-app-listens.md) when the stream closes or a phone transfers the call.
+It refuses `play` for a held person.
 
 Send `{"operation":"record","name":"desk-test"}` to record both sides and `{"operation":"stop_recording","name":"desk-test"}` to finish.
 While the call is active, wait for `recording_finished` with the matching ID and name and check `stored` before starting another recording.

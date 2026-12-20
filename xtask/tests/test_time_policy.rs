@@ -76,3 +76,24 @@ fn applied_clocks_and_aliases_do_not_hide_real_waits() -> Result<(), syn::Error>
     }
     Ok(())
 }
+
+#[test]
+fn a_bounded_socket_wait_needs_a_running_clock() -> Result<(), syn::Error> {
+    let path = Path::new("crates/server/src/relay_tests/driver.rs");
+    for wait in [
+        "Wait::Ready.bounded(peer.recv_from(&mut bytes)).await;",
+        "Wait::Ready.bounded(listener.accept()).await;",
+        "Wait::Ready.bounded(TcpStream::connect(address)).await;",
+        "Wait::Ready.bounded(async { peer.data().recv_from(&mut bytes).await }).await;",
+    ] {
+        let paused = format!("#[tokio::test(start_paused = true)] async fn read() {{ {wait} }}");
+        assert!(!inspect(path, &paused)?.is_empty(), "{wait}");
+        let stopped = format!("async fn read() {{ tokio::time::pause(); {wait} }}");
+        assert!(!inspect(path, &stopped)?.is_empty(), "{wait}");
+        let resumed = format!("#[tokio::test(start_paused = true)] async fn read() {{ tokio::time::resume(); {wait} }}");
+        assert!(inspect(path, &resumed)?.is_empty(), "{wait}");
+    }
+    let inside = "#[tokio::test(start_paused = true)] async fn read() { listener.accept().await; Wait::Ready.bounded(events.recv()).await; }";
+    assert!(inspect(path, inside)?.is_empty());
+    Ok(())
+}

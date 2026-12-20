@@ -164,7 +164,7 @@ fn profile(source: &str, role: Role) -> Result<Profile, RegistrationUriError> {
         }
         None => body,
     };
-    if authority.contains('?') || !uri.headers.is_empty() {
+    if authority.contains('?') {
         return Err(RegistrationUriError::Unsupported);
     }
     let (host, parameters) = authority

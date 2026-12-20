@@ -55,6 +55,7 @@ struct LiveCall {
     binding: CallBinding<CallKey>,
     snapshot: CallSnapshot,
     route: AppRoute,
+    holding: bool,
 }
 
 impl LiveCall {
@@ -63,6 +64,7 @@ impl LiveCall {
             binding: CallBinding::new(root.handle(), root, media),
             snapshot,
             route,
+            holding: false,
         }
     }
 
@@ -86,13 +88,13 @@ enum AppRoute {
 
 struct PendingChoice {
     wait: DestinationWait,
-    fallback: String,
+    fallback: Destination,
 }
 
 impl PendingChoice {
     fn report_fallback(&self, snapshot: &mut CallSnapshot) {
         snapshot.state = CallState::Routing;
-        snapshot.destination = Some(self.fallback.clone());
+        snapshot.destination = Some(self.fallback.dialed().to_owned());
     }
 }
 
@@ -215,6 +217,12 @@ impl Applications {
         });
     }
 
+    fn listening(&self, app: &str) -> bool {
+        self.streams
+            .get(app)
+            .is_some_and(|stream| !stream.is_closed())
+    }
+
     pub(super) fn wake(&self, admissions_paused: bool) -> Wake {
         self.active
             .iter()
@@ -222,13 +230,19 @@ impl Applications {
                 let AppRoute::Waiting(pending) = &call.route else {
                     return None;
                 };
-                let connected = self
-                    .streams
-                    .get(app)
-                    .is_some_and(|stream| !stream.is_closed());
+                let connected = self.listening(app);
                 Some(pending.wait.wake_for_stream(connected, admissions_paused))
             })
+            .chain(self.lost_holds().map(|_| Wake::Now))
             .fold(Wake::Idle, Wake::earliest)
+    }
+
+    // The calls with a held person whose app can no longer resume them.
+    fn lost_holds(&self) -> impl Iterator<Item = &(String, CallId)> {
+        self.active
+            .iter()
+            .filter(|((app, _), call)| call.holding && !self.listening(app))
+            .map(|(id, _)| id)
     }
 
     pub(super) fn handoff(&mut self, previous: &CallKey, current: &CallKey) {
@@ -480,16 +494,11 @@ impl Runner {
         {
             return Err(ControlError::Capacity);
         }
-        let invitations = match destination {
-            Destination::Local(number) => self
-                .config
-                .phone_routes()
-                .ring(number)
-                .ok_or(ControlError::Forbidden)?
-                .members
-                .len(),
-            Destination::Trunk { .. } => 1,
-        };
+        let invitations = self
+            .config
+            .phone_routes()
+            .invitations(destination)
+            .ok_or(ControlError::Forbidden)?;
         self.control.require_call_slots(1 + invitations)
     }
 
@@ -682,15 +691,20 @@ impl Runner {
             return Ok(());
         }
         let routes = self.control.phone_routes(call.binding.current())?;
-        if routes.ring(&destination).is_none()
-            || !routes
+        let line = (call.snapshot.number == destination)
+            .then(|| routes.lookup(&call.snapshot.from, &destination))
+            .flatten()
+            .map(|route| route.destination)
+            .filter(|dialed| matches!(dialed, Destination::Trunk { .. }));
+        let permitted = routes.ring(&destination).is_some()
+            && routes
                 .app(&id.0)
-                .is_some_and(|app| app.destinations.contains(&destination))
-        {
-            return Err(ControlError::Forbidden);
-        }
+                .is_some_and(|app| app.destinations.contains(&destination));
+        let choice = line
+            .or_else(|| permitted.then_some(Destination::Local(destination)))
+            .ok_or(ControlError::Forbidden)?;
         self.settle_destinations(now)?;
-        self.resolve_destination(id, Some(destination), now)
+        self.resolve_destination(id, Some(choice), now)
     }
 
     fn app_snapshot(&self, credentials: &Credentials) -> Result<CallEvent, ControlError> {
@@ -734,9 +748,7 @@ impl Runner {
         now: u64,
         timestamp: &str,
     ) -> Result<Outcome, ControlError> {
-        let (Some(delegation), Destination::Local(fallback)) =
-            (route.delegation, &route.destination)
-        else {
+        let Some(delegation) = route.delegation else {
             return self
                 .control
                 .ring_number(key, route.destination, now, timestamp);
@@ -767,7 +779,7 @@ impl Runner {
         let route = if connected {
             AppRoute::Waiting(PendingChoice {
                 wait: DestinationWait::new(now, delegation.timeout),
-                fallback: fallback.clone(),
+                fallback: route.destination,
             })
         } else {
             AppRoute::Fallback
@@ -804,7 +816,7 @@ impl Runner {
     fn resolve_destination(
         &mut self,
         id: &(String, CallId),
-        choice: Option<String>,
+        choice: Option<Destination>,
         now: u64,
     ) -> Result<(), ControlError> {
         let paused = self.admissions_paused();
@@ -818,17 +830,15 @@ impl Runner {
             return Err(ControlError::Conflict("Destination already decided"));
         };
         let (destination, since) = match &choice {
-            Some(number) => {
+            Some(destination) => {
                 if pending.wait.fallback_queued() {
                     return Err(ControlError::Conflict("Destination already decided"));
                 }
                 let invitations = self
                     .control
                     .phone_routes(call.binding.current())?
-                    .ring(number)
-                    .ok_or(ControlError::NotFound("Number not found"))?
-                    .members
-                    .len();
+                    .invitations(destination)
+                    .ok_or(ControlError::NotFound("Number not found"))?;
                 if paused || room < invitations {
                     return Err(ControlError::Capacity);
                 }
@@ -837,7 +847,7 @@ impl Runner {
                 {
                     return Err(ControlError::Conflict("Destination already decided"));
                 }
-                (number.clone(), now)
+                (destination.clone(), now)
             }
             None if paused => {
                 if call.snapshot.state != CallState::Routing {
@@ -855,10 +865,12 @@ impl Runner {
                 (pending.fallback.clone(), since)
             }
         };
-        call.route = choice.map_or(AppRoute::Fallback, AppRoute::Chosen);
+        call.route = choice.map_or(AppRoute::Fallback, |choice| {
+            AppRoute::Chosen(choice.dialed().to_owned())
+        });
         let mut outcome = self.control.forward_since(
             call.binding.current(),
-            Destination::Local(destination),
+            destination,
             since,
             now,
             &super::timestamp(),

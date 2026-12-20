@@ -1,3 +1,5 @@
+#[path = "destination/limits.rs"]
+mod limits;
 pub mod profiles;
 use rusterisk_config::Protocol;
 use rusterisk_sip::{Destination, Engine, SipError, StaticTarget, TargetHost};

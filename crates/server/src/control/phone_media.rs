@@ -7,12 +7,12 @@ impl Control {
         &self,
         root: &CallKey,
         side: CallSide,
-    ) -> Result<ChannelId, ControlError> {
+    ) -> Result<CallKey, ControlError> {
         let bridge = self
             .talking_bridge(root)
             .ok_or(ControlError::Conflict("Call has no answering phone"))?;
         match side {
-            CallSide::Source => Ok(root.id.clone()),
+            CallSide::Source => Ok(root.clone()),
             CallSide::Destination => self
                 .channels
                 .iter()
@@ -21,7 +21,10 @@ impl Control {
                         && entry.call.bridge() == Some(bridge)
                         && entry.call.state() == CallState::Up
                 })
-                .map(|(id, _)| id.clone())
+                .map(|(id, entry)| CallKey {
+                    id: id.clone(),
+                    generation: entry.call.generation(),
+                })
                 .ok_or(ControlError::Conflict("Destination left the call")),
         }
     }

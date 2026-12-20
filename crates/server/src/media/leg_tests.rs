@@ -400,6 +400,7 @@ async fn an_owned_leg_sends_digits_and_reports_their_finish() -> Result<(), Medi
         }
     }
     // The leg also sends the mixer's audio, so the peer looks for the first telephone event.
+    tokio::time::resume();
     let mut bytes = [0; 1501];
     let mut events = 0;
     while let Ok(Ok((size, _))) = Wait::Quiet.bounded(peer.data().recv_from(&mut bytes)).await {

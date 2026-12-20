@@ -2,7 +2,7 @@ use super::sip_websocket::{Scheme, SipWebSocketPort, UpgradeRequest};
 use super::{failure, Received};
 use crate::{
     encryption::{TlsClientContext, TlsContext},
-    ControlError,
+    incoming, ControlError,
 };
 use rusterisk_config::{Config, Protocol};
 use rusterisk_sip::{
@@ -198,13 +198,17 @@ pub(super) struct Network {
     prepared: mpsc::Receiver<setup::SetupEvent>,
 }
 
-async fn listen(listeners: &[ListenerSocket]) -> Result<ListenerInput, ControlError> {
+/// Waits for the next message or connection and reports a pause after the system refuses a connection.
+async fn next_input(
+    listeners: &[ListenerSocket],
+    accepting: bool,
+) -> Result<ListenerInput, Duration> {
     std::future::poll_fn(|context| {
         let mut bytes = [0; MAX_MESSAGE + 1];
         for (index, listener) in listeners.iter().enumerate() {
-            let result = match listener {
-                ListenerSocket::WebSocket { .. } => continue,
-                ListenerSocket::Datagram(socket) => {
+            match listener {
+                ListenerSocket::WebSocket { .. } => {}
+                ListenerSocket::Datagram(socket) => loop {
                     let mut buffer = ReadBuf::new(&mut bytes);
                     match socket.poll_recv_from(context, &mut buffer) {
                         Poll::Ready(Ok(peer)) => {
@@ -218,29 +222,50 @@ async fn listen(listeners: &[ListenerSocket]) -> Result<ListenerInput, ControlEr
                                 bytes: buffer.filled().to_vec(),
                             })));
                         }
-                        Poll::Ready(Err(error)) => return Poll::Ready(Err(failure(error))),
-                        Poll::Pending => continue,
+                        Poll::Ready(Err(error)) => {
+                            tracing::warn!(%error, "signaling datagram not received");
+                        }
+                        Poll::Pending => break,
+                    }
+                },
+                ListenerSocket::Stream(_) | ListenerSocket::Encrypted { .. } if !accepting => {}
+                ListenerSocket::Stream(listener) | ListenerSocket::Encrypted { listener, .. } => {
+                    loop {
+                        match listener.poll_accept(context) {
+                            Poll::Ready(Ok((stream, peer))) => {
+                                return Poll::Ready(Ok(ListenerInput::Accepted {
+                                    listener: index,
+                                    peer,
+                                    stream,
+                                }));
+                            }
+                            Poll::Ready(Err(error)) => {
+                                if let Some(pause) = incoming::pause_after(&error) {
+                                    return Poll::Ready(Err(pause));
+                                }
+                            }
+                            Poll::Pending => break,
+                        }
                     }
                 }
-                ListenerSocket::Stream(listener) | ListenerSocket::Encrypted { listener, .. } => {
-                    listener.poll_accept(context)
-                }
-            };
-            match result {
-                Poll::Ready(Ok((stream, peer))) => {
-                    return Poll::Ready(Ok(ListenerInput::Accepted {
-                        listener: index,
-                        peer,
-                        stream,
-                    }));
-                }
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(failure(error))),
-                Poll::Pending => {}
             }
         }
         Poll::Pending
     })
     .await
+}
+
+async fn listen(listeners: &[ListenerSocket]) -> ListenerInput {
+    loop {
+        let pause = match next_input(listeners, true).await {
+            Ok(input) => return input,
+            Err(pause) => pause,
+        };
+        tokio::select! {
+            Ok(input) = next_input(listeners, false) => return input,
+            () = tokio::time::sleep(pause) => {}
+        }
+    }
 }
 
 impl Network {
@@ -408,9 +433,6 @@ impl Network {
         listener: usize,
         packet: Datagram,
     ) -> Result<DeferredTransmission, ControlError> {
-        if packet.bytes.len() > MAX_MESSAGE {
-            return Err(ControlError::Capacity);
-        }
         Ok(DeferredTransmission {
             route: self.capture_packet(listener, &packet)?,
             packet,
@@ -429,9 +451,6 @@ impl Network {
         route: DeliveryRoute,
         packet: Datagram,
     ) -> Result<bool, ControlError> {
-        if packet.bytes.len() > MAX_MESSAGE {
-            return Err(ControlError::Capacity);
-        }
         if packet.peer != route.peer() {
             return Err(ControlError::Invalid("Delivery peer changed"));
         }
@@ -440,6 +459,13 @@ impl Network {
         }
         if packet.flow().is_some() && packet.flow() != route.flow()? {
             return Err(ControlError::Invalid("Delivery flow changed"));
+        }
+        if packet.bytes.len() > MAX_MESSAGE {
+            tracing::warn!(
+                size = packet.bytes.len(),
+                "signaling message exceeds the size limit"
+            );
+            return Ok(true);
         }
         match route.0 {
             Route::Datagram { listener, .. } => self.send(listener, packet).await?,
@@ -686,20 +712,15 @@ impl Network {
                     .try_send((tokio::time::Instant::now(), packet))
                     .map_err(failure);
             }
-            let size = tokio::time::timeout(
-                Duration::from_millis(100),
-                socket.send_to(&packet.bytes, packet.peer),
-            )
-            .await
-            .map_err(failure)?
-            .map_err(failure)?;
-            return if size == packet.bytes.len() {
-                Ok(())
-            } else {
-                Err(ControlError::Adapter(
-                    "Incomplete signaling datagram".into(),
-                ))
-            };
+            // The transaction timers treat a message that never left like one that the network lost.
+            let sending = socket.send_to(&packet.bytes, packet.peer);
+            match tokio::time::timeout(Duration::from_millis(100), sending).await {
+                Ok(Ok(size)) if size == packet.bytes.len() => {}
+                Ok(Ok(size)) => tracing::warn!(size, "signaling datagram sent in part"),
+                Ok(Err(error)) => tracing::warn!(%error, "signaling datagram not sent"),
+                Err(error) => tracing::warn!(%error, "signaling datagram not sent"),
+            }
+            return Ok(());
         }
         let key = self
             .legacy_connection(listener, packet.peer)?
@@ -741,7 +762,7 @@ impl Network {
                     let request = upgrade.ok_or(ControlError::Capacity)?;
                     return Ok(Input::Upgrade(request));
                 },
-                received = listen(listeners) => match received? {
+                received = listen(listeners) => match received {
                     ListenerInput::Datagram(packet) => return Ok(Input::Packet(packet)),
                     ListenerInput::Accepted { listener, peer, stream } => {
                         if let Err(error) = self.accepted(listener, peer, stream) { tracing::debug!(%error, "signaling connection refused"); }

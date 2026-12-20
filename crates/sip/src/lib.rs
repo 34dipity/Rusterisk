@@ -21,6 +21,7 @@ mod registrar;
 mod registration_client;
 mod request_identity;
 mod required_options;
+mod route_set;
 mod session_description;
 mod signaling_flow;
 mod stream_framing;
@@ -513,6 +514,7 @@ pub struct PendingInvite {
     protocol: Protocol,
     uri_security: transport::UriSecurity,
     remote_target: dialog_target::DialogTarget,
+    routes: route_set::RouteSet,
     authority: ReferAuthority,
     early_answer: Option<incoming::LocalAnswer>,
 }
@@ -929,6 +931,7 @@ impl Engine {
                                 protocol: self.protocol,
                                 uri_security: incoming_target.security,
                                 remote_target: incoming_target.target,
+                                routes: incoming_target.routes,
                                 authority,
                                 early_answer: None,
                             },

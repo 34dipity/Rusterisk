@@ -122,7 +122,8 @@ impl Control {
                 members: [transferee.clone(), target.clone()],
             },
         );
-        let mut outcome = Outcome::empty();
+        let mut outcome = self.resume_phone(&transferee)?;
+        outcome.append(self.resume_phone(&target)?);
         if source_pair.parent != transferee {
             outcome.handoff(&source_pair.parent, &transferee);
         }

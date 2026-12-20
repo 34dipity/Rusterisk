@@ -2,7 +2,7 @@ use super::{
     connection, failure, network, ConnectionKey, ControlError, Input, StreamEvent, StreamRole,
     OPTIONS,
 };
-use crate::signaling::cleanup;
+use crate::signaling::{cleanup, transport::ListenerSocket};
 use rusterisk_test_support::Wait;
 use std::time::Duration;
 use tokio::{
@@ -18,6 +18,12 @@ async fn accepted_silence_keeps_the_five_second_first_message_deadline() -> Resu
     let peer = TcpStream::connect(network.local_addr(0)?)
         .await
         .map_err(failure)?;
+    let ListenerSocket::Stream(listener) = &network.listeners[0] else {
+        return Err(ControlError::Unsupported);
+    };
+    // The paused clock stands still here, because no timer waits beside the connection.
+    let (stream, address) = listener.accept().await.map_err(failure)?;
+    network.accepted(0, address, stream)?;
     let primary: Result<(), ControlError> = async {
         let start = tokio::time::Instant::now();
         let Input::Closed { result, .. } =

@@ -14,8 +14,12 @@ mod failure_retry;
 mod grants;
 #[path = "outbound_registration/identity.rs"]
 mod identity;
+#[path = "outbound_registration/limits.rs"]
+mod limits;
 #[path = "outbound_registration/minimum_expiration.rs"]
 mod minimum_expiration;
+#[path = "outbound_registration/renewal_times.rs"]
+mod renewal_times;
 #[path = "outbound_registration/resolved_retry.rs"]
 mod resolved_retry;
 #[path = "outbound_registration/responses.rs"]

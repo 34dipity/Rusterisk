@@ -3,6 +3,21 @@ use proc_macro2::{TokenStream, TokenTree};
 use std::{collections::BTreeMap, path::Path};
 use syn::visit::{self, Visit};
 
+struct SocketWait(bool);
+
+impl<'ast> Visit<'ast> for SocketWait {
+    fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        self.0 |= matches!(call.method.to_string().as_str(), "recv_from" | "accept");
+        visit::visit_expr_method_call(self, call);
+    }
+
+    fn visit_expr_path(&mut self, expr: &'ast syn::ExprPath) {
+        let mut names = expr.path.segments.iter().rev().map(|part| &part.ident);
+        self.0 |= names.next().is_some_and(|name| name == "connect")
+            && names.next().is_some_and(|name| name == "TcpStream");
+    }
+}
+
 fn timer(name: &str) -> bool {
     matches!(name, "sleep" | "sleep_until" | "timeout" | "timeout_at")
 }
@@ -115,6 +130,23 @@ impl Policy {
                 detail: format!(
                     "{name}: wait for readiness with the shared bound or use a paused clock"
                 ),
+            });
+        }
+    }
+
+    // A paused clock runs ahead to the bound while the system still delivers the bytes.
+    fn socket_wait(&mut self, call: &syn::ExprMethodCall) {
+        if !(self.test && self.paused && call.method == "bounded") {
+            return;
+        }
+        let mut wait = SocketWait(false);
+        for argument in &call.args {
+            wait.visit_expr(argument);
+        }
+        if wait.0 {
+            self.findings.push(Finding {
+                rule: "test-time",
+                detail: "bounded: wait for a socket only while the clock runs".into(),
             });
         }
     }
@@ -237,6 +269,7 @@ impl<'ast> Visit<'ast> for Policy {
 
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
         self.io_deadline(&call.method, &call.args);
+        self.socket_wait(call);
         visit::visit_expr_method_call(self, call);
     }
 

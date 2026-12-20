@@ -122,7 +122,9 @@ impl Control {
                 original,
             },
         );
-        let mut outcome = Outcome::empty();
+        // The remaining person joins another call, where the app that placed the hold decides nothing.
+        let mut outcome = self.resume_phone(&source)?;
+        outcome.append(self.resume_phone(&survivor)?);
         outcome.effects.push(Effect::ReferProgress {
             source: source.clone(),
             refer: reference,

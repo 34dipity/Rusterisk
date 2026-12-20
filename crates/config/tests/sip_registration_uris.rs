@@ -225,3 +225,100 @@ fn a_trunk_preserves_checked_registration_uri_octets() -> Result<(), ConfigError
     assert_eq!(config.registrations[0].client_uri.as_str(), client);
     Ok(())
 }
+
+#[test]
+fn a_domain_label_can_have_63_octets() -> Result<(), RegistrationUriError> {
+    let source = |length| format!("sip:{}.example", "a".repeat(length));
+    let longest = source(63);
+    assert_eq!(
+        RegistrarUri::parse(Protocol::Udp, &longest)?.as_str(),
+        longest
+    );
+    assert_eq!(
+        RegistrarUri::parse(Protocol::Udp, &source(64)),
+        Err(RegistrationUriError::Invalid)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_user_parameter_needs_a_token() {
+    for parameter in ["user", "user=pho:ne"] {
+        let source = format!("sip:account@provider.example;{parameter}");
+        assert_eq!(
+            RegistrationAddress::parse(&source),
+            Err(RegistrationUriError::Invalid),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_registrar_needs_a_unicast_address() {
+    for source in ["sip:0.0.0.0", "sip:[::]", "sip:224.0.0.1", "sip:[ff02::1]"] {
+        assert_eq!(
+            RegistrarUri::parse(Protocol::Udp, source),
+            Err(RegistrationUriError::Invalid),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn an_ipv6_port_needs_digits() -> Result<(), RegistrationUriError> {
+    let source = "sip:[2001:db8::1]:5060";
+    assert_eq!(RegistrarUri::parse(Protocol::Udp, source)?.as_str(), source);
+    for source in [
+        "sip:[2001:db8::1]:",
+        "sip:[2001:db8::1]:5o60",
+        "sip:[2001:db8::1]:+5060",
+    ] {
+        assert_eq!(
+            RegistrarUri::parse(Protocol::Udp, source),
+            Err(RegistrationUriError::Invalid),
+            "{source}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn an_empty_header_list_is_unsupported() {
+    assert_eq!(
+        RegistrarUri::parse(Protocol::Udp, "sip:provider.example?"),
+        Err(RegistrationUriError::Unsupported)
+    );
+}
+
+#[test]
+fn a_domain_can_have_253_octets() -> Result<(), RegistrationUriError> {
+    let source = |last| format!("sip:{}{}", "a23456789.".repeat(25), "b".repeat(last));
+    let longest = source(3);
+    assert_eq!(
+        RegistrarUri::parse(Protocol::Udp, &longest)?.as_str(),
+        longest
+    );
+    assert_eq!(
+        RegistrarUri::parse(Protocol::Udp, &source(4)),
+        Err(RegistrationUriError::Invalid)
+    );
+    Ok(())
+}
+
+#[test]
+fn an_escaped_letter_has_the_same_value_in_either_case() -> Result<(), RegistrationUriError> {
+    for escape in ["%6e", "%6E"] {
+        let source = format!("sip:provider.example;name=one;{escape}ote=two");
+        assert_eq!(
+            RegistrarUri::parse(Protocol::Udp, &source)?.as_str(),
+            source
+        );
+        let repeated = format!("sip:provider.example;name=one;{escape}ame=two");
+        assert_eq!(
+            RegistrarUri::parse(Protocol::Udp, &repeated),
+            Err(RegistrationUriError::Invalid),
+            "{repeated}"
+        );
+    }
+    Ok(())
+}
