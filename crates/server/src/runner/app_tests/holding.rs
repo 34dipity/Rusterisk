@@ -1,0 +1,165 @@
+use super::{connect, desk, local_pair, media_office, starts, Runner};
+use crate::{
+    media::PlaybackControl, CallKey, ControlError, Effect, MediaOwner, Outcome, PlaybackCompletion,
+    Signal,
+};
+use rusterisk_api::{
+    calls::{CallEvent, CallId, CallSide, MediaRequest},
+    MediaUri, SoundId,
+};
+use rusterisk_core::{AudioGate, MediaTaskToken};
+use tokio::sync::mpsc::Receiver;
+
+struct Pair {
+    runner: Runner,
+    _events: Receiver<CallEvent>,
+    id: CallId,
+    source: CallKey,
+    destination: CallKey,
+}
+
+fn connected() -> Result<Pair, ControlError> {
+    let mut runner = media_office()?;
+    let events = connect(&mut runner)?;
+    let (id, source, destination) = local_pair(&mut runner)?;
+    assert!(starts(&mut runner).is_empty());
+    Ok(Pair {
+        runner,
+        _events: events,
+        id,
+        source,
+        destination,
+    })
+}
+
+fn sound(name: &str) -> Result<SoundId, ControlError> {
+    SoundId::try_from(name.to_owned()).map_err(|_| ControlError::Invalid("Invalid sound"))
+}
+
+impl Pair {
+    fn request(&mut self, request: MediaRequest) -> Result<Outcome, ControlError> {
+        self.runner.app_media(&desk()?, self.id.clone(), request, 3)
+    }
+
+    fn hold(&mut self, side: CallSide) -> Result<Outcome, ControlError> {
+        let sound = Some(sound("hold")?);
+        self.request(MediaRequest::Hold { side, sound })
+    }
+
+    fn resume(&mut self, side: CallSide) -> Result<Outcome, ControlError> {
+        self.request(MediaRequest::Resume { side })
+    }
+
+    fn finish(
+        &mut self,
+        phone: &CallKey,
+        token: MediaTaskToken,
+        completion: PlaybackCompletion,
+    ) -> Result<Vec<Effect>, ControlError> {
+        self.runner.apply_signal(
+            Signal::MediaPlaybackFinished {
+                owner: MediaOwner::Channel(phone.clone()),
+                token,
+                completion,
+            },
+            4,
+        )?;
+        Ok(self.effects())
+    }
+
+    fn effects(&mut self) -> Vec<Effect> {
+        std::iter::from_fn(|| self.runner.take_effect()).collect()
+    }
+}
+
+fn gates(effects: &[Effect], phone: &CallKey) -> Vec<(AudioGate, AudioGate)> {
+    effects
+        .iter()
+        .filter_map(|effect| {
+            let Effect::Gate {
+                key,
+                gate,
+                generated_audio_gate,
+            } = effect
+            else {
+                return None;
+            };
+            (key == phone).then_some((*gate, *generated_audio_gate))
+        })
+        .collect()
+}
+
+fn started(effects: &[Effect], phone: &CallKey) -> Vec<(MediaTaskToken, String)> {
+    effects
+        .iter()
+        .filter_map(|effect| {
+            let Effect::PlayMedia {
+                owner: MediaOwner::Channel(key),
+                token,
+                media: MediaUri::Sound(sound),
+                ..
+            } = effect
+            else {
+                return None;
+            };
+            (key == phone).then(|| (*token, sound.as_str().to_owned()))
+        })
+        .collect()
+}
+
+fn stopped(effects: &[Effect]) -> Vec<MediaTaskToken> {
+    effects
+        .iter()
+        .filter_map(|effect| {
+            let Effect::ControlPlayback {
+                token,
+                operation: PlaybackControl::Stop,
+            } = effect
+            else {
+                return None;
+            };
+            Some(*token)
+        })
+        .collect()
+}
+
+const HELD: (AudioGate, AudioGate) = (AudioGate::Closed, AudioGate::Open);
+const TALKING: (AudioGate, AudioGate) = (AudioGate::Open, AudioGate::Open);
+
+#[test]
+fn a_held_person_hears_the_sound_again_and_again_until_the_app_resumes() -> Result<(), ControlError>
+{
+    for side in [CallSide::Source, CallSide::Destination] {
+        let mut pair = connected()?;
+        let phone = match side {
+            CallSide::Source => pair.source.clone(),
+            CallSide::Destination => pair.destination.clone(),
+        };
+        let held = pair.hold(side)?.effects;
+        assert_eq!(held.len(), 2);
+        assert_eq!(gates(&held, &phone), [HELD]);
+        let [(first, sound)] = started(&held, &phone).try_into().map_err(|_| absent())?;
+        assert_eq!(sound, "hold");
+
+        let repeated = pair.finish(&phone, first, PlaybackCompletion::Completed)?;
+        assert_eq!(repeated.len(), 1);
+        let [(second, sound)] = started(&repeated, &phone)
+            .try_into()
+            .map_err(|_| absent())?;
+        assert_eq!(sound, "hold");
+        assert_ne!(second, first);
+
+        let resumed = pair.resume(side)?.effects;
+        assert_eq!(resumed.len(), 2);
+        assert_eq!(gates(&resumed, &phone), [TALKING]);
+        assert_eq!(stopped(&resumed), [second]);
+        for completion in [PlaybackCompletion::Completed, PlaybackCompletion::Failed] {
+            assert!(pair.finish(&phone, second, completion)?.is_empty());
+        }
+    }
+    Ok(())
+}
+
+fn absent() -> ControlError {
+    ControlError::Invalid("Missing hold sound")
+}

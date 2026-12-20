@@ -24,6 +24,7 @@ use rusterisk_core::{CallHandle, TeardownStep};
 mod diagnosis;
 mod dial;
 mod endpoints;
+mod holding;
 mod native_start;
 mod observation;
 pub(crate) use observation::Observations;

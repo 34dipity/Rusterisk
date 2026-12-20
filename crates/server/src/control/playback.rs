@@ -2,9 +2,16 @@ use super::{CallKey, Control, ControlError, Effect, MediaOwner, Outcome};
 use rusterisk_api::{ChannelId, MediaUri, SoundId};
 use rusterisk_core::{MediaTaskKind, MediaTaskToken, MediaTasks};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PlaybackMode {
+    Once,
+    WhileHeld,
+}
+
 pub(super) struct PlaybackEntry {
     owner: CallKey,
     sound: SoundId,
+    mode: PlaybackMode,
 }
 
 impl Control {
@@ -21,23 +28,59 @@ impl Control {
         sound: SoundId,
     ) -> Result<Outcome, ControlError> {
         let owner = self.key(&channel)?;
-        if self.playbacks.len() >= 64 {
-            return Err(ControlError::Capacity);
-        }
-        let token = self.media_tasks(&owner)?.reserve(MediaTaskKind::Playback)?;
-        self.playbacks.insert(
-            token,
-            PlaybackEntry {
-                owner: owner.clone(),
-                sound,
-            },
-        );
+        self.queue_playback(&owner, sound, PlaybackMode::Once)?;
         let mut outcome = Outcome::empty();
         self.next_playback(&owner, &mut outcome)?;
         Ok(outcome)
     }
 
-    fn next_playback(
+    pub(super) fn queue_playback(
+        &mut self,
+        owner: &CallKey,
+        sound: SoundId,
+        mode: PlaybackMode,
+    ) -> Result<(), ControlError> {
+        if self.playbacks.len() >= 64 {
+            return Err(ControlError::Capacity);
+        }
+        let token = self.media_tasks(owner)?.reserve(MediaTaskKind::Playback)?;
+        self.playbacks.insert(
+            token,
+            PlaybackEntry {
+                owner: owner.clone(),
+                sound,
+                mode,
+            },
+        );
+        Ok(())
+    }
+
+    pub(super) fn hold_sound(&self, phone: &CallKey) -> Option<MediaTaskToken> {
+        self.playbacks
+            .iter()
+            .find(|(_, entry)| entry.owner == *phone && entry.mode == PlaybackMode::WhileHeld)
+            .map(|(token, _)| *token)
+    }
+
+    pub(super) fn play_once(&mut self, token: MediaTaskToken) {
+        if let Some(entry) = self.playbacks.get_mut(&token) {
+            entry.mode = PlaybackMode::Once;
+        }
+    }
+
+    pub(super) fn forget_playback(
+        &mut self,
+        phone: &CallKey,
+        token: MediaTaskToken,
+    ) -> Result<(), ControlError> {
+        if !self.media_tasks(phone)?.finish(token) {
+            return Err(ControlError::Conflict("Playback ownership changed"));
+        }
+        self.playbacks.remove(&token);
+        Ok(())
+    }
+
+    pub(super) fn next_playback(
         &mut self,
         owner: &CallKey,
         outcome: &mut Outcome,
@@ -71,17 +114,19 @@ impl Control {
         let MediaOwner::Channel(owner) = owner else {
             return Ok(outcome);
         };
-        if self
+        let Some(finished) = self
             .playbacks
             .get(&token)
-            .is_some_and(|playback| playback.owner == *owner)
-        {
-            if !self.media_tasks(owner)?.finish(token) {
-                return Err(ControlError::Conflict("Playback completion changed"));
-            }
-            self.playbacks.remove(&token);
-            self.next_playback(owner, &mut outcome)?;
+            .filter(|playback| playback.owner == *owner)
+        else {
+            return Ok(outcome);
+        };
+        let repeated = (finished.mode == PlaybackMode::WhileHeld).then(|| finished.sound.clone());
+        self.forget_playback(owner, token)?;
+        if let Some(sound) = repeated {
+            self.queue_playback(owner, sound, PlaybackMode::WhileHeld)?;
         }
+        self.next_playback(owner, &mut outcome)?;
         Ok(outcome)
     }
 
