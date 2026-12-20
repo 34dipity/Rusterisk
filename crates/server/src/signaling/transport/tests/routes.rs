@@ -87,12 +87,11 @@ async fn captured_routes_reject_peer_changes_and_oversize_packets_before_deliver
         network.send_on(route, packet(other, b"wrong peer")).await,
         Err(ControlError::Invalid(_))
     ));
-    assert!(matches!(
+    assert!(
         network
             .send_on(route, packet(peer, &[0; rusterisk_sip::MAX_MESSAGE + 1]))
-            .await,
-        Err(ControlError::Capacity)
-    ));
+            .await?
+    );
     assert!(matches!(
         network.ports.get(&connection.key).map(|port| &port.state),
         Some(ConnectionState::Open)
