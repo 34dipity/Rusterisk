@@ -265,3 +265,4 @@ The campaign refuses a change that no test notices, unless the [scope](../xtask/
 The scope also names every file that stays outside the campaign with the reason.
 Those files can still hold changes that no test notices.
 The [release check](releasing.md#verify-a-candidate) keeps the reports of a complete campaign and judges them again for the exact candidate source and image.
+It refuses a candidate whose scope file differs from the scope in the running tool.
