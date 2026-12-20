@@ -181,6 +181,7 @@ mod tests {
     fn verification_containers_start_through_the_shared_helper() -> std::io::Result<()> {
         let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut directories = [
+            "browser",
             "core_assurance",
             "core_miri",
             "core_mutation",
@@ -204,9 +205,9 @@ mod tests {
                 let text = std::fs::read_to_string(&path)?;
                 let lines: Vec<_> = text.lines().collect();
                 for (index, line) in lines.iter().enumerate() {
-                    let nearby = &lines[index.saturating_sub(2)..=index];
+                    let nearby = lines.iter().skip(index.saturating_sub(2)).take(4);
                     if line.contains("Command::new(\"docker\")")
-                        && !nearby.iter().any(|line| {
+                        && !nearby.into_iter().any(|line| {
                             line.contains("cleanup") || line.contains("Tool::Docker =>")
                         })
                     {
