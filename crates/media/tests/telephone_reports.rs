@@ -1,5 +1,8 @@
-use rusterisk_core::DtmfDigit;
-use rusterisk_media::{MediaError, RtpPacket, TelephoneEvent, TelephoneReceiver};
+use rusterisk_core::{DtmfDigit, DtmfTone};
+use rusterisk_media::{
+    AudioFormat, MediaError, RtpPacket, RtpSender, TelephoneEvent, TelephoneReceiver,
+    TelephoneSender,
+};
 
 const SEGMENT: u32 = u16::MAX as u32;
 
@@ -63,6 +66,58 @@ fn an_ending_may_repeat_the_last_duration_and_never_shortens_it() -> Result<(), 
         };
         let tones = tones_until(expiry, &[(0, FIRST), (20, ending)])?;
         assert_eq!(tones, [(1, 50)], "{duration}");
+    }
+    Ok(())
+}
+
+#[test]
+fn each_of_the_last_sixteen_endings_stays_known() -> Result<(), MediaError> {
+    let ending = |index: u16, repetition: u16| Report {
+        sequence: 1 + index + repetition,
+        timestamp: 800 * u32::from(1 + index),
+        digit: index as u8,
+        ended: true,
+        ..FIRST
+    };
+    let mut reports: Vec<_> = (0..16).map(|index| (0, ending(index, 0))).collect();
+    reports.extend((0..16).map(|index| (0, ending(index, 100))));
+    let expected: Vec<_> = (0..16).map(|digit| (digit, 50)).collect();
+    assert_eq!(tones_until(0, &reports)?, expected);
+    Ok(())
+}
+
+#[test]
+fn a_finished_tone_never_hides_another_digit_one_segment_later() -> Result<(), MediaError> {
+    let ended = Report {
+        ended: true,
+        ..FIRST
+    };
+    let next = Report {
+        sequence: 2,
+        timestamp: FIRST.timestamp + SEGMENT,
+        digit: 2,
+        ended: true,
+        ..FIRST
+    };
+    let tones = tones_until(20, &[(0, ended), (20, next)])?;
+    assert_eq!(tones, [(1, 50), (2, 50)]);
+    Ok(())
+}
+
+#[test]
+fn events_with_their_own_clock_never_share_the_audio_source() -> Result<(), MediaError> {
+    let digit = DtmfDigit::from_event(1).ok_or(MediaError::Unsupported)?;
+    for source in [6, 7] {
+        let seed = [0, 0, 0, source, 0, 1, 0, 0, 0, 0];
+        let mut audio = RtpSender::new(AudioFormat::Opus, 111, seed)?;
+        let mut events = TelephoneSender::new(&audio, 101, 8000, seed)?;
+        let duration_ms = 20;
+        events.start(DtmfTone { digit, duration_ms }, 0, &audio)?;
+        let packets = events.poll(20, &mut audio)?;
+        assert!(!packets.is_empty());
+        for packet in &packets {
+            assert_ne!(packet.ssrc(), u32::from(source));
+        }
     }
     Ok(())
 }
