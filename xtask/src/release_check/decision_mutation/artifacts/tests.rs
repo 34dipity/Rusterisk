@@ -106,6 +106,32 @@ fn a_retained_campaign_is_judged_again() -> io::Result<()> {
 }
 
 #[test]
+fn a_retained_campaign_belongs_to_one_format_check_and_image() -> io::Result<()> {
+    using(|captured, parent| {
+        let artifact = parent.join("decisions");
+        produce(captured, &artifact, Fault::None).map_err(io::Error::other)?;
+        let path = artifact.join(super::METADATA);
+        let metadata = fs::read_to_string(&path)?;
+        let another = format!("sha256:{}", "a".repeat(64));
+        for (current, other) in [
+            ("format = 1", "format = 2"),
+            ("\"decision-mutation\"", "\"core-mutation\""),
+            (IMAGE, &another),
+        ] {
+            let changed = metadata.replacen(current, other, 1);
+            assert_ne!(changed, metadata, "{current}");
+            fs::write(&path, changed)?;
+            let error = read_with(&SMALL, captured, &artifact, IMAGE).err();
+            assert!(
+                error.is_some_and(|error| error.to_string().contains("another format")),
+                "{current}"
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn an_incomplete_campaign_leaves_no_artifact() -> io::Result<()> {
     using(|captured, parent| {
         for fault in [Fault::Missed, Fault::WithoutReport, Fault::Interrupted] {
