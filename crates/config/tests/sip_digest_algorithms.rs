@@ -32,6 +32,8 @@ fn empty_unknown_duplicate_and_excessive_algorithm_lists_are_invalid() {
         "MD5,md5",
         "SHA-256,SHA-256",
         "MD5,SHA-256,SHA-512-256,MD5",
+        "MD5,SHA-256,MD5",
+        "MD5,SHA-256,SHA-256",
         "MD5-sess",
         "SHA-256 SHA-512-256",
     ] {
@@ -41,4 +43,12 @@ fn empty_unknown_duplicate_and_excessive_algorithm_lists_are_invalid() {
             "{source}"
         );
     }
+}
+
+#[test]
+fn an_invalid_list_explains_the_accepted_form() {
+    assert_eq!(
+        InvalidDigestAlgorithms.to_string(),
+        "expected one to three distinct supported digest algorithms"
+    );
 }
