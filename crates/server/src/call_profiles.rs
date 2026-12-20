@@ -1,4 +1,8 @@
-use crate::{encryption::TlsClientContext, rtp::SocketPair, ControlError};
+use crate::{
+    encryption::TlsClientContext,
+    rtp::{AudioPeer, SocketPair},
+    ControlError,
+};
 use rusterisk_config::{Codec, Config, Dtmf, Protocol, Rtp, Transport};
 use rusterisk_sip::{OutboundProfile, ReachableAddress};
 use std::{fmt, net::SocketAddr};
@@ -253,7 +257,12 @@ impl NativeMediaProfile {
     }
 
     pub(crate) fn sockets(&self, ip: std::net::IpAddr, slot: u8) -> std::io::Result<SocketPair> {
-        SocketPair::bind_for_slot(ip, self.rtp.start, self.rtp.end, slot)
+        let peer = if self.webrtc {
+            AudioPeer::Browser
+        } else {
+            AudioPeer::Phone
+        };
+        SocketPair::bind_for_slot(ip, self.rtp.start, self.rtp.end, slot, peer)
     }
 
     pub(crate) fn advertised(&self, local: SocketAddr) -> Result<ReachableAddress, ControlError> {

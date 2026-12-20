@@ -14,6 +14,26 @@ use tokio::time::Instant;
 #[cfg(test)]
 mod control_tests;
 
+/// The kind of phone that exchanges audio with a socket pair.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum AudioPeer {
+    Phone,
+    Browser,
+}
+
+// Browsers silently discard packets to the ports that https://fetch.spec.whatwg.org/#port-blocking lists.
+// Audio uses the even ports from 1024.
+const BLOCKED_BY_BROWSERS: [u16; 8] = [1720, 4190, 5060, 6000, 6566, 6666, 6668, 10080];
+
+impl AudioPeer {
+    fn reaches(self, port: u16) -> bool {
+        match self {
+            Self::Phone => true,
+            Self::Browser => !BLOCKED_BY_BROWSERS.contains(&port),
+        }
+    }
+}
+
 pub struct SocketPair {
     data: UdpSocket,
     control: UdpSocket,
@@ -43,10 +63,16 @@ fn port_choices(start: u16, end: u16, slot: u8) -> io::Result<impl Iterator<Item
 
 impl SocketPair {
     pub fn bind(ip: IpAddr, start: u16, end: u16) -> Result<Self, io::Error> {
-        Self::bind_for_slot(ip, start, end, 0)
+        Self::bind_for_slot(ip, start, end, 0, AudioPeer::Phone)
     }
 
-    pub(crate) fn bind_for_slot(ip: IpAddr, start: u16, end: u16, slot: u8) -> io::Result<Self> {
+    pub(crate) fn bind_for_slot(
+        ip: IpAddr,
+        start: u16,
+        end: u16,
+        slot: u8,
+        peer: AudioPeer,
+    ) -> io::Result<Self> {
         for port in port_choices(start, end, slot)? {
             let data = match std::net::UdpSocket::bind(SocketAddr::new(ip, port)) {
                 Ok(socket) => socket,
@@ -54,7 +80,7 @@ impl SocketPair {
                 Err(error) => return Err(error),
             };
             let local = data.local_addr()?;
-            if !local.port().is_multiple_of(2) {
+            if !local.port().is_multiple_of(2) || !peer.reaches(local.port()) {
                 continue;
             }
             let Some(control_port) = local.port().checked_add(1) else {
