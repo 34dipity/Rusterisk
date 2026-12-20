@@ -55,11 +55,20 @@ impl std::error::Error for MediaError {}
 
 pub type Frame = PcmFrame<MAX_SAMPLES>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct PcmFrame<const N: usize> {
     samples: [i16; N],
     len: usize,
     rate: u32,
+}
+
+impl<const N: usize> std::fmt::Debug for PcmFrame<N> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PcmFrame")
+            .field("len", &self.len)
+            .field("rate", &self.rate)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<const N: usize> PcmFrame<N> {
@@ -120,17 +129,6 @@ impl Frame {
             *sample = (a + (b - a) * fraction / i64::from(rate)) as i16;
         }
         Self::new(&output[..len], rate)
-    }
-
-    pub fn mix(&self, other: &Self) -> Result<Self, MediaError> {
-        if self.rate != other.rate || self.len != other.len {
-            return Err(MediaError::InvalidFrame);
-        }
-        let mut output = *self;
-        for (sample, other) in output.samples[..self.len].iter_mut().zip(other.samples()) {
-            *sample = sample.saturating_add(*other);
-        }
-        Ok(output)
     }
 }
 

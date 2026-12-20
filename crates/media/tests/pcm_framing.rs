@@ -55,6 +55,14 @@ fn each_audiosocket_rate_buffers_ten_frames_and_a_partial_frame_at_its_wire_rate
 }
 
 #[test]
+fn the_debug_output_of_a_frame_omits_its_samples() -> Result<(), MediaError> {
+    let frame = Frame::new(&[213; 160], 8000)?;
+    let expected = "PcmFrame { len: 160, rate: 8000, .. }";
+    assert_eq!(format!("{frame:?}"), expected);
+    Ok(())
+}
+
+#[test]
 fn continuous_pcm_chunks_form_exact_twenty_millisecond_frames() -> Result<(), MediaError> {
     let mut framer = PcmFramer::new(8000)?;
     framer.push(Frame::new(&[100; 79], 8000)?)?;
