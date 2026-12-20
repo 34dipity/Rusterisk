@@ -442,31 +442,29 @@ impl TelephoneSender {
         Ok(())
     }
 
-    pub fn poll(&mut self, now: u64, audio: &mut RtpSender) -> Result<Vec<RtpPacket>, MediaError> {
-        // A tick without telephone events allocates nothing.
+    fn repeat_due(
+        &mut self,
+        now: u64,
+        audio: &mut RtpSender,
+    ) -> Result<Vec<RtpPacket>, MediaError> {
         let mut packets = Vec::new();
-        let mut index = 0;
-        while index < self.endings.len() {
-            if now < self.endings[index].next {
-                index += 1;
-                continue;
+        for _ in 0..self.endings.len() {
+            let mut ending = self.endings.remove(0);
+            if now >= ending.next {
+                packets.push(self.packet(audio, ending.timestamp, false, &ending.payload)?);
+                ending.remaining -= 1;
+                if ending.remaining == 0 {
+                    continue;
+                }
+                ending.next = now.checked_add(20).ok_or(MediaError::Capacity)?;
             }
-            let next = if self.endings[index].remaining > 1 {
-                Some(now.checked_add(20).ok_or(MediaError::Capacity)?)
-            } else {
-                None
-            };
-            let timestamp = self.endings[index].timestamp;
-            let payload = self.endings[index].payload;
-            packets.push(self.packet(audio, timestamp, false, &payload)?);
-            if let Some(next) = next {
-                self.endings[index].remaining -= 1;
-                self.endings[index].next = next;
-                index += 1;
-            } else {
-                self.endings.remove(index);
-            }
+            self.endings.push(ending);
         }
+        Ok(packets)
+    }
+
+    pub fn poll(&mut self, now: u64, audio: &mut RtpSender) -> Result<Vec<RtpPacket>, MediaError> {
+        let mut packets = self.repeat_due(now, audio)?;
         let Some(mut active) = self.active.take() else {
             return Ok(packets);
         };
@@ -502,5 +500,35 @@ impl TelephoneSender {
             self.active = Some(active);
         }
         Ok(packets)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TelephoneSender;
+    use crate::{AudioFormat, MediaError, RtpSender};
+
+    #[test]
+    fn each_report_repeats_twice_at_its_own_times() -> Result<(), MediaError> {
+        let mut audio = RtpSender::new(AudioFormat::Pcmu, 0, [0; 10])?;
+        let mut sender = TelephoneSender::new(&audio, 101, 8000, [0; 10])?;
+        assert!(sender.repeat_due(0, &mut audio)?.is_empty());
+        sender.repeat_report([1; 4], 10, 20)?;
+        sender.repeat_report([2; 4], 20, 30)?;
+        for (now, expected) in [
+            (19, &[][..]),
+            (20, &[10]),
+            (30, &[20]),
+            (40, &[10]),
+            (49, &[]),
+            (50, &[20]),
+            (90, &[]),
+        ] {
+            let packets = sender.repeat_due(now, &mut audio)?;
+            let sent: Vec<_> = packets.iter().map(|packet| packet.timestamp()).collect();
+            assert_eq!(sent, expected, "{now}");
+        }
+        assert!(sender.ready());
+        Ok(())
     }
 }
