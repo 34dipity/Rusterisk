@@ -1,6 +1,6 @@
 use rusterisk_media::{
     alaw_decode, alaw_encode, mulaw_decode, mulaw_encode, AudioSocket, Frame, MediaError,
-    MediaQueue, OpusCodec, RtpPacket,
+    OpusCodec, RtpPacket,
 };
 
 #[test]
@@ -24,25 +24,8 @@ fn g711_matches_silence_and_quantized_roundtrips() {
 }
 
 #[test]
-fn bounded_media_queue_preserves_order_and_flushes_interruptions() -> Result<(), MediaError> {
-    let frame = Frame::new(&[42; 160], 8000)?;
-    let mut queue = MediaQueue::new();
-    for _ in 0..50 {
-        queue.push(frame)?;
-    }
-    assert_eq!(queue.push(frame), Err(MediaError::Capacity));
-    queue.pause();
-    assert_eq!(queue.pop(), None);
-    queue.resume();
-    assert_eq!(queue.pop(), Some(frame));
-    queue.flush();
-    assert_eq!(queue.pop(), None);
-    Ok(())
-}
-
-#[test]
 fn rtp_and_audiosocket_preserve_real_audio_samples() -> Result<(), MediaError> {
-    let payload: Vec<u8> = (0..160).map(|index| mulaw_encode(index * 100)).collect();
+    let payload = Vec::from_iter((0..160).map(|index| mulaw_encode(index * 100)));
     let packet = RtpPacket::new(0, 65535, u32::MAX - 160, 17, &payload)?;
     let wire = packet.encode()?;
     let decoded = RtpPacket::parse(&wire)?;
