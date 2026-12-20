@@ -16,6 +16,7 @@ Run a [second campaign](../../xtask/src/decision_mutation.rs) over whole files o
 Split each group into parts that fit the 900-second container limit.
 Pass the unchanged tests before every part.
 Require a reason for each file outside the campaign and for each harmless change.
+Require the campaign before a release and judge its retained reports again.
 
 ## Alternatives
 
@@ -26,8 +27,7 @@ A list of selected functions would miss a new function in a selected file.
 
 A complete campaign takes hours of container time.
 Unselected files can still hold changes that no test notices.
-The release gate doesn't read the result yet.
-Add a required gate after a complete campaign passes on `main`.
+A release needs the reports of a complete campaign on its exact source and image.
 
 ## Confirmation
 
