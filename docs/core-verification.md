@@ -259,6 +259,8 @@ mise x -- just decision-mutation --run --image "$test_image"
 
 A [second campaign](adr/change-settings-and-address-decisions-in-their-own-campaign.md) changes every decision in the settings crate and in the signaling files that choose an address.
 Each part first passes the unchanged tests and then runs its share of the changes in a fresh container.
+Use a Docker Engine that runs as root, because each container writes its results as the calling user.
+Run the campaign on code that you trust, because build scripts and tests can write to the same results.
 The campaign refuses a change that no test notices, unless the [scope](../xtask/src/decision_mutation/scope.rs) records why the change is harmless.
 The scope also names every file that stays outside the campaign with the reason.
 Those files can still hold changes that no test notices.
