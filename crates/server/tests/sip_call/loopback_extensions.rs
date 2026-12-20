@@ -602,7 +602,7 @@ contact_user = "line+1"
         matches!(trial, NativeTrial::Cutover | NativeTrial::App(_))
     );
     let data = root.path().join("data");
-    if let NativeTrial::App(AppTrial::Playback | AppTrial::Hold) = trial {
+    if let NativeTrial::App(AppTrial::Playback | AppTrial::Hold | AppTrial::Recording) = trial {
         AppTrial::prepare_sound(&data)?;
     }
     let log = root.path().join("phones.log");

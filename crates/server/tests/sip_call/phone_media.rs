@@ -208,6 +208,7 @@ pub(super) async fn record(
         .call_media(id, &MediaRequest::Record { name: name.clone() })
         .await
         .map_err(failure)?;
+    hold(client, id, caller, peer).await?;
     for (left, right) in [(6000, -500), (500, -8000)] {
         caller.sample = left;
         peer.sample = right;
@@ -227,11 +228,18 @@ pub(super) async fn record(
     let mut recording = rusterisk_storage::WaveReader::open(&file).map_err(failure)?;
     let mut positive = 0;
     let mut negative = 0;
+    // These levels appear only after the hold.
     while let Some(frame) = recording.read_frame().map_err(failure)? {
-        if frame.samples().iter().all(|value| *value > 2000) {
+        let near = |level: i16| {
+            frame
+                .samples()
+                .iter()
+                .all(|value| value.abs_diff(level) < 300)
+        };
+        if near(5500) {
             positive += 1;
         }
-        if positive >= 3 && frame.samples().iter().all(|value| *value < -3000) {
+        if positive >= 3 && near(-7500) {
             negative += 1;
         }
     }
