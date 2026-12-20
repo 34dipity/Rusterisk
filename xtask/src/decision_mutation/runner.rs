@@ -83,7 +83,8 @@ fn read(path: &Path) -> Result<Vec<u8>, DecisionMutationError> {
         }
         Err(error) => return Err(error.into()),
     };
-    if !metadata.is_file() || metadata.len() > MAX_REPORT_BYTES {
+    // A link in the path could lead out of the campaign directory.
+    if !metadata.is_file() || metadata.len() > MAX_REPORT_BYTES || fs::canonicalize(path)? != path {
         return Err(DecisionMutationError::Results(format!(
             "{}: not a bounded regular report",
             path.display()

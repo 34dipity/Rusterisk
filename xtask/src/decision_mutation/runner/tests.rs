@@ -47,6 +47,8 @@ enum Fault {
     WithoutReport,
     FailingBaseline,
     ChangedSource,
+    #[cfg(unix)]
+    Linked,
     Interrupted,
 }
 
@@ -177,6 +179,8 @@ impl Container {
             | Fault::FailingBaseline
             | Fault::ChangedSource
             | Fault::Interrupted => false,
+            #[cfg(unix)]
+            Fault::Linked => false,
         };
         let change = if last { SECOND } else { FIRST };
         let written = if missed {
@@ -192,6 +196,13 @@ impl Container {
             )?;
         }
         let directory = state.join(label).join("mutants.out");
+        #[cfg(unix)]
+        if last && self.fault == Fault::Linked {
+            let elsewhere = state.with_file_name("elsewhere");
+            fs::create_dir_all(&elsewhere)?;
+            fs::create_dir_all(state.join(label))?;
+            std::os::unix::fs::symlink(elsewhere, &directory)?;
+        }
         fs::create_dir_all(&directory)?;
         fs::write(directory.join("outcomes.json"), written.to_string())?;
         if missed {
@@ -312,6 +323,23 @@ fn an_incomplete_part_never_completes_the_campaign() {
         );
         assert!(container.left_nothing());
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_report_behind_a_linked_directory_never_completes_the_campaign() {
+    let mut container = Container::new(Fault::Linked);
+    let error = container
+        .verify(&SMALL)
+        .err()
+        .map(|error| error.to_string());
+    assert!(
+        error
+            .as_ref()
+            .is_some_and(|error| error.contains("not a bounded regular report")),
+        "{error:?}"
+    );
+    assert!(container.left_nothing());
 }
 
 #[test]
