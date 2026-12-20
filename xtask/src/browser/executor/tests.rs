@@ -111,6 +111,26 @@ fn browser_outcomes_bind_the_executed_inputs_image_inventory_and_preserved_nativ
     })
 }
 
+#[cfg(unix)]
+#[test]
+fn each_browser_container_runs_as_the_owner_of_its_results() -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    using_fixture(|fixture| {
+        let owner = std::fs::metadata(&fixture.root)?;
+        let user = format!("--user={}:{}", owner.uid(), owner.gid());
+        let prepared =
+            PreparedBrowserRun::read(&fixture.root, &fixture.image).map_err(io::Error::other)?;
+        let mut owned = Vec::new();
+        let checked = run_prepared_with(prepared, |command, budget, mode| {
+            owned.push(command.get_args().nth(1) == Some(std::ffi::OsStr::new(&user)));
+            fixture.perform(command, budget, mode)
+        });
+        finish(checked, Ok(())).map_err(io::Error::other)?;
+        assert_eq!(owned, Phase::ALL.map(|_| true));
+        Ok(())
+    })
+}
+
 #[test]
 fn successful_commands_cannot_replace_native_results_or_captured_source_checks() -> io::Result<()> {
     for fault in [
