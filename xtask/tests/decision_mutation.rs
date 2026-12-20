@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use xtask::decision_mutation::{
-    Campaign, DecisionMutationError, Equivalent, Group, Inventory, Scope, Unselected, SCOPE,
+    Campaign, DecisionMutationError, Equivalent, Group, Inventory, Phase, Plan, Scope, Unselected,
+    SCOPE,
 };
 
 const ADDRESSES: Group = Group {
@@ -266,6 +267,20 @@ fn a_stopped_test_process_names_its_signal() {
     let killed = phase("Test", serde_json::json!({"Signalled": 9}));
     let stopped = reported(CHANGES[0], "CaughtMutant", &[passed("Build"), killed]);
     refused(campaign(&[shard(&[baseline(), stopped])], &[]), "signal 9");
+}
+
+#[test]
+fn every_container_user_can_write_to_the_build_volume() -> Result<(), DecisionMutationError> {
+    let image = format!("sha256:{}", "0".repeat(64));
+    let plan = Plan::new("probe", "/source", "/state", &image)?;
+    for phase in Phase::all(&SMALL) {
+        let arguments = plan.step(phase).arguments;
+        let given = |prefix: &str| arguments.iter().find_map(|part| part.strip_prefix(prefix));
+        assert_eq!(given("type=volume,"), Some("target=/var/tmp"));
+        assert_eq!(given("--env=TMPDIR="), Some("/var/tmp"));
+        assert_eq!(given("--env=CARGO_TARGET_DIR="), Some("/var/tmp/target"));
+    }
+    Ok(())
 }
 
 #[test]
