@@ -41,6 +41,7 @@ audio_ports = { first = 10000, last = 10099 }
 ```
 
 Each phone in a call uses two ports.
+Calls to a web phone skip the ports that [browsers block](https://fetch.spec.whatwg.org/#port-blocking), such as 10080.
 Restart the server after changing the range.
 For a web phone, follow the [browser setup](browser-calls.md).
 
