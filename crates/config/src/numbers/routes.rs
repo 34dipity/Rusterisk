@@ -96,6 +96,14 @@ fn dialable(value: &str) -> bool {
     number(value.strip_prefix('+').unwrap_or(value))
 }
 
+// A gateway can send a call to a name that a SIP address carries without encoding.
+fn gateway_name(value: &str) -> bool {
+    (1..=64).contains(&value.len())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct PrefixRoute {
     trunk: String,
@@ -282,7 +290,12 @@ impl PhoneRoutes {
                 }
             };
             let dialed = number.get_ref();
-            if !dialable(dialed) {
+            let only_trunks = rule
+                .from
+                .get_ref()
+                .iter()
+                .all(|from| settings.trunks.contains_key(from));
+            if !(dialable(dialed) || (only_trunks && gateway_name(dialed))) {
                 return Err(source.error(number.span().start, "invalid dialed number"));
             }
             let destination = match (&rule.destination, &rule.trunk, &rule.send) {
