@@ -11,6 +11,10 @@ pub use completed::CompletedCampaign;
 pub use outcomes::{Campaign, Inventory};
 pub use plan::{Phase, Plan, Step};
 pub use runner::execute;
+#[cfg(test)]
+pub(crate) use runner::fixture;
+#[cfg(unix)]
+pub(crate) use runner::verify;
 pub use scope::{Equivalent, Group, Scope, Unselected, SCOPE};
 
 #[derive(Debug)]

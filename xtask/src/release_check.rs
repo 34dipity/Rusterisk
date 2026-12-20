@@ -10,6 +10,7 @@ mod cli_inputs;
 mod cli_inputs_tests;
 #[cfg(any(test, doctest))]
 mod core_mutation_artifact_tests;
+mod decision_mutation;
 #[cfg(unix)]
 mod docker_tools;
 mod input_fuzz;
@@ -33,6 +34,7 @@ pub use aggregate::{
     CompletedCandidateChecks, RunnerOutcome,
 };
 pub use cli_inputs::{ReleaseInputError, ReleaseInputs, ReleaseRequest};
+pub use decision_mutation::DecisionMutationOutcome;
 pub use inputs::{InputError, InputKey, SourceInputs};
 pub use native::{FastOutcome, NativeGateError, SecurityOutcome};
 pub use oci::{OciOutcome, OciRunError};
