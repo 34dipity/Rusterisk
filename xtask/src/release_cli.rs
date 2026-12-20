@@ -89,6 +89,7 @@ enum RetainedGate {
     CoreProofs,
     CoreMiri,
     CoreMutation,
+    DecisionMutation,
     InputFuzz,
     NativeSanitizers,
     Sdk,
@@ -114,6 +115,7 @@ fn capability(gate: RequiredGate) -> GateCapability {
         RequiredGate::CoreProofs => GateCapability::Retained(RetainedGate::CoreProofs),
         RequiredGate::CoreMiri => GateCapability::Retained(RetainedGate::CoreMiri),
         RequiredGate::CoreMutation => GateCapability::Retained(RetainedGate::CoreMutation),
+        RequiredGate::DecisionMutation => GateCapability::Retained(RetainedGate::DecisionMutation),
         RequiredGate::InputFuzz => GateCapability::Retained(RetainedGate::InputFuzz),
         RequiredGate::NativeSanitizers => GateCapability::Retained(RetainedGate::NativeSanitizers),
     }
@@ -218,6 +220,11 @@ fn run(inputs: &ReleaseInputs, gate: RequiredGate) -> Result<(), CliError> {
         GateCapability::Retained(RetainedGate::CoreMutation) => gate_result(
             gate,
             captured.verify_core_mutation_artifact(image(inputs, gate)?, artifact(inputs, gate)?),
+        )?,
+        GateCapability::Retained(RetainedGate::DecisionMutation) => gate_result(
+            gate,
+            captured
+                .verify_decision_mutation_artifact(image(inputs, gate)?, artifact(inputs, gate)?),
         )?,
         GateCapability::Retained(RetainedGate::InputFuzz) => gate_result(
             gate,

@@ -27,7 +27,10 @@ impl ProjectionSet {
             return Ok(key);
         }
         let key = match gate {
-            RequiredGate::Fast | RequiredGate::Security | RequiredGate::Reference => captured
+            RequiredGate::Fast
+            | RequiredGate::Security
+            | RequiredGate::Reference
+            | RequiredGate::DecisionMutation => captured
                 .inputs()
                 .map_err(|error| CandidateCheckError::Inputs { gate, error })?
                 .key(),
@@ -197,9 +200,10 @@ fn expected(
         }
         RequiredGate::Server(target) => server(captured, source, target, gate),
         RequiredGate::Oci(target) => server(captured, source, target.server_target(), gate),
-        RequiredGate::Fast | RequiredGate::Security | RequiredGate::Reference => {
-            Err(CandidateCheckError::Inventory)
-        }
+        RequiredGate::Fast
+        | RequiredGate::Security
+        | RequiredGate::Reference
+        | RequiredGate::DecisionMutation => Err(CandidateCheckError::Inventory),
     }
 }
 

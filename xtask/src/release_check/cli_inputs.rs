@@ -112,6 +112,8 @@ struct Images {
     core_miri: String,
     #[serde(rename = "core-mutation")]
     core_mutation: String,
+    #[serde(rename = "decision-mutation")]
+    decision_mutation: String,
     #[serde(rename = "input-fuzz")]
     input_fuzz: String,
     #[serde(rename = "native-sanitizers")]
@@ -207,6 +209,8 @@ struct Checks {
     core_miri: PathBuf,
     #[serde(rename = "core-mutation")]
     core_mutation: PathBuf,
+    #[serde(rename = "decision-mutation")]
+    decision_mutation: PathBuf,
     #[serde(rename = "input-fuzz")]
     input_fuzz: PathBuf,
     #[serde(rename = "native-sanitizers")]
@@ -276,6 +280,7 @@ impl Document {
             &mut self.checks.core_proofs,
             &mut self.checks.core_miri,
             &mut self.checks.core_mutation,
+            &mut self.checks.decision_mutation,
             &mut self.checks.input_fuzz,
             &mut self.checks.native_sanitizers,
         ] {
@@ -327,6 +332,7 @@ impl ReleaseInputs {
                 core_proofs: &document.images.core_proofs,
                 core_miri: &document.images.core_miri,
                 core_mutation: &document.images.core_mutation,
+                decision_mutation: &document.images.decision_mutation,
                 input_fuzz: &document.images.input_fuzz,
                 native_sanitizers: &document.images.native_sanitizers,
             },
@@ -389,6 +395,7 @@ impl ReleaseInputs {
             RequiredGate::CoreProofs => Some(&self.checks.core_proofs),
             RequiredGate::CoreMiri => Some(&self.checks.core_miri),
             RequiredGate::CoreMutation => Some(&self.checks.core_mutation),
+            RequiredGate::DecisionMutation => Some(&self.checks.decision_mutation),
             RequiredGate::InputFuzz => Some(&self.checks.input_fuzz),
             RequiredGate::NativeSanitizers => Some(&self.checks.native_sanitizers),
             RequiredGate::Sdk => Some(&self.sdk.artifact),

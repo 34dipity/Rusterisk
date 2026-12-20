@@ -16,6 +16,7 @@ pub(in crate::release_check) fn profile(
             core_proofs: &image,
             core_miri: &image,
             core_mutation: &image,
+            decision_mutation: &image,
             input_fuzz: &image,
             native_sanitizers: &image,
         },

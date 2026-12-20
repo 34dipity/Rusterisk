@@ -71,6 +71,7 @@ pub enum RequiredGate {
     CoreProofs,
     CoreMiri,
     CoreMutation,
+    DecisionMutation,
     InputFuzz,
     NativeSanitizers,
     Sdk,
@@ -79,7 +80,7 @@ pub enum RequiredGate {
 }
 
 impl RequiredGate {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Fast,
         Self::Security,
         Self::Reference,
@@ -87,6 +88,7 @@ impl RequiredGate {
         Self::CoreProofs,
         Self::CoreMiri,
         Self::CoreMutation,
+        Self::DecisionMutation,
         Self::InputFuzz,
         Self::NativeSanitizers,
         Self::Sdk,
@@ -110,6 +112,7 @@ impl std::fmt::Display for RequiredGate {
             Self::CoreProofs => formatter.write_str("core-proofs"),
             Self::CoreMiri => formatter.write_str("core-miri"),
             Self::CoreMutation => formatter.write_str("core-mutation"),
+            Self::DecisionMutation => formatter.write_str("decision-mutation"),
             Self::InputFuzz => formatter.write_str("input-fuzz"),
             Self::NativeSanitizers => formatter.write_str("native-sanitizers"),
             Self::Sdk => formatter.write_str("sdk"),

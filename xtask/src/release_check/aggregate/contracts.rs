@@ -8,7 +8,7 @@
 //! fn complete<'source: 'run, 'run>(
 //!     captured: &'source CapturedReleaseSource,
 //!     profile: CandidateProfile,
-//!     outcomes: [RunnerOutcome<'run, 'source>; 17],
+//!     outcomes: [RunnerOutcome<'run, 'source>; 18],
 //! ) -> Result<CompletedCandidateChecks<'run, 'source>, CandidateCheckError> {
 //!     let mut checks = CandidateChecks::new(captured, profile)?;
 //!     for outcome in outcomes {
@@ -59,7 +59,7 @@
 //! ```compile_fail
 //! use xtask::release_check::{CapturedReleaseSource, CompletedCandidateChecks};
 //! fn fabricated<'source: 'run, 'run>(captured: &'source CapturedReleaseSource) -> CompletedCandidateChecks<'run, 'source> {
-//!     CompletedCandidateChecks { captured, slots: [None; 17] }
+//!     CompletedCandidateChecks { captured, slots: [None; 18] }
 //! }
 //! ```
 //!

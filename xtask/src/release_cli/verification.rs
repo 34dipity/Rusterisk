@@ -9,8 +9,9 @@ use xtask::{
     native_sanitizers::NativeOutcome,
     release_check::{
         CandidateCheckError, CandidateChecks, CandidateImages, CandidateProfile,
-        CapturedReleaseSource, FastOutcome, LinuxOciTarget, OciOutcome, ReferenceOutcome,
-        ReleaseInputs, RequiredGate, RunnerOutcome, SdkOutcome, SecurityOutcome, ServerOutcome,
+        CapturedReleaseSource, DecisionMutationOutcome, FastOutcome, LinuxOciTarget, OciOutcome,
+        ReferenceOutcome, ReleaseInputs, RequiredGate, RunnerOutcome, SdkOutcome, SecurityOutcome,
+        ServerOutcome,
     },
     server_distribution::ServerTarget,
 };
@@ -23,6 +24,7 @@ pub(super) struct NativeVerification<'source> {
     proofs: Option<CoreProofOutcome>,
     miri: Option<CoreMiriOutcome>,
     mutation: Option<CoreMutationOutcome>,
+    decisions: Option<DecisionMutationOutcome<'source>>,
     fuzz: Option<InputFuzzOutcome>,
     sanitizers: Option<NativeOutcome>,
     sdk: Option<SdkOutcome<'source>>,
@@ -40,6 +42,7 @@ fn profile(inputs: &ReleaseInputs) -> Result<CandidateProfile, CliError> {
             core_proofs: image(inputs, RequiredGate::CoreProofs)?,
             core_miri: image(inputs, RequiredGate::CoreMiri)?,
             core_mutation: image(inputs, RequiredGate::CoreMutation)?,
+            decision_mutation: image(inputs, RequiredGate::DecisionMutation)?,
             input_fuzz: image(inputs, RequiredGate::InputFuzz)?,
             native_sanitizers: image(inputs, RequiredGate::NativeSanitizers)?,
         },
@@ -66,6 +69,7 @@ impl<'source> NativeVerification<'source> {
             proofs: None,
             miri: None,
             mutation: None,
+            decisions: None,
             fuzz: None,
             sanitizers: None,
             sdk: None,
@@ -115,6 +119,13 @@ impl<'source> NativeVerification<'source> {
                     gate,
                     self.captured
                         .read_core_mutation_artifact(directory, image(self.inputs, gate)?),
+                )?)
+            }
+            RequiredGate::DecisionMutation => {
+                self.decisions = Some(gate_value(
+                    gate,
+                    self.captured
+                        .read_decision_mutation_artifact(directory, image(self.inputs, gate)?),
                 )?)
             }
             RequiredGate::InputFuzz => {
@@ -202,6 +213,10 @@ impl<'source> NativeVerification<'source> {
             RunnerOutcome::CoreProofs(outcome(&self.proofs, RequiredGate::CoreProofs)?),
             RunnerOutcome::CoreMiri(outcome(&self.miri, RequiredGate::CoreMiri)?),
             RunnerOutcome::CoreMutation(outcome(&self.mutation, RequiredGate::CoreMutation)?),
+            RunnerOutcome::DecisionMutation(outcome(
+                &self.decisions,
+                RequiredGate::DecisionMutation,
+            )?),
             RunnerOutcome::InputFuzz(outcome(&self.fuzz, RequiredGate::InputFuzz)?),
             RunnerOutcome::NativeSanitizers(outcome(
                 &self.sanitizers,
@@ -237,6 +252,7 @@ impl VerificationPort for NativeVerification<'_> {
             | RequiredGate::CoreProofs
             | RequiredGate::CoreMiri
             | RequiredGate::CoreMutation
+            | RequiredGate::DecisionMutation
             | RequiredGate::InputFuzz
             | RequiredGate::NativeSanitizers
             | RequiredGate::Sdk => self.read_single(gate),
@@ -257,6 +273,7 @@ impl VerificationPort for NativeVerification<'_> {
             | RequiredGate::CoreProofs
             | RequiredGate::CoreMiri
             | RequiredGate::CoreMutation
+            | RequiredGate::DecisionMutation
             | RequiredGate::InputFuzz
             | RequiredGate::NativeSanitizers
             | RequiredGate::Sdk

@@ -55,13 +55,13 @@ fn verification_reads_every_retained_gate_before_one_fast_and_one_security_check
         failure: None,
     });
     assert!(result.is_ok());
-    assert_eq!(RequiredGate::ALL.len(), 17);
+    assert_eq!(RequiredGate::ALL.len(), 18);
     assert_eq!(events.len(), RequiredGate::ALL.len() + 1);
-    assert!(events[..15]
+    assert!(events[..16]
         .iter()
         .all(|event| matches!(event, Event::Read(_))));
-    assert_eq!(events.get(15), Some(&Event::Fresh(RequiredGate::Fast)));
-    assert_eq!(events.get(16), Some(&Event::Fresh(RequiredGate::Security)));
+    assert_eq!(events.get(16), Some(&Event::Fresh(RequiredGate::Fast)));
+    assert_eq!(events.get(17), Some(&Event::Fresh(RequiredGate::Security)));
     assert_eq!(events.last(), Some(&Event::Complete));
     for gate in RequiredGate::ALL {
         if matches!(gate, RequiredGate::Fast | RequiredGate::Security) {
@@ -119,7 +119,7 @@ fn fresh_or_completion_failures_are_not_retried_or_promoted_to_completion() {
                 .iter()
                 .filter(|event| matches!(event, Event::Read(_)))
                 .count(),
-            15
+            16
         );
     }
 }

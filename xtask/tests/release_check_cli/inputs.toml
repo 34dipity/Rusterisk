@@ -8,6 +8,7 @@ browser = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 core-proofs = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 core-miri = "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
 core-mutation = "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+decision-mutation = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
 input-fuzz = "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
 native-sanitizers = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 
@@ -21,6 +22,7 @@ browser = "artifacts/browser"
 core-proofs = "artifacts/core-proofs"
 core-miri = "artifacts/core-miri"
 core-mutation = "artifacts/core-mutation"
+decision-mutation = "artifacts/decision-mutation"
 input-fuzz = "artifacts/input-fuzz"
 native-sanitizers = "artifacts/native-sanitizers"
 
