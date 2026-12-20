@@ -136,6 +136,16 @@ fn a_packet_and_its_encoding_hold_no_heap_memory() -> Result<(), MediaError> {
 }
 
 #[test]
+fn the_debug_output_names_the_stream_without_its_audio() -> Result<(), MediaError> {
+    let packet = RtpPacket::new(101, 2, 320, 9, &[213, 213, 213])?;
+    assert_eq!(
+        format!("{packet:?}"),
+        "RtpPacket { payload_type: 101, marker: false, sequence: 2, timestamp: 320, ssrc: 9, length: 3, .. }"
+    );
+    Ok(())
+}
+
+#[test]
 fn parsing_agrees_with_the_reference_over_generated_packets() {
     let mut sequence = Sequence(7);
     for round in 0..5000 {

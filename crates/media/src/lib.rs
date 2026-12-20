@@ -358,8 +358,8 @@ impl std::fmt::Debug for RtpPacket {
             .field("sequence", &self.sequence)
             .field("timestamp", &self.timestamp)
             .field("ssrc", &self.ssrc)
-            .field("payload", &self.payload())
-            .finish()
+            .field("length", &self.length)
+            .finish_non_exhaustive()
     }
 }
 
