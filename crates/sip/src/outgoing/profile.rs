@@ -180,7 +180,7 @@ impl OutboundProfile {
                 SelectedRoute::Registered(binding.identity()),
             ),
             None => (
-                self.contact.clone().ok_or(SipError::InvalidPacket)?,
+                self.contact.clone().ok_or(SipError::Unregistered)?,
                 SelectedRoute::Static,
             ),
         };

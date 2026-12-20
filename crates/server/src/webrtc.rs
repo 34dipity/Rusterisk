@@ -53,6 +53,7 @@ fn checked_description(source: &str) -> Result<rusterisk_sip::WebRtcDescription,
         rusterisk_sip::SipError::InvalidPacket
         | rusterisk_sip::SipError::Entropy
         | rusterisk_sip::SipError::Tag
+        | rusterisk_sip::SipError::Unregistered
         | rusterisk_sip::SipError::Config(_)
         | rusterisk_sip::SipError::Parse(_)
         | rusterisk_sip::SipError::Address(_)

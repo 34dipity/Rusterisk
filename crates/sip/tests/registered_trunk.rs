@@ -116,6 +116,17 @@ fn an_outside_call_follows_the_latest_address_of_its_gateway() -> Result<(), Sip
 }
 
 #[test]
+fn a_call_to_an_unregistered_gateway_names_the_missing_registration() -> Result<(), SipError> {
+    let mut engine = engine()?;
+    let missing = || "The endpoint has no registration".to_owned();
+    let found = engine.destination("gateway", 0);
+    assert_eq!(found.map_err(|error| error.to_string()), Err(missing()));
+    let dialed = dial(&mut engine, "early", 1);
+    assert_eq!(dialed.map_err(|error| error.to_string()), Err(missing()));
+    Ok(())
+}
+
+#[test]
 fn each_registration_address_accepts_only_its_own_login() -> Result<(), SipError> {
     let mut engine = engine()?;
     for (now, login, address) in [
