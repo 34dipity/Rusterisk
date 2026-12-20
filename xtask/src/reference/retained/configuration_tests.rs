@@ -12,7 +12,6 @@ use std::{
     fs, io,
     net::{Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 const CARGO_PROGRESS: &[u8] = b"    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.10s\n     Running tests/reference.rs (target/debug/deps/reference-fixture)\n";
@@ -283,15 +282,9 @@ fn prepare(root: &Path) -> io::Result<ConfigurationFixture> {
 }
 
 fn using_fixture(check: impl FnOnce(&ConfigurationFixture) -> io::Result<()>) -> io::Result<()> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let root = fs::canonicalize(std::env::temp_dir())?.join(format!(
-        "rusterisk-reference-retained-config-{}-{stamp}",
-        std::process::id()
-    ));
-    fs::create_dir(&root)?;
+    let root = fs::canonicalize(crate::fixture_directory::reserve(
+        "reference-retained-config",
+    )?)?;
     let operation = prepare(&root).and_then(|fixture| check(&fixture));
     combine(
         operation,
@@ -344,6 +337,19 @@ fn retained_phone_settings_must_match_the_original_after_each_comparison() -> io
             fs::read(captured.join("tests/interop/asterisk/pjsip.conf"))?
         );
         reject_changes(fixture)
+    })
+}
+
+#[test]
+fn configuration_checks_that_start_together_use_separate_directories() -> io::Result<()> {
+    using_fixture(|fixture| {
+        let failures = crate::together::failures(5, || {
+            fixture
+                .context
+                .check_configuration(&fixture.retained, &fixture.captured)
+        });
+        assert!(failures.is_empty(), "{failures:?}");
+        Ok(())
     })
 }
 

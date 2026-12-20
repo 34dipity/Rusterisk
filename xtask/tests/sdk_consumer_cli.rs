@@ -1,7 +1,7 @@
-use std::{
-    process::Command,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::process::Command;
+
+#[path = "fixtures/directory.rs"]
+mod directory;
 
 const OVERFLOWING_JOBS: &str = "100000000000000000000000000000000000000000000000000";
 const INVALID_JOBS: &str = "SDK consumer jobs must be a positive integer";
@@ -9,15 +9,7 @@ const INVALID_JOBS: &str = "SDK consumer jobs must be a positive integer";
 #[test]
 fn verify_command_validates_candidates_without_starting_cargo_or_creating_cache_state(
 ) -> Result<(), std::io::Error> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(std::io::Error::other)?
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "rusterisk-sdk-verify-cli-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&root)?;
+    let root = directory::reserve("sdk-verify-cli")?;
     let operation = (|| {
         let mut outputs = Vec::with_capacity(7);
         for (scope, jobs) in [

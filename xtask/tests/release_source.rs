@@ -1,12 +1,11 @@
-use std::{
-    io,
-    path::Path,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{io, path::Path};
 use xtask::{
     core_proofs::CapturedCoreProofs,
     release_check::{CapturedReleaseSource, InputError, SourceInputs},
 };
+
+#[path = "fixtures/directory.rs"]
+mod directory;
 
 fn using_source(
     label: &str,
@@ -16,15 +15,7 @@ fn using_source(
         .parent()
         .ok_or_else(|| io::Error::other("workspace missing"))?;
     let captured = CapturedReleaseSource::read(root).map_err(io::Error::other)?;
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let parent = std::env::temp_dir().join(format!(
-        "rusterisk-release-source-{}-{stamp}-{label}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&parent)?;
+    let parent = directory::reserve(&format!("release-source-{label}"))?;
     let source = parent.join("source");
     let operation = captured
         .write(&source, &parent.join("state"))

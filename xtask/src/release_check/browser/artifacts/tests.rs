@@ -1,9 +1,5 @@
 use super::{bind_prepared, CapturedReleaseSource, PreparedBrowserRun};
-use std::{
-    fs, io,
-    path::Path,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{fs, io, path::Path};
 
 const IMAGE: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -50,15 +46,9 @@ fn native_browser_binding_rejects_a_changed_capture_after_the_source_is_restored
         .parent()
         .ok_or_else(|| io::Error::other("Workspace directory is missing"))?;
     let captured = CapturedReleaseSource::read(project).map_err(io::Error::other)?;
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let root = fs::canonicalize(std::env::temp_dir())?.join(format!(
-        "rusterisk-browser-prepared-binding-{}-{stamp}",
-        std::process::id()
-    ));
-    fs::create_dir(&root)?;
+    let root = fs::canonicalize(crate::fixture_directory::reserve(
+        "browser-prepared-binding",
+    )?)?;
     let operation = (|| {
         let source = root.join("source");
         captured

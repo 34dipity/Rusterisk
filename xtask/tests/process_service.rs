@@ -4,9 +4,12 @@ use std::{
     io::{self, Read},
     net::TcpListener,
     process::Command,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 use xtask::process::{CommandSupervisor, ProcessError};
+
+#[path = "fixtures/directory.rs"]
+mod directory;
 
 #[test]
 fn service_fixture() -> io::Result<()> {
@@ -32,15 +35,7 @@ fn service_fixture() -> io::Result<()> {
 #[test]
 fn an_owned_service_survives_client_commands_then_stops_and_releases_its_listener(
 ) -> Result<(), ProcessError> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "rusterisk-process-service-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&root)?;
+    let root = directory::reserve("process-service")?;
     let ready = root.join("ready");
     let operation = (|| {
         let mut supervisor = CommandSupervisor::new()?;
@@ -116,15 +111,7 @@ fn invalid_service_budgets_fail_before_starting_a_process() -> Result<(), Proces
 #[test]
 fn expired_and_dropped_services_release_owned_listeners() -> Result<(), ProcessError> {
     for expires in [false, true] {
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(io::Error::other)?
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "rusterisk-service-terminal-{}-{stamp}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&root)?;
+        let root = directory::reserve("service-terminal")?;
         let ready = root.join("ready");
         let operation = (|| {
             let mut supervisor = CommandSupervisor::new()?;

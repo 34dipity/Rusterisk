@@ -1,22 +1,13 @@
-use std::{
-    io,
-    path::Path,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{io, path::Path};
 use xtask::reference::copy_configuration;
+
+#[path = "fixtures/directory.rs"]
+mod directory;
 
 #[test]
 fn disposable_configuration_is_mutable_bounded_and_never_reuses_existing_state(
 ) -> Result<(), io::Error> {
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let directory = std::env::temp_dir().join(format!(
-        "rusterisk-reference-{}-{nonce}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&directory)?;
+    let directory = directory::reserve("reference")?;
     let result = (|| {
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/interop/asterisk");
         let destination = directory.join("reference");

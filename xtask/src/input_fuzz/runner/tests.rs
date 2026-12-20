@@ -33,6 +33,12 @@ fn verify_with(
     )
 }
 
+#[test]
+fn fixtures_that_start_together_use_separate_directories() {
+    let failures = crate::together::failures(20, || using_fixture(|_| Ok(())));
+    assert!(failures.is_empty(), "{failures:?}");
+}
+
 fn diagnostic_case(fault: Fault, phase: &str, expected: &str) -> io::Result<()> {
     using_fixture(|fixture| {
         fixture.fault = fault;

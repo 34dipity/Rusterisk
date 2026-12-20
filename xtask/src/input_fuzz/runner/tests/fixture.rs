@@ -4,7 +4,7 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     process::Command,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 pub const IMAGE: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -329,15 +329,7 @@ fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     fs::write(path, bytes)
 }
 pub fn using_fixture(test: impl FnOnce(&mut Fixture) -> io::Result<()>) -> io::Result<()> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "rusterisk-input-fuzz-fixture-{}-{stamp}",
-        std::process::id()
-    ));
-    fs::create_dir(&root)?;
+    let root = crate::fixture_directory::reserve("input-fuzz-fixture")?;
     let mut fixture = Fixture {
         root,
         fault: Fault::None,

@@ -1,4 +1,7 @@
-use super::fixture::{using_project, write};
+use super::{
+    fixture::{using_project, write},
+    together::failures,
+};
 use std::path::{Path, PathBuf};
 use xtask::distribution::{CapturedSdk, SdkCandidateBuildError};
 
@@ -147,6 +150,27 @@ fn sdk_build_requires_three_candidate_archives_after_a_successful_process(
         assert_eq!(phases, 2);
         assert!(candidate.join("package.txt").is_file());
         assert!(!candidate.join("SHA256SUMS").exists());
+        Ok(())
+    })
+}
+
+#[test]
+fn sdk_builds_that_start_together_use_separate_execution_directories(
+) -> Result<(), SdkCandidateBuildError> {
+    using_project("together", |root, _| {
+        let capture = CapturedSdk::read(root)?;
+        let refused = failures(20, || {
+            let candidate = tempfile::tempdir()?;
+            let result = capture.build_with(&candidate.path().join("candidate"), |_, _| {
+                Err(xtask::process::ProcessError::Timeout)
+            });
+            match result {
+                Err(SdkCandidateBuildError::Build(_)) => Ok(()),
+                Err(error) => Err(error),
+                Ok(()) => Err(SdkCandidateBuildError::Output),
+            }
+        });
+        assert!(refused.is_empty(), "{refused:?}");
         Ok(())
     })
 }

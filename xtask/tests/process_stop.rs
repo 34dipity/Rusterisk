@@ -6,9 +6,12 @@ use std::{
     net::{TcpListener, TcpStream},
     path::Path,
     process::{Command, Stdio},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 use xtask::process::{CommandSupervisor, ProcessError};
+
+#[path = "fixtures/directory.rs"]
+mod directory;
 
 const CASE: &str = "RUSTERISK_STOP_COMMAND_CASE";
 
@@ -135,15 +138,7 @@ fn stopped(case: &str, root: &Path) -> io::Result<()> {
 }
 
 fn using_case(case: &str) -> io::Result<()> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "rusterisk-explicit-stop-{case}-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&root)?;
+    let root = directory::reserve(&format!("explicit-stop-{case}"))?;
     combine(stopped(case, &root), std::fs::remove_dir_all(root))
 }
 

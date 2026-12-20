@@ -1,20 +1,11 @@
 use super::BuildDirectory;
-use std::{
-    io,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::io;
 
 #[test]
 fn execution_directory_collisions_preserve_existing_entries_and_remain_bounded() -> io::Result<()> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let parent = std::fs::canonicalize(std::env::temp_dir())?.join(format!(
-        "rusterisk-build-directory-fixture-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&parent)?;
+    let parent = std::fs::canonicalize(crate::fixture_directory::reserve(
+        "build-directory-fixture",
+    )?)?;
     let operation = (|| {
         let first = BuildDirectory::reserve(&parent, "same-clock")?;
         let first_path = first.path()?.to_owned();

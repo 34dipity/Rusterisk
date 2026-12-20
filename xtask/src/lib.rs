@@ -8,6 +8,9 @@ pub mod core_miri;
 pub mod core_mutation;
 pub mod core_proofs;
 pub mod distribution;
+#[cfg(test)]
+#[path = "../tests/fixtures/directory.rs"]
+mod fixture_directory;
 pub mod input_fuzz;
 pub mod javascript_audit;
 pub mod native_sanitizers;
@@ -22,6 +25,9 @@ pub mod server_distribution;
 pub mod signaling_address_policy;
 pub mod test_time_policy;
 pub mod timer_policy;
+#[cfg(test)]
+#[path = "../tests/fixtures/together.rs"]
+mod together;
 pub const WORKSPACE_FORMAT_CHECK: &[&str] = &["fmt", "--", "--check"];
 mod sip_domain_policy;
 mod tls_client_policy;

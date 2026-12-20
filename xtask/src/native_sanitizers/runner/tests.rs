@@ -3,15 +3,7 @@ use std::io;
 
 #[test]
 fn native_directory_reservations_preserve_collisions_and_refuse_exhaustion() -> io::Result<()> {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "rusterisk-native-reservation-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&root)?;
+    let root = crate::fixture_directory::reserve("native-reservation")?;
     let operation = (|| {
         let foreign = root.join("rusterisk-native-sanitizers-fixture");
         std::fs::create_dir(&foreign)?;

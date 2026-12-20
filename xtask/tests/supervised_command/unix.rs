@@ -7,7 +7,7 @@ use std::{
         unix::{ffi::OsStringExt, net::UnixStream},
     },
     path::Path,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 use xtask::process::{CommandStream, CommandSupervisor, ProcessError, SupervisedCommand};
 
@@ -24,12 +24,7 @@ fn request(mode: &str) -> Result<SupervisedCommand, String> {
 }
 
 fn within_directory(operation: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
-    let stamp = checked(SystemTime::now().duration_since(UNIX_EPOCH))?.as_nanos();
-    let directory = std::env::temp_dir().join(format!(
-        "rusterisk-command-request-{}-{stamp}",
-        std::process::id()
-    ));
-    checked(std::fs::create_dir(&directory))?;
+    let directory = checked(crate::directory::reserve("command-request"))?;
     let result = checked(std::fs::canonicalize(&directory)).and_then(|path| operation(&path));
     match (result, std::fs::remove_dir_all(&directory)) {
         (result, Ok(())) => result,

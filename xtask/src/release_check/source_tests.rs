@@ -1,10 +1,6 @@
 use super::{add, ReleaseSourceError, Remaining};
 use crate::distribution::SourceSnapshot;
-use std::{
-    fs, io,
-    path::Path,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{fs, io, path::Path};
 
 const SHARED: &str = "tests/interop/node-calls/project-service-only/index.ts";
 
@@ -13,15 +9,7 @@ fn using(test: impl FnOnce(&SourceSnapshot, &Path) -> io::Result<()>) -> io::Res
         .parent()
         .ok_or_else(|| io::Error::other("Workspace is missing"))?;
     let snapshot = SourceSnapshot::read(project).map_err(io::Error::other)?;
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    let root = fs::canonicalize(std::env::temp_dir())?.join(format!(
-        "rusterisk-shared-release-inputs-{}-{stamp}",
-        std::process::id()
-    ));
-    fs::create_dir(&root)?;
+    let root = fs::canonicalize(crate::fixture_directory::reserve("shared-release-inputs")?)?;
     let source = root.join("source");
     let operation = snapshot
         .write(&source, &root.join("state"))

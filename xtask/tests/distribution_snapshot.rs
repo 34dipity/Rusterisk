@@ -1,8 +1,8 @@
-use std::{
-    path::Path,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::path::Path;
 use xtask::distribution::SourceSnapshot;
+
+#[path = "fixtures/directory.rs"]
+mod directory;
 
 fn write(root: &Path, relative: &str, bytes: &[u8]) -> Result<(), std::io::Error> {
     let path = root.join(relative);
@@ -74,15 +74,7 @@ fn using_project(
     label: &str,
     test: impl FnOnce(&Path, &Path) -> Result<(), std::io::Error>,
 ) -> Result<(), std::io::Error> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(std::io::Error::other)?
-        .as_nanos();
-    let parent = std::env::temp_dir().join(format!(
-        "rusterisk-distribution-snapshot-{}-{stamp}-{label}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&parent)?;
+    let parent = directory::reserve(&format!("distribution-snapshot-{label}"))?;
     let root = parent.join("root");
     let operation = project(&root).and_then(|()| test(&root, &parent));
     let cleanup = std::fs::remove_dir_all(parent);

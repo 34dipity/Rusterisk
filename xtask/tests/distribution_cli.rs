@@ -1,5 +1,8 @@
 use std::{path::Path, process::Command};
 
+#[path = "fixtures/directory.rs"]
+mod directory;
+
 #[test]
 fn native_server_plan_reports_the_selected_build_limits() -> std::io::Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -70,15 +73,7 @@ fn sdk_input_check_runs_without_cargo_docker_or_registry_access() -> Result<(), 
 #[test]
 fn fast_gate_rejects_missing_package_documentation_before_external_checks(
 ) -> Result<(), std::io::Error> {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(std::io::Error::other)?
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "rusterisk-distribution-cli-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&root)?;
+    let root = directory::reserve("distribution-cli")?;
     let operation = (|| {
         std::fs::write(root.join("Cargo.toml"), "[workspace.package]\nversion = '0.1.0'\nlicense = 'MIT OR Apache-2.0'\nrepository = 'https://github.com/P4suta/Rusterisk'\n")?;
         std::fs::write(root.join("LICENSE-MIT"), "MIT fixture\n")?;

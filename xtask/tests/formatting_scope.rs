@@ -1,9 +1,12 @@
 use std::{
     path::Path,
     process::{Command, Stdio},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 use xtask::process::run;
+
+#[path = "fixtures/directory.rs"]
+mod directory;
 
 fn write(root: &Path, relative: &str, source: &str) -> Result<(), std::io::Error> {
     let path = root.join(relative);
@@ -17,15 +20,7 @@ fn write(root: &Path, relative: &str, source: &str) -> Result<(), std::io::Error
 #[test]
 fn the_required_formatter_checks_every_workspace_member_without_rewriting_published_dependencies(
 ) -> Result<(), std::io::Error> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(std::io::Error::other)?
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "rusterisk-format-scope-{}-{stamp}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&root)?;
+    let root = directory::reserve("format-scope")?;
     let result = (|| {
         write(
             &root,
