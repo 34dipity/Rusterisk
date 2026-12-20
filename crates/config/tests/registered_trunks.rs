@@ -59,3 +59,26 @@ fn a_registered_trunk_cannot_share_a_registration_address() {
         );
     }
 }
+
+#[test]
+fn only_a_trunk_with_a_contact_can_register_with_a_provider() {
+    let next = OFFICE.lines().count() + 1;
+    for (options, line) in [
+        (
+            "registrar = \"sip:127.0.0.1:5070\"\naddress = \"sip:line@example.org\"",
+            next,
+        ),
+        (
+            "contact_user = \"line\"\nregistrar = \"sip:127.0.0.1:5070\"\naddress = \"sip:line@example.org\"",
+            next + 1,
+        ),
+        ("contact_user = \"line\"", next),
+        ("address = \"sip:line@example.org\"", next),
+    ] {
+        let error = Config::from_toml(&format!("{OFFICE}{options}\n")).err();
+        assert!(
+            error.as_ref().is_some_and(|error| error.line == line),
+            "{options}: expected line {line}, received {error:?}"
+        );
+    }
+}

@@ -535,6 +535,11 @@ impl Config {
                             &format!("invalid trunk contact: {issue}"),
                         )
                     })?;
+            } else if let Some(registrar) = &trunk.registrar {
+                return Err(source.error(
+                    registrar.span().start,
+                    "a trunk needs a contact to register with a provider",
+                ));
             }
             config.add_endpoint(
                 &source,
