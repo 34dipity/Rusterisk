@@ -2,7 +2,7 @@ use super::{produce_with, read_with};
 use crate::{
     decision_mutation::{
         fixture::{workspace, Container, Fault, IMAGE, SECOND, SMALL},
-        DecisionMutationError,
+        DecisionMutationError, Scope,
     },
     reference::ImageIdentity,
     release_check::CapturedReleaseSource,
@@ -127,6 +127,21 @@ fn a_retained_campaign_belongs_to_one_format_check_and_image() -> io::Result<()>
                 "{current}"
             );
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_retained_campaign_covers_every_source_file_of_its_scope() -> io::Result<()> {
+    const PARTIAL: Scope = Scope {
+        unselected: &[],
+        ..SMALL
+    };
+    using(|captured, parent| {
+        let artifact = parent.join("decisions");
+        produce(captured, &artifact, Fault::None).map_err(io::Error::other)?;
+        let error = read_with(&PARTIAL, captured, &artifact, IMAGE).err();
+        assert!(error.is_some_and(|error| error.to_string().contains("crates/config/src/")));
         Ok(())
     })
 }

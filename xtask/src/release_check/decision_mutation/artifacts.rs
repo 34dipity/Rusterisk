@@ -122,6 +122,7 @@ fn read_with<'source>(
             reports.insert(label.to_owned(), report);
         }
     }
+    scope.check(captured.files().map(|(path, _)| path))?;
     CompletedCampaign::judge(scope, reports)?;
     Ok(DecisionMutationOutcome { captured, image })
 }
