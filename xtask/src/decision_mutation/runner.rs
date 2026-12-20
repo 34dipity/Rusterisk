@@ -1,4 +1,4 @@
-use super::{Campaign, DecisionMutationError, Inventory, Phase, Plan, Scope, SCOPE};
+use super::{CompletedCampaign, DecisionMutationError, Phase, Plan, Scope, SCOPE};
 use crate::{
     core_assurance::Execution,
     process::{CommandSupervisor, ProcessError},
@@ -209,7 +209,7 @@ fn run(
     plan: &Plan,
     directory: &Path,
     perform: &mut impl FnMut(&mut Command, Duration, CommandMode) -> Result<(), ProcessError>,
-) -> Result<usize, DecisionMutationError> {
+) -> Result<CompletedCampaign, DecisionMutationError> {
     let source = directory.join("source");
     let state = directory.join("state");
     captured
@@ -228,34 +228,7 @@ fn run(
             reports.insert(phase.label(), read(&state.join(path))?);
         }
     }
-    let reported = |phase: Phase| {
-        reports
-            .get(&phase.label())
-            .ok_or(DecisionMutationError::Plan)
-    };
-    let mut caught = 0;
-    for group in scope.groups {
-        let inventory = Inventory::read(group, reported(Phase::List(group))?)?;
-        let mut campaign = Campaign::new(&inventory);
-        for part in 0..group.shards {
-            campaign.add(reported(Phase::Part(group, part))?)?;
-        }
-        let equivalent: Vec<_> = scope
-            .equivalent
-            .iter()
-            .filter(|entry| group.files.contains(&entry.file))
-            .copied()
-            .collect();
-        let noticed = campaign.finish(&equivalent)?;
-        println!(
-            "decision mutation: {}: {} changes; {noticed} noticed by a test; {} recorded as harmless",
-            group.label,
-            inventory.len(),
-            equivalent.len()
-        );
-        caught += noticed;
-    }
-    Ok(caught)
+    CompletedCampaign::judge(scope, reports)
 }
 
 fn verify_with(
@@ -263,7 +236,7 @@ fn verify_with(
     root: &Path,
     image: &str,
     mut perform: impl FnMut(&mut Command, Duration, CommandMode) -> Result<(), ProcessError>,
-) -> Result<usize, DecisionMutationError> {
+) -> Result<CompletedCampaign, DecisionMutationError> {
     let captured = CapturedReleaseSource::read(root).map_err(source_error)?;
     scope.check(captured.files().map(|(path, _)| path))?;
     let stamp = SystemTime::now()
@@ -302,12 +275,15 @@ pub fn execute(execution: Execution, image: &str) -> Result<(), DecisionMutation
                 CommandMode::Work => supervisor.run(command, budget),
                 CommandMode::Cleanup => supervisor.run_cleanup(command, budget),
             });
-            let caught = follow(
+            let campaign = follow(
                 operation,
                 supervisor.finish().map_err(DecisionMutationError::Process),
                 "decision mutation supervisor cleanup failed",
             )?;
-            println!("decision mutation: complete; a test notices {caught} changes");
+            println!(
+                "decision mutation: complete; a test notices {} changes",
+                campaign.noticed()
+            );
             Ok(())
         }
     }

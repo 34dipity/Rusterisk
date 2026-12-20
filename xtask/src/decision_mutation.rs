@@ -2,10 +2,12 @@
 
 use crate::process::ProcessError;
 
+mod completed;
 mod outcomes;
 mod plan;
 mod runner;
 mod scope;
+pub use completed::CompletedCampaign;
 pub use outcomes::{Campaign, Inventory};
 pub use plan::{Phase, Plan, Step};
 pub use runner::execute;

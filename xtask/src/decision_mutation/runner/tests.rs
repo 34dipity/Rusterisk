@@ -1,6 +1,6 @@
 use super::{verify_with, CommandMode, DecisionMutationError};
 use crate::{
-    decision_mutation::{Equivalent, Group, Scope, Unselected, SCOPE},
+    decision_mutation::{CompletedCampaign, Equivalent, Group, Scope, Unselected, SCOPE},
     process::ProcessError,
 };
 use std::{
@@ -212,7 +212,7 @@ impl Container {
         }
     }
 
-    fn verify(&mut self, scope: &Scope) -> Result<usize, DecisionMutationError> {
+    fn verify(&mut self, scope: &Scope) -> Result<CompletedCampaign, DecisionMutationError> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .ok_or(DecisionMutationError::Plan)?;
@@ -230,7 +230,8 @@ impl Container {
 #[test]
 fn a_complete_campaign_runs_every_part_once_and_leaves_no_files() -> io::Result<()> {
     let mut container = Container::new(Fault::None);
-    assert_eq!(container.verify(&SMALL).map_err(io::Error::other)?, 2);
+    let campaign = container.verify(&SMALL).map_err(io::Error::other)?;
+    assert_eq!(campaign.noticed(), 2);
     let labels: Vec<_> = container
         .started
         .iter()
@@ -265,7 +266,7 @@ fn a_missed_change_names_itself_after_every_part() -> io::Result<()> {
     let caught = Container::new(Fault::Missed)
         .verify(&HARMLESS)
         .map_err(io::Error::other)?;
-    assert_eq!(caught, 1);
+    assert_eq!(caught.noticed(), 1);
     Ok(())
 }
 
