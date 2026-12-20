@@ -229,9 +229,8 @@ impl CoreAssurancePlan {
         .map(str::to_owned)
         .collect();
         let (target, temporary) = if phase == Phase::Mutations {
-            arguments
-                .extend(["--mount", "type=volume,target=/build,volume-nocopy"].map(str::to_owned));
-            ("/build/target", "/build")
+            arguments.extend(["--mount", "type=volume,target=/var/tmp"].map(str::to_owned));
+            ("/var/tmp/target", "/var/tmp")
         } else {
             ("/state/target", "/state/tmp")
         };

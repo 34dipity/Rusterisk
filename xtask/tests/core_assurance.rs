@@ -66,14 +66,14 @@ fn only_the_mutation_loop_builds_in_a_private_volume() -> Result<(), AssuranceEr
             "type=bind,source=/state,target=/state",
         ]);
         let dirs = if phase == Phase::Mutations {
-            expected.push("type=volume,target=/build,volume-nocopy");
+            expected.push("type=volume,target=/var/tmp");
             assert!(step
                 .arguments
                 .iter()
                 .any(|arg| arg == "--output=/state/results"));
             [
-                "--env=CARGO_TARGET_DIR=/build/target",
-                "--env=TMPDIR=/build",
+                "--env=CARGO_TARGET_DIR=/var/tmp/target",
+                "--env=TMPDIR=/var/tmp",
             ]
         } else {
             [
