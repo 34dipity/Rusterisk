@@ -98,7 +98,7 @@ impl PhoneRoutes {
 #[serde(deny_unknown_fields)]
 struct Settings {
     sip: Option<SocketAddr>,
-    audio_ports: Option<AudioPorts>,
+    audio_ports: Option<Spanned<AudioPorts>>,
     http: Option<Spanned<SocketAddr>>,
     https: Option<crate::TlsFiles>,
     management: Option<Management>,
@@ -420,7 +420,14 @@ impl Config {
             numbers: PhoneRoutes::compile(&settings, &source)?,
         };
         if let Some(ports) = settings.audio_ports {
-            (config.rtp.start, config.rtp.end) = (ports.first, ports.last);
+            let AudioPorts { first, last } = *ports.get_ref();
+            if !crate::runtime_validation::valid_rtp_range(first, last) {
+                return Err(source.error(
+                    ports.span().start,
+                    "use an even first port from 1024 and a larger last port",
+                ));
+            }
+            (config.rtp.start, config.rtp.end) = (first, last);
         }
         if let Some(bind) = settings.http {
             if !bind.get_ref().ip().is_loopback() && config.http.tls.is_none() {

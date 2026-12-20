@@ -22,3 +22,27 @@ fn phones_exchange_audio_on_the_chosen_ports() -> Result<(), ConfigError> {
     );
     Ok(())
 }
+
+#[test]
+fn an_unusable_audio_port_range_names_its_line() {
+    for range in [
+        "{ first = 1022, last = 2000 }",
+        "{ first = 10001, last = 10100 }",
+        "{ first = 10000, last = 10000 }",
+        "{ first = 10100, last = 10000 }",
+    ] {
+        let error = ports(&format!(
+            "sip = \"127.0.0.1:5060\"\naudio_ports = {range}\n"
+        ))
+        .err();
+        assert_eq!(
+            error.map(|error| (error.file, error.line, error.reason)),
+            Some((
+                "rusterisk.toml".to_owned(),
+                2,
+                "use an even first port from 1024 and a larger last port".to_owned()
+            )),
+            "{range}"
+        );
+    }
+}
