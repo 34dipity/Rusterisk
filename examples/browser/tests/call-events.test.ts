@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { callIds, incoming } from "./call-events.ts";
+import { callIds, cancelled, incoming } from "./call-events.ts";
 
 const snapshot = '{"event":"snapshot","calls":[]}\n';
 const invitation =
@@ -80,4 +80,37 @@ await test("keeps the notification stream open until the choice is accepted", as
 	);
 	assert.equal(chosen, "visit-42");
 	assert.equal(stream.body?.locked, false);
+});
+
+await test("keeps the notification stream open until the cancelled call ends", async (): Promise<void> => {
+	const ended =
+		'{"event":"updated","call":{"id":"visit-42","number":"100","state":"ended"}}\n';
+	const resolved = (): Promise<void> => Promise.resolve();
+	const stream = events(
+		snapshot,
+		invitation,
+		ended.replace("visit-42", "visit-7"),
+		ended,
+	);
+	let cancelledCall = "";
+	assert.equal(
+		await cancelled(stream, resolved, (id: string): Promise<void> => {
+			assert.ok(stream.body?.locked);
+			cancelledCall = id;
+			return Promise.resolve();
+		}).catch((error: unknown): string => String(error)),
+		"visit-42",
+	);
+	assert.equal(cancelledCall, "visit-42");
+	assert.equal(stream.body?.locked, false);
+	await assert.rejects(
+		cancelled(events(snapshot, invitation), resolved, resolved),
+	);
+	await assert.rejects(
+		cancelled(
+			events(snapshot, invitation, ended.replace("ended", "routing"), ended),
+			resolved,
+			resolved,
+		),
+	);
 });
