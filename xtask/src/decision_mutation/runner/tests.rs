@@ -229,7 +229,10 @@ fn a_missed_change_names_itself_after_every_part() -> io::Result<()> {
 #[test]
 fn an_incomplete_part_never_completes_the_campaign() {
     for (fault, reason) in [
-        (Fault::WithoutReport, "No such file"),
+        (
+            Fault::WithoutReport,
+            "outcomes.json: the container left no report",
+        ),
         (Fault::FailingBaseline, "small-2-of-2"),
         (Fault::ChangedSource, "source"),
     ] {

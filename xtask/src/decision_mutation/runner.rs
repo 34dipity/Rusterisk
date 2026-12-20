@@ -64,7 +64,16 @@ fn reserve(parent: &Path, identity: &str) -> Result<(String, PathBuf), DecisionM
 }
 
 fn read(path: &Path) -> Result<Vec<u8>, DecisionMutationError> {
-    let metadata = fs::symlink_metadata(path)?;
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(DecisionMutationError::Results(format!(
+                "{}: the container left no report",
+                path.display()
+            )));
+        }
+        Err(error) => return Err(error.into()),
+    };
     if !metadata.is_file() || metadata.len() > MAX_REPORT_BYTES {
         return Err(DecisionMutationError::Results(format!(
             "{}: not a bounded regular report",
