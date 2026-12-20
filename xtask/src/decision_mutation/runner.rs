@@ -263,10 +263,15 @@ pub(crate) fn verify(
     image: &str,
 ) -> Result<CompletedCampaign, DecisionMutationError> {
     let mut supervisor = CommandSupervisor::new().map_err(DecisionMutationError::Process)?;
-    let operation = verify_with(&SCOPE, captured, image, |command, budget, mode| match mode {
-        CommandMode::Work => supervisor.run(command, budget),
-        CommandMode::Cleanup => supervisor.run_cleanup(command, budget),
-    });
+    let operation = verify_with(
+        &SCOPE,
+        captured,
+        image,
+        |command, budget, mode| match mode {
+            CommandMode::Work => supervisor.run(command, budget),
+            CommandMode::Cleanup => supervisor.run_cleanup(command, budget),
+        },
+    );
     follow(
         operation,
         supervisor.finish().map_err(DecisionMutationError::Process),
@@ -294,5 +299,7 @@ pub fn execute(execution: Execution, image: &str) -> Result<(), DecisionMutation
     }
 }
 
+#[cfg(test)]
+pub(crate) mod fixture;
 #[cfg(test)]
 mod tests;
