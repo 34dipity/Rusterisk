@@ -331,3 +331,15 @@ fn removing_the_media_permission_ends_the_hold() -> Result<(), ControlError> {
     assert_eq!(stopped(&ended).len(), 1);
     Ok(())
 }
+
+#[test]
+fn a_replacement_stream_keeps_the_hold() -> Result<(), ControlError> {
+    let mut pair = connected()?;
+    pair.hold(CallSide::Source)?;
+    let replacement = pair.runner.open_app_at(&desk()?, 4)?;
+    pair.events = replacement;
+    pair.runner.settle(5)?;
+    assert!(pair.effects().is_empty());
+    assert_eq!(pair.resume(CallSide::Source)?.effects.len(), 2);
+    Ok(())
+}
