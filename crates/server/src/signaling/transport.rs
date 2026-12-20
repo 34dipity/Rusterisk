@@ -408,9 +408,6 @@ impl Network {
         listener: usize,
         packet: Datagram,
     ) -> Result<DeferredTransmission, ControlError> {
-        if packet.bytes.len() > MAX_MESSAGE {
-            return Err(ControlError::Capacity);
-        }
         Ok(DeferredTransmission {
             route: self.capture_packet(listener, &packet)?,
             packet,
@@ -429,9 +426,6 @@ impl Network {
         route: DeliveryRoute,
         packet: Datagram,
     ) -> Result<bool, ControlError> {
-        if packet.bytes.len() > MAX_MESSAGE {
-            return Err(ControlError::Capacity);
-        }
         if packet.peer != route.peer() {
             return Err(ControlError::Invalid("Delivery peer changed"));
         }
@@ -441,8 +435,20 @@ impl Network {
         if packet.flow().is_some() && packet.flow() != route.flow()? {
             return Err(ControlError::Invalid("Delivery flow changed"));
         }
+        // The transaction timers treat a message that never left like one that the network lost.
+        if packet.bytes.len() > MAX_MESSAGE {
+            tracing::warn!(
+                size = packet.bytes.len(),
+                "signaling message exceeds the size limit"
+            );
+            return Ok(true);
+        }
         match route.0 {
-            Route::Datagram { listener, .. } => self.send(listener, packet).await?,
+            Route::Datagram { listener, .. } => {
+                if let Err(error) = self.send(listener, packet).await {
+                    tracing::warn!(%error, "signaling datagram not sent");
+                }
+            }
             Route::Stream(key) => self.send_stream(key, packet.bytes)?,
             Route::Closed { .. } => return Ok(false),
         }
