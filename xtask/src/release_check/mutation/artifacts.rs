@@ -15,7 +15,6 @@ use std::{
     fs,
     io::{self, Write},
     path::Path,
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 const METADATA: &str = "native-check.toml";
@@ -88,34 +87,6 @@ fn record(
     Ok(())
 }
 
-fn publication(destination: &Path) -> Result<NativeArtifactPublication, CoreMutationError> {
-    let parent = destination.parent().ok_or(CoreMutationError::Plan)?;
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    for attempt in 0..32 {
-        let staging = parent.join(format!(
-            "mutation-artifact-{}-{stamp}-{attempt}",
-            std::process::id()
-        ));
-        match NativeArtifactPublication::create(&staging, destination) {
-            Ok(publication) => return Ok(publication),
-            Err(error)
-                if error.kind() == io::ErrorKind::AlreadyExists
-                    && fs::symlink_metadata(&staging).is_ok()
-                    && fs::symlink_metadata(destination)
-                        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound) => {}
-            Err(error) => return Err(error.into()),
-        }
-    }
-    Err(io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        "mutation artifact staging reservation limit exceeded",
-    )
-    .into())
-}
-
 fn execute(
     captured: &CapturedReleaseSource,
     root: &Path,
@@ -153,7 +124,7 @@ pub(super) fn produce(
     destination: &Path,
 ) -> Result<CoreMutationOutcome, CoreMutationError> {
     let image = ImageIdentity::parse(image).ok_or(CoreMutationError::Plan)?;
-    let publication = publication(destination)?;
+    let publication = NativeArtifactPublication::reserve(destination, "mutation")?;
     println!(
         "Mutation reusable artifacts: {}",
         publication.staging().display()

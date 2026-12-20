@@ -159,35 +159,6 @@ impl Workspace {
     }
 }
 
-fn publication(destination: &Path) -> io::Result<NativeArtifactPublication> {
-    let parent = destination
-        .parent()
-        .ok_or_else(|| invalid("browser artifact destination has no parent"))?;
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(io::Error::other)?
-        .as_nanos();
-    for attempt in 0..32 {
-        let staging = parent.join(format!(
-            "browser-artifact-{}-{stamp}-{attempt}",
-            std::process::id()
-        ));
-        match NativeArtifactPublication::create(&staging, destination) {
-            Ok(publication) => return Ok(publication),
-            Err(failure)
-                if failure.kind() == io::ErrorKind::AlreadyExists
-                    && fs::symlink_metadata(&staging).is_ok()
-                    && fs::symlink_metadata(destination)
-                        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound) => {}
-            Err(failure) => return Err(failure),
-        }
-    }
-    Err(io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        "browser artifact staging reservation failed",
-    ))
-}
-
 fn profile(metadata: &Metadata, image: &str, reference: Option<&str>) -> Result<(), RunError> {
     let kind = if reference.is_some() {
         "browser-comparison"
@@ -292,7 +263,7 @@ pub(super) fn produce(
     reference: Option<&str>,
     destination: &Path,
 ) -> Result<BrowserOutcome, RunError> {
-    let publication = publication(destination)?;
+    let publication = NativeArtifactPublication::reserve(destination, "browser")?;
     let completed =
         execute(captured, image, reference, publication.staging()).and_then(|execution| {
             let metadata = Metadata {

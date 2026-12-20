@@ -260,6 +260,34 @@ pub(super) struct NativeArtifactPublication {
 }
 
 impl NativeArtifactPublication {
+    /// Reserves a staging directory beside the destination for one running check.
+    #[cfg(unix)]
+    pub(super) fn reserve(destination: &Path, check: &str) -> io::Result<Self> {
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let parent = parent(destination)?;
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(io::Error::other)?
+            .as_nanos();
+        for attempt in 0..32 {
+            let staging = parent.join(format!(
+                "{check}-artifact-{}-{stamp}-{attempt}",
+                std::process::id()
+            ));
+            match Self::create(&staging, destination) {
+                Err(error)
+                    if error.kind() == io::ErrorKind::AlreadyExists
+                        && absent(destination).is_ok() => {}
+                reserved => return reserved,
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "native artifact staging reservation limit exceeded",
+        ))
+    }
+
     pub(super) fn create(staging: &Path, destination: &Path) -> io::Result<Self> {
         if parent(staging)? != parent(destination)? || staging == destination {
             return Err(invalid(
