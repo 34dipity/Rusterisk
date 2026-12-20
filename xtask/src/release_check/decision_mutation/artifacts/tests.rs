@@ -65,9 +65,12 @@ fn relist(artifact: &Path) -> io::Result<()> {
 #[test]
 fn a_retained_campaign_is_judged_again() -> io::Result<()> {
     type Change = (&'static str, fn(&Path) -> io::Result<()>);
-    const CHANGES: [Change; 4] = [
+    const CHANGES: [Change; 5] = [
         ("small-2-of-2", |artifact| {
             fs::remove_file(artifact.join("native/reports/small-2-of-2.json"))
+        }),
+        ("small-list.txt", |artifact| {
+            fs::write(artifact.join("native/reports/small-list.txt"), "")
         }),
         ("small-3-of-3", |artifact| {
             fs::write(artifact.join("native/reports/small-3-of-3.json"), "{}")
@@ -96,10 +99,8 @@ fn a_retained_campaign_is_judged_again() -> io::Result<()> {
             assert!(unlisted.is_some(), "{reason}");
             relist(&artifact)?;
             let error = read().err().map(|error| error.to_string());
-            assert!(
-                error.as_ref().is_some_and(|error| error.contains(reason)),
-                "{reason}: {error:?}"
-            );
+            let named = error.as_ref().map(|error| error.contains(reason));
+            assert_eq!(named, Some(true), "{reason}: {error:?}");
         }
         Ok(())
     })

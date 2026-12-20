@@ -112,15 +112,15 @@ fn read_with<'source>(
         .map_err(source_error)?;
     let mut reports = BTreeMap::new();
     for file in &retained {
-        let label = Path::new(file.path())
-            .strip_prefix(REPORTS)
-            .ok()
-            .and_then(Path::to_str)
-            .and_then(|name| name.strip_suffix(".json"));
-        if let Some(label) = label {
-            let report = read_regular(&directory.join(file.path()), MAX_BYTES)?;
-            reports.insert(label.to_owned(), report);
-        }
+        let Ok(name) = Path::new(file.path()).strip_prefix(REPORTS) else {
+            continue;
+        };
+        let label = name.to_str().and_then(|name| name.strip_suffix(".json"));
+        let Some(label) = label else {
+            return refuse(&format!("{}: not a report", file.path()));
+        };
+        let report = read_regular(&directory.join(file.path()), MAX_BYTES)?;
+        reports.insert(label.to_owned(), report);
     }
     scope.check(captured.files().map(|(path, _)| path))?;
     CompletedCampaign::judge(scope, reports)?;
