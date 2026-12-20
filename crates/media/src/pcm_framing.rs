@@ -76,3 +76,20 @@ impl PcmFramer {
         self.samples.clear();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::PcmFramer;
+    use crate::MediaError;
+
+    #[test]
+    fn a_gap_drops_the_partial_frame_and_keeps_the_whole_ones() -> Result<(), MediaError> {
+        let mut framer = PcmFramer::new(8000)?;
+        framer.push_samples(&[7; 410])?;
+        for _ in 0..2 {
+            framer.discard_partial();
+            assert_eq!(framer.samples.len(), 320);
+        }
+        Ok(())
+    }
+}
