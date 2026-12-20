@@ -394,3 +394,23 @@ fn a_hangup_during_a_hold_leaves_no_sound_behind() -> Result<(), ControlError> {
     assert_eq!(pair.runner.control.call_slots().active, 0);
     Ok(())
 }
+
+#[test]
+fn a_full_turn_refuses_a_hold_without_muting_the_call() -> Result<(), ControlError> {
+    let mut pair = connected()?;
+    let source = pair.source.clone();
+    for _ in 1..super::super::TURN_EFFECTS {
+        let key = source.clone();
+        pair.runner.emit_effect(Effect::Ring { key })?;
+    }
+    assert!(matches!(
+        pair.hold(CallSide::Source),
+        Err(ControlError::Capacity)
+    ));
+    pair.effects();
+    assert_eq!(
+        gates(&pair.hold(CallSide::Source)?.effects, &source),
+        [HELD]
+    );
+    Ok(())
+}

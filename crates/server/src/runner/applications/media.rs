@@ -53,7 +53,14 @@ impl Runner {
         {
             return Err(ControlError::Conflict("Call has no answering phone"));
         }
-        if self.effect_room() < 1 {
+        let effects = match &request {
+            MediaRequest::Hold { .. } | MediaRequest::Resume { .. } => 2,
+            MediaRequest::SendDigits { .. }
+            | MediaRequest::Play { .. }
+            | MediaRequest::Record { .. }
+            | MediaRequest::StopRecording { .. } => 1,
+        };
+        if self.effect_room() < effects {
             return Err(ControlError::Capacity);
         }
         let result = match request {
