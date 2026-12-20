@@ -641,6 +641,10 @@ mod tests {
             });
             admitted?;
             let mut sink = sink?;
+            let _busy = port
+                .commands
+                .try_reserve()
+                .map_err(|_| WorkerError::Capacity)?;
             let mut written = Ok(());
             for sample in 1..=frames {
                 let frame = Frame::new(&[sample; 160], 8000).map_err(StorageError::from)?;
