@@ -1,4 +1,4 @@
-#[path = "support/advertised.rs"]
+#[path = "../../../xtask/fuzz/src/advertised.rs"]
 mod advertised;
 pub mod profiles;
 use rsipstack::sip::{

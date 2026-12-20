@@ -187,7 +187,8 @@ impl FuzzPlan {
         let budget = match phase {
             Phase::RustVersion | Phase::Version | Phase::Inventory => 30,
             Phase::Fetch | Phase::Build(_) => 900,
-            Phase::Run(_) => 90,
+            // The last input starts before the 60-second campaign ends and can use its whole limit.
+            Phase::Run(target) => 90 + u64::from(target.seconds_per_input()),
         };
         let fetch = phase == Phase::Fetch;
         let file_limit = if matches!(phase, Phase::Build(_)) {
@@ -210,6 +211,8 @@ impl FuzzPlan {
             "--env=CARGO_BUILD_JOBS=1",
             "--env=CARGO_PROFILE_DEV_DEBUG=line-tables-only",
             "--env=CARGO_PROFILE_DEV_INCREMENTAL=false",
+            // The simulated calls need the speed, and the dev profile keeps its overflow checks.
+            "--env=CARGO_PROFILE_DEV_OPT_LEVEL=1",
             if fetch { "--env=CARGO_NET_OFFLINE=false" } else { "--env=CARGO_NET_OFFLINE=true" },
             "--env=TMPDIR=/state/tmp",
             "--env=ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:abort_on_error=1:detect_odr_violation=1",
@@ -274,7 +277,7 @@ impl FuzzPlan {
                     "-runs=100000",
                     "-max_total_time=60",
                     "-max_len=65536",
-                    "-timeout=2",
+                    &format!("-timeout={}", target.seconds_per_input()),
                     "-rss_limit_mb=1024",
                     "-print_final_stats=1",
                 ]

@@ -462,14 +462,15 @@ fn backward_clocks_preserve_the_prior_provisional_receipt_and_original_deadline(
 }
 
 #[test]
-fn input_capacity_is_checked_without_adding_another_fuzz_target() -> Result<(), SipError> {
+fn input_capacity_is_checked_within_the_signaling_target() -> Result<(), SipError> {
     assert_eq!(
         Target::ALL,
         [
             Target::Settings,
             Target::Controls,
             Target::Sip,
-            Target::Media
+            Target::Media,
+            Target::Calls
         ]
     );
     checked_zero(&vec![b'A'; MAX_INPUT])?;
