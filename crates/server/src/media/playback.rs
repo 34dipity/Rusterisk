@@ -45,6 +45,7 @@ struct Playback {
     source: Source,
     completed: oneshot::Sender<Result<(), MediaError>>,
     progress: Instant,
+    heard: bool,
     options: rusterisk_api::PlaybackOptions,
     purpose: Purpose,
 }
@@ -113,6 +114,7 @@ impl Playbacks {
                 source: Source::Waiting,
                 completed,
                 progress: Instant::now(),
+                heard: false,
                 options,
                 purpose,
             },
@@ -354,8 +356,15 @@ impl Playbacks {
                     samples[..frame.samples().len()].copy_from_slice(frame.samples());
                     entry.frame = Some(Frame::new(&samples, 48000)?);
                     entry.progress = now;
+                    entry.heard = true;
                 }
-                Ok(Poll::Ready(None)) => finished.push((*token, Ok(()))),
+                Ok(Poll::Ready(None)) => finished.push((
+                    *token,
+                    entry
+                        .heard
+                        .then_some(())
+                        .ok_or_else(|| MediaError::Transport("Playback has no audio".into())),
+                )),
                 Ok(Poll::Pending) => {
                     if now.saturating_duration_since(entry.progress) >= Duration::from_secs(5) {
                         finished.push((
@@ -678,5 +687,51 @@ mod tests {
         storage.recordings().await.map_err(failure)?;
         worker.close().await.map_err(failure)?;
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn only_a_sound_with_audio_ends_as_played() -> Result<(), MediaError> {
+        let directory = tempfile::tempdir().map_err(failure)?;
+        let mut spoken = Recorder::create(directory.path(), "spoken", 8000).map_err(failure)?;
+        spoken
+            .write(Frame::new(&[1000; 160], 8000)?)
+            .map_err(failure)?;
+        spoken.finish().map_err(failure)?;
+        Recorder::create(directory.path(), "empty", 8000)
+            .map_err(failure)?
+            .finish()
+            .map_err(failure)?;
+        let (storage, worker) = StorageWorker::start(directory.path().to_owned())
+            .await
+            .map_err(failure)?;
+        for (name, frames) in [("spoken", 1), ("empty", 0)] {
+            let source = storage
+                .play(PlaybackMedia::Recording(
+                    ChannelId::try_from(name.to_owned()).map_err(failure)?,
+                ))
+                .await
+                .map_err(failure)?;
+            storage.recordings().await.map_err(failure)?;
+            let mut tasks = MediaTasks::new(1);
+            let token = tasks
+                .reserve(MediaTaskKind::Playback)
+                .map_err(|_| MediaError::Capacity)?;
+            let mut playbacks = Playbacks::new();
+            let (completed, completion) = oneshot::channel();
+            playbacks.reserve(token, AudioTarget::Bridge(1), completed, Default::default())?;
+            playbacks.attach(token, source)?;
+            let mut heard = 0;
+            while playbacks.needs_frames() {
+                heard += playbacks.tick()?.len();
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(heard, frames, "{name}");
+            assert_eq!(
+                completion.await.map_err(failure)?.is_ok(),
+                frames > 0,
+                "{name}"
+            );
+        }
+        worker.close().await.map_err(failure)
     }
 }
