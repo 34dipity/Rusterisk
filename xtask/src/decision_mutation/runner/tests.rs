@@ -2,6 +2,7 @@ use super::{verify_with, CommandMode, DecisionMutationError};
 use crate::{
     decision_mutation::{CompletedCampaign, Equivalent, Group, Scope, Unselected, SCOPE},
     process::ProcessError,
+    release_check::CapturedReleaseSource,
 };
 use std::{
     fs, io,
@@ -216,7 +217,8 @@ impl Container {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .ok_or(DecisionMutationError::Plan)?;
-        verify_with(scope, root, IMAGE, |command, budget, mode| {
+        let captured = CapturedReleaseSource::read(root).map_err(super::source_error)?;
+        verify_with(scope, &captured, IMAGE, |command, budget, mode| {
             assert!(budget <= Duration::from_secs(900));
             self.perform(command, mode)
         })

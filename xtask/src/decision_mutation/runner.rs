@@ -233,11 +233,10 @@ fn run(
 
 fn verify_with(
     scope: &Scope,
-    root: &Path,
+    captured: &CapturedReleaseSource,
     image: &str,
     mut perform: impl FnMut(&mut Command, Duration, CommandMode) -> Result<(), ProcessError>,
 ) -> Result<CompletedCampaign, DecisionMutationError> {
-    let captured = CapturedReleaseSource::read(root).map_err(source_error)?;
     scope.check(captured.files().map(|(path, _)| path))?;
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -249,7 +248,7 @@ fn verify_with(
     )?;
     let operation = plan_in(&identity, &directory, image).and_then(|plan| {
         print(scope, &plan);
-        run(scope, &captured, &plan, &directory, &mut perform)
+        run(scope, captured, &plan, &directory, &mut perform)
     });
     follow(
         operation,
@@ -258,31 +257,37 @@ fn verify_with(
     )
 }
 
+/// Runs the complete campaign on the captured source in supervised containers.
+pub(crate) fn verify(
+    captured: &CapturedReleaseSource,
+    image: &str,
+) -> Result<CompletedCampaign, DecisionMutationError> {
+    let mut supervisor = CommandSupervisor::new().map_err(DecisionMutationError::Process)?;
+    let operation = verify_with(&SCOPE, captured, image, |command, budget, mode| match mode {
+        CommandMode::Work => supervisor.run(command, budget),
+        CommandMode::Cleanup => supervisor.run_cleanup(command, budget),
+    });
+    follow(
+        operation,
+        supervisor.finish().map_err(DecisionMutationError::Process),
+        "decision mutation supervisor cleanup failed",
+    )
+}
+
 pub fn execute(execution: Execution, image: &str) -> Result<(), DecisionMutationError> {
     let root = std::env::current_dir()?;
+    let captured = CapturedReleaseSource::read(&root).map_err(source_error)?;
     match execution {
         Execution::DryRun => {
-            let captured = CapturedReleaseSource::read(&root).map_err(source_error)?;
             SCOPE.check(captured.files().map(|(path, _)| path))?;
             let directory = std::env::temp_dir().join("rusterisk-decision-mutation-preview");
             print(&SCOPE, &plan_in("preview", &directory, image)?);
             Ok(())
         }
         Execution::Run => {
-            let mut supervisor =
-                CommandSupervisor::new().map_err(DecisionMutationError::Process)?;
-            let operation = verify_with(&SCOPE, &root, image, |command, budget, mode| match mode {
-                CommandMode::Work => supervisor.run(command, budget),
-                CommandMode::Cleanup => supervisor.run_cleanup(command, budget),
-            });
-            let campaign = follow(
-                operation,
-                supervisor.finish().map_err(DecisionMutationError::Process),
-                "decision mutation supervisor cleanup failed",
-            )?;
             println!(
                 "decision mutation: complete; a test notices {} changes",
-                campaign.noticed()
+                verify(&captured, image)?.noticed()
             );
             Ok(())
         }
