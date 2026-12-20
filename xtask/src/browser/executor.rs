@@ -3,7 +3,7 @@ use super::{
     RunPlan, SourceError, SourceSnapshot,
 };
 pub use crate::core_proofs::Execution;
-use crate::process::{run, CommandSupervisor, ProcessError};
+use crate::process::{run, run_as_owner, CommandSupervisor, ProcessError};
 use crate::reference::Step;
 #[cfg(unix)]
 use crate::reference::{
@@ -575,9 +575,8 @@ fn run_phase(
         .write(true)
         .create_new(true)
         .open(&path)?;
-    let mut command = Command::new("docker");
+    let mut command = run_as_owner(&step.arguments, state)?;
     command
-        .args(&step.arguments)
         .current_dir(root)
         .stdout(output.try_clone()?)
         .stderr(output);

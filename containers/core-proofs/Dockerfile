@@ -39,5 +39,7 @@ RUN git init \
 
 FROM bundle
 COPY --from=compiler /build/kani/target/release/kani-compiler /root/.kani/kani-0.68.0/bin/kani-compiler
+RUN chmod 755 /root
+ENV KANI_HOME=/root/.kani
 LABEL org.rusterisk.verification.kani-backport="1bf25ce33c06031755053811eabc7298ef5d5c0e"
 WORKDIR /tmp

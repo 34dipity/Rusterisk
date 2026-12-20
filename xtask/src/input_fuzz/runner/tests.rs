@@ -156,6 +156,32 @@ fn all_fuzz_outcomes_require_every_target_and_preserve_captured_inputs() -> io::
     })
 }
 
+#[cfg(unix)]
+#[test]
+fn each_fuzz_container_runs_as_the_owner_of_its_results() -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    using_fixture(|fixture| {
+        let owner = std::fs::metadata(&fixture.root)?;
+        let user = format!("--user={}:{}", owner.uid(), owner.gid());
+        let captured = CapturedInputFuzz::read(&fixture.root).map_err(io::Error::other)?;
+        let mut owned = Vec::new();
+        let checked = verify_with(
+            captured,
+            Scope::All,
+            IMAGE,
+            ARCH,
+            |command, budget, mode| {
+                owned.push(command.get_args().nth(1) == Some(std::ffi::OsStr::new(&user)));
+                fixture.perform(command, budget, mode)
+            },
+        );
+        finish_all(checked, Ok(())).map_err(io::Error::other)?;
+        let phases = fixture::phases(Scope::All);
+        assert_eq!(owned, phases.iter().map(|_| true).collect::<Vec<_>>());
+        Ok(())
+    })
+}
+
 #[test]
 fn single_target_fuzz_outcomes_cannot_complete_the_all_target_boundary() -> io::Result<()> {
     for target in Target::ALL {

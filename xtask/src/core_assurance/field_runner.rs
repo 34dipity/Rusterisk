@@ -3,7 +3,7 @@ use super::{
     snapshot::{read_bounded, Snapshot},
     validate_field_execution, AssuranceError, CoreAssurancePlan, FieldMutation, Phase,
 };
-use crate::process::{run, ProcessError};
+use crate::process::{run, run_as_owner, ProcessError};
 use std::{path::Path, process::Command};
 
 pub(super) fn preview(
@@ -80,7 +80,7 @@ pub(super) fn execute(
                 .open(&path)?;
             let started = std::time::Instant::now();
             let result = run(
-                Command::new("docker").args(&step.arguments).stdout(capture),
+                run_as_owner(&step.arguments, state)?.stdout(capture),
                 step.budget,
             );
             println!(

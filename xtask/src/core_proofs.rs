@@ -423,7 +423,7 @@ impl Solver {
     }
 }
 
-pub(crate) const SCRATCH_MOUNT: &str = "type=volume,target=/tmp,volume-nocopy";
+pub(crate) const SCRATCH_MOUNT: &str = "type=volume,target=/tmp";
 pub(crate) const RESULTS_BYTE_LIMIT: usize = 8 * 1024 * 1024;
 
 #[derive(Deserialize)]

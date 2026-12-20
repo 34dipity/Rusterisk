@@ -1,5 +1,17 @@
 use xtask::reference::{CoreProofBuild, ReferenceError};
 
+/// The verifier keeps its files under the home directory of root, which Debian closes to others.
+#[test]
+fn every_user_can_read_the_verifier_of_the_proof_image() {
+    let recipe = include_str!("../../containers/core-proofs/Dockerfile");
+    let image: Vec<_> = recipe
+        .lines()
+        .skip_while(|line| *line != "FROM bundle")
+        .filter(|line| line.contains("/root") && !line.starts_with("COPY"))
+        .collect();
+    assert_eq!(image, ["RUN chmod 755 /root", "ENV KANI_HOME=/root/.kani"]);
+}
+
 #[test]
 fn core_proof_builds_use_the_public_context_and_own_their_resource_limits(
 ) -> Result<(), ReferenceError> {

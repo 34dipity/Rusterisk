@@ -1,7 +1,7 @@
 use super::{CompletedCampaign, DecisionMutationError, Phase, Plan, Scope, SCOPE};
 use crate::{
     core_assurance::Execution,
-    process::{CommandSupervisor, ProcessError},
+    process::{run_as_owner, CommandSupervisor, ProcessError},
     release_check::CapturedReleaseSource,
 };
 use std::{
@@ -158,17 +158,8 @@ fn run_phase(
             .open(state.join(format!("{label}{suffix}")))
     };
     let step = plan.step(phase);
-    let mut command = Command::new("docker");
-    command.args(step.arguments.iter().take(1));
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        // Without capabilities, Linux also keeps root out of a directory of another user.
-        let owner = fs::metadata(state)?;
-        command.arg(format!("--user={}:{}", owner.uid(), owner.gid()));
-    }
+    let mut command = run_as_owner(&step.arguments, state)?;
     command
-        .args(step.arguments.iter().skip(1))
         .stdout(create(".txt")?)
         .stderr(create(".stderr.txt")?);
     let started = Instant::now();

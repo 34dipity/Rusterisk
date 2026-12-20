@@ -1,5 +1,8 @@
 use super::{follow, CommandMode, CoreAssurancePlan, CoreMutationError, Phase};
-use crate::{core_assurance::NIGHTLY, process::ProcessError};
+use crate::{
+    core_assurance::NIGHTLY,
+    process::{run_as_owner, ProcessError},
+};
 use std::{fs, io, path::Path, process::Command, time::Duration};
 
 const COMMIT: &str = "8925ea358a0f265ca61026aadc7ecc506c545cbe";
@@ -128,11 +131,16 @@ pub(super) fn check(state: &Path) -> Result<(), CoreMutationError> {
     Ok(())
 }
 
-fn command(tool: Tool, plan: &CoreAssurancePlan) -> Result<Command, CoreMutationError> {
-    let mut command = Command::new("docker");
+fn command(
+    tool: Tool,
+    plan: &CoreAssurancePlan,
+    state: &Path,
+) -> Result<Command, CoreMutationError> {
     match tool {
         Tool::Docker => {
+            let mut command = Command::new("docker");
             command.args(tool.arguments());
+            Ok(command)
         }
         Tool::Rustc | Tool::Cargo | Tool::Mutants => {
             let mut arguments = plan.step(Phase::MutationInventory).arguments;
@@ -146,10 +154,11 @@ fn command(tool: Tool, plan: &CoreAssurancePlan) -> Result<Command, CoreMutation
                 return Err(CoreMutationError::Plan);
             }
             "10s".clone_into(timeout);
-            command.args(arguments).args(tool.arguments());
+            let mut command = run_as_owner(&arguments, state)?;
+            command.args(tool.arguments());
+            Ok(command)
         }
     }
-    Ok(command)
 }
 
 pub(super) fn capture(
@@ -159,7 +168,7 @@ pub(super) fn capture(
 ) -> Result<(), CoreMutationError> {
     fs::create_dir(state.join("tools"))?;
     for tool in Tool::ALL {
-        let mut command = command(tool, plan)?;
+        let mut command = command(tool, plan, state)?;
         let output = |stream| {
             fs::OpenOptions::new()
                 .write(true)

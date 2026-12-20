@@ -60,6 +60,8 @@ Use a release input file to name the source checkout, pinned images, candidate p
 The [input fixture](../xtask/tests/release_check_cli/inputs.toml) shows the required fields.
 Replace the example paths and image identifiers with the exact candidate inputs.
 Run each check on its supported host and keep the results with the candidate.
+Build the tool from the candidate commit.
+A tool from another commit can judge the [decision campaign](core-verification.md#change-settings-address-and-media-decisions) with another scope.
 
 ```sh
 mise x -- just release-check run fast --inputs "$inputs"

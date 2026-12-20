@@ -4,7 +4,7 @@ use super::{
     LinuxTarget, Phase, Target, MAX_INPUT,
 };
 use crate::{
-    process::{CommandSupervisor, ProcessError},
+    process::{run_as_owner, CommandSupervisor, ProcessError},
     reference::ImageIdentity,
 };
 use std::{
@@ -381,11 +381,8 @@ fn run_phase(
         .write(true)
         .create_new(true)
         .open(state.join(format!("{}.txt", phase.label())))?;
-    let mut command = Command::new("docker");
-    command
-        .args(step.arguments)
-        .stdout(capture.try_clone()?)
-        .stderr(capture);
+    let mut command = run_as_owner(&step.arguments, state)?;
+    command.stdout(capture.try_clone()?).stderr(capture);
     let started = std::time::Instant::now();
     let result = perform(&mut command, step.budget, CommandMode::Work);
     println!(

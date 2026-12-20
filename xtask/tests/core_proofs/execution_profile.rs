@@ -133,10 +133,12 @@ fn disk_scratch_profile_preserves_the_bounded_complete_proof_run() -> Result<(),
     let plan = CoreProofPlan::new("fixture", "/project/core", "/project/results", IMAGE)?;
     for suite in super::ProofSuite::ALL {
         let run = plan.step(suite);
-        assert!(run
+        let volumes: Vec<_> = run
             .arguments
-            .windows(2)
-            .any(|pair| { pair == ["--mount", "type=volume,target=/tmp,volume-nocopy"] }));
+            .iter()
+            .filter(|value| value.starts_with("type=volume"))
+            .collect();
+        assert_eq!(volumes, ["type=volume,target=/tmp"]);
         assert!(!run.arguments.iter().any(|value| value == "--tmpfs"));
         let workers = match suite {
             super::ProofSuite::Ownership | super::ProofSuite::Phone => "2",

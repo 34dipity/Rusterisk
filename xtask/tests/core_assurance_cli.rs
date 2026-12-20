@@ -53,19 +53,14 @@ fn assurance_dry_runs_bind_actual_tests_and_require_no_daemon() -> Result<(), st
             assert!(stdout
                 .lines()
                 .any(|line| line.contains(cleanup) && line.ends_with("-mutations")));
-            assert_eq!(
-                stdout
-                    .matches("type=volume,target=/build,volume-nocopy")
-                    .count(),
-                1
-            );
+            assert_eq!(stdout.matches("type=volume,target=/var/tmp").count(), 1);
             let run = stdout
                 .lines()
                 .find(|line| line.starts_with("phase=mutations "))
                 .ok_or_else(|| std::io::Error::other("Missing mutation phase"))?;
-            assert!(run.contains("--mount type=volume,target=/build,volume-nocopy "));
-            assert!(run.contains("--env=CARGO_TARGET_DIR=/build/target "));
-            assert!(run.contains("--env=TMPDIR=/build "));
+            assert!(run.contains("--mount type=volume,target=/var/tmp "));
+            assert!(run.contains("--env=CARGO_TARGET_DIR=/var/tmp/target "));
+            assert!(run.contains("--env=TMPDIR=/var/tmp "));
             for expected in [
                 "2 source-bound field mutations",
                 "terminal-state-build",
@@ -82,6 +77,39 @@ fn assurance_dry_runs_bind_actual_tests_and_require_no_daemon() -> Result<(), st
             .output()?;
         assert!(!rejected.status.success());
     }
+    Ok(())
+}
+
+/// The `docker` command of this test prints its arguments.
+#[cfg(unix)]
+#[test]
+fn a_started_phase_runs_as_the_owner_of_its_results() -> Result<(), std::io::Error> {
+    use std::os::unix::fs::MetadataExt;
+    let project = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .ok_or_else(|| std::io::Error::other("workspace missing"))?;
+    let directory =
+        std::env::temp_dir().join(format!("rusterisk-assurance-user-{}", std::process::id()));
+    std::fs::create_dir(&directory)?;
+    std::os::unix::fs::symlink("/bin/echo", directory.join("docker"))?;
+    let owner = std::fs::metadata(&directory)?;
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["core-miri", "--run", "--image", IMAGE])
+        .current_dir(project)
+        .env("PATH", &directory)
+        .env("TMPDIR", &directory)
+        .output()?;
+    std::fs::remove_file(directory.join("docker"))?;
+    std::fs::remove_dir(&directory)?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let started = stdout
+        .lines()
+        .find(|line| line.starts_with("run "))
+        .ok_or_else(|| std::io::Error::other("Missing started phase"))?;
+    assert_eq!(
+        started.split(' ').nth(1),
+        Some(format!("--user={}:{}", owner.uid(), owner.gid()).as_str())
+    );
     Ok(())
 }
 

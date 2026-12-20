@@ -4,7 +4,7 @@ use crate::{
         validate_field_execution, validate_mutation_campaign, validate_mutation_inventory,
         AssuranceError, CoreAssurancePlan, FieldMutation, MutationInventory, Phase,
     },
-    process::{CommandSupervisor, ProcessError},
+    process::{run_as_owner, CommandSupervisor, ProcessError},
     reference::ImageIdentity,
 };
 use std::{
@@ -242,8 +242,8 @@ fn run_phase(
         .create_new(true)
         .open(state.join(format!("{}.txt", phase.label())))?;
     let step = plan.step(phase);
-    let mut command = Command::new("docker");
-    command.args(step.arguments).stdout(output);
+    let mut command = run_as_owner(&step.arguments, state)?;
+    command.stdout(output);
     match files {
         NativeFiles::Diagnostic => {}
         #[cfg(unix)]
