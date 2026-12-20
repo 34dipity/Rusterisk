@@ -193,6 +193,29 @@ fn a_source_file_has_one_place_in_the_scope() {
 }
 
 #[test]
+fn a_harmless_change_stays_inside_the_selected_files() {
+    const UNSELECTED: Scope = Scope {
+        equivalent: &[Equivalent {
+            file: "crates/sip/src/wake.rs",
+            change: "replace at with None",
+            reason: "No campaign changes the file.",
+        }],
+        ..SMALL
+    };
+    let files = [
+        "crates/sip/src/contact.rs",
+        "crates/sip/src/wake.rs",
+        "crates/sip/tests/contact_limits.rs",
+    ];
+    let result = UNSELECTED.check(files.iter().map(Path::new));
+    let refusal = result.err().map(|error| error.to_string());
+    assert_eq!(
+        refusal.map(|text| text.contains("wake.rs: select the file of the harmless change")),
+        Some(true)
+    );
+}
+
+#[test]
 fn a_change_list_stays_inside_the_selected_files() {
     let read = |listed: &[&str]| {
         let listed: Vec<_> = listed.iter().copied().map(mutant).collect();

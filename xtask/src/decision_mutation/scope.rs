@@ -85,6 +85,15 @@ impl Scope {
                 }
             }
         }
+        for entry in self.equivalent {
+            if !self
+                .groups
+                .iter()
+                .any(|group| group.files.contains(&entry.file))
+            {
+                return refuse(entry.file, "select the file of the harmless change");
+            }
+        }
         let packages: BTreeSet<&str> = places
             .keys()
             .filter_map(|path| package(path))
@@ -256,5 +265,64 @@ pub const SCOPE: Scope = Scope {
             reason: "No survey has changed the description and framing decisions yet.",
         },
     ],
-    equivalent: &[],
+    equivalent: &[
+        Equivalent {
+            file: "crates/media/src/lib.rs",
+            change: "replace | with ^ in mulaw_encode",
+            reason: SEPARATE_BITS,
+        },
+        Equivalent {
+            file: "crates/media/src/lib.rs",
+            change: "replace | with ^ in alaw_encode",
+            reason: SEPARATE_BITS,
+        },
+        Equivalent {
+            file: "crates/media/src/lib.rs",
+            change: "replace | with ^ in RtpPacket::encode",
+            reason: SEPARATE_BITS,
+        },
+        Equivalent {
+            file: "crates/media/src/telephone_events.rs",
+            change: "replace | with ^ in TelephoneEvent::encode",
+            reason: SEPARATE_BITS,
+        },
+        Equivalent {
+            file: "crates/media/src/mixing.rs",
+            change: "replace > with >= in write_clamped",
+            reason: "Equal lengths leave an empty range to clear.",
+        },
+        Equivalent {
+            file: "crates/media/src/rtcp.rs",
+            change: "replace > with == in sender_reports",
+            reason: SHORT_REPORTS,
+        },
+        Equivalent {
+            file: "crates/media/src/rtcp.rs",
+            change: "replace > with >= in sender_reports",
+            reason: SHORT_REPORTS,
+        },
+        Equivalent {
+            file: "crates/media/src/rtcp.rs",
+            change: "replace > with == in goodbye_reports",
+            reason: SHORT_REPORTS,
+        },
+        Equivalent {
+            file: "crates/media/src/rtcp.rs",
+            change: "replace > with >= in goodbye_reports",
+            reason: SHORT_REPORTS,
+        },
+        Equivalent {
+            file: "crates/media/src/rtcp.rs",
+            change: "replace + with - in goodbye_reports",
+            reason: SHORT_REPORTS,
+        },
+        Equivalent {
+            file: "crates/media/src/streams.rs",
+            change: "replace || with && in Codec::decoded_samples",
+            reason: "The decoder counts at least one sample and at most one full Opus packet.",
+        },
+    ],
 };
+
+const SEPARATE_BITS: &str = "The two operands never set the same bit.";
+const SHORT_REPORTS: &str = "Four sources with the longest name stay far below the packet limit.";
