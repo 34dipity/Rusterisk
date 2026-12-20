@@ -71,6 +71,45 @@ fn a_compound_packet_fills_at_most_one_datagram() -> Result<(), MediaError> {
 }
 
 #[test]
+fn a_goodbye_reason_fills_its_words_with_zeros() {
+    for (reason, accepted) in [
+        (&[][..], true),
+        (&[3, b'b', b'y', b'e'], true),
+        (&[2, b'o', b'k', 0], true),
+        (&[4, 1, 2, 3, 4, 0, 0, 0], true),
+        (&[2, b'o', b'k', 1], false),
+        (&[4, 1, 2, 3], false),
+        (&[3, 1, 2, 3, 0, 0, 0, 0], false),
+        (&[4, 1, 2, 3, 4, 0, 0, 9], false),
+    ] {
+        let body = [&7_u32.to_be_bytes(), reason].concat();
+        let parsed = after_a_report(&packet(1, 203, &body));
+        assert_eq!(parsed.is_ok(), accepted, "{reason:?}");
+    }
+}
+
+#[test]
+fn a_description_ends_each_source_with_zeros() {
+    for (count, items, accepted) in [
+        (1, &[1, 4, b'c', b'a', b'l', b'l', 0, 0][..], true),
+        (1, &[1, 1, b'c', 0], true),
+        (1, &[2, 5, b'n', b'a', b'm', b'e', b's', 0], true),
+        (1, &[8, 2, 1, b'x', 0, 0, 0, 0], true),
+        (1, &[8, 3, 1, b'x', b'y', 0, 0, 0], true),
+        (1, &[1, 4, b'c', b'a', b'l', b'l', 0, 1], false),
+        (1, &[1, 9, b'c', b'a', b'l', b'l', 0, 0], false),
+        (1, &[8, 2, 2, b'x', 0, 0, 0, 0], false),
+        (1, &[8, 0, 0, 0], false),
+        (1, &[1, 1, b'c', 0, 0, 0, 0, 0], false),
+        (2, &[1, 1, b'c', 0], false),
+    ] {
+        let body = [&7_u32.to_be_bytes(), items].concat();
+        let parsed = after_a_report(&packet(count, 202, &body));
+        assert_eq!(parsed.is_ok(), accepted, "{count} {items:?}");
+    }
+}
+
+#[test]
 fn a_packet_holds_everything_that_its_header_counts() {
     for (count, kind, length) in [
         (0, 200, 24),
