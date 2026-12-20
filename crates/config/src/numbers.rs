@@ -128,7 +128,7 @@ struct Management {
 struct Trunk {
     username: Spanned<String>,
     password: Spanned<String>,
-    contact: Spanned<String>,
+    contact: Option<Spanned<String>>,
     contact_user: Option<Spanned<String>>,
     registrar: Option<Spanned<String>>,
     address: Option<Spanned<String>>,
@@ -264,8 +264,14 @@ fn number(text: &str) -> bool {
 }
 
 enum RegistrationTarget {
-    Phone { aor: String, webrtc: bool },
-    Trunk { contact: String },
+    Phone {
+        aor: String,
+        webrtc: bool,
+    },
+    Trunk {
+        aor: String,
+        contact: Option<String>,
+    },
 }
 
 impl Config {
@@ -309,13 +315,10 @@ impl Config {
         {
             return Err(source.error(password.span().start, "invalid password"));
         }
-        let (aor, contact, webrtc) = match target {
-            RegistrationTarget::Phone { aor, webrtc } => (aor, None, webrtc),
-            RegistrationTarget::Trunk { contact } => {
-                (format!("trunk.{name}"), Some(contact), false)
-            }
+        let (aor, contact, webrtc, trunk) = match target {
+            RegistrationTarget::Phone { aor, webrtc } => (aor, None, webrtc, false),
+            RegistrationTarget::Trunk { aor, contact } => (aor, contact, false, true),
         };
-        let trunk = contact.is_some();
         let mut auth = Auth {
             name: name.clone(),
             username,
@@ -336,8 +339,8 @@ impl Config {
         self.auth.push(auth);
         self.aors.push(Aor {
             name: aor.clone(),
-            max_contacts: u16::from(!trunk),
-            remove_existing: !trunk,
+            max_contacts: u16::from(contact.is_none()),
+            remove_existing: contact.is_none(),
             contact,
             minimum_expiration: 60,
             default_expiration: 3600,
@@ -509,29 +512,43 @@ impl Config {
             }
             let trunk = trunk.into_inner();
             let user = trunk.username.get_ref();
+            let aor = if trunk.contact.is_some() {
+                format!("trunk.{name}")
+            } else {
+                user.clone()
+            };
             if !crate::registration::valid_contact_user(user)
                 || config.auth.iter().any(|auth| &auth.username == user)
+                || config.aors.iter().any(|entry| entry.name == aor)
             {
                 return Err(source.error(
                     trunk.username.span().start,
                     "invalid or duplicate authentication name",
                 ));
             }
-            crate::registration_uri::ContactTarget::parse(trunk.contact.get_ref())
-                .and_then(|target| target.for_transport(Protocol::Udp))
-                .map_err(|issue| {
-                    source.error(
-                        trunk.contact.span().start,
-                        &format!("invalid trunk contact: {issue}"),
-                    )
-                })?;
+            if let Some(contact) = &trunk.contact {
+                crate::registration_uri::ContactTarget::parse(contact.get_ref())
+                    .and_then(|target| target.for_transport(Protocol::Udp))
+                    .map_err(|issue| {
+                        source.error(
+                            contact.span().start,
+                            &format!("invalid trunk contact: {issue}"),
+                        )
+                    })?;
+            } else if let Some(registrar) = &trunk.registrar {
+                return Err(source.error(
+                    registrar.span().start,
+                    "a trunk needs a contact to register with a provider",
+                ));
+            }
             config.add_endpoint(
                 &source,
                 name.clone(),
                 user.clone(),
                 trunk.password,
                 RegistrationTarget::Trunk {
-                    contact: trunk.contact.into_inner(),
+                    aor,
+                    contact: trunk.contact.map(Spanned::into_inner),
                 },
             )?;
             let contact_user = if let Some(contact) = trunk.contact_user {
