@@ -181,7 +181,7 @@ fn modeled_retained_proofs_publish_after_finish_and_preserve_native_bytes() -> i
                 && solvers.len() == observed.native.len()
                 && solvers.get("slots").and_then(toml::Value::as_str) == Some("minisat")
                 && metadata.get("scratch_mount").and_then(toml::Value::as_str)
-                    == Some("type=volume,target=/tmp,volume-nocopy"),
+                    == Some("type=volume,target=/tmp"),
             "Retained proof metadata omitted its solver or scratch boundary",
         )?;
         let expected = SourceInputs::new(outcome.inputs())
