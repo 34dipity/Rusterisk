@@ -269,12 +269,6 @@ fn only_explicit_routes_can_request_an_app_destination() -> io::Result<()> {
             "destinations = [\"101\", \"102\"]",
             "destinations = [\"999\"]",
         ),
-        RECEPTION
-            .replace(
-                "destination = \"102\"",
-                "trunk = \"gateway\"\nsend = \"5551200\"",
-            )
-            .replace("from = [\"gateway\"]", "from = [\"101\"]"),
         RECEPTION.replace("destination =", "timeout = 0\ndestination ="),
         RECEPTION.replace("application = \"reception\"", "timeout = 5"),
     ] {

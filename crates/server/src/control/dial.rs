@@ -61,13 +61,8 @@ impl Control {
     ) -> Option<(rusterisk_api::calls::CallState, String)> {
         use rusterisk_api::calls::CallState as State;
         let entry = self.channels.by_key(root)?;
-        let public_number = |destination: &Destination| match destination {
-            Destination::Local(number) | Destination::Trunk { dialed: number, .. } => {
-                number.clone()
-            }
-        };
         if let Some(PendingDial::Forward { destination, .. }) = &entry.pending_dial {
-            return Some((State::Routing, public_number(destination)));
+            return Some((State::Routing, destination.dialed().to_owned()));
         }
         let after_answer = |peer, bridge: Option<u64>| {
             if bridge.is_some_and(|id| entry.call.shares_connected_bridge(peer, id)) {
@@ -96,7 +91,7 @@ impl Control {
             }
             DialForkState::Ended => return None,
         };
-        Some((state, public_number(&dial.destination)))
+        Some((state, dial.destination.dialed().to_owned()))
     }
 
     pub(super) fn ring_dial_branch(&mut self, child: &CallKey) -> Result<Outcome, ControlError> {
