@@ -154,6 +154,48 @@ async fn request_sound(
     client.call_media(id, &operation).await.map_err(failure)
 }
 
+// The sound lasts 20 frames, so six rounds of six frames need at least one repetition.
+pub(super) async fn hold(
+    client: &Client,
+    id: &CallId,
+    caller: &mut AudioPeer<'_>,
+    peer: &mut AudioPeer<'_>,
+) -> Result<(), ControlError> {
+    let talking = (i32::from(peer.sample), i32::from(caller.sample));
+    let mut stream = client.events().await.map_err(failure)?;
+    assert!(matches!(
+        stream.next().await.map_err(failure)?,
+        Some(CallEvent::Snapshot { .. })
+    ));
+    for (side, heard) in [
+        (CallSide::Destination, (0, 9000)),
+        (CallSide::Source, (9000, 0)),
+    ] {
+        request_hold(client, id, side).await?;
+        for _ in 0..6 {
+            crate::exchange(caller, peer, heard).await?;
+        }
+        client
+            .call_media(id, &MediaRequest::Resume { side })
+            .await
+            .map_err(failure)?;
+        crate::exchange(caller, peer, talking).await?;
+    }
+    request_hold(client, id, CallSide::Destination).await?;
+    crate::exchange(caller, peer, (0, 9000)).await?;
+    drop(stream);
+    crate::exchange(caller, peer, talking).await
+}
+
+async fn request_hold(client: &Client, id: &CallId, side: CallSide) -> Result<(), ControlError> {
+    let sound = rusterisk_api::SoundId::try_from("reminder".to_owned()).map_err(failure)?;
+    let operation = MediaRequest::Hold {
+        side,
+        sound: Some(sound),
+    };
+    client.call_media(id, &operation).await.map_err(failure)
+}
+
 pub(super) async fn record(
     client: &Client,
     id: &CallId,
