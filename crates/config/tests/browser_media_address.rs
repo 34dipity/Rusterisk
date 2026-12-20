@@ -39,3 +39,16 @@ fn a_browser_behind_a_local_proxy_uses_the_address_of_the_phones() -> Result<(),
     }
     Ok(())
 }
+
+#[test]
+fn a_browser_keeps_the_web_address_without_a_specific_phone_address() -> Result<(), ConfigError> {
+    for top in [
+        "",
+        "sip = \"127.0.0.1:5070\"\n",
+        "sip = \"0.0.0.0:5060\"\n",
+        "sip = \"[::]:5060\"\n",
+    ] {
+        assert_eq!(media(top)?, [None, None], "{top}");
+    }
+    Ok(())
+}
