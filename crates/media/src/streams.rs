@@ -74,9 +74,6 @@ impl Codec {
         bytes: &[u8],
         samples: &'a mut [i16; MAX_DECODED_SAMPLES],
     ) -> Result<DecodedAudio<'a>, MediaError> {
-        if bytes.is_empty() || bytes.len() > MAX_PACKET - 12 {
-            return Err(MediaError::InvalidPacket);
-        }
         match self {
             Self::Pcmu | Self::Pcma => {
                 if bytes.len() > 1600 {

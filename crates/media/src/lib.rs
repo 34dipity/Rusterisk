@@ -124,7 +124,7 @@ impl Frame {
             let position = index as u64 * u64::from(self.rate);
             let first = (position / u64::from(rate)) as usize;
             let fraction = (position % u64::from(rate)) as i64;
-            let a = i64::from(self.samples[first.min(self.len - 1)]);
+            let a = i64::from(self.samples[first]);
             let b = i64::from(self.samples[(first + 1).min(self.len - 1)]);
             *sample = (a + (b - a) * fraction / i64::from(rate)) as i16;
         }
@@ -162,7 +162,6 @@ pub fn alaw_decode(value: u8) -> i16 {
     let segment = (value & 0x70) >> 4;
     match segment {
         0 => magnitude += 8,
-        1 => magnitude += 0x108,
         _ => {
             magnitude += 0x108;
             magnitude <<= segment - 1;
