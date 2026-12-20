@@ -163,3 +163,14 @@ fn a_held_person_hears_the_sound_again_and_again_until_the_app_resumes() -> Resu
 fn absent() -> ControlError {
     ControlError::Invalid("Missing hold sound")
 }
+
+#[test]
+fn repeating_a_hold_or_a_resume_changes_nothing() -> Result<(), ControlError> {
+    let mut pair = connected()?;
+    assert!(pair.resume(CallSide::Source)?.effects.is_empty());
+    assert_eq!(pair.hold(CallSide::Source)?.effects.len(), 2);
+    assert!(pair.hold(CallSide::Source)?.effects.is_empty());
+    assert_eq!(pair.resume(CallSide::Source)?.effects.len(), 2);
+    assert!(pair.resume(CallSide::Source)?.effects.is_empty());
+    Ok(())
+}

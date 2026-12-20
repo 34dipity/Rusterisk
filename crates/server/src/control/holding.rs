@@ -1,7 +1,7 @@
 use super::{playback::PlaybackMode, CallKey, Control, ControlError, Effect, Outcome};
 use crate::media::PlaybackControl;
 use rusterisk_api::SoundId;
-use rusterisk_core::Call;
+use rusterisk_core::{Call, MediaState};
 
 fn gate(key: &CallKey, call: Call) -> Effect {
     Effect::Gate {
@@ -12,12 +12,21 @@ fn gate(key: &CallKey, call: Call) -> Effect {
 }
 
 impl Control {
+    pub(super) fn held(&self, phone: &CallKey) -> bool {
+        self.channels
+            .by_key(phone)
+            .is_some_and(|entry| entry.call.media() == MediaState::Held)
+    }
+
     pub(crate) fn hold_phone(
         &mut self,
         phone: &CallKey,
         sound: Option<SoundId>,
     ) -> Result<Outcome, ControlError> {
         let mut outcome = Outcome::empty();
+        if self.held(phone) {
+            return Ok(outcome);
+        }
         let call = self.channels.require_key_mut(phone)?.call.hold()?;
         // A hold without room for its sound leaves the call unchanged.
         if let Some(sound) = sound {
@@ -32,6 +41,9 @@ impl Control {
     /// Returns a held phone to the conversation and leaves every other phone unchanged.
     pub(crate) fn resume_phone(&mut self, phone: &CallKey) -> Result<Outcome, ControlError> {
         let mut outcome = Outcome::empty();
+        if !self.held(phone) {
+            return Ok(outcome);
+        }
         let entry = self.channels.require_key_mut(phone)?;
         entry.call = entry.call.resume()?;
         outcome.effects.push(gate(phone, entry.call));
