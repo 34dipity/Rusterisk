@@ -88,6 +88,33 @@ async fn a_permitted_external_number_exchanges_audio_without_http() -> Result<()
 }
 
 #[tokio::test]
+async fn a_gateway_reaches_a_phone_by_the_name_in_its_route() -> Result<(), ControlError> {
+    run(
+        |text| {
+            format!("{text}\n[[routes]]\nfrom = [\"gateway\"]\nnumber = \"home\"\ndestination = \"101\"\n")
+        },
+        async |phones, config, target| {
+            let alice = super::account(config, "alice")?;
+            super::contact(&phones.alice, alice, target, 300).await?;
+            let called = super::call(
+                target,
+                &phones.gateway,
+                super::account(config, "gateway")?,
+                "home",
+                &phones.alice,
+                "alice",
+            )
+            .await;
+            combine(
+                called,
+                super::contact(&phones.alice, alice, target, 0).await,
+            )
+        },
+    )
+    .await
+}
+
+#[tokio::test]
 async fn three_slots_carry_received_audio_after_a_group_times_out() -> Result<(), ControlError> {
     run_with_capacity(
         3,
