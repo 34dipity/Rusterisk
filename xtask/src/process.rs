@@ -153,23 +153,6 @@ const REMOVAL_ATTEMPTS: usize = 20;
 /// Separates the removal attempts while Docker finishes its own removal.
 pub(crate) const REMOVAL_PAUSE: Duration = Duration::from_millis(500);
 
-/// Repeats a forced removal that Docker refused because the `--rm` option already removes the container.
-/// Docker reports success for the forced removal of an absent container.
-pub(crate) fn remove_container(
-    mut remove: impl FnMut() -> Result<(), ProcessError>,
-    mut pause: impl FnMut(),
-) -> Result<(), ProcessError> {
-    let mut removed = remove();
-    for _ in 1..REMOVAL_ATTEMPTS {
-        if !matches!(removed, Err(ProcessError::Status(_))) {
-            break;
-        }
-        pause();
-        removed = remove();
-    }
-    removed
-}
-
 /// Removes a container that the `--rm` option can already remove.
 /// Docker refuses a forced removal while its own removal runs, and reports success once the container is absent.
 /// A refused removal repeats while an inspection still finds the container, so a removal that keeps failing ends after the last attempt.
@@ -211,35 +194,6 @@ pub use supervisor::{signal_owned_console, WINDOWS_CONSOLE_SIGNAL_COMMAND};
 
 #[cfg(test)]
 mod tests {
-    #[cfg(unix)]
-    #[test]
-    fn a_removal_that_docker_performs_itself_completes_on_a_later_attempt() {
-        use super::ProcessError;
-        use std::os::unix::process::ExitStatusExt;
-
-        let refused = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
-        let attempt = |refusals: usize, last: fn() -> Result<(), ProcessError>| {
-            let (mut attempts, mut pauses) = (0, 0);
-            let removed = super::remove_container(
-                || {
-                    attempts += 1;
-                    if attempts > refusals {
-                        last()
-                    } else {
-                        Err(refused())
-                    }
-                },
-                || pauses += 1,
-            );
-            (removed.map_err(|error| error.to_string()), attempts, pauses)
-        };
-        assert_eq!(attempt(1, || Ok(())), (Ok(()), 2, 1));
-        assert_eq!(attempt(0, || Err(ProcessError::Timeout)).1, 1);
-        let (removed, attempts, pauses) = attempt(usize::MAX, || Ok(()));
-        assert_eq!(removed, Err(refused().to_string()));
-        assert_eq!((attempts, pauses), (20, 19));
-    }
-
     /// A refused removal repeats only while an inspection still finds the container.
     #[cfg(unix)]
     #[test]
@@ -320,7 +274,7 @@ mod tests {
     }
 
     /// Only a removal and the version query may start `docker` without the user of the results.
-    /// A removal names its cleanup step or runs inside `remove_container`.
+    /// A removal names its cleanup step or runs inside `remove_until_absent`.
     #[test]
     fn verification_containers_start_through_the_shared_helper() -> std::io::Result<()> {
         let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -350,12 +304,12 @@ mod tests {
                 let lines: Vec<_> = text.lines().collect();
                 for (index, line) in lines.iter().enumerate() {
                     let nearby = lines.iter().skip(index.saturating_sub(2)).take(4);
-                    let mut repeated = lines.iter().skip(index.saturating_sub(3)).take(3);
+                    let mut repeated = lines.iter().skip(index.saturating_sub(4)).take(4);
                     if line.contains("Command::new(\"docker\")")
                         && !nearby.into_iter().any(|line| {
                             line.contains("cleanup") || line.contains("Tool::Docker =>")
                         })
-                        && !repeated.any(|line| line.contains("remove_container("))
+                        && !repeated.any(|line| line.contains("remove_until_absent("))
                     {
                         direct.push(format!("{}:{}", path.display(), index + 1));
                     }

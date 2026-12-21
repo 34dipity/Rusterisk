@@ -99,25 +99,32 @@ fn a_failed_container_build_meets_the_removal_that_docker_already_performs(
         let capture =
             CapturedServer::read(root, ServerTarget::LinuxArm64).map_err(io::Error::other)?;
         let failed = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
-        let mut removals = 0;
-        let result =
-            capture.build_in_container_with(&parent.join("candidate"), IMAGE, |_, _, mode| {
-                match mode {
-                    ServerBuildCommandMode::Work => Err(failed()),
-                    ServerBuildCommandMode::Cleanup => {
-                        removals += 1;
-                        if removals == 1 {
-                            Err(failed())
-                        } else {
-                            Ok(())
-                        }
+        let mut cleanups = Vec::new();
+        let result = capture.build_in_container_with(
+            &parent.join("candidate"),
+            IMAGE,
+            |command, _, mode| match mode {
+                ServerBuildCommandMode::Work => Err(failed()),
+                ServerBuildCommandMode::Cleanup => {
+                    let command = command.into_std();
+                    let subcommand = command.get_args().next();
+                    let subcommand = subcommand.and_then(|argument| argument.to_str());
+                    cleanups.push(subcommand.unwrap_or_default().to_owned());
+                    if cleanups == ["rm"] {
+                        Err(failed())
+                    } else {
+                        Ok(())
                     }
                 }
-            });
+            },
+        );
         let error = result.err().map(|error| error.to_string());
         assert_eq!(
-            (error.as_deref(), removals),
-            (Some(failed().to_string().as_str()), 2)
+            (error.as_deref(), cleanups),
+            (
+                Some(failed().to_string().as_str()),
+                ["rm", "container", "rm"].map(str::to_owned).into()
+            )
         );
         Ok(())
     })
