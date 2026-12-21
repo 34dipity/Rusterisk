@@ -152,7 +152,7 @@ mod tests {
                 let (step, cleanup) = (plan.step(phase), plan.cleanup(phase));
                 for (removing, expected) in [(true, &primary), (false, &remaining)] {
                     let mut calls = Vec::new();
-                    let mut command = std::process::Command::new("docker");
+                    let mut command = std::process::Command::new("phase");
                     let command = command.args(&step.arguments);
                     let outcome =
                         super::run_field_command(&plan, phase, command, |command, budget| {

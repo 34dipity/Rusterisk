@@ -280,7 +280,7 @@ mod tests {
                 ),
             ] {
                 let mut calls = Vec::new();
-                let mut command = std::process::Command::new("docker");
+                let mut command = std::process::Command::new("phase");
                 command.args(&step.arguments);
                 let outcome = super::run_phase(&plan, phase, &mut command, |command, budget| {
                     let arguments = command.get_args();
