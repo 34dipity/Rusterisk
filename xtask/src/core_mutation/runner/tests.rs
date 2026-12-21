@@ -67,6 +67,42 @@ fn a_mutation_tool_query_outlasts_a_slow_container_start() -> io::Result<()> {
     })
 }
 
+#[cfg(unix)]
+#[test]
+fn a_mutation_deadline_meets_the_removal_that_docker_already_performs() -> io::Result<()> {
+    use std::os::unix::process::ExitStatusExt;
+    using_fixture(|fixture| {
+        let capture = CapturedCoreMutation::read(&fixture.root).map_err(io::Error::other)?;
+        fixture.inventory(capture.targets().len(), capture.tests());
+        let mut removals = 0;
+        let checked = verify_with(capture, IMAGE, |command, budget, mode| match mode {
+            CommandMode::Work => {
+                fixture.perform(command, budget, mode)?;
+                Err(ProcessError::Timeout)
+            }
+            CommandMode::Cleanup => {
+                removals += 1;
+                if removals == 1 {
+                    Err(ProcessError::Status(std::process::ExitStatus::from_raw(
+                        256,
+                    )))
+                } else {
+                    Ok(())
+                }
+            }
+        });
+        let error = finish(checked, Ok(())).err().map(|error| error.to_string());
+        assert_eq!(
+            (error.as_deref(), removals),
+            (
+                Some("mutation phase mutation-inventory: process deadline exceeded"),
+                2
+            )
+        );
+        Ok(())
+    })
+}
+
 #[test]
 fn mutation_completion_requires_generated_and_both_supplementary_native_results() -> io::Result<()>
 {
