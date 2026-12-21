@@ -2,7 +2,7 @@ use super::{
     CapturedCoreProofs, CoreProofPlan, ProofError, ProofSuite, HARNESSES, RESULTS_BYTE_LIMIT,
 };
 use crate::process::{
-    docker_command, remove_container, run_as_owner, CommandSupervisor, ProcessError, REMOVAL_PAUSE,
+    run_as_owner, settle_container_removal, CommandSupervisor, ProcessError, REMOVAL_PAUSE,
 };
 use std::{
     io::{self, Read},
@@ -221,12 +221,11 @@ fn perform_suite(
             | ProcessError::Cleanup { .. },
         ) => {
             let cleanup = plan.cleanup();
-            remove_container(
+            settle_container_removal(
                 &cleanup.arguments,
-                Path::new(&plan.results),
-                |arguments, output| {
+                |arguments| {
                     perform(
-                        &mut docker_command(arguments, output),
+                        Command::new("docker").args(arguments),
                         cleanup.budget,
                         CommandMode::Cleanup,
                     )
