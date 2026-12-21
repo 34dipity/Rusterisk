@@ -19,41 +19,53 @@ fn a_decision_deadline_meets_the_removal_that_docker_already_performs(
     use super::{super::plan::Phase, CommandMode};
     use crate::process::ProcessError;
     use std::os::unix::process::ExitStatusExt;
-    let directory = tempfile::tempdir()?;
-    let state = directory.path().join("state");
-    fs::create_dir(&state)?;
-    let image = format!("sha256:{}", "0".repeat(64));
-    let plan = super::plan_in("fixture", directory.path(), &image)?;
-    let mut cleanups = Vec::new();
-    let result = super::run_phase(
-        &plan,
-        Phase::Fetch,
-        &state,
-        &mut |command, _, mode| match mode {
-            CommandMode::Work => Err(ProcessError::Timeout),
-            CommandMode::Cleanup => {
-                let subcommand = command
-                    .get_args()
-                    .next()
-                    .and_then(|argument| argument.to_str());
-                cleanups.push(subcommand.unwrap_or_default().to_owned());
-                if cleanups == ["rm"] {
-                    Err(ProcessError::Status(std::process::ExitStatus::from_raw(
-                        256,
-                    )))
-                } else {
-                    Ok(())
-                }
-            }
-        },
-    );
-    assert_eq!(
-        (result.map_err(|error| error.to_string()), cleanups),
-        (
-            Err("decision mutation phase fetch: process deadline exceeded".to_owned()),
-            ["rm", "container", "rm"].map(str::to_owned).into()
-        )
-    );
+    for (reported, repeated) in [("removing", true), ("dead", false)] {
+        let directory = tempfile::tempdir()?;
+        let state = directory.path().join("state");
+        fs::create_dir(&state)?;
+        let image = format!("sha256:{}", "0".repeat(64));
+        let plan = super::plan_in("fixture", directory.path(), &image)?;
+        let mut cleanups = Vec::new();
+        let result =
+            super::run_phase(
+                &plan,
+                Phase::Fetch,
+                &state,
+                &mut |command, _, mode| match mode {
+                    CommandMode::Work => Err(ProcessError::Timeout),
+                    CommandMode::Cleanup => {
+                        let arguments: Vec<_> =
+                            command.get_args().filter_map(|a| a.to_str()).collect();
+                        cleanups.push(arguments.first().copied().unwrap_or_default().to_owned());
+                        if arguments.first() == Some(&"container") {
+                            let name = arguments.last().ok_or(ProcessError::InvalidOutput)?;
+                            let report = state.join(format!("{name}-inspection.txt"));
+                            Ok(fs::write(report, reported)?)
+                        } else if cleanups == ["rm"] {
+                            Err(ProcessError::Status(std::process::ExitStatus::from_raw(
+                                256,
+                            )))
+                        } else {
+                            Ok(())
+                        }
+                    }
+                },
+            );
+        let primary = result.map_err(|error| error.to_string())
+            == Err("decision mutation phase fetch: process deadline exceeded".to_owned());
+        let expected = if repeated {
+            &["rm", "container", "rm"][..]
+        } else {
+            &["rm", "container"]
+        };
+        assert_eq!(
+            (primary, cleanups),
+            (
+                repeated,
+                expected.iter().map(|s| s.to_string()).collect::<Vec<_>>()
+            )
+        );
+    }
     Ok(())
 }
 
