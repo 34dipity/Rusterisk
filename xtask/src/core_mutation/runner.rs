@@ -4,7 +4,10 @@ use crate::{
         validate_field_execution, validate_mutation_campaign, validate_mutation_inventory,
         AssuranceError, CoreAssurancePlan, FieldMutation, MutationInventory, Phase,
     },
-    process::{remove_until_absent, run_as_owner, CommandSupervisor, ProcessError, REMOVAL_PAUSE},
+    process::{
+        docker_command, remove_container, run_as_owner, CommandSupervisor, ProcessError,
+        REMOVAL_PAUSE,
+    },
     reference::ImageIdentity,
 };
 use std::{
@@ -269,11 +272,12 @@ fn run_phase(
             | ProcessError::Cleanup { .. },
         ) => {
             let cleanup = plan.cleanup(phase);
-            remove_until_absent(
+            remove_container(
                 &cleanup.arguments,
-                |arguments| {
+                state,
+                |arguments, output| {
                     perform(
-                        Command::new("docker").args(arguments),
+                        &mut docker_command(arguments, output),
                         cleanup.budget,
                         CommandMode::Cleanup,
                     )

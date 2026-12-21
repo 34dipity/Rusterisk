@@ -112,40 +112,54 @@ fn a_mutation_tool_query_deadline_meets_the_removal_that_docker_already_performs
 #[test]
 fn a_mutation_deadline_meets_the_removal_that_docker_already_performs() -> io::Result<()> {
     use std::os::unix::process::ExitStatusExt;
-    using_fixture(|fixture| {
-        let capture = CapturedCoreMutation::read(&fixture.root).map_err(io::Error::other)?;
-        fixture.inventory(capture.targets().len(), capture.tests());
-        let mut cleanups = Vec::new();
-        let checked = verify_with(capture, IMAGE, |command, budget, mode| match mode {
-            CommandMode::Work => {
-                fixture.perform(command, budget, mode)?;
-                Err(ProcessError::Timeout)
-            }
-            CommandMode::Cleanup => {
-                let subcommand = command
-                    .get_args()
-                    .next()
-                    .and_then(|argument| argument.to_str());
-                cleanups.push(subcommand.unwrap_or_default().to_owned());
-                if cleanups == ["rm"] {
-                    Err(ProcessError::Status(std::process::ExitStatus::from_raw(
-                        256,
-                    )))
-                } else {
-                    Ok(())
+    let primary = "mutation phase mutation-inventory: process deadline exceeded";
+    for (reported, repeated) in [("removing", true), ("dead", false)] {
+        using_fixture(|fixture| {
+            let capture = CapturedCoreMutation::read(&fixture.root).map_err(io::Error::other)?;
+            fixture.inventory(capture.targets().len(), capture.tests());
+            let mut cleanups = Vec::new();
+            let checked = verify_with(capture, IMAGE, |command, budget, mode| match mode {
+                CommandMode::Work => {
+                    fixture.perform(command, budget, mode)?;
+                    Err(ProcessError::Timeout)
                 }
-            }
-        });
-        let error = finish(checked, Ok(())).err().map(|error| error.to_string());
-        assert_eq!(
-            (error.as_deref(), cleanups),
-            (
-                Some("mutation phase mutation-inventory: process deadline exceeded"),
-                ["rm", "container", "rm"].map(str::to_owned).into()
-            )
-        );
-        Ok(())
-    })
+                CommandMode::Cleanup => {
+                    let arguments: Vec<_> = command.get_args().filter_map(|a| a.to_str()).collect();
+                    cleanups.push(arguments.first().copied().unwrap_or_default().to_owned());
+                    if arguments.first() == Some(&"container") {
+                        let state = fixture
+                            .temporary
+                            .as_ref()
+                            .ok_or(ProcessError::InvalidOutput)?;
+                        let name = arguments.last().ok_or(ProcessError::InvalidOutput)?;
+                        let report = state.join("state").join(format!("{name}-inspection.txt"));
+                        Ok(std::fs::write(report, reported)?)
+                    } else if cleanups == ["rm"] {
+                        Err(ProcessError::Status(std::process::ExitStatus::from_raw(
+                            256,
+                        )))
+                    } else {
+                        Ok(())
+                    }
+                }
+            });
+            let error = finish(checked, Ok(())).err().map(|error| error.to_string());
+            let expected = if repeated {
+                &["rm", "container", "rm"][..]
+            } else {
+                &["rm", "container"]
+            };
+            assert_eq!(
+                (error.as_deref() == Some(primary), cleanups),
+                (
+                    repeated,
+                    expected.iter().map(|s| s.to_string()).collect::<Vec<_>>()
+                )
+            );
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 #[test]
