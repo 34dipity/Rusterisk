@@ -299,7 +299,7 @@ mod tests {
             (outcome.map_err(|error| error.to_string()), commands),
             (
                 Err(refused().to_string()),
-                vec!["rm --force box".to_owned()]
+                Vec::from(["rm --force box".to_owned()])
             )
         );
     }
