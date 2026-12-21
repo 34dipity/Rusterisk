@@ -72,7 +72,11 @@ fn a_mutation_tool_query_outlasts_a_slow_container_start() -> io::Result<()> {
 fn a_mutation_tool_query_deadline_meets_the_removal_that_docker_already_performs() -> io::Result<()>
 {
     use std::os::unix::process::ExitStatusExt;
-    for (reported, repeated) in [("removing", true), ("dead", false)] {
+    let primary = "process deadline exceeded";
+    let refused = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
+    let context = "mutation native tool container cleanup failed";
+    let stuck = format!("{primary}; {context}: {}", refused());
+    for (removing, expected) in [(true, primary), (false, stuck.as_str())] {
         using_fixture(|fixture| {
             let plan = crate::core_mutation::plan(IMAGE).map_err(io::Error::other)?;
             let state = std::fs::canonicalize(&fixture.root)?;
@@ -84,38 +88,18 @@ fn a_mutation_tool_query_deadline_meets_the_removal_that_docker_already_performs
                     }
                     CommandMode::Work => Ok(()),
                     CommandMode::Cleanup => {
-                        let arguments: Vec<_> =
-                            command.get_args().filter_map(|a| a.to_str()).collect();
-                        cleanups.push(arguments.first().copied().unwrap_or_default().to_owned());
-                        if arguments.first() == Some(&"container") {
-                            let name = arguments.last().ok_or(ProcessError::InvalidOutput)?;
-                            let report = state.join(format!("{name}-inspection.txt"));
-                            Ok(std::fs::write(report, reported)?)
-                        } else if cleanups == ["rm"] {
-                            Err(ProcessError::Status(std::process::ExitStatus::from_raw(
-                                256,
-                            )))
-                        } else {
-                            Ok(())
-                        }
+                        let subcommand = command.get_args().next().and_then(|a| a.to_str());
+                        cleanups.push(subcommand.unwrap_or_default().to_owned());
+                        let accepted = match subcommand {
+                            Some("container") => removing,
+                            _ => removing && cleanups.len() > 1,
+                        };
+                        accepted.then_some(()).ok_or_else(refused)
                     }
                 });
             let error = queried.err().map(|error| error.to_string());
-            let expected = if repeated {
-                &["rm", "container", "rm"][..]
-            } else {
-                &["rm", "container"]
-            };
-            assert_eq!(
-                (
-                    error.as_deref() == Some("process deadline exceeded"),
-                    cleanups
-                ),
-                (
-                    repeated,
-                    expected.iter().map(|s| s.to_string()).collect::<Vec<_>>()
-                )
-            );
+            assert_eq!(cleanups, ["rm", "container", "rm"]);
+            assert_eq!(error.as_deref(), Some(expected));
             Ok(())
         })?;
     }
