@@ -12,6 +12,42 @@ fn verify(
     container.verify(scope, &workspace()?)
 }
 
+#[cfg(unix)]
+#[test]
+fn a_decision_deadline_meets_the_removal_that_docker_already_performs(
+) -> Result<(), DecisionMutationError> {
+    use super::{super::plan::Phase, CommandMode};
+    use crate::process::ProcessError;
+    use std::os::unix::process::ExitStatusExt;
+    let directory = tempfile::tempdir()?;
+    let state = directory.path().join("state");
+    fs::create_dir(&state)?;
+    let image = format!("sha256:{}", "0".repeat(64));
+    let plan = super::plan_in("fixture", directory.path(), &image)?;
+    let mut removals = 0;
+    let result = super::run_phase(&plan, Phase::Fetch, &state, &mut |_, _, mode| match mode {
+        CommandMode::Work => Err(ProcessError::Timeout),
+        CommandMode::Cleanup => {
+            removals += 1;
+            if removals == 1 {
+                Err(ProcessError::Status(std::process::ExitStatus::from_raw(
+                    256,
+                )))
+            } else {
+                Ok(())
+            }
+        }
+    });
+    assert_eq!(
+        (result.map_err(|error| error.to_string()), removals),
+        (
+            Err("decision mutation phase fetch: process deadline exceeded".to_owned()),
+            2
+        )
+    );
+    Ok(())
+}
+
 #[test]
 fn a_complete_campaign_runs_every_part_once_and_leaves_no_files() -> io::Result<()> {
     let mut container = Container::new(Fault::None);

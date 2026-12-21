@@ -1,7 +1,7 @@
 use super::{CompletedCampaign, DecisionMutationError, Phase, Plan, Scope, SCOPE};
 use crate::{
     core_assurance::Execution,
-    process::{run_as_owner, CommandSupervisor, ProcessError},
+    process::{remove_container, run_as_owner, CommandSupervisor, ProcessError, REMOVAL_PAUSE},
     release_check::CapturedReleaseSource,
 };
 use std::{
@@ -182,10 +182,15 @@ fn run_phase(
             let cleanup = plan.cleanup(phase);
             follow(
                 Err(DecisionMutationError::Phase { label, source }),
-                perform(
-                    Command::new("docker").args(cleanup.arguments),
-                    cleanup.budget,
-                    CommandMode::Cleanup,
+                remove_container(
+                    || {
+                        perform(
+                            Command::new("docker").args(&cleanup.arguments),
+                            cleanup.budget,
+                            CommandMode::Cleanup,
+                        )
+                    },
+                    || std::thread::sleep(REMOVAL_PAUSE),
                 )
                 .map_err(DecisionMutationError::Process),
                 "decision mutation container cleanup failed",
