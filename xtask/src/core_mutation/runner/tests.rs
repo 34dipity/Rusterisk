@@ -69,6 +69,40 @@ fn a_mutation_tool_query_outlasts_a_slow_container_start() -> io::Result<()> {
 
 #[cfg(unix)]
 #[test]
+fn a_mutation_tool_query_deadline_meets_the_removal_that_docker_already_performs() -> io::Result<()>
+{
+    use std::os::unix::process::ExitStatusExt;
+    using_fixture(|fixture| {
+        let plan = crate::core_mutation::plan(IMAGE).map_err(io::Error::other)?;
+        let state = std::fs::canonicalize(&fixture.root)?;
+        let mut removals = 0;
+        let queried = super::tools::capture(&state, &plan, &mut |command, _, mode| match mode {
+            CommandMode::Work if command.get_args().next() == Some("run".as_ref()) => {
+                Err(ProcessError::Timeout)
+            }
+            CommandMode::Work => Ok(()),
+            CommandMode::Cleanup => {
+                removals += 1;
+                if removals == 1 {
+                    Err(ProcessError::Status(std::process::ExitStatus::from_raw(
+                        256,
+                    )))
+                } else {
+                    Ok(())
+                }
+            }
+        });
+        let error = queried.err().map(|error| error.to_string());
+        assert_eq!(
+            (error.as_deref(), removals),
+            (Some("process deadline exceeded"), 2)
+        );
+        Ok(())
+    })
+}
+
+#[cfg(unix)]
+#[test]
 fn a_mutation_deadline_meets_the_removal_that_docker_already_performs() -> io::Result<()> {
     use std::os::unix::process::ExitStatusExt;
     using_fixture(|fixture| {
