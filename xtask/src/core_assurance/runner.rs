@@ -39,6 +39,29 @@ pub(super) fn remove_interrupted(
     )
 }
 
+/// Runs the command of a phase, and removes the container of an interrupted run.
+fn run_phase(
+    plan: &CoreAssurancePlan,
+    phase: Phase,
+    command: &mut Command,
+    mut perform: impl FnMut(&mut Command, std::time::Duration) -> Result<(), ProcessError>,
+) -> Result<(), AssuranceError> {
+    let started = std::time::Instant::now();
+    let outcome = perform(command, plan.step(phase).budget);
+    println!(
+        "phase={} elapsed={:.3}s",
+        phase.label(),
+        started.elapsed().as_secs_f64()
+    );
+    let interrupted = matches!(&outcome, Err(ProcessError::Io(_) | ProcessError::Timeout));
+    let cleanup = if interrupted {
+        remove_interrupted(&plan.cleanup(phase), &mut perform)
+    } else {
+        Ok(())
+    };
+    combine(outcome.map_err(AssuranceError::Process), cleanup)
+}
+
 pub(super) fn write_new(path: &Path, bytes: &[u8]) -> Result<(), AssuranceError> {
     std::fs::create_dir_all(path.parent().ok_or(AssuranceError::Plan)?)?;
     let mut output = std::fs::OpenOptions::new()
@@ -123,20 +146,7 @@ pub fn execute(task: Task, execution: Execution, image: &str) -> Result<(), Assu
                 .open(&output)?;
             let mut command = run_as_owner(&step.arguments, &state)?;
             command.stdout(capture);
-            let started = std::time::Instant::now();
-            let outcome = run(&mut command, step.budget);
-            println!(
-                "phase={} elapsed={:.3}s",
-                phase.label(),
-                started.elapsed().as_secs_f64()
-            );
-            let interrupted = matches!(&outcome, Err(ProcessError::Io(_) | ProcessError::Timeout));
-            let cleanup = if interrupted {
-                remove_interrupted(&plan.cleanup(*phase), run)
-            } else {
-                Ok(())
-            };
-            let checked = combine(outcome.map_err(AssuranceError::Process), cleanup);
+            let checked = run_phase(&plan, *phase, &mut command, run);
             let capture = read_bounded(&output, 4 * 1024 * 1024);
             if let Err(error) = checked {
                 match capture {
@@ -239,5 +249,67 @@ mod tests {
                 (expected, sequence.map(str::to_owned).to_vec())
             );
         }
+    }
+
+    /// A Miri or mutation phase that Docker interrupts reports its own failure alone, and a remaining container adds the refusal.
+    #[cfg(unix)]
+    #[test]
+    fn an_interrupted_phase_reports_its_failure_beside_a_remaining_container(
+    ) -> Result<(), super::super::AssuranceError> {
+        use super::super::{CoreAssurancePlan, Phase};
+        use crate::process::ProcessError;
+        use std::os::unix::process::ExitStatusExt;
+        let image = "registry.example/core-assurance@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let plan = CoreAssurancePlan::new("fixture", "/core", "/state", image)?;
+        let refused = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
+        let primary = ProcessError::Timeout.to_string();
+        let phases = [
+            Phase::MiriSetup,
+            Phase::MiriInventory,
+            Phase::MiriTests,
+            Phase::MutationInventory,
+            Phase::Mutations,
+        ];
+        for phase in phases {
+            let (step, cleanup) = (plan.step(phase), plan.cleanup(phase));
+            for (removing, expected) in [
+                (true, primary.clone()),
+                (
+                    false,
+                    format!("{primary}; assurance cleanup failed: {}", refused()),
+                ),
+            ] {
+                let mut calls = Vec::new();
+                let mut command = std::process::Command::new("phase");
+                command.args(&step.arguments);
+                let outcome = super::run_phase(&plan, phase, &mut command, |command, budget| {
+                    let arguments = command.get_args();
+                    let arguments =
+                        arguments.map(|argument| argument.to_string_lossy().into_owned());
+                    let arguments = arguments.collect::<Vec<_>>();
+                    let container = arguments.first().is_some_and(|first| first == "container");
+                    calls.push((arguments, budget));
+                    let accepted = match calls.len() {
+                        1 => return Err(ProcessError::Timeout),
+                        count if container => removing || count > 3,
+                        count => removing && count > 2,
+                    };
+                    accepted.then_some(()).ok_or_else(refused)
+                });
+                let outcome = outcome.map_err(|error| error.to_string());
+                let started = calls.first().cloned();
+                let removed = calls.get(1).cloned();
+                assert_eq!(
+                    (outcome, calls.len(), started, removed),
+                    (
+                        Err(expected),
+                        4,
+                        Some((step.arguments.clone(), step.budget)),
+                        Some((cleanup.arguments.clone(), cleanup.budget))
+                    )
+                );
+            }
+        }
+        Ok(())
     }
 }
