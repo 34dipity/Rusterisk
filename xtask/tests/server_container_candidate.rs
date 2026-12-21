@@ -90,9 +90,12 @@ fn captured_linux_builds_package_the_container_output_and_remove_owned_state(
 fn a_failed_container_build_meets_the_removal_that_docker_already_performs(
 ) -> Result<(), SdkCandidateBuildError> {
     use std::os::unix::process::ExitStatusExt;
-    let removing = ("removing", &["rm", "container", "rm"][..], true);
-    let dead = ("dead", &["rm", "container"][..], false);
-    for (reported, expected, kept) in [removing, dead] {
+    let failed = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
+    let primary = failed().to_string();
+    let stuck = format!("{primary}; server container cleanup failed: {}", failed());
+    let removing = ("removing", &["rm", "container", "rm"][..], &primary);
+    let dead = ("dead", &["rm", "container"][..], &stuck);
+    for (reported, expected, error) in [removing, dead] {
         using_project("server-container-removed", |root, parent| {
             write(
                 root,
@@ -101,7 +104,6 @@ fn a_failed_container_build_meets_the_removal_that_docker_already_performs(
             )?;
             let capture =
                 CapturedServer::read(root, ServerTarget::LinuxArm64).map_err(io::Error::other)?;
-            let failed = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
             let (mut cleanups, mut reports) = (Vec::new(), None);
             let result = capture.build_in_container_with(
                 &parent.join("candidate"),
@@ -131,9 +133,11 @@ fn a_failed_container_build_meets_the_removal_that_docker_already_performs(
                     }
                 },
             );
-            let primary = result.map_err(|error| error.to_string()) == Err(failed().to_string());
             assert_eq!(cleanups, expected);
-            assert_eq!(primary, kept);
+            assert_eq!(
+                result.map_err(|error| error.to_string()),
+                Err(error.clone())
+            );
             Ok(())
         })?;
     }
