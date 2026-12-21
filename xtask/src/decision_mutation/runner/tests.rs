@@ -24,25 +24,34 @@ fn a_decision_deadline_meets_the_removal_that_docker_already_performs(
     fs::create_dir(&state)?;
     let image = format!("sha256:{}", "0".repeat(64));
     let plan = super::plan_in("fixture", directory.path(), &image)?;
-    let mut removals = 0;
-    let result = super::run_phase(&plan, Phase::Fetch, &state, &mut |_, _, mode| match mode {
-        CommandMode::Work => Err(ProcessError::Timeout),
-        CommandMode::Cleanup => {
-            removals += 1;
-            if removals == 1 {
-                Err(ProcessError::Status(std::process::ExitStatus::from_raw(
-                    256,
-                )))
-            } else {
-                Ok(())
+    let mut cleanups = Vec::new();
+    let result = super::run_phase(
+        &plan,
+        Phase::Fetch,
+        &state,
+        &mut |command, _, mode| match mode {
+            CommandMode::Work => Err(ProcessError::Timeout),
+            CommandMode::Cleanup => {
+                let subcommand = command
+                    .get_args()
+                    .next()
+                    .and_then(|argument| argument.to_str());
+                cleanups.push(subcommand.unwrap_or_default().to_owned());
+                if cleanups == ["rm"] {
+                    Err(ProcessError::Status(std::process::ExitStatus::from_raw(
+                        256,
+                    )))
+                } else {
+                    Ok(())
+                }
             }
-        }
-    });
+        },
+    );
     assert_eq!(
-        (result.map_err(|error| error.to_string()), removals),
+        (result.map_err(|error| error.to_string()), cleanups),
         (
             Err("decision mutation phase fetch: process deadline exceeded".to_owned()),
-            2
+            ["rm", "container", "rm"].map(str::to_owned).into()
         )
     );
     Ok(())
