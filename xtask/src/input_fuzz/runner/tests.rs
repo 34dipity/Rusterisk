@@ -12,6 +12,40 @@ use fixture::{using_fixture, Fault, IMAGE};
 
 const ARCH: LinuxTarget = LinuxTarget::Arm64;
 
+#[cfg(unix)]
+#[test]
+fn a_fuzz_deadline_meets_the_removal_that_docker_already_performs() -> Result<(), FuzzError> {
+    use std::os::unix::process::ExitStatusExt;
+    let directory = tempfile::tempdir()?;
+    let state = directory.path().join("state");
+    std::fs::create_dir(&state)?;
+    let plan = super::plan("fixture", directory.path(), IMAGE, ARCH)?;
+    let mut removals = 0;
+    let result = super::run_phase(
+        &plan,
+        Phase::Inventory,
+        &state,
+        &mut |_, _, mode| match mode {
+            CommandMode::Work => Err(ProcessError::Timeout),
+            CommandMode::Cleanup => {
+                removals += 1;
+                if removals == 1 {
+                    Err(ProcessError::Status(std::process::ExitStatus::from_raw(
+                        256,
+                    )))
+                } else {
+                    Ok(())
+                }
+            }
+        },
+    );
+    assert_eq!(
+        (result.map_err(|error| error.to_string()), removals),
+        (Err(ProcessError::Timeout.to_string()), 2)
+    );
+    Ok(())
+}
+
 fn verify_with(
     capture: CapturedInputFuzz,
     scope: Scope,
