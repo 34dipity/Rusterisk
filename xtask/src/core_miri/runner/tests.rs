@@ -137,7 +137,10 @@ fn a_deadline_meets_the_removal_that_docker_already_performs() -> io::Result<()>
     let primary = "Miri phase miri-setup: process deadline exceeded";
     let refused = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
     let stuck = format!("{primary}; Miri container cleanup failed: {}", refused());
-    for (removing, expected) in [(true, primary), (false, stuck.as_str())] {
+    for (removing, expected, sequence) in [
+        (true, primary, ["rm", "container", "rm"]),
+        (false, stuck.as_str(), ["rm", "container", "container"]),
+    ] {
         using_fixture(|fixture| {
             let captured = CapturedCoreMiri::read(&fixture.root).map_err(io::Error::other)?;
             fixture.inventory(captured.targets().len(), captured.tests());
@@ -151,14 +154,14 @@ fn a_deadline_meets_the_removal_that_docker_already_performs() -> io::Result<()>
                     let subcommand = command.get_args().next().and_then(|a| a.to_str());
                     cleanups.push(subcommand.unwrap_or_default().to_owned());
                     let accepted = match subcommand {
-                        Some("container") => removing,
+                        Some("container") => removing || cleanups.len() > 2,
                         _ => removing && cleanups.len() > 1,
                     };
                     accepted.then_some(()).ok_or_else(refused)
                 }
             });
             let error = finish(checked, Ok(())).err().map(|error| error.to_string());
-            assert_eq!(cleanups, ["rm", "container", "rm"]);
+            assert_eq!(cleanups, sequence);
             assert_eq!(error.as_deref(), Some(expected));
             Ok(())
         })?;
