@@ -4,7 +4,7 @@ use crate::{
         validate_field_execution, validate_mutation_campaign, validate_mutation_inventory,
         AssuranceError, CoreAssurancePlan, FieldMutation, MutationInventory, Phase,
     },
-    process::{remove_container, run_as_owner, CommandSupervisor, ProcessError, REMOVAL_PAUSE},
+    process::{remove_until_absent, run_as_owner, CommandSupervisor, ProcessError, REMOVAL_PAUSE},
     reference::ImageIdentity,
 };
 use std::{
@@ -268,12 +268,13 @@ fn run_phase(
             | ProcessError::UnsupportedSupervision
             | ProcessError::Cleanup { .. },
         ) => {
-            let step = plan.cleanup(phase);
-            remove_container(
-                || {
+            let cleanup = plan.cleanup(phase);
+            remove_until_absent(
+                &cleanup.arguments,
+                |arguments| {
                     perform(
-                        Command::new("docker").args(&step.arguments),
-                        step.budget,
+                        Command::new("docker").args(arguments),
+                        cleanup.budget,
                         CommandMode::Cleanup,
                     )
                 },

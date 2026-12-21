@@ -108,15 +108,19 @@ fn a_mutation_deadline_meets_the_removal_that_docker_already_performs() -> io::R
     using_fixture(|fixture| {
         let capture = CapturedCoreMutation::read(&fixture.root).map_err(io::Error::other)?;
         fixture.inventory(capture.targets().len(), capture.tests());
-        let mut removals = 0;
+        let mut cleanups = Vec::new();
         let checked = verify_with(capture, IMAGE, |command, budget, mode| match mode {
             CommandMode::Work => {
                 fixture.perform(command, budget, mode)?;
                 Err(ProcessError::Timeout)
             }
             CommandMode::Cleanup => {
-                removals += 1;
-                if removals == 1 {
+                let subcommand = command
+                    .get_args()
+                    .next()
+                    .and_then(|argument| argument.to_str());
+                cleanups.push(subcommand.unwrap_or_default().to_owned());
+                if cleanups == ["rm"] {
                     Err(ProcessError::Status(std::process::ExitStatus::from_raw(
                         256,
                     )))
@@ -127,10 +131,10 @@ fn a_mutation_deadline_meets_the_removal_that_docker_already_performs() -> io::R
         });
         let error = finish(checked, Ok(())).err().map(|error| error.to_string());
         assert_eq!(
-            (error.as_deref(), removals),
+            (error.as_deref(), cleanups),
             (
                 Some("mutation phase mutation-inventory: process deadline exceeded"),
-                2
+                ["rm", "container", "rm"].map(str::to_owned).into()
             )
         );
         Ok(())
