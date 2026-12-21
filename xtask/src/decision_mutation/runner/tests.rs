@@ -12,6 +12,54 @@ fn verify(
     container.verify(scope, &workspace()?)
 }
 
+#[cfg(unix)]
+#[test]
+fn a_decision_deadline_meets_the_removal_that_docker_already_performs(
+) -> Result<(), DecisionMutationError> {
+    use super::{super::plan::Phase, CommandMode};
+    use crate::process::ProcessError;
+    use std::os::unix::process::ExitStatusExt;
+    let primary = "decision mutation phase fetch: process deadline exceeded".to_owned();
+    let refused = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
+    let context = "decision mutation container cleanup failed";
+    let stuck = format!("{primary}; {context}: {}", refused());
+    for (removing, expected, sequence) in [
+        (true, &primary, ["rm", "container", "rm"]),
+        (false, &stuck, ["rm", "container", "container"]),
+    ] {
+        let directory = tempfile::tempdir()?;
+        let state = directory.path().join("state");
+        fs::create_dir(&state)?;
+        let image = format!("sha256:{}", "0".repeat(64));
+        let plan = super::plan_in("fixture", directory.path(), &image)?;
+        let mut cleanups = Vec::new();
+        let result =
+            super::run_phase(
+                &plan,
+                Phase::Fetch,
+                &state,
+                &mut |command, _, mode| match mode {
+                    CommandMode::Work => Err(ProcessError::Timeout),
+                    CommandMode::Cleanup => {
+                        let subcommand = command.get_args().next().and_then(|a| a.to_str());
+                        cleanups.push(subcommand.unwrap_or_default().to_owned());
+                        let accepted = match subcommand {
+                            Some("container") => removing || cleanups.len() > 2,
+                            _ => removing && cleanups.len() > 1,
+                        };
+                        accepted.then_some(()).ok_or_else(refused)
+                    }
+                },
+            );
+        assert_eq!(cleanups, sequence);
+        assert_eq!(
+            result.map_err(|error| error.to_string()),
+            Err(expected.clone())
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn a_complete_campaign_runs_every_part_once_and_leaves_no_files() -> io::Result<()> {
     let mut container = Container::new(Fault::None);

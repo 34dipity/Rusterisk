@@ -29,6 +29,8 @@ pub(crate) fn validate_mutation_campaign(
 }
 
 pub const NIGHTLY: &str = "nightly-2026-08-21";
+/// Covers a 60-second container start, the 10-second query, and its 10-second grace period.
+pub(crate) const TOOL_QUERY_BUDGET: Duration = Duration::from_secs(60 + 10 + 10);
 pub const MUTATION_FILTER: &str = concat!(
     "(Call::(apply|claim_connection|join|leave|shares_connected_bridge)",
     "|DestinationWait::(new|wake|wake_for_stream|fallback_time|queue_fallback_if_due|queue_for_closed_stream|take_fallback|observe)",

@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     distribution::{SnapshotError, SourceSnapshot},
-    process::{run_as_owner, ProcessError},
+    process::{run_as_owner, settle_container_removal, ProcessError, REMOVAL_PAUSE},
 };
 use std::{
     fs,
@@ -183,10 +183,16 @@ fn phase(
             | ProcessError::Cleanup { .. },
         ) => {
             let cleanup = plan.cleanup(selected);
-            perform(
-                Command::new("docker").args(&cleanup.arguments),
-                cleanup.budget,
-                CommandMode::Cleanup,
+            settle_container_removal(
+                &cleanup.arguments,
+                |arguments| {
+                    perform(
+                        Command::new("docker").args(arguments),
+                        cleanup.budget,
+                        CommandMode::Cleanup,
+                    )
+                },
+                || std::thread::sleep(REMOVAL_PAUSE),
             )
             .map_err(io::Error::other)
         }

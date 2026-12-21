@@ -88,6 +88,47 @@ fn the_next_container_gets_only_whole_seconds_left_before_the_shared_deadline(
 
 #[cfg(unix)]
 #[test]
+fn a_proof_deadline_meets_the_removal_that_docker_already_performs() -> Result<(), ProofError> {
+    use std::{os::unix::process::ExitStatusExt, time::Duration};
+    let primary = ProcessError::Timeout.to_string();
+    let refused = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
+    let stuck = format!("{primary}; proof cleanup failed: {}", refused());
+    for (removing, expected, sequence) in [
+        (true, &primary, ["rm", "container", "rm"]),
+        (false, &stuck, ["rm", "container", "container"]),
+    ] {
+        let directory = tempfile::tempdir()?;
+        let results = directory.path().to_str().ok_or(ProofError::Plan)?;
+        let plan = super::CoreProofPlan::new("fixture", "/source", results, IMAGE)?;
+        let mut cleanups = Vec::new();
+        let result = super::perform_suite(
+            &plan,
+            ProofSuite::Phone,
+            Duration::ZERO,
+            &mut |command, _, mode| match mode {
+                CommandMode::Work => Err(ProcessError::Timeout),
+                CommandMode::Cleanup => {
+                    let subcommand = command.get_args().next().and_then(|a| a.to_str());
+                    cleanups.push(subcommand.unwrap_or_default().to_owned());
+                    let accepted = match subcommand {
+                        Some("container") => removing || cleanups.len() > 2,
+                        _ => removing && cleanups.len() > 1,
+                    };
+                    accepted.then_some(()).ok_or_else(refused)
+                }
+            },
+        );
+        assert_eq!(cleanups, sequence);
+        assert_eq!(
+            result.map_err(|error| error.to_string()),
+            Err(expected.clone())
+        );
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
 fn each_proof_container_runs_as_the_owner_of_its_results() -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     using_fixture(|fixture| {

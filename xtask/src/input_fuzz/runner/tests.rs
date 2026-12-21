@@ -12,6 +12,49 @@ use fixture::{using_fixture, Fault, IMAGE};
 
 const ARCH: LinuxTarget = LinuxTarget::Arm64;
 
+#[cfg(unix)]
+#[test]
+fn a_fuzz_deadline_meets_the_removal_that_docker_already_performs() -> Result<(), FuzzError> {
+    use std::os::unix::process::ExitStatusExt;
+    let primary = ProcessError::Timeout.to_string();
+    let refused = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
+    let stuck = format!("{primary}; input fuzz cleanup failed: {}", refused());
+    for (removing, expected, sequence) in [
+        (true, &primary, ["rm", "container", "rm"]),
+        (false, &stuck, ["rm", "container", "container"]),
+    ] {
+        let directory = tempfile::tempdir()?;
+        let state = directory.path().join("state");
+        std::fs::create_dir(&state)?;
+        let plan = super::plan("fixture", directory.path(), IMAGE, ARCH)?;
+        let mut cleanups = Vec::new();
+        let result =
+            super::run_phase(
+                &plan,
+                Phase::Inventory,
+                &state,
+                &mut |command, _, mode| match mode {
+                    CommandMode::Work => Err(ProcessError::Timeout),
+                    CommandMode::Cleanup => {
+                        let subcommand = command.get_args().next().and_then(|a| a.to_str());
+                        cleanups.push(subcommand.unwrap_or_default().to_owned());
+                        let accepted = match subcommand {
+                            Some("container") => removing || cleanups.len() > 2,
+                            _ => removing && cleanups.len() > 1,
+                        };
+                        accepted.then_some(()).ok_or_else(refused)
+                    }
+                },
+            );
+        assert_eq!(cleanups, sequence);
+        assert_eq!(
+            result.map_err(|error| error.to_string()),
+            Err(expected.clone())
+        );
+    }
+    Ok(())
+}
+
 fn verify_with(
     capture: CapturedInputFuzz,
     scope: Scope,

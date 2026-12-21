@@ -59,7 +59,15 @@ impl MutationPort for Model<'_> {
             .map(|argument| argument.to_string_lossy().into_owned())
             .collect();
         if let Some((name, bytes)) = tool(&arguments) {
-            assert_eq!(budget, Duration::from_secs(15));
+            let contained = arguments.first().is_some_and(|argument| argument == "run");
+            assert_eq!(
+                budget,
+                if contained {
+                    crate::core_assurance::TOOL_QUERY_BUDGET
+                } else {
+                    Duration::from_secs(15)
+                }
+            );
             fs::write(state.join(format!("tools/{name}.stdout.txt")), bytes)?;
             Ok(())
         } else {
@@ -134,6 +142,10 @@ fn retained_mutation_round_trip_requires_actual_phase_exits_after_owned_cleanup(
         assert!(!fixture.working()?.exists());
         assert_eq!(execution.exits, [0, 0, 0, 101, 0, 101]);
         let root = fixture.root.join("retained");
+        assert_eq!(
+            fs::read(root.join("state/tools/mutants.stdout.txt"))?,
+            b"cargo-mutants 27.1.0\n"
+        );
         accepted(fixture, &root, &execution)?;
         for index in 0..execution.exits.len() {
             let original = execution.exits[index];

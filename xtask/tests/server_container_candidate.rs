@@ -85,6 +85,55 @@ fn captured_linux_builds_package_the_container_output_and_remove_owned_state(
     })
 }
 
+#[cfg(unix)]
+#[test]
+fn a_failed_container_build_meets_the_removal_that_docker_already_performs(
+) -> Result<(), SdkCandidateBuildError> {
+    use std::os::unix::process::ExitStatusExt;
+    let failed = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
+    let primary = failed().to_string();
+    let stuck = format!("{primary}; server container cleanup failed: {}", failed());
+    for (removing, error, sequence) in [
+        (true, &primary, ["rm", "container", "rm"]),
+        (false, &stuck, ["rm", "container", "container"]),
+    ] {
+        using_project("server-container-removed", |root, parent| {
+            write(
+                root,
+                "docs/server-distribution.md",
+                b"Startup instructions.\n",
+            )?;
+            let capture =
+                CapturedServer::read(root, ServerTarget::LinuxArm64).map_err(io::Error::other)?;
+            let mut cleanups = Vec::new();
+            let result = capture.build_in_container_with(
+                &parent.join("candidate"),
+                IMAGE,
+                |command, _, mode| match mode {
+                    ServerBuildCommandMode::Work => Err(failed()),
+                    ServerBuildCommandMode::Cleanup => {
+                        let command = command.into_std();
+                        let subcommand = command.get_args().next().and_then(|a| a.to_str());
+                        cleanups.push(subcommand.unwrap_or_default().to_owned());
+                        let accepted = match subcommand {
+                            Some("container") => removing || cleanups.len() > 2,
+                            _ => removing && cleanups.len() > 1,
+                        };
+                        accepted.then_some(()).ok_or_else(failed)
+                    }
+                },
+            );
+            assert_eq!(cleanups, sequence);
+            assert_eq!(
+                result.map_err(|error| error.to_string()),
+                Err(error.clone())
+            );
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
 #[test]
 fn interrupted_container_builds_attempt_cleanup_and_preserve_both_failures(
 ) -> Result<(), SdkCandidateBuildError> {

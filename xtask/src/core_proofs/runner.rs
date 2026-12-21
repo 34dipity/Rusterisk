@@ -1,7 +1,9 @@
 use super::{
     CapturedCoreProofs, CoreProofPlan, ProofError, ProofSuite, HARNESSES, RESULTS_BYTE_LIMIT,
 };
-use crate::process::{run_as_owner, CommandSupervisor, ProcessError};
+use crate::process::{
+    run_as_owner, settle_container_removal, CommandSupervisor, ProcessError, REMOVAL_PAUSE,
+};
 use std::{
     io::{self, Read},
     path::{Path, PathBuf},
@@ -218,11 +220,17 @@ fn perform_suite(
             | ProcessError::UnsupportedSupervision
             | ProcessError::Cleanup { .. },
         ) => {
-            let step = plan.cleanup();
-            perform(
-                Command::new("docker").args(&step.arguments),
-                step.budget,
-                CommandMode::Cleanup,
+            let cleanup = plan.cleanup();
+            settle_container_removal(
+                &cleanup.arguments,
+                |arguments| {
+                    perform(
+                        Command::new("docker").args(arguments),
+                        cleanup.budget,
+                        CommandMode::Cleanup,
+                    )
+                },
+                || std::thread::sleep(REMOVAL_PAUSE),
             )
         }
     };

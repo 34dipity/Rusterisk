@@ -149,6 +149,45 @@ pub fn run(command: &mut Command, budget: Duration) -> Result<(), ProcessError> 
     }
 }
 
+const REMOVAL_ATTEMPTS: usize = 20;
+/// Separates the removal attempts while Docker finishes its own removal.
+pub(crate) const REMOVAL_PAUSE: Duration = Duration::from_millis(500);
+
+/// Fails an inspection unless Docker reports the removal that its `--rm` option performs.
+/// Docker 29.8.2 exits with status 1 when the template reaches the missing field, so the exit status carries the state.
+const REMOVAL_IN_PROGRESS: &str = r#"{{if ne .State.Status "removing"}}{{.NotRemoving}}{{end}}"#;
+/// Fails an inspection unless the container remains without the removal that its `--rm` option performs.
+const REMAINING: &str = r#"{{if eq .State.Status "removing"}}{{.Removing}}{{end}}"#;
+
+/// Removes a container that the `--rm` option can already remove.
+/// Docker refuses a forced removal while its own removal runs, and reports success once the container is absent.
+/// A refused removal repeats only while an inspection reports Docker's own removal, and a remaining container ends the removal with the refusal.
+/// When neither inspection succeeds, one final removal succeeds for an absent container and repeats the refusal of an unreachable daemon.
+pub(crate) fn settle_container_removal(
+    removal: &[String],
+    mut docker: impl FnMut(&[String]) -> Result<(), ProcessError>,
+    mut pause: impl FnMut(),
+) -> Result<(), ProcessError> {
+    let name = removal.last().ok_or(ProcessError::InvalidOutput)?;
+    let inspection =
+        |template: &str| ["container", "inspect", "--format", template, name].map(str::to_owned);
+    let mut removed = docker(removal);
+    for _ in 1..REMOVAL_ATTEMPTS {
+        if !matches!(removed, Err(ProcessError::Status(_))) {
+            break;
+        }
+        if docker(&inspection(REMOVAL_IN_PROGRESS)).is_err() {
+            return match docker(&inspection(REMAINING)) {
+                Ok(()) => removed,
+                Err(_) => docker(removal),
+            };
+        }
+        pause();
+        removed = docker(removal);
+    }
+    removed
+}
+
 mod supervisor;
 pub use supervisor::CommandSupervisor;
 #[cfg(any(unix, windows))]
@@ -158,6 +197,72 @@ pub use supervisor::{signal_owned_console, WINDOWS_CONSOLE_SIGNAL_COMMAND};
 
 #[cfg(test)]
 mod tests {
+    /// A refused removal repeats only while Docker's exit status reports its own removal.
+    #[cfg(unix)]
+    #[test]
+    fn a_refused_removal_repeats_only_while_the_inspection_succeeds() {
+        use super::ProcessError;
+        use std::os::unix::process::ExitStatusExt;
+
+        #[derive(Clone, Copy)]
+        enum Reply {
+            Done,
+            Refused,
+            Late,
+        }
+        let reply = |reply: Reply| match reply {
+            Reply::Done => Ok(()),
+            Reply::Refused => Err(ProcessError::Status(std::process::ExitStatus::from_raw(
+                256,
+            ))),
+            Reply::Late => Err(ProcessError::Timeout),
+        };
+        let removal = ["rm", "--force", "box"].map(str::to_owned);
+        let run = |removals: &[Reply], inspections: &[Reply]| {
+            let (mut commands, mut pauses, mut removed, mut inspected) = (Vec::new(), 0, 0, 0);
+            let outcome = super::settle_container_removal(
+                &removal,
+                |arguments| {
+                    commands.push(arguments.join(" "));
+                    let (count, replies) = if arguments == removal {
+                        (&mut removed, removals)
+                    } else {
+                        (&mut inspected, inspections)
+                    };
+                    *count += 1;
+                    reply(replies[(*count - 1).min(replies.len() - 1)])
+                },
+                || pauses += 1,
+            );
+            (outcome.map_err(|error| error.to_string()), commands, pauses)
+        };
+        let rm = "rm --force box";
+        let inspect = r#"container inspect --format {{if ne .State.Status "removing"}}{{.NotRemoving}}{{end}} box"#;
+        let remains = r#"container inspect --format {{if eq .State.Status "removing"}}{{.Removing}}{{end}} box"#;
+        let refusal = reply(Reply::Refused).map_err(|error| error.to_string());
+        let sequence = |commands: &[&str]| commands.iter().map(|c| c.to_string()).collect();
+        let removing = run(&[Reply::Refused, Reply::Done], &[Reply::Done]);
+        assert_eq!(removing, (Ok(()), sequence(&[rm, inspect, rm]), 1));
+        let absent = run(&[Reply::Refused, Reply::Done], &[Reply::Refused]);
+        assert_eq!(absent, (Ok(()), sequence(&[rm, inspect, remains, rm]), 0));
+        let unreachable = run(&[Reply::Refused], &[Reply::Refused]);
+        let final_removal = sequence(&[rm, inspect, remains, rm]);
+        assert_eq!(unreachable, (refusal.clone(), final_removal, 0));
+        let remaining = run(&[Reply::Refused], &[Reply::Refused, Reply::Done]);
+        assert_eq!(
+            remaining,
+            (refusal.clone(), sequence(&[rm, inspect, remains]), 0)
+        );
+        assert_eq!(run(&[Reply::Late], &[Reply::Done]).1, [rm]);
+        let (outcome, commands, pauses) = run(&[Reply::Refused], &[Reply::Done]);
+        assert_eq!((outcome, commands.len(), pauses), (refusal, 39, 19));
+        let empty = super::settle_container_removal(&[], |_| Ok(()), || ());
+        assert_eq!(
+            empty.map_err(|error| error.to_string()),
+            Err(ProcessError::InvalidOutput.to_string())
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_container_runs_as_the_owner_of_its_results() -> std::io::Result<()> {
@@ -177,6 +282,7 @@ mod tests {
     }
 
     /// Only a removal and the version query may start `docker` without the user of the results.
+    /// A removal names its cleanup step or runs inside `settle_container_removal`.
     #[test]
     fn verification_containers_start_through_the_shared_helper() -> std::io::Result<()> {
         let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -206,17 +312,23 @@ mod tests {
                 let lines: Vec<_> = text.lines().collect();
                 for (index, line) in lines.iter().enumerate() {
                     let nearby = lines.iter().skip(index.saturating_sub(2)).take(4);
+                    let mut repeated = lines.iter().skip(index.saturating_sub(4)).take(4);
                     if line.contains("Command::new(\"docker\")")
                         && !nearby.into_iter().any(|line| {
                             line.contains("cleanup") || line.contains("Tool::Docker =>")
                         })
+                        && !repeated.any(|line| line.contains("settle_container_removal("))
                     {
                         direct.push(format!("{}:{}", path.display(), index + 1));
                     }
                 }
             }
         }
-        assert_eq!(direct, Vec::<String>::new());
+        assert_eq!(
+            direct,
+            Vec::<String>::new(),
+            "start each container through run_as_owner, or remove it inside settle_container_removal"
+        );
         Ok(())
     }
 }
