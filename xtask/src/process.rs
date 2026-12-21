@@ -153,38 +153,6 @@ const REMOVAL_ATTEMPTS: usize = 20;
 /// Separates the removal attempts while Docker finishes its own removal.
 pub(crate) const REMOVAL_PAUSE: Duration = Duration::from_millis(500);
 
-/// Removes a container that the `--rm` option can already remove.
-/// Docker refuses a forced removal while its own removal runs, and reports success once the container is absent.
-/// A refused removal repeats while an inspection still finds the container, so a removal that keeps failing ends after the last attempt.
-/// A failed inspection leads to one final removal, which succeeds for an absent container and repeats the refusal of an unreachable daemon.
-pub(crate) fn remove_until_absent(
-    removal: &[String],
-    mut docker: impl FnMut(&[String]) -> Result<(), ProcessError>,
-    mut pause: impl FnMut(),
-) -> Result<(), ProcessError> {
-    let name = removal.last().ok_or(ProcessError::InvalidOutput)?;
-    let inspection = [
-        "container",
-        "inspect",
-        "--format",
-        "{{.State.Status}}",
-        name,
-    ]
-    .map(str::to_owned);
-    let mut removed = docker(removal);
-    for _ in 1..REMOVAL_ATTEMPTS {
-        if !matches!(removed, Err(ProcessError::Status(_))) {
-            break;
-        }
-        if docker(&inspection).is_err() {
-            return docker(removal);
-        }
-        pause();
-        removed = docker(removal);
-    }
-    removed
-}
-
 /// Builds a `docker` command whose standard output goes to `output` when a removal asks for a report.
 pub(crate) fn docker_command(arguments: &[String], output: Option<std::fs::File>) -> Command {
     let mut command = Command::new("docker");

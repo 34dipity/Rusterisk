@@ -91,7 +91,8 @@ fn a_failed_container_build_meets_the_removal_that_docker_already_performs(
 ) -> Result<(), SdkCandidateBuildError> {
     use std::os::unix::process::ExitStatusExt;
     let removing = ("removing", &["rm", "container", "rm"][..], true);
-    for (reported, expected, kept) in [removing] {
+    let dead = ("dead", &["rm", "container"][..], false);
+    for (reported, expected, kept) in [removing, dead] {
         using_project("server-container-removed", |root, parent| {
             write(
                 root,
