@@ -165,6 +165,21 @@ const REMAINING: &str = r#"{{if eq .State.Status "removing"}}{{.Removing}}{{end}
 /// When neither inspection succeeds, one final removal succeeds for an absent container and repeats the refusal of an unreachable daemon.
 pub(crate) fn settle_container_removal(
     removal: &[String],
+    docker: impl FnMut(&[String]) -> Result<(), ProcessError>,
+    pause: impl FnMut(),
+) -> Result<(), ProcessError> {
+    settle_container_removal_until(REMOVAL_WINDOW, Instant::now, removal, docker, pause)
+}
+
+/// Bounds the time after the first refusal in which a refused removal repeats.
+/// The 20 attempts and their 500-millisecond pauses span about 10 seconds when each command returns at once.
+const REMOVAL_WINDOW: Duration = Duration::from_secs(10);
+
+/// Repeats a refused removal only until `window` has passed on the clock `now` since the first refusal.
+fn settle_container_removal_until(
+    window: Duration,
+    mut now: impl FnMut() -> Instant,
+    removal: &[String],
     mut docker: impl FnMut(&[String]) -> Result<(), ProcessError>,
     mut pause: impl FnMut(),
 ) -> Result<(), ProcessError> {
@@ -172,8 +187,10 @@ pub(crate) fn settle_container_removal(
     let inspection =
         |template: &str| ["container", "inspect", "--format", template, name].map(str::to_owned);
     let mut removed = docker(removal);
+    let refused = now();
     for _ in 1..REMOVAL_ATTEMPTS {
-        if !matches!(removed, Err(ProcessError::Status(_))) {
+        let expired = now().saturating_duration_since(refused) >= window;
+        if !matches!(removed, Err(ProcessError::Status(_))) || expired {
             break;
         }
         if docker(&inspection(REMOVAL_IN_PROGRESS)).is_err() {
@@ -260,6 +277,41 @@ mod tests {
         assert_eq!(
             empty.map_err(|error| error.to_string()),
             Err(ProcessError::InvalidOutput.to_string())
+        );
+    }
+
+    /// A refused removal stops repeating once its window has passed, even while Docker removes the container.
+    #[cfg(unix)]
+    #[test]
+    fn a_refused_removal_stops_repeating_after_its_window() {
+        use super::ProcessError;
+        use std::os::unix::process::ExitStatusExt;
+        let refused = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
+        let removal = ["rm", "--force", "box"].map(str::to_owned);
+        let (start, mut seconds) = (std::time::Instant::now(), 0);
+        let (mut commands, mut pauses) = (Vec::new(), 0);
+        let outcome = super::settle_container_removal_until(
+            std::time::Duration::from_secs(3),
+            || {
+                seconds += 1;
+                start + std::time::Duration::from_secs(seconds)
+            },
+            &removal,
+            |arguments| {
+                commands.push(arguments[0].clone());
+                (arguments != removal).then_some(()).ok_or_else(refused)
+            },
+            || pauses += 1,
+        );
+        assert_eq!(
+            (outcome.map_err(|error| error.to_string()), commands, pauses),
+            (
+                Err(refused().to_string()),
+                ["rm", "container", "rm", "container", "rm"]
+                    .map(str::to_owned)
+                    .to_vec(),
+                2
+            )
         );
     }
 
