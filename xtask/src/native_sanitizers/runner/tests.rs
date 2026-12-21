@@ -1,6 +1,45 @@
 use super::reserve_directory;
 use std::io;
 
+#[cfg(unix)]
+#[test]
+fn a_native_deadline_meets_the_removal_that_docker_already_performs() -> io::Result<()> {
+    use super::{super::Phase, CommandMode, NativeSanitizerPlan};
+    use crate::process::ProcessError;
+    use std::os::unix::process::ExitStatusExt;
+    let directory = tempfile::tempdir()?;
+    let path = |name: &str| directory.path().join(name).to_string_lossy().into_owned();
+    let image = format!("sha256:{}", "0".repeat(64));
+    let plan = NativeSanitizerPlan::new("fixture", &path("source"), &path("state"), &image)?;
+    std::fs::create_dir(path("state"))?;
+    let mut removals = 0;
+    let result = super::phase(
+        &plan,
+        Phase::Fetch,
+        directory.path(),
+        directory.path(),
+        &mut [None; 2],
+        &mut |_, _, mode| match mode {
+            CommandMode::Work => Err(ProcessError::Timeout),
+            CommandMode::Cleanup => {
+                removals += 1;
+                if removals == 1 {
+                    Err(ProcessError::Status(std::process::ExitStatus::from_raw(
+                        256,
+                    )))
+                } else {
+                    Ok(())
+                }
+            }
+        },
+    );
+    assert_eq!(
+        (result.map_err(|error| error.to_string()), removals),
+        (Err("native fetch: process deadline exceeded".to_owned()), 2)
+    );
+    Ok(())
+}
+
 #[test]
 fn native_directory_reservations_preserve_collisions_and_refuse_exhaustion() -> io::Result<()> {
     let root = crate::fixture_directory::reserve("native-reservation")?;
