@@ -156,32 +156,31 @@ pub(crate) const REMOVAL_PAUSE: Duration = Duration::from_millis(500);
 /// Fails an inspection unless Docker reports the removal that its `--rm` option performs.
 /// Docker 29.8.2 exits with status 1 when the template reaches the missing field, so the exit status carries the state.
 const REMOVAL_IN_PROGRESS: &str = r#"{{if ne .State.Status "removing"}}{{.NotRemoving}}{{end}}"#;
+/// Fails an inspection unless the container remains without the removal that its `--rm` option performs.
+const REMAINING: &str = r#"{{if eq .State.Status "removing"}}{{.Removing}}{{end}}"#;
 
 /// Removes a container that the `--rm` option can already remove.
 /// Docker refuses a forced removal while its own removal runs, and reports success once the container is absent.
-/// A refused removal repeats only while an inspection succeeds, which happens only during Docker's own removal.
-/// A failed inspection leads to one final removal, which succeeds for an absent container and repeats the refusal of a remaining container or an unreachable daemon.
+/// A refused removal repeats only while an inspection reports Docker's own removal, and a remaining container ends the removal with the refusal.
+/// When neither inspection succeeds, one final removal succeeds for an absent container and repeats the refusal of an unreachable daemon.
 pub(crate) fn settle_container_removal(
     removal: &[String],
     mut docker: impl FnMut(&[String]) -> Result<(), ProcessError>,
     mut pause: impl FnMut(),
 ) -> Result<(), ProcessError> {
     let name = removal.last().ok_or(ProcessError::InvalidOutput)?;
-    let inspection = [
-        "container",
-        "inspect",
-        "--format",
-        REMOVAL_IN_PROGRESS,
-        name,
-    ]
-    .map(str::to_owned);
+    let inspection =
+        |template: &str| ["container", "inspect", "--format", template, name].map(str::to_owned);
     let mut removed = docker(removal);
     for _ in 1..REMOVAL_ATTEMPTS {
         if !matches!(removed, Err(ProcessError::Status(_))) {
             break;
         }
-        if docker(&inspection).is_err() {
-            return docker(removal);
+        if docker(&inspection(REMOVAL_IN_PROGRESS)).is_err() {
+            return match docker(&inspection(REMAINING)) {
+                Ok(()) => removed,
+                Err(_) => docker(removal),
+            };
         }
         pause();
         removed = docker(removal);
@@ -239,14 +238,21 @@ mod tests {
         };
         let rm = "rm --force box";
         let inspect = r#"container inspect --format {{if ne .State.Status "removing"}}{{.NotRemoving}}{{end}} box"#;
+        let remains = r#"container inspect --format {{if eq .State.Status "removing"}}{{.Removing}}{{end}} box"#;
         let refusal = reply(Reply::Refused).map_err(|error| error.to_string());
-        let repeated = Vec::from([rm, inspect, rm].map(str::to_owned));
+        let sequence = |commands: &[&str]| commands.iter().map(|c| c.to_string()).collect();
         let removing = run(&[Reply::Refused, Reply::Done], &[Reply::Done]);
-        assert_eq!(removing, (Ok(()), repeated.clone(), 1));
+        assert_eq!(removing, (Ok(()), sequence(&[rm, inspect, rm]), 1));
         let absent = run(&[Reply::Refused, Reply::Done], &[Reply::Refused]);
-        assert_eq!(absent, (Ok(()), repeated.clone(), 0));
-        let stuck = run(&[Reply::Refused], &[Reply::Refused]);
-        assert_eq!(stuck, (refusal.clone(), repeated, 0));
+        assert_eq!(absent, (Ok(()), sequence(&[rm, inspect, remains, rm]), 0));
+        let unreachable = run(&[Reply::Refused], &[Reply::Refused]);
+        let final_removal = sequence(&[rm, inspect, remains, rm]);
+        assert_eq!(unreachable, (refusal.clone(), final_removal, 0));
+        let remaining = run(&[Reply::Refused], &[Reply::Refused, Reply::Done]);
+        assert_eq!(
+            remaining,
+            (refusal.clone(), sequence(&[rm, inspect, remains]), 0)
+        );
         assert_eq!(run(&[Reply::Late], &[Reply::Done]).1, [rm]);
         let (outcome, commands, pauses) = run(&[Reply::Refused], &[Reply::Done]);
         assert_eq!((outcome, commands.len(), pauses), (refusal, 39, 19));
