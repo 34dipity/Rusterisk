@@ -250,67 +250,6 @@ pub use supervisor::{signal_owned_console, WINDOWS_CONSOLE_SIGNAL_COMMAND};
 
 #[cfg(test)]
 mod tests {
-    /// A refused removal repeats only while an inspection still finds the container.
-    #[cfg(unix)]
-    #[test]
-    fn a_refused_removal_repeats_while_the_container_remains() {
-        use super::ProcessError;
-        use std::os::unix::process::ExitStatusExt;
-
-        #[derive(Clone, Copy)]
-        enum Reply {
-            Done,
-            Refused,
-            Late,
-        }
-        let reply = |reply: Reply| match reply {
-            Reply::Done => Ok(()),
-            Reply::Refused => Err(ProcessError::Status(std::process::ExitStatus::from_raw(
-                256,
-            ))),
-            Reply::Late => Err(ProcessError::Timeout),
-        };
-        let removal = ["rm", "--force", "box"].map(str::to_owned);
-        let run = |removals: &[Reply], inspections: &[Reply]| {
-            let (mut commands, mut pauses, mut removed, mut inspected) = (Vec::new(), 0, 0, 0);
-            let outcome = super::remove_until_absent(
-                &removal,
-                |arguments| {
-                    commands.push(arguments.join(" "));
-                    let (count, replies) = if arguments == removal {
-                        (&mut removed, removals)
-                    } else {
-                        (&mut inspected, inspections)
-                    };
-                    *count += 1;
-                    reply(replies[(*count - 1).min(replies.len() - 1)])
-                },
-                || pauses += 1,
-            );
-            (outcome.map_err(|error| error.to_string()), commands, pauses)
-        };
-        let (rm, inspect) = (
-            "rm --force box",
-            "container inspect --format {{.State.Status}} box",
-        );
-        let refusal = reply(Reply::Refused).map_err(|error| error.to_string());
-        let repeated = Vec::from([rm, inspect, rm].map(str::to_owned));
-        let removing = run(&[Reply::Refused, Reply::Done], &[Reply::Done]);
-        assert_eq!(removing, (Ok(()), repeated.clone(), 1));
-        let absent = run(&[Reply::Refused, Reply::Done], &[Reply::Refused]);
-        assert_eq!(absent, (Ok(()), repeated.clone(), 0));
-        let unreachable = run(&[Reply::Refused], &[Reply::Refused]);
-        assert_eq!(unreachable, (refusal.clone(), repeated, 0));
-        assert_eq!(run(&[Reply::Late], &[Reply::Done]).1, [rm]);
-        let (outcome, commands, pauses) = run(&[Reply::Refused], &[Reply::Done]);
-        assert_eq!((outcome, commands.len(), pauses), (refusal, 39, 19));
-        let empty = super::remove_until_absent(&[], |_| Ok(()), || ());
-        assert_eq!(
-            empty.map_err(|error| error.to_string()),
-            Err(ProcessError::InvalidOutput.to_string())
-        );
-    }
-
     /// A refused removal repeats only while the inspection reports the removal that Docker performs.
     #[cfg(unix)]
     #[test]
@@ -403,7 +342,7 @@ mod tests {
     }
 
     /// Only a removal and the version query may start `docker` without the user of the results.
-    /// A removal names its cleanup step or runs inside `remove_until_absent`.
+    /// A removal names its cleanup step or runs inside `remove_container`.
     #[test]
     fn verification_containers_start_through_the_shared_helper() -> std::io::Result<()> {
         let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -434,11 +373,12 @@ mod tests {
                 for (index, line) in lines.iter().enumerate() {
                     let nearby = lines.iter().skip(index.saturating_sub(2)).take(4);
                     let mut repeated = lines.iter().skip(index.saturating_sub(4)).take(4);
-                    if line.contains("Command::new(\"docker\")")
+                    let starts = ["Command::new(\"docker\")", "docker_command("];
+                    if starts.iter().any(|start| line.contains(start))
                         && !nearby.into_iter().any(|line| {
                             line.contains("cleanup") || line.contains("Tool::Docker =>")
                         })
-                        && !repeated.any(|line| line.contains("remove_until_absent("))
+                        && !repeated.any(|line| line.contains("remove_container("))
                     {
                         direct.push(format!("{}:{}", path.display(), index + 1));
                     }
@@ -448,7 +388,7 @@ mod tests {
         assert_eq!(
             direct,
             Vec::<String>::new(),
-            "start each container through run_as_owner, or name the cleanup step of a removal"
+            "start each container through run_as_owner, or remove it inside remove_container"
         );
         Ok(())
     }
