@@ -209,6 +209,42 @@ pub(crate) fn remove_container(
     removed
 }
 
+/// Fails an inspection unless Docker reports the removal that its `--rm` option performs.
+/// Docker 29.8.2 exits with status 1 when the template reaches the missing field, so the exit status carries the state.
+const REMOVAL_IN_PROGRESS: &str = r#"{{if ne .State.Status "removing"}}{{.NotRemoving}}{{end}}"#;
+
+/// Removes a container that the `--rm` option can already remove.
+/// Docker refuses a forced removal while its own removal runs, and reports success once the container is absent.
+/// A refused removal repeats only while an inspection succeeds, which happens only during Docker's own removal.
+/// A failed inspection leads to one final removal, which succeeds for an absent container and repeats the refusal of a remaining container or an unreachable daemon.
+pub(crate) fn settle_container_removal(
+    removal: &[String],
+    mut docker: impl FnMut(&[String]) -> Result<(), ProcessError>,
+    mut pause: impl FnMut(),
+) -> Result<(), ProcessError> {
+    let name = removal.last().ok_or(ProcessError::InvalidOutput)?;
+    let inspection = [
+        "container",
+        "inspect",
+        "--format",
+        REMOVAL_IN_PROGRESS,
+        name,
+    ]
+    .map(str::to_owned);
+    let mut removed = docker(removal);
+    for _ in 1..REMOVAL_ATTEMPTS {
+        if !matches!(removed, Err(ProcessError::Status(_))) {
+            break;
+        }
+        if docker(&inspection).is_err() {
+            return docker(removal);
+        }
+        pause();
+        removed = docker(removal);
+    }
+    removed
+}
+
 mod supervisor;
 pub use supervisor::CommandSupervisor;
 #[cfg(any(unix, windows))]
@@ -218,6 +254,65 @@ pub use supervisor::{signal_owned_console, WINDOWS_CONSOLE_SIGNAL_COMMAND};
 
 #[cfg(test)]
 mod tests {
+    /// A refused removal repeats only while Docker's exit status reports its own removal.
+    #[cfg(unix)]
+    #[test]
+    fn a_refused_removal_repeats_only_while_the_inspection_succeeds() {
+        use super::ProcessError;
+        use std::os::unix::process::ExitStatusExt;
+
+        #[derive(Clone, Copy)]
+        enum Reply {
+            Done,
+            Refused,
+            Late,
+        }
+        let reply = |reply: Reply| match reply {
+            Reply::Done => Ok(()),
+            Reply::Refused => Err(ProcessError::Status(std::process::ExitStatus::from_raw(
+                256,
+            ))),
+            Reply::Late => Err(ProcessError::Timeout),
+        };
+        let removal = ["rm", "--force", "box"].map(str::to_owned);
+        let run = |removals: &[Reply], inspections: &[Reply]| {
+            let (mut commands, mut pauses, mut removed, mut inspected) = (Vec::new(), 0, 0, 0);
+            let outcome = super::settle_container_removal(
+                &removal,
+                |arguments| {
+                    commands.push(arguments.join(" "));
+                    let (count, replies) = if arguments == removal {
+                        (&mut removed, removals)
+                    } else {
+                        (&mut inspected, inspections)
+                    };
+                    *count += 1;
+                    reply(replies[(*count - 1).min(replies.len() - 1)])
+                },
+                || pauses += 1,
+            );
+            (outcome.map_err(|error| error.to_string()), commands, pauses)
+        };
+        let rm = "rm --force box";
+        let inspect = r#"container inspect --format {{if ne .State.Status "removing"}}{{.NotRemoving}}{{end}} box"#;
+        let refusal = reply(Reply::Refused).map_err(|error| error.to_string());
+        let repeated = Vec::from([rm, inspect, rm].map(str::to_owned));
+        let removing = run(&[Reply::Refused, Reply::Done], &[Reply::Done]);
+        assert_eq!(removing, (Ok(()), repeated.clone(), 1));
+        let absent = run(&[Reply::Refused, Reply::Done], &[Reply::Refused]);
+        assert_eq!(absent, (Ok(()), repeated.clone(), 0));
+        let stuck = run(&[Reply::Refused], &[Reply::Refused]);
+        assert_eq!(stuck, (refusal.clone(), repeated, 0));
+        assert_eq!(run(&[Reply::Late], &[Reply::Done]).1, [rm]);
+        let (outcome, commands, pauses) = run(&[Reply::Refused], &[Reply::Done]);
+        assert_eq!((outcome, commands.len(), pauses), (refusal, 39, 19));
+        let empty = super::settle_container_removal(&[], |_| Ok(()), || ());
+        assert_eq!(
+            empty.map_err(|error| error.to_string()),
+            Err(ProcessError::InvalidOutput.to_string())
+        );
+    }
+
     /// A refused removal repeats only while the inspection reports the removal that Docker performs.
     #[cfg(unix)]
     #[test]
