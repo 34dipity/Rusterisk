@@ -90,39 +90,49 @@ fn the_next_container_gets_only_whole_seconds_left_before_the_shared_deadline(
 #[test]
 fn a_proof_deadline_meets_the_removal_that_docker_already_performs() -> Result<(), ProofError> {
     use std::{os::unix::process::ExitStatusExt, time::Duration};
-    let results = std::env::temp_dir();
-    let results = results.to_str().ok_or(ProofError::Plan)?;
-    let plan = super::CoreProofPlan::new("fixture", "/source", results, IMAGE)?;
-    let mut cleanups = Vec::new();
-    let result = super::perform_suite(
-        &plan,
-        ProofSuite::Phone,
-        Duration::ZERO,
-        &mut |command, _, mode| match mode {
-            CommandMode::Work => Err(ProcessError::Timeout),
-            CommandMode::Cleanup => {
-                let subcommand = command
-                    .get_args()
-                    .next()
-                    .and_then(|argument| argument.to_str());
-                cleanups.push(subcommand.unwrap_or_default().to_owned());
-                if cleanups == ["rm"] {
-                    Err(ProcessError::Status(std::process::ExitStatus::from_raw(
-                        256,
-                    )))
-                } else {
-                    Ok(())
+    for (reported, repeated) in [("removing", true), ("dead", false)] {
+        let directory = tempfile::tempdir()?;
+        let results = directory.path().to_str().ok_or(ProofError::Plan)?;
+        let plan = super::CoreProofPlan::new("fixture", "/source", results, IMAGE)?;
+        let mut cleanups = Vec::new();
+        let result = super::perform_suite(
+            &plan,
+            ProofSuite::Phone,
+            Duration::ZERO,
+            &mut |command, _, mode| match mode {
+                CommandMode::Work => Err(ProcessError::Timeout),
+                CommandMode::Cleanup => {
+                    let arguments: Vec<_> = command.get_args().filter_map(|a| a.to_str()).collect();
+                    cleanups.push(arguments.first().copied().unwrap_or_default().to_owned());
+                    if arguments.first() == Some(&"container") {
+                        let name = arguments.last().ok_or(ProcessError::InvalidOutput)?;
+                        let report = directory.path().join(format!("{name}-inspection.txt"));
+                        Ok(std::fs::write(report, reported)?)
+                    } else if cleanups == ["rm"] {
+                        Err(ProcessError::Status(std::process::ExitStatus::from_raw(
+                            256,
+                        )))
+                    } else {
+                        Ok(())
+                    }
                 }
-            }
-        },
-    );
-    assert_eq!(
-        (result.map_err(|error| error.to_string()), cleanups),
-        (
-            Err(ProcessError::Timeout.to_string()),
-            ["rm", "container", "rm"].map(str::to_owned).into()
-        )
-    );
+            },
+        );
+        let primary =
+            result.map_err(|error| error.to_string()) == Err(ProcessError::Timeout.to_string());
+        let expected = if repeated {
+            &["rm", "container", "rm"][..]
+        } else {
+            &["rm", "container"]
+        };
+        assert_eq!(
+            (primary, cleanups),
+            (
+                repeated,
+                expected.iter().map(|s| s.to_string()).collect::<Vec<_>>()
+            )
+        );
+    }
     Ok(())
 }
 
