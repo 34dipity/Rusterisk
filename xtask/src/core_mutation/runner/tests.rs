@@ -76,7 +76,10 @@ fn a_mutation_tool_query_deadline_meets_the_removal_that_docker_already_performs
     let refused = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
     let context = "mutation native tool container cleanup failed";
     let stuck = format!("{primary}; {context}: {}", refused());
-    for (removing, expected) in [(true, primary), (false, stuck.as_str())] {
+    for (removing, expected, sequence) in [
+        (true, primary, ["rm", "container", "rm"]),
+        (false, stuck.as_str(), ["rm", "container", "container"]),
+    ] {
         using_fixture(|fixture| {
             let plan = crate::core_mutation::plan(IMAGE).map_err(io::Error::other)?;
             let state = std::fs::canonicalize(&fixture.root)?;
@@ -91,14 +94,14 @@ fn a_mutation_tool_query_deadline_meets_the_removal_that_docker_already_performs
                         let subcommand = command.get_args().next().and_then(|a| a.to_str());
                         cleanups.push(subcommand.unwrap_or_default().to_owned());
                         let accepted = match subcommand {
-                            Some("container") => removing,
+                            Some("container") => removing || cleanups.len() > 2,
                             _ => removing && cleanups.len() > 1,
                         };
                         accepted.then_some(()).ok_or_else(refused)
                     }
                 });
             let error = queried.err().map(|error| error.to_string());
-            assert_eq!(cleanups, ["rm", "container", "rm"]);
+            assert_eq!(cleanups, sequence);
             assert_eq!(error.as_deref(), Some(expected));
             Ok(())
         })?;
