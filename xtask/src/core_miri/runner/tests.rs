@@ -96,6 +96,40 @@ fn each_miri_container_runs_as_the_owner_of_its_results() -> io::Result<()> {
     })
 }
 
+#[cfg(unix)]
+#[test]
+fn a_tool_query_outlasts_a_slow_container_start() -> io::Result<()> {
+    using_fixture(|fixture| {
+        let start = std::time::Duration::from_secs(18);
+        let plan = crate::core_miri::plan(IMAGE).map_err(io::Error::other)?;
+        let state = std::fs::canonicalize(&fixture.root)?;
+        let queried = super::tools::capture(&state, &plan, &mut |command, budget, mode| {
+            if mode == CommandMode::Cleanup {
+                return Ok(());
+            }
+            let arguments: Vec<_> = command
+                .get_args()
+                .map(|argument| argument.to_string_lossy().into_owned())
+                .collect();
+            let contained = arguments.first().is_some_and(|argument| argument == "run");
+            if contained && budget < start + std::time::Duration::from_secs(1) {
+                return Err(ProcessError::Timeout);
+            }
+            let (name, bytes): (_, &[u8]) = match arguments.last().map(String::as_str) {
+                Some("--version") if !contained => ("docker", b"Docker version 29.8.2, build abcdef1\n"),
+                Some("--version") => ("miri", b"miri 0.1.0 (8925ea358 2026-08-20)\n"),
+                Some("-vV") if arguments.iter().any(|argument| argument == "rustc") => ("rustc", b"rustc 1.95.0-nightly (8925ea358 2026-08-20)\ncommit-hash: 8925ea358a0f265ca61026aadc7ecc506c545cbe\ncommit-date: 2026-08-20\nhost: aarch64-unknown-linux-gnu\nrelease: 1.95.0-nightly\n"),
+                Some("-vV") => ("cargo", b"cargo 1.95.0-nightly (0123456 2026-08-19)\ncommit-hash: 0123456789abcdef0123456789abcdef01234567\ncommit-date: 2026-08-19\nhost: aarch64-unknown-linux-gnu\nrelease: 1.95.0-nightly\n"),
+                _ => return Err(ProcessError::InvalidOutput),
+            };
+            std::fs::write(state.join(format!("tools/{name}.stdout.txt")), bytes)?;
+            Ok(())
+        });
+        assert_eq!(queried.map_err(|error| error.to_string()), Ok(()));
+        Ok(())
+    })
+}
+
 #[test]
 fn miri_rejects_missing_native_tests_skips_and_truncated_execution() -> io::Result<()> {
     for fault in [Fault::MissingDiscovery, Fault::Skipped, Fault::Truncated] {

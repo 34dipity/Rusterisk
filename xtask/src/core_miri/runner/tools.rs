@@ -1,6 +1,6 @@
 use super::{container_result, CommandMode, CoreAssurancePlan, CoreMiriError, Phase};
 use crate::{
-    core_assurance::NIGHTLY,
+    core_assurance::{NIGHTLY, TOOL_QUERY_BUDGET},
     process::{run_as_owner, ProcessError},
 };
 use std::{fs, io, path::Path, process::Command, time::Duration};
@@ -237,7 +237,11 @@ pub(super) fn capture(
                 _ => return Err(CoreMiriError::Plan),
             }
         }
-        let result = perform(&mut command, Duration::from_secs(15), CommandMode::Work);
+        let budget = match tool {
+            Tool::Docker => Duration::from_secs(15),
+            Tool::Rustc | Tool::Cargo | Tool::Miri => TOOL_QUERY_BUDGET,
+        };
+        let result = perform(&mut command, budget, CommandMode::Work);
         match tool {
             Tool::Docker => result.map_err(CoreMiriError::Process)?,
             Tool::Rustc | Tool::Cargo | Tool::Miri => {
