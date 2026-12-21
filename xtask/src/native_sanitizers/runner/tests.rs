@@ -10,7 +10,10 @@ fn a_native_deadline_meets_the_removal_that_docker_already_performs() -> io::Res
     let primary = "native fetch: process deadline exceeded".to_owned();
     let refused = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
     let stuck = format!("{primary}; native container cleanup failed: {}", refused());
-    for (removing, expected) in [(true, &primary), (false, &stuck)] {
+    for (removing, expected, sequence) in [
+        (true, &primary, ["rm", "container", "rm"]),
+        (false, &stuck, ["rm", "container", "container"]),
+    ] {
         let directory = tempfile::tempdir()?;
         let path = |name: &str| directory.path().join(name).to_string_lossy().into_owned();
         let image = format!("sha256:{}", "0".repeat(64));
@@ -29,14 +32,14 @@ fn a_native_deadline_meets_the_removal_that_docker_already_performs() -> io::Res
                     let subcommand = command.get_args().next().and_then(|a| a.to_str());
                     cleanups.push(subcommand.unwrap_or_default().to_owned());
                     let accepted = match subcommand {
-                        Some("container") => removing,
+                        Some("container") => removing || cleanups.len() > 2,
                         _ => removing && cleanups.len() > 1,
                     };
                     accepted.then_some(()).ok_or_else(refused)
                 }
             },
         );
-        assert_eq!(cleanups, ["rm", "container", "rm"]);
+        assert_eq!(cleanups, sequence);
         assert_eq!(
             result.map_err(|error| error.to_string()),
             Err(expected.clone())
