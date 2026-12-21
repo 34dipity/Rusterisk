@@ -142,7 +142,13 @@ fn runtime_case(case: &str) -> io::Result<()> {
                 client_calls += 1;
                 service.poll().map_err(io::Error::other)?;
                 fixture::request(address, b'P')?;
-                if matches!(case, "client-failure" | "combined-failure") {
+                let failing = [
+                    "client-failure",
+                    "combined-failure",
+                    "removing",
+                    "refused-removal",
+                ];
+                if failing.contains(&case) {
                     Err(io::Error::other("requested client failure"))
                 } else {
                     Ok(())
@@ -215,6 +221,18 @@ fn runtime_case(case: &str) -> io::Result<()> {
                 assert!(!trace.lines().any(|line| line == "remove-by-name"));
                 assert!(trace.lines().any(|line| line == "remove"));
             }
+            "removing" | "refused-removal" => {
+                let error = result.err().map(|error| error.to_string());
+                let error = error.unwrap_or_default();
+                let removals = trace.lines().filter(|line| *line == "remove").count();
+                let alone = error == "requested client failure";
+                let reported = error.starts_with("requested client failure; OCI owned resources: ");
+                let expected = match case {
+                    "removing" => (true, false, 2),
+                    _ => (false, true, 1),
+                };
+                assert_eq!((alone, reported, removals), expected, "{case}: {error}");
+            }
             _ => return Err(io::Error::other("unknown runtime fixture case")),
         }
         let _http = std::net::TcpListener::bind(http).map_err(|error| {
@@ -268,6 +286,15 @@ fn failed_clients_and_stop_requests_cleanup_only_owned_containers() -> io::Resul
         isolated_case(case)?;
     }
     Ok(())
+}
+
+/// A cleanup counts the removal that the `--rm` option of a stopped container performs, and reports a container that remains.
+#[test]
+fn a_cleanup_meets_the_removal_that_docker_already_performs() {
+    for case in ["removing", "refused-removal"] {
+        let outcome = isolated_case(case).map_err(|error| error.to_string());
+        assert_eq!(outcome, Ok(()), "{case}");
+    }
 }
 
 #[test]
