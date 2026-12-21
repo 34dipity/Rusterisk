@@ -274,14 +274,18 @@ mod tests {
             let (step, cleanup) = (plan.step(phase), plan.cleanup(phase));
             for (removing, expected) in [
                 (true, primary.clone()),
-                (false, format!("{primary}; assurance cleanup failed: {}", refused())),
+                (
+                    false,
+                    format!("{primary}; assurance cleanup failed: {}", refused()),
+                ),
             ] {
                 let mut calls = Vec::new();
                 let mut command = std::process::Command::new("docker");
                 command.args(&step.arguments);
                 let outcome = super::run_phase(&plan, phase, &mut command, |command, budget| {
                     let arguments = command.get_args();
-                    let arguments = arguments.map(|argument| argument.to_string_lossy().into_owned());
+                    let arguments =
+                        arguments.map(|argument| argument.to_string_lossy().into_owned());
                     let arguments = arguments.collect::<Vec<_>>();
                     let container = arguments.first().is_some_and(|first| first == "container");
                     calls.push((arguments, budget));
