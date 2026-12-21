@@ -135,7 +135,9 @@ fn a_tool_query_outlasts_a_slow_container_start() -> io::Result<()> {
 fn a_deadline_meets_the_removal_that_docker_already_performs() -> io::Result<()> {
     use std::os::unix::process::ExitStatusExt;
     let primary = "Miri phase miri-setup: process deadline exceeded";
-    for (reported, repeated) in [("removing", true), ("dead", false)] {
+    let refused = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
+    let stuck = format!("{primary}; Miri container cleanup failed: {}", refused());
+    for (removing, expected) in [(true, primary), (false, stuck.as_str())] {
         using_fixture(|fixture| {
             let captured = CapturedCoreMiri::read(&fixture.root).map_err(io::Error::other)?;
             fixture.inventory(captured.targets().len(), captured.tests());
@@ -146,38 +148,18 @@ fn a_deadline_meets_the_removal_that_docker_already_performs() -> io::Result<()>
                     Err(ProcessError::Timeout)
                 }
                 CommandMode::Cleanup => {
-                    let arguments: Vec<_> = command.get_args().filter_map(|a| a.to_str()).collect();
-                    cleanups.push(arguments.first().copied().unwrap_or_default().to_owned());
-                    if arguments.first() == Some(&"container") {
-                        let state = fixture
-                            .temporary
-                            .as_ref()
-                            .ok_or(ProcessError::InvalidOutput)?;
-                        let name = arguments.last().ok_or(ProcessError::InvalidOutput)?;
-                        let report = state.join("state").join(format!("{name}-inspection.txt"));
-                        Ok(std::fs::write(report, reported)?)
-                    } else if cleanups == ["rm"] {
-                        Err(ProcessError::Status(std::process::ExitStatus::from_raw(
-                            256,
-                        )))
-                    } else {
-                        Ok(())
-                    }
+                    let subcommand = command.get_args().next().and_then(|a| a.to_str());
+                    cleanups.push(subcommand.unwrap_or_default().to_owned());
+                    let accepted = match subcommand {
+                        Some("container") => removing,
+                        _ => removing && cleanups.len() > 1,
+                    };
+                    accepted.then_some(()).ok_or_else(refused)
                 }
             });
             let error = finish(checked, Ok(())).err().map(|error| error.to_string());
-            let expected = if repeated {
-                &["rm", "container", "rm"][..]
-            } else {
-                &["rm", "container"]
-            };
-            assert_eq!(
-                (error.as_deref() == Some(primary), cleanups),
-                (
-                    repeated,
-                    expected.iter().map(|s| s.to_string()).collect::<Vec<_>>()
-                )
-            );
+            assert_eq!(cleanups, ["rm", "container", "rm"]);
+            assert_eq!(error.as_deref(), Some(expected));
             Ok(())
         })?;
     }
