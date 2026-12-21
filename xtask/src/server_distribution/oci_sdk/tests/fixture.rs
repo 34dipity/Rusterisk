@@ -159,7 +159,9 @@ fn serve(root: &Path, args: &[String], stdout: &Path, case: &str) -> io::Result<
         if request == *b"Q" {
             if matches!(case, "foreign-cleanup" | "combined-failure") {
                 state(root, &name, "foreign", image, manifest)?;
-            } else {
+            } else if case == "removing" {
+                std::fs::write(root.join(format!("{name}.removing")), [])?;
+            } else if case != "refused-removal" {
                 std::fs::remove_file(root.join(format!("{name}.json")))?;
             }
             return Ok(());
@@ -249,6 +251,22 @@ pub(super) fn execute(root: &Path) -> io::Result<()> {
                     let name = args
                         .last()
                         .ok_or_else(|| io::Error::other("fixture name missing"))?;
+                    let status = args
+                        .get(3)
+                        .filter(|format| format.contains(".State.Status"));
+                    if let Some(format) = status {
+                        let name = named(root, name)?;
+                        let removing = root.join(format!("{name}.removing"));
+                        let in_progress = format.contains("ne .State.Status");
+                        if in_progress != removing.exists() {
+                            return Err(io::Error::other("fixture container status differs"));
+                        }
+                        if in_progress {
+                            std::fs::remove_file(removing)?;
+                            std::fs::remove_file(root.join(format!("{name}.json")))?;
+                        }
+                        return Ok(());
+                    }
                     std::fs::copy(root.join(format!("{name}.json")), stdout)?;
                     if case == "replacement"
                         && std::fs::read_to_string(root.join("trace"))?
@@ -307,6 +325,14 @@ pub(super) fn execute(root: &Path) -> io::Result<()> {
                 .ok_or_else(|| io::Error::other("fixture removal name missing"))?;
             if identity.starts_with("rusterisk-") {
                 trace(root, "remove-by-name")?;
+            }
+            if matches!(case.as_str(), "removing" | "refused-removal") {
+                let Ok(name) = named(root, identity) else {
+                    return Ok(());
+                };
+                if case == "refused-removal" || root.join(format!("{name}.removing")).exists() {
+                    return Err(io::Error::other("fixture removal refused"));
+                }
             }
             let name = named(root, identity)?;
             std::fs::remove_file(root.join(format!("{name}.json")))?;

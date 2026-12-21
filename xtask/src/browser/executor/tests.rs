@@ -301,6 +301,43 @@ fn container_cleanup_errors_remain_attached_to_the_interrupted_operation() -> io
     })
 }
 
+#[cfg(unix)]
+#[test]
+fn a_browser_deadline_meets_the_removal_that_docker_already_performs() -> io::Result<()> {
+    use std::os::unix::process::ExitStatusExt;
+    let primary = ProcessError::Timeout.to_string();
+    let refused = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
+    let stuck = format!("{primary}; browser container cleanup failed: {}", refused());
+    for (removing, expected, sequence) in [
+        (true, &primary, ["rm", "container", "rm"]),
+        (false, &stuck, ["rm", "container", "container"]),
+    ] {
+        using_fixture(|fixture| {
+            fixture.fault = Fault::Timeout;
+            let prepared = PreparedBrowserRun::read(&fixture.root, &fixture.image)
+                .map_err(io::Error::other)?;
+            let mut cleanups = Vec::new();
+            let checked = run_prepared_with(prepared, |command, budget, mode| match mode {
+                BrowserCommand::Run => fixture.perform(command, budget, mode),
+                BrowserCommand::Cleanup => {
+                    let subcommand = command.get_args().next().and_then(|a| a.to_str());
+                    cleanups.push(subcommand.unwrap_or_default().to_owned());
+                    let accepted = match subcommand {
+                        Some("container") => removing || cleanups.len() > 2,
+                        _ => removing && cleanups.len() > 1,
+                    };
+                    accepted.then_some(()).ok_or_else(refused)
+                }
+            });
+            let error = finish(checked, Ok(())).err().map(|error| error.to_string());
+            assert_eq!(cleanups, sequence);
+            assert_eq!(error.as_ref(), Some(expected));
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
 #[test]
 fn container_cleanup_output_failures_do_not_erase_the_interrupted_operation() -> io::Result<()> {
     using_fixture(|fixture| {

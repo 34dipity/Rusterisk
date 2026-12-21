@@ -3,7 +3,7 @@ use super::{
     validate_miri_discovery, validate_miri_execution, validate_mutation_inventory, AssuranceError,
     CoreAssurancePlan, Execution, FieldMutation, Phase,
 };
-use crate::process::{run, run_as_owner, ProcessError};
+use crate::process::{run, run_as_owner, settle_container_removal, ProcessError, REMOVAL_PAUSE};
 use std::{path::Path, process::Command};
 
 #[derive(Clone, Copy)]
@@ -25,6 +25,18 @@ fn combine<T>(
             cleanup,
         }),
     }
+}
+
+/// Removes the container of an interrupted phase, and counts Docker's own removal as completed cleanup.
+pub(super) fn remove_interrupted(
+    step: &crate::reference::Step,
+    mut perform: impl FnMut(&mut Command, std::time::Duration) -> Result<(), ProcessError>,
+) -> Result<(), ProcessError> {
+    settle_container_removal(
+        &step.arguments,
+        |arguments| perform(Command::new("docker").args(arguments), step.budget),
+        || std::thread::sleep(REMOVAL_PAUSE),
+    )
 }
 
 pub(super) fn write_new(path: &Path, bytes: &[u8]) -> Result<(), AssuranceError> {
@@ -120,8 +132,7 @@ pub fn execute(task: Task, execution: Execution, image: &str) -> Result<(), Assu
             );
             let interrupted = matches!(&outcome, Err(ProcessError::Io(_) | ProcessError::Timeout));
             let cleanup = if interrupted {
-                let step = plan.cleanup(*phase);
-                run(Command::new("docker").args(&step.arguments), step.budget)
+                remove_interrupted(&plan.cleanup(*phase), run)
             } else {
                 Ok(())
             };
@@ -187,4 +198,46 @@ pub fn execute(task: Task, execution: Execution, image: &str) -> Result<(), Assu
         operation,
         std::fs::remove_dir_all(directory).map_err(ProcessError::Io),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    /// An interrupted phase counts Docker's own removal of its container as completed cleanup, and keeps the refusal for a remaining container.
+    #[cfg(unix)]
+    #[test]
+    fn an_interrupted_phase_meets_the_removal_that_docker_already_performs() {
+        use crate::{process::ProcessError, reference::Step};
+        use std::os::unix::process::ExitStatusExt;
+        let refused = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
+        let step = Step {
+            arguments: Vec::from(["rm", "--force", "box"].map(str::to_owned)),
+            budget: std::time::Duration::from_secs(30),
+        };
+        for (removing, sequence, expected) in [
+            (true, ["rm", "container", "rm"], Ok(())),
+            (
+                false,
+                ["rm", "container", "container"],
+                Err(refused().to_string()),
+            ),
+        ] {
+            let mut commands = Vec::new();
+            let outcome = super::remove_interrupted(&step, |command, budget| {
+                let program = (command.get_program(), budget);
+                assert_eq!(program, (std::ffi::OsStr::new("docker"), step.budget));
+                let subcommand = command.get_args().next().and_then(|a| a.to_str());
+                commands.push(subcommand.unwrap_or_default().to_owned());
+                let accepted = match subcommand {
+                    Some("container") => removing || commands.len() > 2,
+                    _ => removing && commands.len() > 1,
+                };
+                accepted.then_some(()).ok_or_else(refused)
+            });
+            let outcome = outcome.map_err(|error| error.to_string());
+            assert_eq!(
+                (outcome, commands),
+                (expected, sequence.map(str::to_owned).to_vec())
+            );
+        }
+    }
 }

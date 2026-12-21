@@ -3,7 +3,9 @@ use super::{
     RunPlan, SourceError, SourceSnapshot,
 };
 pub use crate::core_proofs::Execution;
-use crate::process::{run, run_as_owner, CommandSupervisor, ProcessError};
+use crate::process::{
+    run, run_as_owner, settle_container_removal, CommandSupervisor, ProcessError, REMOVAL_PAUSE,
+};
 use crate::reference::Step;
 #[cfg(unix)]
 use crate::reference::{
@@ -598,37 +600,26 @@ fn run_phase(
             let capture = std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
-                .open(state.join(format!("{label}-cleanup.txt")))
-                .and_then(|stderr| stderr.try_clone().map(|stdout| (stdout, stderr)));
-            let mut command = Command::new("docker");
-            command.args(&cleanup.arguments).current_dir(root);
-            if let Err(cleanup) = crate::process::scope_captured_tools(
-                &mut command,
-                root,
-                &state.join("mise-global.toml"),
-            ) {
-                return Err(RunError::ContainerCleanup {
-                    operation: primary.to_string(),
-                    cleanup: ProcessError::Io(cleanup),
-                });
-            }
-            let capture_error = match capture {
-                Ok((stdout, stderr)) => {
-                    command.stdout(stdout).stderr(stderr);
-                    None
-                }
-                Err(error) => {
-                    command.stdout(Stdio::null()).stderr(Stdio::null());
-                    Some(error)
-                }
-            };
-            let cleaned = match (
-                perform(&mut command, cleanup.budget, BrowserCommand::Cleanup),
-                capture_error,
-            ) {
-                (result, None) => result,
-                (Ok(()), Some(error)) => Err(ProcessError::Io(error)),
-                (Err(cleanup), Some(operation)) => Err(ProcessError::Cleanup {
+                .open(state.join(format!("{label}-cleanup.txt")));
+            let removed = settle_container_removal(
+                &cleanup.arguments,
+                |arguments| {
+                    let mut command = Command::new("docker");
+                    command.args(arguments).current_dir(root);
+                    let tools = state.join("mise-global.toml");
+                    crate::process::scope_captured_tools(&mut command, root, &tools)?;
+                    match &capture {
+                        Ok(log) => command.stdout(log.try_clone()?).stderr(log.try_clone()?),
+                        Err(_) => command.stdout(Stdio::null()).stderr(Stdio::null()),
+                    };
+                    perform(&mut command, cleanup.budget, BrowserCommand::Cleanup)
+                },
+                || std::thread::sleep(REMOVAL_PAUSE),
+            );
+            let cleaned = match (removed, capture) {
+                (result, Ok(_)) => result,
+                (Ok(()), Err(error)) => Err(ProcessError::Io(error)),
+                (Err(cleanup), Err(operation)) => Err(ProcessError::Cleanup {
                     operation: operation.to_string(),
                     cleanup: cleanup.to_string(),
                 }),

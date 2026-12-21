@@ -4,7 +4,7 @@ use super::{
     CommandSupervisor, ServerOciRunPhase, ServerOciRuntimePlan,
 };
 use crate::{
-    process::{ProcessError, RunningCommand},
+    process::{settle_container_removal, ProcessError, RunningCommand, REMOVAL_PAUSE},
     server_distribution::{
         check_server_ready_log,
         native::{combine, write},
@@ -163,13 +163,19 @@ where
         supervisor.run_cleanup(command, budget)
     })?;
     let step = runtime.plan.cleanup(phase);
-    docker.run(
-        supervisor,
+    settle_container_removal(
         &arguments(["rm", "--force", &ownership]),
-        step.budget,
-        "remove",
-        true,
-    )?;
+        |arguments| {
+            let removed = docker.run(supervisor, arguments, step.budget, "remove", true);
+            removed.map(|_| ()).map_err(|error| {
+                error
+                    .downcast::<ProcessError>()
+                    .unwrap_or_else(ProcessError::Io)
+            })
+        },
+        || std::thread::sleep(REMOVAL_PAUSE),
+    )
+    .map_err(io::Error::other)?;
     if present(docker, supervisor, &name, true)? {
         return Err(io::Error::other(
             "owned OCI container remains after removal",
