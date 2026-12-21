@@ -20,28 +20,36 @@ fn a_fuzz_deadline_meets_the_removal_that_docker_already_performs() -> Result<()
     let state = directory.path().join("state");
     std::fs::create_dir(&state)?;
     let plan = super::plan("fixture", directory.path(), IMAGE, ARCH)?;
-    let mut removals = 0;
-    let result = super::run_phase(
-        &plan,
-        Phase::Inventory,
-        &state,
-        &mut |_, _, mode| match mode {
-            CommandMode::Work => Err(ProcessError::Timeout),
-            CommandMode::Cleanup => {
-                removals += 1;
-                if removals == 1 {
-                    Err(ProcessError::Status(std::process::ExitStatus::from_raw(
-                        256,
-                    )))
-                } else {
-                    Ok(())
+    let mut cleanups = Vec::new();
+    let result =
+        super::run_phase(
+            &plan,
+            Phase::Inventory,
+            &state,
+            &mut |command, _, mode| match mode {
+                CommandMode::Work => Err(ProcessError::Timeout),
+                CommandMode::Cleanup => {
+                    let subcommand = command
+                        .get_args()
+                        .next()
+                        .and_then(|argument| argument.to_str());
+                    cleanups.push(subcommand.unwrap_or_default().to_owned());
+                    if cleanups == ["rm"] {
+                        Err(ProcessError::Status(std::process::ExitStatus::from_raw(
+                            256,
+                        )))
+                    } else {
+                        Ok(())
+                    }
                 }
-            }
-        },
-    );
+            },
+        );
     assert_eq!(
-        (result.map_err(|error| error.to_string()), removals),
-        (Err(ProcessError::Timeout.to_string()), 2)
+        (result.map_err(|error| error.to_string()), cleanups),
+        (
+            Err(ProcessError::Timeout.to_string()),
+            ["rm", "container", "rm"].map(str::to_owned).into()
+        )
     );
     Ok(())
 }
