@@ -137,15 +137,19 @@ fn a_deadline_meets_the_removal_that_docker_already_performs() -> io::Result<()>
     using_fixture(|fixture| {
         let captured = CapturedCoreMiri::read(&fixture.root).map_err(io::Error::other)?;
         fixture.inventory(captured.targets().len(), captured.tests());
-        let mut removals = 0;
+        let mut cleanups = Vec::new();
         let checked = verify_with(captured, IMAGE, |command, budget, mode| match mode {
             CommandMode::Work => {
                 fixture.perform(command, budget, mode)?;
                 Err(ProcessError::Timeout)
             }
             CommandMode::Cleanup => {
-                removals += 1;
-                if removals == 1 {
+                let subcommand = command
+                    .get_args()
+                    .next()
+                    .and_then(|argument| argument.to_str());
+                cleanups.push(subcommand.unwrap_or_default().to_owned());
+                if cleanups == ["rm"] {
                     Err(ProcessError::Status(std::process::ExitStatus::from_raw(
                         256,
                     )))
@@ -156,8 +160,11 @@ fn a_deadline_meets_the_removal_that_docker_already_performs() -> io::Result<()>
         });
         let error = finish(checked, Ok(())).err().map(|error| error.to_string());
         assert_eq!(
-            (error.as_deref(), removals),
-            (Some("Miri phase miri-setup: process deadline exceeded"), 2)
+            (error.as_deref(), cleanups),
+            (
+                Some("Miri phase miri-setup: process deadline exceeded"),
+                ["rm", "container", "rm"].map(str::to_owned).into()
+            )
         );
         Ok(())
     })

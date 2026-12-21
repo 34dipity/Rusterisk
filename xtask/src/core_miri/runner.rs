@@ -3,7 +3,7 @@ use crate::{
     core_assurance::{
         validate_miri_discovery, validate_miri_execution, CoreAssurancePlan, MiriInventory, Phase,
     },
-    process::{remove_container, run_as_owner, CommandSupervisor, ProcessError, REMOVAL_PAUSE},
+    process::{remove_until_absent, run_as_owner, CommandSupervisor, ProcessError, REMOVAL_PAUSE},
     reference::ImageIdentity,
 };
 use std::{
@@ -219,12 +219,13 @@ fn container_result(
             | ProcessError::UnsupportedSupervision
             | ProcessError::Cleanup { .. },
         ) => {
-            let step = plan.cleanup(phase);
-            remove_container(
-                || {
+            let cleanup = plan.cleanup(phase);
+            remove_until_absent(
+                &cleanup.arguments,
+                |arguments| {
                     perform(
-                        Command::new("docker").args(&step.arguments),
-                        step.budget,
+                        Command::new("docker").args(arguments),
+                        cleanup.budget,
                         CommandMode::Cleanup,
                     )
                 },
