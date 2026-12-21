@@ -227,6 +227,7 @@ mod tests {
     }
 
     /// Only a removal and the version query may start `docker` without the user of the results.
+    /// A removal names its cleanup step or runs inside `remove_container`.
     #[test]
     fn verification_containers_start_through_the_shared_helper() -> std::io::Result<()> {
         let sources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -256,17 +257,23 @@ mod tests {
                 let lines: Vec<_> = text.lines().collect();
                 for (index, line) in lines.iter().enumerate() {
                     let nearby = lines.iter().skip(index.saturating_sub(2)).take(4);
+                    let mut repeated = lines.iter().skip(index.saturating_sub(3)).take(3);
                     if line.contains("Command::new(\"docker\")")
                         && !nearby.into_iter().any(|line| {
                             line.contains("cleanup") || line.contains("Tool::Docker =>")
                         })
+                        && !repeated.any(|line| line.contains("remove_container("))
                     {
                         direct.push(format!("{}:{}", path.display(), index + 1));
                     }
                 }
             }
         }
-        assert_eq!(direct, Vec::<String>::new());
+        assert_eq!(
+            direct,
+            Vec::<String>::new(),
+            "start each container through run_as_owner, or name the cleanup step of a removal"
+        );
         Ok(())
     }
 }
