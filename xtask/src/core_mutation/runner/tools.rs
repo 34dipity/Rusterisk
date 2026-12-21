@@ -1,6 +1,6 @@
 use super::{follow, CommandMode, CoreAssurancePlan, CoreMutationError, Phase};
 use crate::{
-    core_assurance::NIGHTLY,
+    core_assurance::{NIGHTLY, TOOL_QUERY_BUDGET},
     process::{run_as_owner, ProcessError},
 };
 use std::{fs, io, path::Path, process::Command, time::Duration};
@@ -176,7 +176,11 @@ pub(super) fn capture(
                 .open(state.join(format!("tools/{}.{stream}.txt", tool.name())))
         };
         command.stdout(output("stdout")?).stderr(output("stderr")?);
-        let result = perform(&mut command, Duration::from_secs(15), CommandMode::Work);
+        let budget = match tool {
+            Tool::Docker => Duration::from_secs(15),
+            Tool::Rustc | Tool::Cargo | Tool::Mutants => TOOL_QUERY_BUDGET,
+        };
+        let result = perform(&mut command, budget, CommandMode::Work);
         let cleanup = match (&result, tool) {
             (Ok(()) | Err(ProcessError::Status(_)), _) | (_, Tool::Docker) => Ok(()),
             (

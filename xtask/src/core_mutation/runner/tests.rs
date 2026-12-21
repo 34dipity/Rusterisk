@@ -33,6 +33,40 @@ fn mutation_uses_the_authoritative_source_manifest_and_test_inventory() -> io::R
     })
 }
 
+#[cfg(unix)]
+#[test]
+fn a_mutation_tool_query_outlasts_a_slow_container_start() -> io::Result<()> {
+    using_fixture(|fixture| {
+        let start = std::time::Duration::from_secs(18);
+        let plan = crate::core_mutation::plan(IMAGE).map_err(io::Error::other)?;
+        let state = std::fs::canonicalize(&fixture.root)?;
+        let queried = super::tools::capture(&state, &plan, &mut |command, budget, mode| {
+            if mode == CommandMode::Cleanup {
+                return Ok(());
+            }
+            let arguments: Vec<_> = command
+                .get_args()
+                .map(|argument| argument.to_string_lossy().into_owned())
+                .collect();
+            let contained = arguments.first().is_some_and(|argument| argument == "run");
+            if contained && budget < start + std::time::Duration::from_secs(1) {
+                return Err(ProcessError::Timeout);
+            }
+            let (name, bytes): (_, &[u8]) = match arguments.last().map(String::as_str) {
+                Some("--version") if !contained => ("docker", b"Docker version 29.8.2, build abcdef1\n"),
+                Some("--version") => ("mutants", b"cargo-mutants 27.1.0\n"),
+                Some("-vV") if arguments.iter().any(|argument| argument == "rustc") => ("rustc", b"rustc 1.95.0-nightly (8925ea358 2026-08-20)\nrelease: 1.95.0-nightly\ncommit-hash: 8925ea358a0f265ca61026aadc7ecc506c545cbe\nhost: aarch64-unknown-linux-gnu\n"),
+                Some("-vV") => ("cargo", b"cargo 1.95.0-nightly (0123456 2026-08-19)\nrelease: 1.95.0-nightly\ncommit-hash: 0123456789abcdef0123456789abcdef01234567\nhost: aarch64-unknown-linux-gnu\n"),
+                _ => return Err(ProcessError::InvalidOutput),
+            };
+            std::fs::write(state.join(format!("tools/{name}.stdout.txt")), bytes)?;
+            Ok(())
+        });
+        assert_eq!(queried.map_err(|error| error.to_string()), Ok(()));
+        Ok(())
+    })
+}
+
 #[test]
 fn mutation_completion_requires_generated_and_both_supplementary_native_results() -> io::Result<()>
 {
