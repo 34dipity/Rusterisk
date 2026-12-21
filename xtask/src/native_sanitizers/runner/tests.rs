@@ -12,18 +12,22 @@ fn a_native_deadline_meets_the_removal_that_docker_already_performs() -> io::Res
     let image = format!("sha256:{}", "0".repeat(64));
     let plan = NativeSanitizerPlan::new("fixture", &path("source"), &path("state"), &image)?;
     std::fs::create_dir(path("state"))?;
-    let mut removals = 0;
+    let mut cleanups = Vec::new();
     let result = super::phase(
         &plan,
         Phase::Fetch,
         directory.path(),
         directory.path(),
         &mut [None; 2],
-        &mut |_, _, mode| match mode {
+        &mut |command, _, mode| match mode {
             CommandMode::Work => Err(ProcessError::Timeout),
             CommandMode::Cleanup => {
-                removals += 1;
-                if removals == 1 {
+                let subcommand = command
+                    .get_args()
+                    .next()
+                    .and_then(|argument| argument.to_str());
+                cleanups.push(subcommand.unwrap_or_default().to_owned());
+                if cleanups == ["rm"] {
                     Err(ProcessError::Status(std::process::ExitStatus::from_raw(
                         256,
                     )))
@@ -34,8 +38,11 @@ fn a_native_deadline_meets_the_removal_that_docker_already_performs() -> io::Res
         },
     );
     assert_eq!(
-        (result.map_err(|error| error.to_string()), removals),
-        (Err("native fetch: process deadline exceeded".to_owned()), 2)
+        (result.map_err(|error| error.to_string()), cleanups),
+        (
+            Err("native fetch: process deadline exceeded".to_owned()),
+            ["rm", "container", "rm"].map(str::to_owned).into()
+        )
     );
     Ok(())
 }

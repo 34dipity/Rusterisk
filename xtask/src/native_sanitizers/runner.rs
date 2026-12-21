@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     distribution::{SnapshotError, SourceSnapshot},
-    process::{remove_container, run_as_owner, ProcessError, REMOVAL_PAUSE},
+    process::{remove_until_absent, run_as_owner, ProcessError, REMOVAL_PAUSE},
 };
 use std::{
     fs,
@@ -183,10 +183,11 @@ fn phase(
             | ProcessError::Cleanup { .. },
         ) => {
             let cleanup = plan.cleanup(selected);
-            remove_container(
-                || {
+            remove_until_absent(
+                &cleanup.arguments,
+                |arguments| {
                     perform(
-                        Command::new("docker").args(&cleanup.arguments),
+                        Command::new("docker").args(arguments),
                         cleanup.budget,
                         CommandMode::Cleanup,
                     )
