@@ -93,7 +93,10 @@ fn a_failed_container_build_meets_the_removal_that_docker_already_performs(
     let failed = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
     let primary = failed().to_string();
     let stuck = format!("{primary}; server container cleanup failed: {}", failed());
-    for (removing, error) in [(true, &primary), (false, &stuck)] {
+    for (removing, error, sequence) in [
+        (true, &primary, ["rm", "container", "rm"]),
+        (false, &stuck, ["rm", "container", "container"]),
+    ] {
         using_project("server-container-removed", |root, parent| {
             write(
                 root,
@@ -113,14 +116,14 @@ fn a_failed_container_build_meets_the_removal_that_docker_already_performs(
                         let subcommand = command.get_args().next().and_then(|a| a.to_str());
                         cleanups.push(subcommand.unwrap_or_default().to_owned());
                         let accepted = match subcommand {
-                            Some("container") => removing,
+                            Some("container") => removing || cleanups.len() > 2,
                             _ => removing && cleanups.len() > 1,
                         };
                         accepted.then_some(()).ok_or_else(failed)
                     }
                 },
             );
-            assert_eq!(cleanups, ["rm", "container", "rm"]);
+            assert_eq!(cleanups, sequence);
             assert_eq!(
                 result.map_err(|error| error.to_string()),
                 Err(error.clone())
