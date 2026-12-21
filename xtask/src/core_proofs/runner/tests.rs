@@ -88,6 +88,39 @@ fn the_next_container_gets_only_whole_seconds_left_before_the_shared_deadline(
 
 #[cfg(unix)]
 #[test]
+fn a_proof_deadline_meets_the_removal_that_docker_already_performs() -> Result<(), ProofError> {
+    use std::{os::unix::process::ExitStatusExt, time::Duration};
+    let results = std::env::temp_dir();
+    let results = results.to_str().ok_or(ProofError::Plan)?;
+    let plan = super::CoreProofPlan::new("fixture", "/source", results, IMAGE)?;
+    let mut removals = 0;
+    let result = super::perform_suite(
+        &plan,
+        ProofSuite::Phone,
+        Duration::ZERO,
+        &mut |_, _, mode| match mode {
+            CommandMode::Work => Err(ProcessError::Timeout),
+            CommandMode::Cleanup => {
+                removals += 1;
+                if removals == 1 {
+                    Err(ProcessError::Status(std::process::ExitStatus::from_raw(
+                        256,
+                    )))
+                } else {
+                    Ok(())
+                }
+            }
+        },
+    );
+    assert_eq!(
+        (result.map_err(|error| error.to_string()), removals),
+        (Err(ProcessError::Timeout.to_string()), 2)
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
 fn each_proof_container_runs_as_the_owner_of_its_results() -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     using_fixture(|fixture| {
