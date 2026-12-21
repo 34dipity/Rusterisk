@@ -93,16 +93,20 @@ fn a_proof_deadline_meets_the_removal_that_docker_already_performs() -> Result<(
     let results = std::env::temp_dir();
     let results = results.to_str().ok_or(ProofError::Plan)?;
     let plan = super::CoreProofPlan::new("fixture", "/source", results, IMAGE)?;
-    let mut removals = 0;
+    let mut cleanups = Vec::new();
     let result = super::perform_suite(
         &plan,
         ProofSuite::Phone,
         Duration::ZERO,
-        &mut |_, _, mode| match mode {
+        &mut |command, _, mode| match mode {
             CommandMode::Work => Err(ProcessError::Timeout),
             CommandMode::Cleanup => {
-                removals += 1;
-                if removals == 1 {
+                let subcommand = command
+                    .get_args()
+                    .next()
+                    .and_then(|argument| argument.to_str());
+                cleanups.push(subcommand.unwrap_or_default().to_owned());
+                if cleanups == ["rm"] {
                     Err(ProcessError::Status(std::process::ExitStatus::from_raw(
                         256,
                     )))
@@ -113,8 +117,11 @@ fn a_proof_deadline_meets_the_removal_that_docker_already_performs() -> Result<(
         },
     );
     assert_eq!(
-        (result.map_err(|error| error.to_string()), removals),
-        (Err(ProcessError::Timeout.to_string()), 2)
+        (result.map_err(|error| error.to_string()), cleanups),
+        (
+            Err(ProcessError::Timeout.to_string()),
+            ["rm", "container", "rm"].map(str::to_owned).into()
+        )
     );
     Ok(())
 }
