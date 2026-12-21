@@ -85,6 +85,44 @@ fn captured_linux_builds_package_the_container_output_and_remove_owned_state(
     })
 }
 
+#[cfg(unix)]
+#[test]
+fn a_failed_container_build_meets_the_removal_that_docker_already_performs(
+) -> Result<(), SdkCandidateBuildError> {
+    use std::os::unix::process::ExitStatusExt;
+    using_project("server-container-removed", |root, parent| {
+        write(
+            root,
+            "docs/server-distribution.md",
+            b"Startup instructions.\n",
+        )?;
+        let capture =
+            CapturedServer::read(root, ServerTarget::LinuxArm64).map_err(io::Error::other)?;
+        let failed = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
+        let mut removals = 0;
+        let result =
+            capture.build_in_container_with(&parent.join("candidate"), IMAGE, |_, _, mode| {
+                match mode {
+                    ServerBuildCommandMode::Work => Err(failed()),
+                    ServerBuildCommandMode::Cleanup => {
+                        removals += 1;
+                        if removals == 1 {
+                            Err(failed())
+                        } else {
+                            Ok(())
+                        }
+                    }
+                }
+            });
+        let error = result.err().map(|error| error.to_string());
+        assert_eq!(
+            (error.as_deref(), removals),
+            (Some(failed().to_string().as_str()), 2)
+        );
+        Ok(())
+    })
+}
+
 #[test]
 fn interrupted_container_builds_attempt_cleanup_and_preserve_both_failures(
 ) -> Result<(), SdkCandidateBuildError> {

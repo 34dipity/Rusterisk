@@ -3,7 +3,10 @@ use super::{
     ArchiveFormat, CapturedServer, NativeServerBuildLimits, ServerBuildCommandMode,
     ServerBuildPhase, ServerBuildPlan, ServerContainerBuildPlan, ServerPayload,
 };
-use crate::process::{as_owner, cargo_path, CommandStream, ProcessError, SupervisedCommand};
+use crate::process::{
+    as_owner, cargo_path, remove_container, CommandStream, ProcessError, SupervisedCommand,
+    REMOVAL_PAUSE,
+};
 use sha2::{Digest, Sha256};
 use std::{
     io::{self, Read, Write},
@@ -239,19 +242,24 @@ impl CapturedServer {
                 let started = std::time::Instant::now();
                 let result = perform(command, step.budget, ServerBuildCommandMode::Work);
                 let cleanup = match (&container, &result) {
-                    (Some(container), Err(_)) => (|| {
+                    (Some(container), Err(_)) => {
                         let cleanup = container.cleanup(phase);
-                        let mut command =
-                            SupervisedCommand::new("docker").map_err(io::Error::other)?;
-                        for argument in cleanup.arguments {
-                            command.arg(argument).map_err(io::Error::other)?;
-                        }
-                        command
-                            .stdout(CommandStream::Inherit)
-                            .stderr(CommandStream::Inherit);
-                        perform(command, cleanup.budget, ServerBuildCommandMode::Cleanup)
-                            .map_err(io::Error::other)
-                    })(),
+                        remove_container(
+                            || {
+                                let mut command =
+                                    SupervisedCommand::new("docker").map_err(io::Error::other)?;
+                                for argument in &cleanup.arguments {
+                                    command.arg(argument).map_err(io::Error::other)?;
+                                }
+                                command
+                                    .stdout(CommandStream::Inherit)
+                                    .stderr(CommandStream::Inherit);
+                                perform(command, cleanup.budget, ServerBuildCommandMode::Cleanup)
+                            },
+                            || std::thread::sleep(REMOVAL_PAUSE),
+                        )
+                        .map_err(io::Error::other)
+                    }
                     (Some(_), Ok(())) | (None, _) => Ok(()),
                 };
                 let result = combine(
