@@ -185,6 +185,16 @@ pub(crate) fn remove_until_absent(
     removed
 }
 
+/// Builds a `docker` command whose standard output goes to `output` when a removal asks for a report.
+pub(crate) fn docker_command(arguments: &[String], output: Option<std::fs::File>) -> Command {
+    let mut command = Command::new("docker");
+    command.args(arguments);
+    if let Some(output) = output {
+        command.stdout(output);
+    }
+    command
+}
+
 /// Names the state that Docker reports while its `--rm` option removes a container.
 const REMOVING: &[u8] = b"removing";
 

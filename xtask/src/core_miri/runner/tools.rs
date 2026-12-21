@@ -245,7 +245,7 @@ pub(super) fn capture(
         match tool {
             Tool::Docker => result.map_err(CoreMiriError::Process)?,
             Tool::Rustc | Tool::Cargo | Tool::Miri => {
-                container_result(result, plan, Phase::MiriSetup, perform)?;
+                container_result(result, plan, Phase::MiriSetup, state, perform)?;
             }
         }
     }

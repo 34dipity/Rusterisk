@@ -3,7 +3,10 @@ use crate::{
     core_assurance::{
         validate_miri_discovery, validate_miri_execution, CoreAssurancePlan, MiriInventory, Phase,
     },
-    process::{remove_until_absent, run_as_owner, CommandSupervisor, ProcessError, REMOVAL_PAUSE},
+    process::{
+        docker_command, remove_container, run_as_owner, CommandSupervisor, ProcessError,
+        REMOVAL_PAUSE,
+    },
     reference::ImageIdentity,
 };
 use std::{
@@ -206,6 +209,7 @@ fn container_result(
     result: Result<(), ProcessError>,
     plan: &CoreAssurancePlan,
     phase: Phase,
+    reports: &Path,
     perform: &mut impl FnMut(&mut Command, Duration, CommandMode) -> Result<(), ProcessError>,
 ) -> Result<(), CoreMiriError> {
     let cleanup = match &result {
@@ -220,11 +224,12 @@ fn container_result(
             | ProcessError::Cleanup { .. },
         ) => {
             let cleanup = plan.cleanup(phase);
-            remove_until_absent(
+            remove_container(
                 &cleanup.arguments,
-                |arguments| {
+                reports,
+                |arguments, output| {
                     perform(
-                        Command::new("docker").args(arguments),
+                        &mut docker_command(arguments, output),
                         cleanup.budget,
                         CommandMode::Cleanup,
                     )
@@ -366,7 +371,7 @@ impl WorkingMiri {
         }
         let result = perform(&mut command, step.budget, CommandMode::Work);
         follow(
-            container_result(result, plan, phase, perform),
+            container_result(result, plan, phase, &state, perform),
             self.check(),
             "Miri input check failed",
         )?;
