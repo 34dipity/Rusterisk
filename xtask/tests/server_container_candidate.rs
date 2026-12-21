@@ -90,44 +90,53 @@ fn captured_linux_builds_package_the_container_output_and_remove_owned_state(
 fn a_failed_container_build_meets_the_removal_that_docker_already_performs(
 ) -> Result<(), SdkCandidateBuildError> {
     use std::os::unix::process::ExitStatusExt;
-    using_project("server-container-removed", |root, parent| {
-        write(
-            root,
-            "docs/server-distribution.md",
-            b"Startup instructions.\n",
-        )?;
-        let capture =
-            CapturedServer::read(root, ServerTarget::LinuxArm64).map_err(io::Error::other)?;
-        let failed = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
-        let mut cleanups = Vec::new();
-        let result = capture.build_in_container_with(
-            &parent.join("candidate"),
-            IMAGE,
-            |command, _, mode| match mode {
-                ServerBuildCommandMode::Work => Err(failed()),
-                ServerBuildCommandMode::Cleanup => {
+    let removing = ("removing", &["rm", "container", "rm"][..], true);
+    for (reported, expected, kept) in [removing] {
+        using_project("server-container-removed", |root, parent| {
+            write(
+                root,
+                "docs/server-distribution.md",
+                b"Startup instructions.\n",
+            )?;
+            let capture =
+                CapturedServer::read(root, ServerTarget::LinuxArm64).map_err(io::Error::other)?;
+            let failed = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
+            let (mut cleanups, mut reports) = (Vec::new(), None);
+            let result = capture.build_in_container_with(
+                &parent.join("candidate"),
+                IMAGE,
+                |command, _, mode| {
                     let command = command.into_std();
-                    let subcommand = command.get_args().next();
-                    let subcommand = subcommand.and_then(|argument| argument.to_str());
-                    cleanups.push(subcommand.unwrap_or_default().to_owned());
-                    if cleanups == ["rm"] {
-                        Err(failed())
-                    } else {
-                        Ok(())
+                    let arguments: Vec<_> = command.get_args().filter_map(|a| a.to_str()).collect();
+                    match mode {
+                        ServerBuildCommandMode::Work => {
+                            reports = Some(state(&command)?);
+                            Err(failed())
+                        }
+                        ServerBuildCommandMode::Cleanup => {
+                            cleanups
+                                .push(arguments.first().copied().unwrap_or_default().to_owned());
+                            if arguments.first() == Some(&"container") {
+                                let state = reports.as_ref().ok_or(ProcessError::InvalidOutput)?;
+                                let name = arguments.last().ok_or(ProcessError::InvalidOutput)?;
+                                let report = state.join(format!("{name}-inspection.txt"));
+                                Ok(std::fs::write(report, reported)?)
+                            } else if cleanups == ["rm"] {
+                                Err(failed())
+                            } else {
+                                Ok(())
+                            }
+                        }
                     }
-                }
-            },
-        );
-        let error = result.err().map(|error| error.to_string());
-        assert_eq!(
-            (error.as_deref(), cleanups),
-            (
-                Some(failed().to_string().as_str()),
-                ["rm", "container", "rm"].map(str::to_owned).into()
-            )
-        );
-        Ok(())
-    })
+                },
+            );
+            let primary = result.map_err(|error| error.to_string()) == Err(failed().to_string());
+            assert_eq!(cleanups, expected);
+            assert_eq!(primary, kept);
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 
 #[test]
