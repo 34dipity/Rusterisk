@@ -1,7 +1,7 @@
 use super::{follow, CommandMode, CoreAssurancePlan, CoreMutationError, Phase};
 use crate::{
     core_assurance::{NIGHTLY, TOOL_QUERY_BUDGET},
-    process::{remove_container, run_as_owner, ProcessError, REMOVAL_PAUSE},
+    process::{remove_until_absent, run_as_owner, ProcessError, REMOVAL_PAUSE},
 };
 use std::{fs, io, path::Path, process::Command, time::Duration};
 
@@ -195,12 +195,13 @@ pub(super) fn capture(
                 ),
                 _,
             ) => {
-                let step = plan.cleanup(Phase::MutationInventory);
-                remove_container(
-                    || {
+                let cleanup = plan.cleanup(Phase::MutationInventory);
+                remove_until_absent(
+                    &cleanup.arguments,
+                    |arguments| {
                         perform(
-                            Command::new("docker").args(&step.arguments),
-                            step.budget,
+                            Command::new("docker").args(arguments),
+                            cleanup.budget,
                             CommandMode::Cleanup,
                         )
                     },

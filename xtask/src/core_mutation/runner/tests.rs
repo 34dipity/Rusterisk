@@ -75,15 +75,19 @@ fn a_mutation_tool_query_deadline_meets_the_removal_that_docker_already_performs
     using_fixture(|fixture| {
         let plan = crate::core_mutation::plan(IMAGE).map_err(io::Error::other)?;
         let state = std::fs::canonicalize(&fixture.root)?;
-        let mut removals = 0;
+        let mut cleanups = Vec::new();
         let queried = super::tools::capture(&state, &plan, &mut |command, _, mode| match mode {
             CommandMode::Work if command.get_args().next() == Some("run".as_ref()) => {
                 Err(ProcessError::Timeout)
             }
             CommandMode::Work => Ok(()),
             CommandMode::Cleanup => {
-                removals += 1;
-                if removals == 1 {
+                let subcommand = command
+                    .get_args()
+                    .next()
+                    .and_then(|argument| argument.to_str());
+                cleanups.push(subcommand.unwrap_or_default().to_owned());
+                if cleanups == ["rm"] {
                     Err(ProcessError::Status(std::process::ExitStatus::from_raw(
                         256,
                     )))
@@ -94,8 +98,11 @@ fn a_mutation_tool_query_deadline_meets_the_removal_that_docker_already_performs
         });
         let error = queried.err().map(|error| error.to_string());
         assert_eq!(
-            (error.as_deref(), removals),
-            (Some("process deadline exceeded"), 2)
+            (error.as_deref(), cleanups),
+            (
+                Some("process deadline exceeded"),
+                ["rm", "container", "rm"].map(str::to_owned).into()
+            )
         );
         Ok(())
     })
