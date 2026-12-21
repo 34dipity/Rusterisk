@@ -1,10 +1,10 @@
 use super::{
-    runner::write_new,
+    runner::{remove_interrupted, write_new},
     snapshot::{read_bounded, Snapshot},
     validate_field_execution, AssuranceError, CoreAssurancePlan, FieldMutation, Phase,
 };
 use crate::process::{run, run_as_owner, ProcessError};
-use std::{path::Path, process::Command};
+use std::path::Path;
 
 pub(super) fn preview(
     plan: &CoreAssurancePlan,
@@ -89,11 +89,7 @@ pub(super) fn execute(
                 started.elapsed().as_secs_f64()
             );
             if matches!(&result, Err(ProcessError::Io(_) | ProcessError::Timeout)) {
-                let cleanup = field_plan.cleanup(phase);
-                let cleanup = run(
-                    Command::new("docker").args(&cleanup.arguments),
-                    cleanup.budget,
-                );
+                let cleanup = remove_interrupted(&field_plan.cleanup(phase), run);
                 if let Err(cleanup) = cleanup {
                     return Err(AssuranceError::Cleanup {
                         operation: result.err().ok_or(AssuranceError::Plan)?.to_string(),
