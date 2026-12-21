@@ -130,6 +130,39 @@ fn a_tool_query_outlasts_a_slow_container_start() -> io::Result<()> {
     })
 }
 
+#[cfg(unix)]
+#[test]
+fn a_deadline_meets_the_removal_that_docker_already_performs() -> io::Result<()> {
+    use std::os::unix::process::ExitStatusExt;
+    using_fixture(|fixture| {
+        let captured = CapturedCoreMiri::read(&fixture.root).map_err(io::Error::other)?;
+        fixture.inventory(captured.targets().len(), captured.tests());
+        let mut removals = 0;
+        let checked = verify_with(captured, IMAGE, |command, budget, mode| match mode {
+            CommandMode::Work => {
+                fixture.perform(command, budget, mode)?;
+                Err(ProcessError::Timeout)
+            }
+            CommandMode::Cleanup => {
+                removals += 1;
+                if removals == 1 {
+                    Err(ProcessError::Status(std::process::ExitStatus::from_raw(
+                        256,
+                    )))
+                } else {
+                    Ok(())
+                }
+            }
+        });
+        let error = finish(checked, Ok(())).err().map(|error| error.to_string());
+        assert_eq!(
+            (error.as_deref(), removals),
+            (Some("Miri phase miri-setup: process deadline exceeded"), 2)
+        );
+        Ok(())
+    })
+}
+
 #[test]
 fn miri_rejects_missing_native_tests_skips_and_truncated_execution() -> io::Result<()> {
     for fault in [Fault::MissingDiscovery, Fault::Skipped, Fault::Truncated] {

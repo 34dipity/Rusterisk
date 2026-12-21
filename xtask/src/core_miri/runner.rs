@@ -3,7 +3,7 @@ use crate::{
     core_assurance::{
         validate_miri_discovery, validate_miri_execution, CoreAssurancePlan, MiriInventory, Phase,
     },
-    process::{run_as_owner, CommandSupervisor, ProcessError},
+    process::{remove_container, run_as_owner, CommandSupervisor, ProcessError, REMOVAL_PAUSE},
     reference::ImageIdentity,
 };
 use std::{
@@ -220,10 +220,15 @@ fn container_result(
             | ProcessError::Cleanup { .. },
         ) => {
             let step = plan.cleanup(phase);
-            perform(
-                Command::new("docker").args(step.arguments),
-                step.budget,
-                CommandMode::Cleanup,
+            remove_container(
+                || {
+                    perform(
+                        Command::new("docker").args(&step.arguments),
+                        step.budget,
+                        CommandMode::Cleanup,
+                    )
+                },
+                || std::thread::sleep(REMOVAL_PAUSE),
             )
         }
     };
