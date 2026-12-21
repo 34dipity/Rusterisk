@@ -153,62 +153,6 @@ const REMOVAL_ATTEMPTS: usize = 20;
 /// Separates the removal attempts while Docker finishes its own removal.
 pub(crate) const REMOVAL_PAUSE: Duration = Duration::from_millis(500);
 
-/// Builds a `docker` command whose standard output goes to `output` when a removal asks for a report.
-pub(crate) fn docker_command(arguments: &[String], output: Option<std::fs::File>) -> Command {
-    let mut command = Command::new("docker");
-    command.args(arguments);
-    if let Some(output) = output {
-        command.stdout(output);
-    }
-    command
-}
-
-/// Names the state that Docker reports while its `--rm` option removes a container.
-const REMOVING: &[u8] = b"removing";
-
-/// Removes a container that the `--rm` option can already remove.
-/// Docker refuses a forced removal while its own removal runs, and reports success once the container is absent.
-/// A refused removal repeats only while an inspection reports that Docker removes the container, and any other reported state ends the removal at once.
-/// The inspection writes its report into `reports`.
-/// A failed inspection leads to one final removal, which succeeds for an absent container and repeats the refusal of an unreachable daemon.
-pub(crate) fn remove_container(
-    removal: &[String],
-    reports: &Path,
-    mut docker: impl FnMut(&[String], Option<std::fs::File>) -> Result<(), ProcessError>,
-    mut pause: impl FnMut(),
-) -> Result<(), ProcessError> {
-    let name = removal.last().ok_or(ProcessError::InvalidOutput)?;
-    let inspection = [
-        "container",
-        "inspect",
-        "--format",
-        "{{.State.Status}}",
-        name,
-    ]
-    .map(str::to_owned);
-    let report = reports.join(format!("{name}-inspection.txt"));
-    let mut removed = docker(removal, None);
-    for _ in 1..REMOVAL_ATTEMPTS {
-        if !matches!(removed, Err(ProcessError::Status(_))) {
-            break;
-        }
-        if docker(&inspection, Some(std::fs::File::create(&report)?)).is_err() {
-            return docker(removal, None);
-        }
-        let mut state = Vec::new();
-        io::Read::read_to_end(
-            &mut io::Read::take(std::fs::File::open(&report)?, 64),
-            &mut state,
-        )?;
-        if state.trim_ascii() != REMOVING {
-            break;
-        }
-        pause();
-        removed = docker(removal, None);
-    }
-    removed
-}
-
 /// Fails an inspection unless Docker reports the removal that its `--rm` option performs.
 /// Docker 29.8.2 exits with status 1 when the template reaches the missing field, so the exit status carries the state.
 const REMOVAL_IN_PROGRESS: &str = r#"{{if ne .State.Status "removing"}}{{.NotRemoving}}{{end}}"#;

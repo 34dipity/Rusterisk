@@ -93,9 +93,7 @@ fn a_failed_container_build_meets_the_removal_that_docker_already_performs(
     let failed = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
     let primary = failed().to_string();
     let stuck = format!("{primary}; server container cleanup failed: {}", failed());
-    let removing = ("removing", &["rm", "container", "rm"][..], &primary);
-    let dead = ("dead", &["rm", "container"][..], &stuck);
-    for (reported, expected, error) in [removing, dead] {
+    for (removing, error) in [(true, &primary), (false, &stuck)] {
         using_project("server-container-removed", |root, parent| {
             write(
                 root,
@@ -104,36 +102,25 @@ fn a_failed_container_build_meets_the_removal_that_docker_already_performs(
             )?;
             let capture =
                 CapturedServer::read(root, ServerTarget::LinuxArm64).map_err(io::Error::other)?;
-            let (mut cleanups, mut reports) = (Vec::new(), None);
+            let mut cleanups = Vec::new();
             let result = capture.build_in_container_with(
                 &parent.join("candidate"),
                 IMAGE,
-                |command, _, mode| {
-                    let command = command.into_std();
-                    let arguments: Vec<_> = command.get_args().filter_map(|a| a.to_str()).collect();
-                    match mode {
-                        ServerBuildCommandMode::Work => {
-                            reports = Some(state(&command)?);
-                            Err(failed())
-                        }
-                        ServerBuildCommandMode::Cleanup => {
-                            cleanups
-                                .push(arguments.first().copied().unwrap_or_default().to_owned());
-                            if arguments.first() == Some(&"container") {
-                                let state = reports.as_ref().ok_or(ProcessError::InvalidOutput)?;
-                                let name = arguments.last().ok_or(ProcessError::InvalidOutput)?;
-                                let report = state.join(format!("{name}-inspection.txt"));
-                                Ok(std::fs::write(report, reported)?)
-                            } else if cleanups == ["rm"] {
-                                Err(failed())
-                            } else {
-                                Ok(())
-                            }
-                        }
+                |command, _, mode| match mode {
+                    ServerBuildCommandMode::Work => Err(failed()),
+                    ServerBuildCommandMode::Cleanup => {
+                        let command = command.into_std();
+                        let subcommand = command.get_args().next().and_then(|a| a.to_str());
+                        cleanups.push(subcommand.unwrap_or_default().to_owned());
+                        let accepted = match subcommand {
+                            Some("container") => removing,
+                            _ => removing && cleanups.len() > 1,
+                        };
+                        accepted.then_some(()).ok_or_else(failed)
                     }
                 },
             );
-            assert_eq!(cleanups, expected);
+            assert_eq!(cleanups, ["rm", "container", "rm"]);
             assert_eq!(
                 result.map_err(|error| error.to_string()),
                 Err(error.clone())

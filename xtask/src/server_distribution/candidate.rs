@@ -4,7 +4,7 @@ use super::{
     ServerBuildPhase, ServerBuildPlan, ServerContainerBuildPlan, ServerPayload,
 };
 use crate::process::{
-    as_owner, cargo_path, remove_container, CommandStream, ProcessError, SupervisedCommand,
+    as_owner, cargo_path, settle_container_removal, CommandStream, ProcessError, SupervisedCommand,
     REMOVAL_PAUSE,
 };
 use sha2::{Digest, Sha256};
@@ -244,19 +244,16 @@ impl CapturedServer {
                 let cleanup = match (&container, &result) {
                     (Some(container), Err(_)) => {
                         let cleanup = container.cleanup(phase);
-                        remove_container(
+                        settle_container_removal(
                             &cleanup.arguments,
-                            &state,
-                            |arguments, output| {
+                            |arguments| {
                                 let mut command =
                                     SupervisedCommand::new("docker").map_err(io::Error::other)?;
                                 for argument in arguments {
                                     command.arg(argument).map_err(io::Error::other)?;
                                 }
                                 command
-                                    .stdout(
-                                        output.map_or(CommandStream::Inherit, CommandStream::File),
-                                    )
+                                    .stdout(CommandStream::Inherit)
                                     .stderr(CommandStream::Inherit);
                                 perform(command, cleanup.budget, ServerBuildCommandMode::Cleanup)
                             },
