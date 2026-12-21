@@ -185,6 +185,52 @@ pub(crate) fn remove_until_absent(
     removed
 }
 
+/// Names the state that Docker reports while its `--rm` option removes a container.
+const REMOVING: &[u8] = b"removing";
+
+/// Removes a container that the `--rm` option can already remove.
+/// Docker refuses a forced removal while its own removal runs, and reports success once the container is absent.
+/// A refused removal repeats only while an inspection reports that Docker removes the container, and any other reported state ends the removal at once.
+/// The inspection writes its report into `reports`.
+/// A failed inspection leads to one final removal, which succeeds for an absent container and repeats the refusal of an unreachable daemon.
+pub(crate) fn remove_container(
+    removal: &[String],
+    reports: &Path,
+    mut docker: impl FnMut(&[String], Option<std::fs::File>) -> Result<(), ProcessError>,
+    mut pause: impl FnMut(),
+) -> Result<(), ProcessError> {
+    let name = removal.last().ok_or(ProcessError::InvalidOutput)?;
+    let inspection = [
+        "container",
+        "inspect",
+        "--format",
+        "{{.State.Status}}",
+        name,
+    ]
+    .map(str::to_owned);
+    let report = reports.join(format!("{name}-inspection.txt"));
+    let mut removed = docker(removal, None);
+    for _ in 1..REMOVAL_ATTEMPTS {
+        if !matches!(removed, Err(ProcessError::Status(_))) {
+            break;
+        }
+        if docker(&inspection, Some(std::fs::File::create(&report)?)).is_err() {
+            return docker(removal, None);
+        }
+        let mut state = Vec::new();
+        io::Read::read_to_end(
+            &mut io::Read::take(std::fs::File::open(&report)?, 64),
+            &mut state,
+        )?;
+        if state.trim_ascii() != REMOVING {
+            break;
+        }
+        pause();
+        removed = docker(removal, None);
+    }
+    removed
+}
+
 mod supervisor;
 pub use supervisor::CommandSupervisor;
 #[cfg(any(unix, windows))]
@@ -253,6 +299,79 @@ mod tests {
             empty.map_err(|error| error.to_string()),
             Err(ProcessError::InvalidOutput.to_string())
         );
+    }
+
+    /// A refused removal repeats only while the inspection reports the removal that Docker performs.
+    #[cfg(unix)]
+    #[test]
+    fn a_refused_removal_repeats_only_while_docker_removes_the_container() -> std::io::Result<()> {
+        use super::ProcessError;
+        use std::{io::Write, os::unix::process::ExitStatusExt};
+
+        #[derive(Clone, Copy)]
+        enum Reply {
+            Done,
+            Refused,
+            Late,
+            Reported(&'static str),
+        }
+        let refused = || ProcessError::Status(std::process::ExitStatus::from_raw(256));
+        let reports = tempfile::tempdir()?;
+        let removal = ["rm", "--force", "box"].map(str::to_owned);
+        let run = |removals: &[Reply], inspections: &[Reply]| {
+            let (mut commands, mut pauses, mut removed, mut inspected) = (Vec::new(), 0, 0, 0);
+            let outcome = super::remove_container(
+                &removal,
+                reports.path(),
+                |arguments, output| {
+                    commands.push(arguments.join(" "));
+                    let (count, replies) = if arguments == removal {
+                        (&mut removed, removals)
+                    } else {
+                        (&mut inspected, inspections)
+                    };
+                    *count += 1;
+                    match (replies[(*count - 1).min(replies.len() - 1)], output) {
+                        (Reply::Done, _) => Ok(()),
+                        (Reply::Refused, _) => Err(refused()),
+                        (Reply::Late, _) => Err(ProcessError::Timeout),
+                        (Reply::Reported(state), Some(mut output)) => {
+                            Ok(writeln!(output, "{state}")?)
+                        }
+                        (Reply::Reported(_), None) => Err(ProcessError::InvalidOutput),
+                    }
+                },
+                || pauses += 1,
+            );
+            (outcome.map_err(|error| error.to_string()), commands, pauses)
+        };
+        let (rm, inspect) = (
+            "rm --force box",
+            "container inspect --format {{.State.Status}} box",
+        );
+        let refusal = Err(refused().to_string());
+        let repeated = Vec::from([rm, inspect, rm].map(str::to_owned));
+        let removing = Reply::Reported("removing");
+        let finished = run(&[Reply::Refused, Reply::Done], &[removing]);
+        assert_eq!(finished, (Ok(()), repeated.clone(), 1));
+        let absent = run(&[Reply::Refused, Reply::Done], &[Reply::Refused]);
+        assert_eq!(absent, (Ok(()), repeated.clone(), 0));
+        let unreachable = run(&[Reply::Refused], &[Reply::Refused]);
+        assert_eq!(unreachable, (refusal.clone(), repeated, 0));
+        let stuck = run(&[Reply::Refused], &[Reply::Reported("dead")]);
+        assert_eq!(
+            stuck,
+            (refusal.clone(), [rm, inspect].map(str::to_owned).into(), 0)
+        );
+        assert_eq!(run(&[Reply::Late], &[removing]).1, [rm]);
+        let (outcome, commands, pauses) = run(&[Reply::Refused], &[removing]);
+        assert_eq!((outcome, commands.len(), pauses), (refusal, 39, 19));
+        let empty = super::remove_container(&[], reports.path(), |_, _| Ok(()), || ());
+        assert_eq!(
+            empty.map_err(|error| error.to_string()),
+            Err(ProcessError::InvalidOutput.to_string())
+        );
+        Ok(())
     }
 
     #[cfg(unix)]
