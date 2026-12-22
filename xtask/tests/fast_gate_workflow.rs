@@ -48,7 +48,7 @@ fn the_fast_gate_repeats_only_the_light_checks_within_ten_minutes() -> io::Resul
         .parse::<u32>()
         .map_err(io::Error::other)?;
     assert!(minutes <= LONGEST_GATE_MINUTES, "{minutes}");
-    assert_eq!(recipes(&gate), ["hosted-check", "security"]);
+    assert_eq!(recipes(&gate), ["hosted-check", "security target"]);
     assert!(!gate.contains("RUST_TEST_THREADS"));
     Ok(())
 }
@@ -76,16 +76,20 @@ fn the_fast_gate_builds_small_programs_and_caches_them_for_the_current_profiles(
 fn the_hosted_recipe_compiles_the_shared_dependencies_once() -> io::Result<()> {
     let justfile = Path::new(env!("CARGO_MANIFEST_DIR")).join("../justfile");
     let justfile = fs::read_to_string(justfile)?;
-    let recipe: Vec<_> = justfile
-        .lines()
-        .skip_while(|line| !line.starts_with("hosted-check:"))
-        .take_while(|line| !line.is_empty())
-        .collect();
+    let recipe = |name: &str| -> Vec<_> {
+        justfile
+            .lines()
+            .skip_while(|line| !line.starts_with(name))
+            .take_while(|line| !line.is_empty())
+            .collect()
+    };
     assert_eq!(
-        recipe,
+        [recipe("hosted-check"), recipe("security")].concat(),
         [
             "hosted-check:",
-            "    cargo run --locked --package xtask -- hosted-check"
+            "    cargo run --locked --package xtask -- hosted-check",
+            "security target=\"target/xtask\":",
+            "    cargo run --locked --target-dir {{ quote(target) }} --package xtask -- security",
         ]
     );
     Ok(())
