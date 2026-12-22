@@ -203,8 +203,16 @@ fn malformed_line_endings_and_incomplete_shutdown_are_terminal() -> Result<(), S
 #[test]
 fn folded_lines_require_a_prior_header_and_decimal_lengths_use_only_spaces_and_tabs() {
     let orphan = b"OPTIONS sip:phone@localhost SIP/2.0\r\n orphan\r\nContent-Length: 0\r\n\r\n";
-    let mut decoder = SipStreamDecoder::new();
-    assert_eq!(decoder.push(orphan), Err(StreamFramingError::InvalidLine));
+    for wire in [
+        orphan.to_vec(),
+        [b" ".as_slice(), &message("Content-Length: 0\r\n", b"")].concat(),
+        [b"\t".as_slice(), &message("Content-Length: 0\r\n", b"")].concat(),
+        message("two words: 1\r\nContent-Length: 0\r\n", b""),
+        message(": 1\r\nContent-Length: 0\r\n", b""),
+    ] {
+        let mut decoder = SipStreamDecoder::new();
+        assert_eq!(decoder.push(&wire), Err(StreamFramingError::InvalidLine));
+    }
     for header in [
         "Content-Length: \u{b}0\r\n",
         "Content-Length: 0\u{c}\r\n",

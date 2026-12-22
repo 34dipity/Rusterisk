@@ -1553,6 +1553,53 @@ fn incoming_info_reports_each_valid_digit_once_and_checks_dialog_ownership() -> 
 }
 
 #[test]
+fn a_body_disposition_accepts_up_to_32_complete_parameters() -> Result<(), SipError> {
+    let numbered = |count: usize| -> String { (0..count).map(|n| format!(";x{n}=1")).collect() };
+    for (parameters, accepted) in [
+        (numbered(32), true),
+        (numbered(33), false),
+        (";x=[::1]:5060".into(), true),
+        (";x=".into(), false),
+        (";x=two words".into(), false),
+        (";x=\"open".into(), false),
+        (";x=\"closed\"more".into(), false),
+    ] {
+        let content = format!("c: application/sdp\r\nContent-Disposition: session{parameters}\r\n");
+        let mut engine = Engine::new(config()?, [7; 32]);
+        let (output, _, _) = authenticated_invite_with_content(&mut engine, &content)?;
+        assert_eq!(output.events.len(), usize::from(accepted), "{parameters}");
+        if !accepted {
+            assert!(output.datagrams[0].bytes.starts_with(b"SIP/2.0 400 "));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_keypad_message_holds_at_most_1024_octets() -> Result<(), SipError> {
+    let mut engine = Engine::new(config()?, [7; 32]);
+    let (incoming, _, _) = authenticated_invite(&mut engine)?;
+    let id = incoming_id(&incoming)?;
+    let answer = engine.answer(&id, 9, "127.0.0.1:10000".parse()?, 10)?;
+    for (sequence, length, expected) in [
+        (3, 1024, "SIP/2.0 200 "),
+        (4, 1025, "SIP/2.0 500 "),
+        (5, 2048, "SIP/2.0 500 "),
+    ] {
+        let body = format!("{:<length$}", "Signal=5\r\nDuration=100\r\nPadding=");
+        let info = incoming_request(&answer.datagrams[0].bytes, "INFO", sequence)?;
+        let info = std::str::from_utf8(&info)?.replace(
+            "Content-Length: 0\r\n\r\n",
+            &format!("c: application/dtmf-relay\r\nContent-Length: {length}\r\n\r\n{body}"),
+        );
+        let received = engine.receive(info.as_bytes(), "127.0.0.1:5061".parse()?, 11)?;
+        assert!(received.datagrams[0].bytes.starts_with(expected.as_bytes()));
+        assert_eq!(received.events.len(), usize::from(length == 1024));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_keypad_message_can_name_its_media_type_in_compact_form() -> Result<(), SipError> {
     let mut engine = Engine::new(config()?, [7; 32]);
     let (incoming, _, _) = authenticated_invite(&mut engine)?;
