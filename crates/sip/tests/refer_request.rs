@@ -37,6 +37,17 @@ fn sip_targets_keep_the_decoded_user_as_a_local_extension() -> Result<(), ReferE
 }
 
 #[test]
+fn each_transfer_error_names_its_cause() {
+    for (error, text) in [
+        (ReferError::Invalid, "Invalid transfer request"),
+        (ReferError::Unsupported, "Unsupported transfer request"),
+        (ReferError::Capacity, "Transfer request capacity exceeded"),
+    ] {
+        assert_eq!(error.to_string(), text);
+    }
+}
+
+#[test]
 fn exactly_one_target_is_required_even_with_compact_headers_or_address_lists() {
     for headers in [
         "",
@@ -235,10 +246,10 @@ fn the_checked_boundary_limits_input_and_keeps_uri_credentials_out_of_debug(
     let parsed =
         parse("Refer-To: \"Private display\" <sip:200:private-password@target.invalid>\r\n")?;
     assert_eq!(parsed.extension(), "200");
-    let debug = format!("{parsed:?}");
-    assert!(!debug.contains("Private display"));
-    assert!(!debug.contains("private-password"));
-    assert!(!debug.contains("target.invalid"));
+    assert_eq!(
+        format!("{parsed:?}"),
+        "BlindRefer { subscription: Notify, .. }"
+    );
     let mut invite = request("Refer-To: <sip:200@target.invalid>\r\n")?;
     invite.method = rsipstack::sip::Method::Invite;
     assert!(matches!(
