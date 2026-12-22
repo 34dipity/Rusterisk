@@ -1,6 +1,8 @@
 use rusterisk_api::{ChannelId, StoredRecording};
 pub use rusterisk_storage::CallOutcome;
-use rusterisk_storage::{CallHistoryChange, CallRecord, StorageError, Store};
+use rusterisk_storage::{
+    CallHistoryChange, CallRecord, StorageError, Store, StoredContact, StoredRegistration,
+};
 use std::path::PathBuf;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -11,6 +13,8 @@ mod playback;
 pub use history::HistoryReceipt;
 pub use music::{MusicCursor, MusicPreparationError, MusicSelection, PreparedMusic};
 mod catalog;
+mod contacts;
+pub use contacts::ContactsReceipt;
 mod copy;
 mod file;
 mod listing;
@@ -77,6 +81,16 @@ enum Command {
     Records {
         limit: u16,
         reply: oneshot::Sender<Result<Vec<CallRecord>, StorageError>>,
+    },
+    ReplaceContacts {
+        transport: String,
+        address: String,
+        contacts: Vec<StoredContact>,
+        reply: oneshot::Sender<Result<(), StorageError>>,
+    },
+    LiveContacts {
+        now: i64,
+        reply: oneshot::Sender<Result<Vec<StoredRegistration>, StorageError>>,
     },
     Play {
         media: playback::Input,
@@ -288,6 +302,24 @@ fn command(
         Command::Records { limit, reply } => {
             if !reply.is_closed() {
                 respond(reply, store.call_records(limit));
+            }
+        }
+        Command::ReplaceContacts {
+            transport,
+            address,
+            contacts,
+            reply,
+        } => {
+            if !reply.is_closed() {
+                respond(
+                    reply,
+                    store.replace_contacts(&transport, &address, &contacts),
+                );
+            }
+        }
+        Command::LiveContacts { now, reply } => {
+            if !reply.is_closed() {
+                respond(reply, store.live_contacts(now));
             }
         }
         Command::Play {

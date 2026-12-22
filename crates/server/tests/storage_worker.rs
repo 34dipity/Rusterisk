@@ -1,5 +1,6 @@
 use rusterisk_api::ChannelId;
 use rusterisk_server::storage::{CallOutcome, StorageWorker, WorkerError};
+use rusterisk_storage::{StoredContact, StoredRegistration};
 
 fn id(value: &str) -> Result<ChannelId, WorkerError> {
     ChannelId::try_from(value.to_owned()).map_err(|_| WorkerError::Invalid)
@@ -37,6 +38,41 @@ async fn owned_storage_commands_survive_restart_and_close_with_live_client_handl
         CallOutcome::Interrupted
     );
     worker.close().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn replaced_contacts_return_from_the_next_worker_until_they_expire() -> Result<(), WorkerError>
+{
+    let contact = |name: &str, expires_at| StoredContact {
+        contact: format!("<sip:{name}@one.invalid>;q=0.500"),
+        peer: ([127, 0, 0, 1], 5060).into(),
+        expires_at,
+        call_id: "registration".into(),
+        sequence: 7,
+    };
+    let directory = tempfile::tempdir().map_err(WorkerError::from)?;
+    let (port, worker) = StorageWorker::start(directory.path().to_owned()).await?;
+    let earlier = [contact("earlier", 900)].into();
+    port.replace_contacts("udp", "phone", earlier)?
+        .wait()
+        .await?;
+    let current = [contact("short", 100), contact("long", 900)].into();
+    port.replace_contacts("udp", "phone", current)?
+        .wait()
+        .await?;
+    worker.close().await?;
+    let (port, worker) = StorageWorker::start(directory.path().to_owned()).await?;
+    let live = port.live_contacts(100).await?;
+    worker.close().await?;
+    assert_eq!(
+        live,
+        [StoredRegistration {
+            transport: "udp".into(),
+            address: "phone".into(),
+            contact: contact("long", 900),
+        }]
+    );
     Ok(())
 }
 
