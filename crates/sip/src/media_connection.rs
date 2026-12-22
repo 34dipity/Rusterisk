@@ -31,28 +31,27 @@ fn split(value: &str) -> (&str, Option<&str>) {
         .map_or((value, None), |(value, scope)| (value, Some(scope)))
 }
 
-fn number(value: &str) -> Option<u32> {
-    if value.bytes().all(|byte| byte.is_ascii_digit()) {
-        value.parse().ok()
-    } else {
-        None
+fn positive(value: &str) -> Option<u32> {
+    if value.starts_with('0') || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
     }
+    value.parse().ok()
 }
 
 /// `RFC 8866` section 9 requires a lifetime for `IP4` and allows an address count for both families.
-fn multicast_scope(address: IpAddr, scope: Option<&str>) -> bool {
-    let count = match (address, scope) {
+fn multicast_scope(remote: IpAddr, scope: Option<&str>) -> bool {
+    let count = match (remote, scope) {
         (IpAddr::V4(_), None) => return false,
         (IpAddr::V4(_), Some(scope)) => {
             let (lifetime, count) = split(scope);
-            if number(lifetime).is_none_or(|lifetime| lifetime > 255) {
+            if lifetime != "0" && positive(lifetime).is_none_or(|lifetime| lifetime > 255) {
                 return false;
             }
             count
         }
         (IpAddr::V6(_), count) => count,
     };
-    count.is_none_or(|count| number(count).is_some_and(|count| count > 0))
+    count.is_none_or(|count| positive(count).is_some())
 }
 
 pub(super) fn parse(connection: &str) -> Result<Connection, SipError> {

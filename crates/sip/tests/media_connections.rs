@@ -36,16 +36,22 @@ fn a_connection_must_match_its_declared_unicast_address_family() -> Result<(), S
         "c=IN IP4 233.252.0.1\r\n",
         "c=IN IP4 233.252.0.1/\r\n",
         "c=IN IP4 233.252.0.1/256\r\n",
+        "c=IN IP4 233.252.0.1/007\r\n",
         "c=IN IP4 233.252.0.1/1/0\r\n",
         "c=IN IP4 192.0.2.1/24\r\n",
         "c=IN IP6 ff15::1/+3\r\n",
+        "c=IN IP6 ff15::1/03\r\n",
         "c=IN IP6 ff15::1/3/1\r\n",
         "c=IN IP6 2001:db8::1/64\r\n",
         "c=IN other 192.0.2.1\r\n",
         "c=other IP4 192.0.2.1\r\n",
     ] {
-        assert!(parse(LOCAL, invalid).is_err(), "{invalid}");
-        assert!(parse(invalid, LOCAL).is_err(), "{invalid}");
+        for (session, media) in [(LOCAL, invalid), (invalid, LOCAL)] {
+            assert_eq!(
+                parse(session, media).map_err(|_| invalid).err(),
+                Some(invalid)
+            );
+        }
     }
     let call = parse(LOCAL, "c=IN IP6 2001:db8::1\r\n")?;
     assert_eq!(call.remote, "[2001:db8::1]:10002".parse()?);
