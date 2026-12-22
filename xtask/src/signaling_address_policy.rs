@@ -16,6 +16,7 @@ const RAW: &[&str] = &[
 // A raw address under one of these names belongs to the peer or only compares listeners.
 const NAMED: &[&str] = &["bound", "peer", "remote", "requested", "resolved_peer"];
 const VARIANTS: &[&str] = &[
+    "Connection::Numeric",
     "Destination::Registered",
     "Disconnection::Legacy",
     "TargetHost::Address",
