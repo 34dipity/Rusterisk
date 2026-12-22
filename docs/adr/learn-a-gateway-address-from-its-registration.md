@@ -26,7 +26,7 @@ Configuring the gateway as an extension would let it call phones without an inco
 
 ## Consequences
 
-Outside calls fail until the gateway registers after a server restart.
+The server [keeps the registration](keep-phone-registrations-across-restarts.md) across restarts until it expires.
 The gateway password also controls where outside calls go.
 Reconsider if one trunk needs more than one gateway.
 
