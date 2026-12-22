@@ -1,4 +1,5 @@
-use super::{contacts, response, Registrar};
+use super::{contacts, presence, response, Registrar};
+use rusterisk_core::ContactPresence;
 use rusterisk_sip::{KeptContact, RegistrationUpdate, SipError};
 
 const FIRST: &str = "Contact: <sip:first@one.invalid>;expires=10;q=0.5\r\n";
@@ -61,5 +62,46 @@ fn the_server_takes_each_held_change_once() -> Result<(), SipError> {
         })
     );
     assert_eq!(registrar.engine.take_registration_update(), None);
+    Ok(())
+}
+
+#[test]
+fn a_saved_change_takes_effect_and_answers_once() -> Result<(), SipError> {
+    let mut registrar = saving()?;
+    registrar.request(PHONE.parse()?, "phone", FIRST, None, 0)?;
+    registrar.serial = 0;
+    let repeated = registrar.request(PHONE.parse()?, "phone", FIRST, None, 5)?;
+    assert_eq!(repeated.datagrams.len(), 0);
+    registrar.request(PHONE.parse()?, "backup", FIRST, None, 10)?;
+    let backup = registrar.engine.registration_saved("backup", 20)?;
+    presence(&backup, ContactPresence::Present);
+    let phone = registrar.engine.registration_saved("phone", 30)?;
+    assert!(phone.events.is_empty());
+    let expected = [("sip:first@one.invalid".into(), 10)];
+    assert_eq!(contacts(&phone)?, expected);
+    assert_eq!(contacts(&backup)?, expected);
+    registrar.serial = 0;
+    let repeated = registrar.request(PHONE.parse()?, "phone", FIRST, None, 40)?;
+    assert_eq!(repeated.datagrams[0].bytes, phone.datagrams[0].bytes);
+    let settled = registrar.engine.registration_saved("phone", 50)?;
+    assert_eq!(settled.datagrams.len(), 0);
+    Ok(())
+}
+
+#[test]
+fn a_change_that_cannot_be_saved_keeps_the_earlier_contacts() -> Result<(), SipError> {
+    let mut registrar = saving()?;
+    registrar.request(PHONE.parse()?, "phone", FIRST, None, 0)?;
+    registrar.engine.registration_saved("phone", 10)?;
+    registrar.request(PHONE.parse()?, "phone", "Contact: *\r\n", Some(0), 20)?;
+    let refused = registrar.engine.registration_refused("phone", 30)?;
+    assert!(refused.events.is_empty());
+    assert_eq!(response(&refused)?.status_code.code(), 500);
+    let peer = registrar.engine.registered_peer("phone", 40);
+    assert_eq!(peer, Some(PHONE.parse()?));
+    registrar.request(PHONE.parse()?, "phone", "Contact: *\r\n", Some(0), 50)?;
+    let removed = registrar.engine.registration_saved("phone", 60)?;
+    presence(&removed, ContactPresence::Absent);
+    assert_eq!(registrar.engine.registered_peer("phone", 70), None);
     Ok(())
 }

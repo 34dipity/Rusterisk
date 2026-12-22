@@ -423,6 +423,7 @@ impl Datagram {
         }
     }
 }
+#[derive(Default)]
 pub struct Output {
     pub datagrams: Vec<Datagram>,
     pub events: Vec<SipEvent>,
@@ -747,10 +748,7 @@ impl Engine {
             ));
         }
         if self.saves.holds(&key) {
-            return Ok(Output {
-                datagrams: Vec::new(),
-                events: Vec::new(),
-            });
+            return Ok(Output::default());
         }
         if self.admission == AdmissionMode::Quiesced
             && (request.method == Method::Register

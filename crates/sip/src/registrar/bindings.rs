@@ -54,6 +54,16 @@ impl Binding {
         )
     }
 
+    pub(super) fn kept(&self) -> KeptContact {
+        KeptContact {
+            contact: self.entry(),
+            peer: self.route.peer,
+            expires: self.expires,
+            call_id: self.call_id.clone(),
+            sequence: self.sequence,
+        }
+    }
+
     pub(crate) fn identity(&self) -> BindingIdentity {
         BindingIdentity {
             address: self.address.clone(),
@@ -84,18 +94,15 @@ impl Bindings {
             .any(|binding| addresses.contains(&binding.address))
     }
 
-    pub(super) fn kept(&self, address: &str) -> Vec<KeptContact> {
-        self.values
-            .iter()
-            .filter(|binding| binding.address == address)
-            .map(|binding| KeptContact {
-                contact: binding.entry(),
-                peer: binding.route.peer,
-                expires: binding.expires,
-                call_id: binding.call_id.clone(),
-                sequence: binding.sequence,
-            })
-            .collect()
+    pub(super) fn of(&self, address: &str) -> Vec<Binding> {
+        let mut bindings = self.values.clone();
+        bindings.retain(|binding| binding.address == address);
+        bindings
+    }
+
+    pub(super) fn replace(&mut self, address: &str, bindings: Vec<Binding>) {
+        self.values.retain(|binding| binding.address != address);
+        self.values.extend(bindings);
     }
 
     pub(crate) fn len(&self) -> usize {

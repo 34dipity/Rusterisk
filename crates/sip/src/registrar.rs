@@ -1,5 +1,5 @@
 use crate::{
-    parse_registration_contacts, request_identity::RequestIdentity, ContactError, Engine,
+    parse_registration_contacts, request_identity::RequestIdentity, ContactError, Engine, Output,
     RegistrationContacts, SignalingRoute, SipError, SipEvent,
 };
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Request, Uri};
@@ -8,6 +8,7 @@ use rusterisk_core::ContactPresence;
 use std::collections::BTreeMap;
 mod bindings;
 mod security;
+use bindings::Binding;
 pub use bindings::KeptContact;
 pub(super) use bindings::{BindingIdentity, Bindings};
 
@@ -26,7 +27,10 @@ pub(super) struct Saves {
 
 struct Held {
     identity: RequestIdentity,
-    contacts: Vec<KeptContact>,
+    request: Request,
+    route: SignalingRoute,
+    reply: Vec<u8>,
+    bindings: Vec<Binding>,
     taken: bool,
 }
 
@@ -87,8 +91,31 @@ impl Engine {
         held.taken = true;
         Some(RegistrationUpdate {
             address: address.clone(),
-            contacts: std::mem::take(&mut held.contacts),
+            contacts: held.bindings.iter().map(Binding::kept).collect(),
         })
+    }
+
+    /// Applies and answers the held change of an address after the server saved it.
+    pub fn registration_saved(&mut self, address: &str, now: u64) -> Result<Output, SipError> {
+        let Some(held) = self.saves.held.remove(address) else {
+            return Ok(Output::default());
+        };
+        let mut events = Vec::new();
+        let before = self.contact_snapshot();
+        self.contacts.replace(address, held.bindings);
+        self.contact_changes(&before, &mut events);
+        let (identity, request, route) = (held.identity, held.request, held.route);
+        self.cache_reply(identity, request, route, now, held.reply, events)
+    }
+
+    /// Discards and answers the held change of an address that the server could not save.
+    pub fn registration_refused(&mut self, address: &str, now: u64) -> Result<Output, SipError> {
+        let Some(held) = self.saves.held.remove(address) else {
+            return Ok(Output::default());
+        };
+        let (identity, request, route) = (held.identity, held.request, held.route);
+        let reply = self.refuse_registration(&request, Rejection::Unsaved)?;
+        self.cache_reply(identity, request, route, now, reply, Vec::new())
     }
 
     pub(super) fn contact_snapshot(&self) -> Vec<bool> {
@@ -203,7 +230,10 @@ impl Engine {
         if saved {
             let held = Held {
                 identity: identity.clone(),
-                contacts: candidate.kept(&address.name),
+                request: request.clone(),
+                route,
+                reply,
+                bindings: candidate.of(&address.name),
                 taken: false,
             };
             self.saves.held.insert(address.name.clone(), held);
