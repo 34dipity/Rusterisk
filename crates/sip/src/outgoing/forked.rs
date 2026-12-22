@@ -30,18 +30,10 @@ struct RetainedAck {
     route: SignalingRoute,
 }
 
+#[derive(Default)]
 pub(crate) struct Forks {
-    entries: [Option<RetainedAck>; CAPACITY],
+    entries: Vec<RetainedAck>,
     retained_bytes: usize,
-}
-
-impl Default for Forks {
-    fn default() -> Self {
-        Self {
-            entries: [const { None }; CAPACITY],
-            retained_bytes: 0,
-        }
-    }
 }
 
 enum Retention<'a> {
@@ -51,37 +43,34 @@ enum Retention<'a> {
 
 impl Forks {
     pub(crate) fn len(&self) -> usize {
-        self.entries.iter().flatten().count()
+        self.entries.len()
     }
 
     pub(crate) fn wake(&self) -> rusterisk_core::Wake {
         use rusterisk_core::Wake;
-        self.entries
-            .iter()
-            .flatten()
-            .fold(Wake::Idle, |wake, retained| {
-                wake.earliest(Wake::At(retained.until))
-            })
+        self.entries.iter().fold(Wake::Idle, |wake, retained| {
+            wake.earliest(Wake::At(retained.until))
+        })
     }
 
     pub(super) fn expire(&mut self, now: u64) -> Result<(), SipError> {
-        for entry in &mut self.entries {
-            if let Some(retained) = entry.as_ref().filter(|retained| retained.until <= now) {
-                let remaining = self
-                    .retained_bytes
-                    .checked_sub(retained.ack.capacity())
-                    .ok_or(SipError::InvalidPacket)?;
-                *entry = None;
-                self.retained_bytes = remaining;
-            }
+        let mut released = 0;
+        for retained in self
+            .entries
+            .extract_if(.., |retained| retained.until <= now)
+        {
+            released += retained.ack.capacity();
         }
+        self.retained_bytes = self
+            .retained_bytes
+            .checked_sub(released)
+            .ok_or(SipError::InvalidPacket)?;
         Ok(())
     }
 
     fn retained(&mut self, fingerprint: [u8; 32]) -> Option<&mut RetainedAck> {
         self.entries
             .iter_mut()
-            .flatten()
             .find(|retained| retained.fingerprint == fingerprint)
     }
 
@@ -99,19 +88,17 @@ impl Forks {
         else {
             return Retention::Refused(ack);
         };
-        match self.entries.iter_mut().find(|entry| entry.is_none()) {
-            Some(slot) => {
-                self.retained_bytes = retained_bytes;
-                Retention::Stored(slot.insert(RetainedAck {
-                    fingerprint,
-                    until,
-                    ack,
-                    teardown: Teardown::Pending,
-                    route,
-                }))
-            }
-            None => Retention::Refused(ack),
+        if self.entries.len() >= CAPACITY {
+            return Retention::Refused(ack);
         }
+        self.retained_bytes = retained_bytes;
+        Retention::Stored(self.entries.push_mut(RetainedAck {
+            fingerprint,
+            until,
+            ack,
+            teardown: Teardown::Pending,
+            route,
+        }))
     }
 }
 
