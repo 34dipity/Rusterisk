@@ -2623,10 +2623,13 @@ name = "rusterisk-test-support"
 version = "0.2.0"
 dependencies = [
  "notify",
+ "rcgen",
+ "rustix",
  "signal-hook",
  "tokio",
  "wait-timeout",
  "win-custody",
+ "zeroize",
 ]
 
 [[package]]
