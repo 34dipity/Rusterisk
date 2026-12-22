@@ -12,11 +12,22 @@ use bindings::Binding;
 pub use bindings::KeptContact;
 pub(super) use bindings::{BindingIdentity, Bindings};
 
-/// The contacts that an address keeps after a held change.
+/// The contacts that an address keeps after a held change from an authenticated account.
 #[derive(Debug, PartialEq, Eq)]
 pub struct RegistrationUpdate {
     pub address: String,
+    pub username: String,
     pub contacts: Vec<KeptContact>,
+}
+
+impl RegistrationUpdate {
+    pub fn new(address: String, username: String, contacts: Vec<KeptContact>) -> Self {
+        Self {
+            address,
+            username,
+            contacts,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -26,6 +37,7 @@ pub(super) struct Saves {
 }
 
 struct Held {
+    username: String,
     identity: RequestIdentity,
     request: Request,
     route: SignalingRoute,
@@ -100,6 +112,7 @@ impl Engine {
         held.taken = true;
         Some(RegistrationUpdate {
             address: address.clone(),
+            username: held.username.clone(),
             contacts: held.bindings.iter().map(Binding::kept).collect(),
         })
     }
@@ -132,8 +145,13 @@ impl Engine {
         let mut output = Output::default();
         let before = self.contact_snapshot();
         for update in kept {
+            let mut endpoints = self.config.endpoints.iter();
+            let registers = endpoints.any(|endpoint| {
+                endpoint.aors.contains(&update.address)
+                    && username(&self.config, endpoint) == Some(update.username.as_str())
+            });
             let mut addresses = self.config.aors.iter();
-            if let Some(address) = addresses.find(|aor| aor.name == update.address) {
+            if let Some(address) = addresses.find(|aor| registers && aor.name == update.address) {
                 self.contacts.restore(address, update.contacts, now);
             }
         }
@@ -253,6 +271,7 @@ impl Engine {
         };
         if saved {
             let held = Held {
+                username: username(&self.config, endpoint).unwrap_or_default().into(),
                 identity: identity.clone(),
                 request: request.clone(),
                 route,
@@ -282,6 +301,12 @@ impl Engine {
         let (code, reason) = rejection.response();
         self.render_response(request, code, reason, extra, "")
     }
+}
+
+fn username<'a>(config: &'a Config, endpoint: &Endpoint) -> Option<&'a str> {
+    let mut accounts = config.auth.iter();
+    let account = accounts.find(|account| account.name == endpoint.auth)?;
+    Some(&account.username)
 }
 
 pub(super) fn address<'a>(

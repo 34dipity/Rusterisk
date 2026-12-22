@@ -48,10 +48,21 @@ impl Signaling {
                 };
                 match updates.last_mut() {
                     Some(update) if update.address == row.address => update.contacts.push(contact),
-                    Some(_) | None => updates.push(RegistrationUpdate {
-                        address: row.address.clone(),
-                        contacts: [contact].into(),
-                    }),
+                    Some(_) | None => {
+                        let mut endpoints = self.config.endpoints.iter();
+                        let endpoint = endpoints.find(|phone| phone.aors.contains(&row.address));
+                        let mut accounts = self.config.auth.iter();
+                        let account = accounts.find(|account| {
+                            endpoint.is_some_and(|phone| phone.auth == account.name)
+                        });
+                        updates.push(RegistrationUpdate {
+                            address: row.address.clone(),
+                            username: account
+                                .map(|account| account.username.clone())
+                                .unwrap_or_default(),
+                            contacts: [contact].into(),
+                        });
+                    }
                 }
             }
             let output = listener.engine.restore_registrations(updates, now);

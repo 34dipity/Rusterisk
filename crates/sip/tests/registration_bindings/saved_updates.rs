@@ -25,10 +25,22 @@ fn kept(address: &str, contacts: &[(&str, u64)]) -> Result<RegistrationUpdate, S
         call_id: "kept-call".into(),
         sequence: 20,
     });
-    Ok(RegistrationUpdate {
-        address: address.into(),
-        contacts: contacts.collect(),
-    })
+    Ok(RegistrationUpdate::new(
+        address.into(),
+        "device".into(),
+        contacts.collect(),
+    ))
+}
+
+#[test]
+fn contacts_of_a_former_account_stay_away_after_a_restart() -> Result<(), SipError> {
+    let mut registrar = saving()?;
+    let contacts = kept("phone", &[("<sip:first@one.invalid>;q=0.500", 5000)])?.contacts;
+    let former = RegistrationUpdate::new("phone".into(), "former".into(), contacts);
+    let restored = registrar.engine.restore_registrations([former].into(), 0);
+    assert!(restored.events.is_empty());
+    assert_eq!(registrar.engine.registered_peer("phone", 10), None);
+    Ok(())
 }
 
 #[test]
@@ -128,9 +140,10 @@ fn the_server_takes_each_held_change_once() -> Result<(), SipError> {
     registrar.request(PHONE.parse()?, "phone", FIRST, None, 0)?;
     assert_eq!(
         registrar.engine.take_registration_update(),
-        Some(RegistrationUpdate {
-            address: "phone".into(),
-            contacts: [KeptContact {
+        Some(RegistrationUpdate::new(
+            "phone".into(),
+            "device".into(),
+            [KeptContact {
                 contact: "<sip:first@one.invalid>;q=0.500".into(),
                 peer: PHONE.parse()?,
                 expires: 10_001,
@@ -138,7 +151,7 @@ fn the_server_takes_each_held_change_once() -> Result<(), SipError> {
                 sequence: 2,
             }]
             .into(),
-        })
+        ))
     );
     assert_eq!(registrar.engine.take_registration_update(), None);
     Ok(())
