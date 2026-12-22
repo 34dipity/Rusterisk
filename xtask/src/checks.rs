@@ -12,6 +12,24 @@ pub enum Check {
     FuzzTests,
 }
 
+/// The hosted job runs a local check completely or only its product part.
+#[derive(Clone, Copy, Debug)]
+pub enum HostedCheck {
+    Complete(Check),
+    BrowserPage,
+    ProductTests,
+}
+
+impl HostedCheck {
+    pub fn local(self) -> Check {
+        match self {
+            Self::Complete(check) => check,
+            Self::BrowserPage => Check::Browser,
+            Self::ProductTests => Check::Tests,
+        }
+    }
+}
+
 pub fn local_checks() -> &'static [Check] {
     &[
         Check::VendoredSources,
@@ -27,12 +45,11 @@ pub fn local_checks() -> &'static [Check] {
     ]
 }
 
-/// The hosted job builds the browser page without its tests and leaves out the tests of `xtask`.
-pub fn hosted_checks() -> &'static [Check] {
+pub fn hosted_checks() -> &'static [HostedCheck] {
     &[
-        Check::VendoredSources,
-        Check::Sources,
-        Check::Browser,
-        Check::Tests,
+        HostedCheck::Complete(Check::VendoredSources),
+        HostedCheck::Complete(Check::Sources),
+        HostedCheck::BrowserPage,
+        HostedCheck::ProductTests,
     ]
 }

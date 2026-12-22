@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use xtask::distribution::SdkConsumerPlan;
 use xtask::server_distribution::NativeServerBuildLimits;
-use xtask::Check;
+use xtask::{Check, HostedCheck};
 #[cfg(test)]
 #[path = "../tests/fixtures/directory.rs"]
 mod fixture_directory;
@@ -477,12 +477,12 @@ fn execute() -> Result<(), TaskError> {
     }
 }
 
-fn hosted_check(check: Check) -> Result<(), TaskError> {
+fn hosted_check(check: HostedCheck) -> Result<(), TaskError> {
     match check {
-        Check::Browser => xtask::browser::build_page(&std::env::current_dir()?)
+        HostedCheck::Complete(check) => local_check(check),
+        HostedCheck::BrowserPage => xtask::browser::build_page(&std::env::current_dir()?)
             .map_err(|error| TaskError::Contract(error.to_string())),
-        Check::Tests => run("cargo", &xtask::hosted_tests()),
-        complete => local_check(complete),
+        HostedCheck::ProductTests => run("cargo", &xtask::hosted_tests()),
     }
 }
 

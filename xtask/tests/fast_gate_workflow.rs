@@ -18,11 +18,11 @@ fn recipes(gate: &str) -> Vec<&str> {
 
 #[test]
 fn the_local_check_repeats_every_hosted_check() {
-    let [local, hosted] = [xtask::local_checks(), xtask::hosted_checks()];
-    assert!(hosted.iter().all(|check| local.contains(check)));
+    let (local, hosted) = (xtask::local_checks(), xtask::hosted_checks());
+    assert!(hosted.iter().all(|check| local.contains(&check.local())));
     assert_eq!(
         format!("{hosted:?}"),
-        "[VendoredSources, Sources, Browser, Tests]"
+        "[Complete(VendoredSources), Complete(Sources), BrowserPage, ProductTests]"
     );
     assert_eq!(
         format!("{local:?}"),
