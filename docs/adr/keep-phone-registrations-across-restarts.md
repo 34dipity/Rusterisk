@@ -17,7 +17,7 @@ Asterisk 22.9.0 stores [contacts](https://github.com/asterisk/asterisk/blob/22.9
 Commit an address's UDP contacts to the call database before applying them and answering `200`.
 Answer `500` after a failed commit, and `500` with `Retry-After` to a competing update.
 Continue other signaling meanwhile.
-Store the username and the wall-clock expiry.
+Store each contact's wall-clock expiry and a digest of its endpoint and credentials.
 At startup, discard expired, invalid, and former accounts' contacts, and limit the rest to `maximum_expiration`.
 
 ## Alternatives
