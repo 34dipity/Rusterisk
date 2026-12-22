@@ -14,7 +14,7 @@ The server checks the credentials on registration and on initial calls.
 The [authenticated identity](inbound-sip-authentication.md) selects the source for routing independently of the displayed caller number.
 Each extension has one live registration.
 The server saves a UDP registration before it answers `200`, and the phone stays reachable after a restart.
-If the server cannot save the change, the phone receives `500` and keeps its earlier registration.
+If the server can't save the change, the phone receives `500` and keeps its earlier registration.
 A phone on another transport registers again after a restart.
 Expiry changes where a future call can go without ending a current conversation.
 
