@@ -125,6 +125,41 @@ fn preview_capacity_preserves_known_branches_and_closes_an_unknown_winner() -> R
 }
 
 #[test]
+fn only_session_bodies_supply_a_preview() -> Result<(), SipError> {
+    use rusterisk_sip::Direction;
+
+    for (headers, expected) in [
+        ("Content-Type: text/plain", Direction::SendRecv),
+        (
+            "Content-Type: application/sdp\r\nContent-Disposition: render",
+            Direction::SendRecv,
+        ),
+        (
+            "Content-Type: application/sdp\r\nContent-Disposition: early-session",
+            Direction::SendRecv,
+        ),
+        (
+            "Content-Type: application/sdp\r\nContent-Disposition: Session;handling=required",
+            Direction::SendOnly,
+        ),
+        ("c: Application/SDP", Direction::SendOnly),
+    ] {
+        let (mut engine, invite) = calling()?;
+        let peer = "127.0.0.1:5061".parse()?;
+        let body = preview(&invite, "callee", "sendonly")?
+            .replace("Content-Type: application/sdp", headers);
+        let provisional = engine.receive(body.as_bytes(), peer, 1)?;
+        assert!(provisional.events.is_empty());
+        let output = engine.receive(&answered(&invite)?, peer, 2)?;
+        let [SipEvent::Answered { session, .. }] = output.events.as_slice() else {
+            return Err(SipError::InvalidPacket);
+        };
+        assert_eq!(session.direction, expected);
+    }
+    Ok(())
+}
+
+#[test]
 fn forwarding_queuing_and_other_progress_do_not_announce_ringing() -> Result<(), SipError> {
     for status in [
         "181 Call Is Being Forwarded",

@@ -4,6 +4,32 @@ use std::collections::BTreeMap;
 
 const MAX_DIALOGS: usize = 16;
 
+/// Finds a body that describes the session, which `RFC 3261` section 20.11 assumes for SDP.
+fn session_body(response: &Response) -> bool {
+    if response.body.is_empty() {
+        return false;
+    }
+    let mut sdp = false;
+    let mut session = false;
+    for header in response.headers.iter() {
+        let name = header.name();
+        if name.eq_ignore_ascii_case("Content-Type") || name.eq_ignore_ascii_case("c") {
+            let kind = header.value().split(';').next().unwrap_or("").trim();
+            if sdp || !kind.eq_ignore_ascii_case("application/sdp") {
+                return false;
+            }
+            sdp = true;
+        } else if name.eq_ignore_ascii_case("Content-Disposition") {
+            let kind = header.value().split(';').next().unwrap_or("").trim();
+            if session || !kind.eq_ignore_ascii_case("session") {
+                return false;
+            }
+            session = true;
+        }
+    }
+    sdp
+}
+
 /// Keeps the first session description of each early dialog, which `RFC 3261` section 13.2.1 fixes.
 #[derive(Default)]
 pub(super) struct AnswerPreviews {
@@ -13,7 +39,7 @@ pub(super) struct AnswerPreviews {
 
 impl AnswerPreviews {
     pub(super) fn remember(&mut self, response: Response) -> Result<(), SipError> {
-        if response.body.is_empty() || response.status_code.code() == 100 {
+        if response.status_code.code() == 100 || !session_body(&response) {
             return Ok(());
         }
         let remote = response.to_header()?.typed()?;
