@@ -156,14 +156,28 @@ pub(crate) fn request(pair: u8) -> CallRequest {
     }
 }
 
+pub(crate) async fn desks(server: SocketAddr, pair: u8) -> Result<[UdpSocket; 2], ControlError> {
+    let request = request(pair);
+    let (left, right) =
+        tokio::try_join!(desk(server, &request.from), desk(server, &request.number))?;
+    Ok([left, right])
+}
+
 pub(crate) async fn dial(
     client: &Client,
     server: SocketAddr,
     pair: u8,
 ) -> Result<Pair, ControlError> {
+    ring(client, server, pair, desks(server, pair).await?).await
+}
+
+pub(crate) async fn ring(
+    client: &Client,
+    server: SocketAddr,
+    pair: u8,
+    [left, right]: [UdpSocket; 2],
+) -> Result<Pair, ControlError> {
     let request = request(pair);
-    let (left, right) =
-        tokio::try_join!(desk(server, &request.from), desk(server, &request.number))?;
     let id = CallId::try_from(format!("pair-{pair}"))?;
     let call = client.originate(&id, &request).await.map_err(failure)?;
     assert_eq!(call.id, id);

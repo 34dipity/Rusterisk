@@ -1,4 +1,4 @@
-use rusterisk_api::history::CallOutcome;
+use rusterisk_api::{diagnosis::Registration, history::CallOutcome};
 use rusterisk_client::{CallEvent, CallState, Client, MediaRequest};
 use rusterisk_media::{AudioFormat, Frame, RtpSender};
 use rusterisk_server::{rtp::SocketPair, ControlError};
@@ -53,6 +53,72 @@ async fn history(address: SocketAddr, other: CallOutcome) -> Result<(), ControlE
 async fn forced_process_exit_recovers_audio_and_history_through_the_next_server_start(
 ) -> Result<(), ControlError> {
     recovery(Path::new(env!("CARGO_BIN_EXE_rusterisk")), false).await
+}
+
+async fn hear(from: &phones::Phone, to: &phones::Phone, level: i16) -> Result<(), ControlError> {
+    let mut sender = RtpSender::new(AudioFormat::Pcmu, 0, [33; 10])?;
+    let mut tick = tokio::time::interval(Duration::from_millis(20));
+    let mut bytes = [0; 2048];
+    let heard = async {
+        loop {
+            tokio::select! {
+                _ = tick.tick() => {
+                    let packet = sender.packet(Frame::new(&[level; 160], 8000)?)?.encode()?;
+                    let audio = from.audio.data();
+                    audio.send_to(&packet, from.target).await.map_err(failure)?;
+                }
+                received = to.audio.data().recv_from(&mut bytes) => {
+                    let (size, _) = received.map_err(failure)?;
+                    let packet = rusterisk_media::RtpPacket::parse(&bytes[..size])?;
+                    if pcmu::matches(&packet, &[level.into(); 160], 300) {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    };
+    Wait::Ready.bounded(heard).await.map_err(failure)?
+}
+
+#[tokio::test]
+async fn registered_phones_ring_and_hear_speech_after_a_killed_server_restarts(
+) -> Result<(), ControlError> {
+    let root = tempfile::tempdir().map_err(failure)?;
+    let data = root.path().join("data");
+    phones::settings(root.path(), 4)?;
+    let mut server = ChildServer::start(root.path(), &data, root.path().join("first.log")).await?;
+    let target = server.phone.ok_or(ControlError::ServiceClosed)?;
+    let registered = async {
+        let desks = phones::desks(target, 0).await?;
+        let [removed, _] = phones::desks(target, 1).await?;
+        let local = removed.local_addr().map_err(failure)?;
+        let password = "phone-102";
+        let left = registration::register(&removed, target, local, "102", password, 2, 0).await?;
+        assert_eq!(left, 0);
+        Ok(desks)
+    };
+    let desks = server.supervise(registered).await?;
+    let mut server = ChildServer::start(root.path(), &data, root.path().join("second.log")).await?;
+    let target = server.phone.ok_or(ControlError::ServiceClosed)?;
+    let address = server.address();
+    let ringing = async {
+        let client = phones::client(address)?;
+        let pair = phones::ring(&client, target, 0, desks).await?;
+        let [left, right] = &pair.phones;
+        hear(left, right, 2000).await?;
+        hear(right, left, 6000).await?;
+        pair.end(&client).await?;
+        for (number, expected) in [
+            ("102", Registration::Absent),
+            ("103", Registration::Present),
+        ] {
+            let route = operator(address)?.diagnose_extension("100", number).await;
+            let route = route.map_err(failure)?;
+            assert_eq!(route.destinations[0].registration, expected);
+        }
+        Ok(())
+    };
+    server.supervise(ringing).await
 }
 
 async fn recovery(binary: &Path, backup: bool) -> Result<(), ControlError> {
