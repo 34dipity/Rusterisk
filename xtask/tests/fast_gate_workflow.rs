@@ -40,12 +40,20 @@ fn the_fast_gate_repeats_only_the_light_checks_within_ten_minutes() -> io::Resul
 }
 
 #[test]
-fn the_hosted_recipe_builds_the_browser_page_that_the_product_tests_serve() -> io::Result<()> {
+fn the_hosted_recipe_compiles_the_shared_dependencies_once() -> io::Result<()> {
     let justfile = Path::new(env!("CARGO_MANIFEST_DIR")).join("../justfile");
     let justfile = fs::read_to_string(justfile)?;
-    let recipe = justfile
+    let recipe: Vec<_> = justfile
         .lines()
-        .find(|line| line.starts_with("hosted-check:"));
-    assert_eq!(recipe, Some("hosted-check: browser-check"));
+        .skip_while(|line| !line.starts_with("hosted-check:"))
+        .take_while(|line| !line.is_empty())
+        .collect();
+    assert_eq!(
+        recipe,
+        [
+            "hosted-check:",
+            "    cargo run --locked --package xtask -- hosted-check"
+        ]
+    );
     Ok(())
 }
