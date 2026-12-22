@@ -79,6 +79,7 @@ pub(crate) struct Outgoing {
     local_media: ReachableAddress,
     local_security: SessionSecurity,
     offered_direction: crate::Direction,
+    offered_ipv4: bool,
     session_id: u64,
     authority: crate::ReferAuthority,
 }
@@ -239,7 +240,9 @@ struct InviteAnswer {
 impl Outgoing {
     fn answer(&mut self, source: &[u8]) -> Result<DialogMedia, SipError> {
         let session = Session::parse(std::str::from_utf8(source)?, &self.codecs)?;
-        if !self.offered_direction.allows_answer(session.direction) {
+        if self.offered_ipv4 != session.remote.is_ipv4()
+            || !self.offered_direction.allows_answer(session.direction)
+        {
             return Err(SipError::Unsupported);
         }
         match (&self.local_security, &session.security) {
@@ -740,17 +743,25 @@ impl Engine {
         if endpoint.webrtc != sdp.is_some() {
             return Err(SipError::Unsupported);
         }
-        let (local_security, offered_direction) = if let Some(sdp) = sdp {
+        let (local_security, offered_direction, offered_ipv4) = if let Some(sdp) = sdp {
             let description = crate::WebRtcDescription::parse(sdp)?;
             if description.setup() != crate::DtlsSetup::ActPass {
                 return Err(SipError::Unsupported);
             }
             let offer = Session::parse(description.as_str(), &endpoint.codecs)?;
-            (SessionSecurity::WebRtc(description), offer.direction)
+            (
+                SessionSecurity::WebRtc(description),
+                offer.direction,
+                offer.remote.is_ipv4(),
+            )
         } else if !outbound.local_rtp.has_control_port() {
             return Err(SipError::Unsupported);
         } else {
-            (SessionSecurity::Rtp, crate::Direction::SendRecv)
+            (
+                SessionSecurity::Rtp,
+                crate::Direction::SendRecv,
+                outbound.local_rtp.ip().is_ipv4(),
+            )
         };
         let uri = selected.uri;
         let protocol = profile.transport.protocol;
@@ -803,6 +814,7 @@ impl Engine {
             local_media: outbound.local_rtp,
             local_security,
             offered_direction,
+            offered_ipv4,
             session_id: self.serial,
         };
         self.outgoing.insert(call_id, dialog);

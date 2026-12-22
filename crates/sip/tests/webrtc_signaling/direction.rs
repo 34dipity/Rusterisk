@@ -273,6 +273,58 @@ fn browser_answers_match_the_offer_connection_instead_of_the_signaling_socket(
 }
 
 #[test]
+fn a_remote_answer_cannot_switch_the_offered_address_family() -> Result<(), SipError> {
+    use rsipstack::sip::Method;
+
+    for (webrtc, offer, answer, accepted) in [
+        (false, "IP4 127.0.0.1", "IP6 ::1", false),
+        (false, "IP6 ::1", "IP4 127.0.0.1", false),
+        (false, "IP6 ::1", "IP6 ::1", true),
+        (true, "IP4 0.0.0.0", "IP6 ::", false),
+        (true, "IP6 ::", "IP4 0.0.0.0", false),
+        (true, "IP6 ::", "IP6 ::", true),
+    ] {
+        let mut engine = Engine::new(config(webrtc)?, [7; 32]);
+        let (output, body) = if webrtc {
+            let description =
+                WebRtcDescription::parse(&local_offer().replace("IP4 0.0.0.0", offer))?;
+            let body = peer_offer()
+                .replace("a=setup:actpass", "a=setup:passive")
+                .replace("IP4 0.0.0.0", answer);
+            (
+                engine.originate_with_sdp(outbound()?, &description, 0)?,
+                body,
+            )
+        } else {
+            let mut call = outbound()?;
+            if offer.starts_with("IP6") {
+                call.local_rtp = "[::1]:10000".parse()?;
+            }
+            let body = format!("v=0\r\no=- 1 1 IN {answer}\r\ns=call\r\nt=0 0\r\nm=audio 10002 RTP/AVP 0\r\nc=IN {answer}\r\n");
+            (engine.originate(call, 0)?, body)
+        };
+        let packet = output.datagrams.first().ok_or(SipError::InvalidPacket)?;
+        let SipMessage::Request(request) = SipMessage::try_from(packet.bytes.as_slice())? else {
+            return Err(SipError::InvalidPacket);
+        };
+        assert!(std::str::from_utf8(&request.body)?.contains(&format!("c=IN {offer}\r\n")));
+        let reply = successful_response(&request, &body)?;
+        let result = engine.receive(reply.as_bytes(), packet.peer, 1)?;
+        if accepted {
+            assert_eq!(methods(&result)?, [Method::Ack]);
+            assert!(matches!(
+                result.events.as_slice(),
+                [SipEvent::Answered { .. }]
+            ));
+        } else {
+            assert_eq!(methods(&result)?, [Method::Ack, Method::Bye]);
+            assert!(engine.active_session("browser-call", 7).is_none());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn incoming_direction_answers_keep_local_security_and_established_roles() -> Result<(), SipError> {
     let mut engine = Engine::new(config(true)?, [7; 32]);
     let incoming = authenticated(&mut engine, &peer_offer())?;
