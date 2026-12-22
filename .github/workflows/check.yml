@@ -32,4 +32,4 @@ jobs:
           cache-on-failure: false
           key: ${{ hashFiles('Cargo.toml') }}
       - run: mise x -- just hosted-check
-      - run: mise x -- just security
+      - run: mise x -- just security target
