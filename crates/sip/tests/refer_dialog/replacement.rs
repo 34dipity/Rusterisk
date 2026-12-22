@@ -74,16 +74,7 @@ fn incoming_dialog_lookup_uses_local_to_remote_from_and_the_live_generation() ->
             .map_err(|error| format!("{error:?}"))?
             .is_none());
     }
-    let debug = format!("{found:?}");
-    for private in [
-        fixture.id.as_str(),
-        selector.call_id(),
-        selector.to_tag(),
-        selector.from_tag(),
-        "phone",
-    ] {
-        assert!(!debug.contains(private));
-    }
+    assert_eq!(format!("{found:?}"), "ReplacementDialog { .. }");
     Ok(())
 }
 

@@ -220,6 +220,34 @@ fn the_server_priority_is_preserved_when_more_than_one_algorithm_is_supported(
 }
 
 #[test]
+fn an_invitation_answers_at_most_four_challenges_and_none_after_its_cancellation(
+) -> Result<(), SipError> {
+    let peer = "127.0.0.1:5061".parse()?;
+    let offer = |count: u64| {
+        format!("Digest realm=\"provider.example\", nonce=\"{count}\", algorithm=SHA-512-256, qop=\"auth\", stale=true")
+    };
+    let mut engine = engine()?;
+    let mut invite = originate(&mut engine)?;
+    for count in 1..=4 {
+        let output = engine.receive(&challenge(&invite, false, &[&offer(count)])?, peer, count)?;
+        invite = authorized(&output)?.to_string().into_bytes();
+    }
+    let refused = engine.receive(&challenge(&invite, false, &[&offer(5)])?, peer, 5)?;
+    assert_eq!(refused.datagrams.len(), 1);
+    assert!(matches!(
+        refused.events.as_slice(),
+        [SipEvent::Ended { cause: 21, .. }]
+    ));
+    let mut engine = self::engine()?;
+    let invite = originate(&mut engine)?;
+    engine.cancel("authenticated-call", 1, 1)?;
+    let refused = engine.receive(&challenge(&invite, false, &[&offer(1)])?, peer, 2)?;
+    assert_eq!(refused.datagrams.len(), 1);
+    assert!(refused.datagrams[0].bytes.starts_with(b"ACK "));
+    Ok(())
+}
+
+#[test]
 fn a_stale_challenge_retries_only_with_a_changed_nonce_and_fresh_sequence() -> Result<(), SipError>
 {
     for (stale, nonce, retries) in [

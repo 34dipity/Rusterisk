@@ -88,6 +88,10 @@ fn missing_or_malformed_media_security_is_rejected_at_the_description_boundary()
         ("a=rtcp-mux\r\n", "a=rtcp-mux-invalid\r\n"),
         ("a=setup:actpass", "a=setup:holdconn"),
         ("a=mid:0", "a=mid:"),
+        ("a=mid:0", "a=mid:-"),
+        ("m=audio 9 UDP/", "m=video 9 UDP/"),
+        (" UDP/TLS/RTP/SAVPF ", " RTP/SAVPF "),
+        ("a=sendrecv\r\n", "m=audio 9 UDP/TLS/RTP/SAVPF 0\r\n"),
     ] {
         assert!(
             WebRtcDescription::parse(&offer().replace(valid, invalid)).is_err(),
