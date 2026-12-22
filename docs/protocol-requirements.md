@@ -109,7 +109,8 @@ A repeated success needs another [acknowledgment](https://www.rfc-editor.org/rfc
 ### The first description in a dialog
 
 Rusterisk sends the offer in the initial invitation.
-[RFC 3261 section 13.2.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-13.2.1) requires the caller to use the first session description and ignore later descriptions for the same invitation.
+[RFC 3261 section 13.2.1](https://www.rfc-editor.org/rfc/rfc3261.html#section-13.2.1) requires the caller to use the first session description as the answer and ignore later descriptions in responses to the initial `INVITE`.
+Rusterisk applies the rule within each dialog, because a forked invitation creates [a separate dialog for each answering phone](https://www.rfc-editor.org/rfc/rfc3261.html#section-13.2.2.4).
 The [informational guidance in RFC 6337](https://www.rfc-editor.org/rfc/rfc6337.html#section-3.1.1) explains how a provisional response can preview the answer on one branch.
 The preview fixes the media parameters for that dialog.
 The call still needs a successful final response with a session body in the supported profile.
@@ -171,7 +172,8 @@ A repeated offer preserves any limits on the negotiated codec and keypad events.
 ### Connection addresses
 
 [RFC 8866 section 5.7](https://www.rfc-editor.org/rfc/rfc8866.html#section-5.7) gives a media connection precedence over the session connection.
-Rusterisk refuses a multicast address only when the audio stream uses it.
+Rusterisk refuses a valid multicast address only when the audio stream uses it.
+An IPv4 multicast address needs a lifetime, and Rusterisk rejects a description that omits it on any connection line.
 [RFC 6157 section 4.1](https://www.rfc-editor.org/rfc/rfc6157.html#section-4.1) requires the applicable address family to match across the offer and answer.
 The signaling socket can use a different family.
 The [address tests](../crates/sip/tests/media_connections.rs) distinguish IPv4 and IPv6 literals from multicast addresses and missing destinations.
