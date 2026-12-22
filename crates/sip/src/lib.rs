@@ -289,7 +289,10 @@ impl Session {
         session_id: u64,
         version: u64,
     ) -> Result<String, SipError> {
-        if !matches!(&self.security, SessionSecurity::Rtp) {
+        if !matches!(&self.security, SessionSecurity::Rtp)
+            || self.remote.is_ipv4() != local.ip().is_ipv4()
+            || !local.has_control_port()
+        {
             return Err(SipError::Unsupported);
         }
         let connection = local.sdp_connection();

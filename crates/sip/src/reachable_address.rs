@@ -26,6 +26,11 @@ impl ReachableAddress {
         self.0.port()
     }
 
+    /// Plain audio opens a separate control socket on the following port.
+    pub(super) const fn has_control_port(self) -> bool {
+        self.port() < u16::MAX
+    }
+
     pub(super) fn uri_host(self) -> String {
         match self.ip() {
             IpAddr::V4(address) => address.to_string(),

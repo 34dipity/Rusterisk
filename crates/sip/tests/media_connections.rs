@@ -94,6 +94,29 @@ fn ice_can_use_an_unspecified_default_destination_on_port_nine() -> Result<(), S
 }
 
 #[test]
+fn a_plain_answer_uses_the_effective_address_family_and_a_control_port() -> Result<(), SipError> {
+    let v4 = parse(LOCAL, "")?;
+    let v6 = parse(LOCAL, "c=IN IP6 ::1\r\n")?;
+    for (session, valid, invalid, last) in [
+        (&v4, "127.0.0.1:10004", "[::1]:10004", "127.0.0.1:65535"),
+        (&v6, "[::1]:10004", "127.0.0.1:10004", "[::1]:65535"),
+    ] {
+        let body = session.answer(valid.parse()?, 7)?;
+        assert_eq!(
+            Session::parse(&body, &[Codec::Pcmu])?.remote,
+            valid.parse()?
+        );
+        for refused in [invalid, last] {
+            assert!(matches!(
+                session.answer(refused.parse()?, 7),
+                Err(SipError::Unsupported)
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_second_unicast_connection_at_one_level_never_replaces_the_first() {
     // RFC 8866 section 5.7 allows multiple media addresses only for layered multicast.
     for first in [LOCAL, UNSPECIFIED] {
