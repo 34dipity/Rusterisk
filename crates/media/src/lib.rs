@@ -294,7 +294,7 @@ fn one_byte_elements_fit(mut elements: &[u8]) -> bool {
     while let [first, following @ ..] = elements {
         let length = match first {
             0 => 0,
-            0xf0..=0xff => return true,
+            0x01..=0x0f | 0xf0..=0xff => return true,
             _ => usize::from(first & 0x0f) + 1,
         };
         let Some(rest) = following.get(length..) else {
@@ -725,6 +725,7 @@ mod tests {
         for elements in [&[][..], &[0, 0], &[1, 0, 2, 1, 9], &[0xf0, 0]] {
             assert!(two_byte_elements_fit(elements), "{elements:?}");
         }
+        assert!(one_byte_elements_fit(&[0x0f, 1]));
         assert!(!one_byte_elements_fit(&[0x11, 1]));
         assert!(!two_byte_elements_fit(&[1, 2, 1]));
     }
