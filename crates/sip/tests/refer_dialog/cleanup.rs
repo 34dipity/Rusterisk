@@ -756,12 +756,13 @@ fn a_subscription_target_refresh_updates_notify_routing_and_rejects_ambiguous_co
     let packet = fixture.packet("SUBSCRIBE", 4, "Event: refer;id=3\r\nExpires: 120\r\n")?;
     let packet = std::str::from_utf8(&packet)?.replace(
         "Contact: <sip:phone@127.0.0.1:5061>",
-        "Contact: <sip:updated@127.0.0.1:5061>",
+        "Contact: <sip:updated@127.0.0.1:5061;user=phone>",
     );
     let refreshed = fixture.engine.receive(packet.as_bytes(), fixture.peer, 8)?;
     assert!(status(&refreshed, 200));
     let notification = notifies(&refreshed)?.pop().ok_or(SipError::InvalidPacket)?;
-    assert_eq!(notification.uri.to_string(), "sip:updated@127.0.0.1:5061");
+    let updated = "sip:updated@127.0.0.1:5061;user=phone";
+    assert_eq!(notification.uri.to_string(), updated);
     fixture
         .engine
         .receive(&receipt(&notification, 200)?, fixture.peer, 9)?;
@@ -814,7 +815,7 @@ fn a_subscription_target_refresh_updates_notify_routing_and_rejects_ambiguous_co
             .ok_or(SipError::InvalidPacket)?
             .uri
             .to_string(),
-        "sip:updated@127.0.0.1:5061"
+        updated
     );
     Ok(())
 }

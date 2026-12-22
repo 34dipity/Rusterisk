@@ -92,6 +92,9 @@ fn malformed_framing_uri_components_and_decoded_controls_are_rejected() {
         "<sip:200%0D@target.invalid>",
         "<sip:200@target.invalid?Subject=%0d%0aHeader%3Avalue>",
         "\"Support\u{1}desk\" <sip:200@target.invalid>",
+        "sip:200@target.invalid?Subject=Help",
+        "sip:200@target.invalid;",
+        "<tel:+1202 5550100>",
     ] {
         assert!(
             matches!(
