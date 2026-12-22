@@ -30,6 +30,10 @@ pub mod timer_policy;
 #[path = "../tests/fixtures/together.rs"]
 mod together;
 pub const WORKSPACE_FORMAT_CHECK: &[&str] = &["fmt", "--", "--check"];
+pub const WORKSPACE_TESTS: &[&str] = &["test", "--workspace", "--locked"];
+pub fn hosted_tests() -> Vec<&'static str> {
+    [WORKSPACE_TESTS, &["--exclude", "xtask"]].concat()
+}
 mod sip_domain_policy;
 mod tls_client_policy;
 mod unsafe_policy;

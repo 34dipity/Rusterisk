@@ -453,12 +453,13 @@ fn execute() -> Result<(), TaskError> {
             Ok(())
         },
         [task, scope, operation, candidate_flag, candidate, target_flag, target] if task == "distribution" && scope == "server" && operation == "export-oci" && candidate_flag == "--candidate" && target_flag == "--target" => distribution_server_oci_export(Path::new(candidate), target),
+        [task] if task == "hosted-check" => {
+            source_check()?;
+            run("cargo", &xtask::hosted_tests())
+        }
         [task] if task == "check" => {
-            distribution_check()?;
             xtask::vendor::check(&std::env::current_dir()?).map_err(|error| TaskError::Contract(error.to_string()))?;
-            run("cargo", xtask::WORKSPACE_FORMAT_CHECK)?;
-            run("cargo", &["fmt", "--manifest-path", "xtask/fuzz/Cargo.toml", "--", "--check"])?;
-            policy()?;
+            source_check()?;
             core_msrv()?;
             node_check()?;
             xtask::browser::check(&std::env::current_dir()?).map_err(|error| TaskError::Contract(error.to_string()))?;
@@ -477,7 +478,7 @@ fn execute() -> Result<(), TaskError> {
                 "cargo",
                 &["check", "--workspace", "--all-targets", "--locked"],
             )?;
-            run("cargo", &["test", "--workspace", "--locked"])?;
+            run("cargo", xtask::WORKSPACE_TESTS)?;
             run("cargo", &["clippy", "--manifest-path", "xtask/fuzz/Cargo.toml", "--target-dir", "target", "--locked", "--all-targets", "--all-features", "--", "-D", "warnings"])?;
             run("cargo", &["test", "--manifest-path", "xtask/fuzz/Cargo.toml", "--target-dir", "target", "--locked", "--features", "signaling,media", "--tests"])
         }
@@ -497,9 +498,25 @@ fn execute() -> Result<(), TaskError> {
             )
         }
         _ => Err(TaskError::Contract(
-            "usage: cargo xtask <check|policy|core-msrv|node-check|browser-types|browser-check|distribution-check|distribution cli verify|distribution sdk <plan|build|check-content --candidate <path>|verify --candidate <path> [--consumer-jobs <jobs>]>|distribution server <<plan|build> --target <triple> [--jobs <jobs> --build-timeout-seconds <seconds>]|<plan-container|build-container> --target <triple> --image <digest>|<check-content|export-oci> --candidate <path> --target <triple>|check-startup --candidate <path> [--target <triple> [--rosetta]]|verify --candidate <path> --sdk-candidate <path> [--consumer-jobs <jobs>]|verify-oci --candidate <path> --target <triple> --archive <path> --sdk-candidate <path>>|server-footprint <--pid <pid> --seconds <seconds> [--max-switches-per-minute <rate>]|--first-call <attachment>>|security|vendor-check|(vendor-import|vendor-patch) --archive <path>|(reference-build|verification-build|core-proofs-build|browser-build) <--dry-run|--run>|interop [--dry-run]|interop browser <--dry-run|--run> --image <digest> --reference-image <sha256:image-id> [--server-target <triple> --server-candidate <path> [--reference-first]]|(core-proofs|core-miri|core-mutation|decision-mutation|browser|native-sanitizers) <--dry-run|--run> --image <name@sha256:digest|sha256:image-id>|input-fuzz <all|settings|media_controls|sip|media_packets|calls> <--dry-run|--run> --image <name@sha256:digest|sha256:image-id>>".into(),
+            "usage: cargo xtask <check|hosted-check|policy|core-msrv|node-check|browser-types|browser-check|distribution-check|distribution cli verify|distribution sdk <plan|build|check-content --candidate <path>|verify --candidate <path> [--consumer-jobs <jobs>]>|distribution server <<plan|build> --target <triple> [--jobs <jobs> --build-timeout-seconds <seconds>]|<plan-container|build-container> --target <triple> --image <digest>|<check-content|export-oci> --candidate <path> --target <triple>|check-startup --candidate <path> [--target <triple> [--rosetta]]|verify --candidate <path> --sdk-candidate <path> [--consumer-jobs <jobs>]|verify-oci --candidate <path> --target <triple> --archive <path> --sdk-candidate <path>>|server-footprint <--pid <pid> --seconds <seconds> [--max-switches-per-minute <rate>]|--first-call <attachment>>|security|vendor-check|(vendor-import|vendor-patch) --archive <path>|(reference-build|verification-build|core-proofs-build|browser-build) <--dry-run|--run>|interop [--dry-run]|interop browser <--dry-run|--run> --image <digest> --reference-image <sha256:image-id> [--server-target <triple> --server-candidate <path> [--reference-first]]|(core-proofs|core-miri|core-mutation|decision-mutation|browser|native-sanitizers) <--dry-run|--run> --image <name@sha256:digest|sha256:image-id>|input-fuzz <all|settings|media_controls|sip|media_packets|calls> <--dry-run|--run> --image <name@sha256:digest|sha256:image-id>>".into(),
         )),
     }
+}
+
+fn source_check() -> Result<(), TaskError> {
+    distribution_check()?;
+    run("cargo", xtask::WORKSPACE_FORMAT_CHECK)?;
+    run(
+        "cargo",
+        &[
+            "fmt",
+            "--manifest-path",
+            "xtask/fuzz/Cargo.toml",
+            "--",
+            "--check",
+        ],
+    )?;
+    policy()
 }
 
 fn distribution_check() -> Result<(), TaskError> {
