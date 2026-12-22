@@ -12,37 +12,40 @@ fn contact(user: &str) -> StoredContact {
     }
 }
 
+fn registered(user: &str) -> (String, StoredContact) {
+    ("device".into(), contact(user))
+}
+
 #[test]
 fn a_replaced_contact_set_returns_in_order_after_the_store_reopens() -> Result<(), StorageError> {
     let root = tempfile::tempdir()?;
     let mut store = Store::open(root.path())?;
-    let kept = [contact("desk"), contact("cell")];
-    store.replace_registration("udp", "100", "device", &[contact("earlier")])?;
-    store.replace_registration("udp", "100", "device", &kept)?;
-    store.replace_registration("udp", "200", "device", &[contact("removed")])?;
-    store.replace_registration("udp", "200", "device", &[])?;
+    let kept = ["desk", "cell"];
+    store.replace_contacts("udp", "100", &["earlier"].map(registered))?;
+    store.replace_contacts("udp", "100", &kept.map(registered))?;
+    store.replace_contacts("udp", "200", &["removed"].map(registered))?;
+    store.replace_contacts("udp", "200", &[])?;
     drop(store);
     let found: Vec<_> = Store::open(root.path())?
         .live_contacts(1_000)?
         .into_iter()
         .map(|row| (row.transport, row.address, row.contact))
         .collect();
-    let expected = kept.map(|contact| ("udp".to_owned(), "100".to_owned(), contact));
+    let expected = kept.map(|user| ("udp".to_owned(), "100".to_owned(), contact(user)));
     assert_eq!(found, expected);
     Ok(())
 }
 
 #[test]
-fn each_contact_keeps_the_account_that_registered_it_last() -> Result<(), StorageError> {
+fn each_contact_keeps_the_account_that_registered_it() -> Result<(), StorageError> {
     let root = tempfile::tempdir()?;
     let mut store = Store::open(root.path())?;
-    store.replace_registration("udp", "100", "former", &[contact("desk")])?;
-    store.replace_registration("udp", "100", "device", &[contact("desk")])?;
+    let former = ("former".to_owned(), contact("desk"));
+    store.replace_contacts("udp", "100", &[former, registered("cell")])?;
     let db = Connection::open(root.path().join("calls.sqlite3"))?;
-    let account = db.query_row("SELECT account FROM registered_contacts", [], |row| {
-        row.get::<_, String>(0)
-    });
-    assert_eq!(account.ok().as_deref(), Some("device"));
+    let accounts = "SELECT group_concat(account || position, ' ') FROM registered_contacts";
+    let accounts: String = db.query_row(accounts, [], |row| row.get(0))?;
+    assert_eq!(accounts, "former0 device1");
     Ok(())
 }
 
@@ -50,16 +53,14 @@ fn each_contact_keeps_the_account_that_registered_it_last() -> Result<(), Storag
 fn a_failed_replacement_keeps_the_earlier_contact_set() -> Result<(), StorageError> {
     let root = tempfile::tempdir()?;
     let mut store = Store::open(root.path())?;
-    store.replace_registration("udp", "100", "device", &[contact("desk")])?;
+    store.replace_contacts("udp", "100", &[registered("desk")])?;
     let db = Connection::open(root.path().join("calls.sqlite3"))?;
     db.execute_batch(
         "CREATE TRIGGER refuse BEFORE INSERT ON registered_contacts WHEN NEW.position = 1
          BEGIN SELECT RAISE(ABORT, 'refused'); END",
     )?;
-    let update = [contact("cell"), contact("tablet")];
-    assert!(store
-        .replace_registration("udp", "100", "device", &update)
-        .is_err());
+    let update = ["cell", "tablet"].map(registered);
+    assert!(store.replace_contacts("udp", "100", &update).is_err());
     let left = store.live_contacts(1_000)?;
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].contact, contact("desk"));

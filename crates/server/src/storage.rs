@@ -313,9 +313,13 @@ fn command(
             reply,
         } => {
             if !reply.is_closed() {
+                let contacts = contacts
+                    .into_iter()
+                    .map(|contact| (username.clone(), contact));
+                let contacts = contacts.collect::<Vec<_>>();
                 respond(
                     reply,
-                    store.replace_registration(&transport, &address, &username, &contacts),
+                    store.replace_contacts(&transport, &address, &contacts),
                 );
             }
         }

@@ -50,7 +50,7 @@ impl Signaling {
                     Some(update) if update.address == row.address => update.contacts.push(contact),
                     Some(_) | None => updates.push(RegistrationUpdate::new(
                         row.address.clone(),
-                        row.username.clone(),
+                        row.account.clone(),
                         [contact].into(),
                     )),
                 }

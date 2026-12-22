@@ -11,30 +11,29 @@ pub struct StoredContact {
     pub sequence: u32,
 }
 
-/// One contact of an address, with the username of the account that registered it.
+/// One contact of an address, with the account that registered it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredRegistration {
     pub transport: String,
     pub address: String,
-    pub username: String,
+    pub account: String,
     pub contact: StoredContact,
 }
 
 impl Store {
-    /// Replaces the complete contact set of an address in one transaction.
-    pub fn replace_registration(
+    /// Replaces the contact set of an address, with each contact's account, in one transaction.
+    pub fn replace_contacts(
         &mut self,
         transport: &str,
         address: &str,
-        username: &str,
-        contacts: &[StoredContact],
+        contacts: &[(String, StoredContact)],
     ) -> Result<(), StorageError> {
         let transaction = self.connection.transaction()?;
         transaction.execute(
             "DELETE FROM registered_contacts WHERE transport=?1 AND address=?2",
             [transport, address],
         )?;
-        for (position, contact) in (0_u32..).zip(contacts) {
+        for (position, (account, contact)) in (0_u32..).zip(contacts) {
             transaction.execute(
                 "INSERT INTO registered_contacts
                  (transport, address, account, position, contact, peer, expires_at, call_id, sequence)
@@ -42,7 +41,7 @@ impl Store {
                 (
                     transport,
                     address,
-                    username,
+                    account,
                     position,
                     &contact.contact,
                     contact.peer.to_string(),
@@ -74,7 +73,7 @@ impl Store {
             live.push(StoredRegistration {
                 transport: row.get(0)?,
                 address: row.get(1)?,
-                username: row.get(2)?,
+                account: row.get(2)?,
                 contact: StoredContact {
                     contact: row.get(3)?,
                     peer,
