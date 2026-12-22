@@ -15,8 +15,8 @@ impl From<Direction> for PeerMediaDirection {
 }
 
 impl Direction {
-    pub fn peer_permissions(self) -> PeerMediaDirection {
-        self.into()
+    pub(super) fn allows_answer(self, answer: Self) -> bool {
+        PeerMediaDirection::from(self).allows_answer(answer.into())
     }
 
     pub(super) fn answer_attribute(self) -> &'static str {

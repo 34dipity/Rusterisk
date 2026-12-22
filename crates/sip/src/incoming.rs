@@ -49,7 +49,12 @@ impl LocalAnswer {
                     crate::DtlsSetup::ActPass => return Err(SipError::Unsupported),
                 }
                 let local_session = Session::parse(description.as_str(), &[invite.session.codec])?;
-                if local_session.payload_type != invite.session.payload_type {
+                if local_session.payload_type != invite.session.payload_type
+                    || !invite
+                        .session
+                        .direction
+                        .allows_answer(local_session.direction)
+                {
                     return Err(SipError::Unsupported);
                 }
                 let security = crate::media_direction::establish(

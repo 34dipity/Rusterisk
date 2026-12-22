@@ -57,6 +57,66 @@ fn acknowledge(engine: &mut Engine, response: &Response, sequence: u32) -> Resul
     Ok(())
 }
 
+const DIRECTIONS: [(&str, &str, Option<Direction>); 16] = [
+    ("sendonly", "sendrecv", None),
+    ("sendonly", "sendonly", None),
+    ("sendonly", "recvonly", Some(Direction::SendOnly)),
+    ("sendonly", "inactive", Some(Direction::Inactive)),
+    ("recvonly", "sendrecv", None),
+    ("recvonly", "sendonly", Some(Direction::RecvOnly)),
+    ("recvonly", "recvonly", None),
+    ("recvonly", "inactive", Some(Direction::Inactive)),
+    ("inactive", "sendrecv", None),
+    ("inactive", "sendonly", None),
+    ("inactive", "recvonly", None),
+    ("inactive", "inactive", Some(Direction::Inactive)),
+    ("sendrecv", "sendrecv", Some(Direction::SendRecv)),
+    ("sendrecv", "sendonly", Some(Direction::RecvOnly)),
+    ("sendrecv", "recvonly", Some(Direction::SendOnly)),
+    ("sendrecv", "inactive", Some(Direction::Inactive)),
+];
+
+fn local_answer(direction: &str) -> Result<WebRtcDescription, SipError> {
+    WebRtcDescription::parse(
+        &local_offer()
+            .replace("a=setup:actpass", "a=setup:active")
+            .replace("a=sendrecv", &format!("a={direction}")),
+    )
+}
+
+#[test]
+fn a_local_answer_cannot_widen_the_offer_or_consume_it_on_failure() -> Result<(), SipError> {
+    for (offer, answer, accepted) in DIRECTIONS {
+        if accepted.is_some() {
+            continue;
+        }
+        let mut engine = Engine::new(config(true)?, [7; 32]);
+        let body = peer_offer().replace("a=sendrecv", &format!("a={offer}"));
+        let incoming = authenticated(&mut engine, &body)?;
+        let [SipEvent::Incoming { id, session, .. }] = &incoming.events[..] else {
+            return Err(SipError::InvalidPacket);
+        };
+        let local = "127.0.0.1:10000".parse()?;
+        let invalid = local_answer(answer)?;
+        assert!(matches!(
+            engine.progress_with_sdp(id, 7, local, &invalid, 2),
+            Err(SipError::Unsupported)
+        ));
+        assert!(matches!(
+            engine.answer_with_sdp(id, 7, local, &invalid, 3),
+            Err(SipError::Unsupported)
+        ));
+        assert_eq!(
+            engine.pending(id).map(|invite| &invite.session),
+            Some(session)
+        );
+        assert!(engine.active_session(id, 7).is_none());
+        let retry = engine.answer_with_sdp(id, 7, local, &local_answer("inactive")?, 4)?;
+        assert_answer(&retry, Direction::Inactive, 9)?;
+    }
+    Ok(())
+}
+
 #[test]
 fn incoming_direction_answers_keep_local_security_and_established_roles() -> Result<(), SipError> {
     let mut engine = Engine::new(config(true)?, [7; 32]);
