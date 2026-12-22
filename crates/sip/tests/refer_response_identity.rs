@@ -1,5 +1,5 @@
 use rsipstack::sip::Method;
-use rusterisk_sip::{DatagramOrigin, ReferProgress, SipError};
+use rusterisk_sip::{DatagramOrigin, ReferProgress, SipError, MAX_MESSAGE};
 pub mod profiles;
 #[path = "refer_dialog/support.rs"]
 mod support;
@@ -59,6 +59,16 @@ fn check(branch: Option<&str>) -> Result<(), SipError> {
             .into_bytes();
         let matched = identity.matches(&padded);
         assert_eq!(matched.is_ok_and(|matched| matched), accepted, "{count}");
+    }
+    let room = MAX_MESSAGE - response.bytes.len() - "X-Padding: \r\n".len();
+    for (length, accepted) in [(room, true), (room + 1, false)] {
+        let padding = "1".repeat(length);
+        let mut padded = response.clone();
+        padded.bytes = std::str::from_utf8(&response.bytes)?
+            .replacen("\r\n", &format!("\r\nX-Padding: {padding}\r\n"), 1)
+            .into_bytes();
+        let matched = identity.matches(&padded);
+        assert_eq!(matched.is_ok_and(|matched| matched), accepted, "{length}");
     }
     let wrong_branch = match branch {
         Some(branch) => original.replace(&format!("branch={branch}"), "branch=z9hG4bK-other"),

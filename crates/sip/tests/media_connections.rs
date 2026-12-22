@@ -63,6 +63,7 @@ fn a_connection_must_match_its_declared_unicast_address_family() -> Result<(), S
 fn a_media_connection_replaces_a_multicast_session_connection() {
     for multicast in [
         "c=IN IP4 233.252.0.1/127\r\n",
+        "c=IN IP4 233.252.0.1/255\r\n",
         "c=IN IP4 233.252.0.1/0/3\r\n",
         "c=IN IP6 ff15::1\r\n",
         "c=IN IP6 ff15::1/3\r\n",
