@@ -747,6 +747,8 @@ impl Engine {
             }
             let offer = Session::parse(description.as_str(), &endpoint.codecs)?;
             (SessionSecurity::WebRtc(description), offer.direction)
+        } else if !outbound.local_rtp.has_control_port() {
+            return Err(SipError::Unsupported);
         } else {
             (SessionSecurity::Rtp, crate::Direction::SendRecv)
         };

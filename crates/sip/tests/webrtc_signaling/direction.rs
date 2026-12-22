@@ -225,6 +225,24 @@ fn peer_refresh_and_resume_cannot_lift_a_restriction_in_the_local_answer() -> Re
 }
 
 #[test]
+fn a_plain_media_address_without_a_control_port_never_creates_an_outgoing_call(
+) -> Result<(), SipError> {
+    let mut engine = Engine::new(config(false)?, [7; 32]);
+    for local in ["127.0.0.1:65535", "[::1]:65535"] {
+        let mut call = outbound()?;
+        call.local_rtp = local.parse()?;
+        assert!(matches!(
+            engine.originate(call, 0),
+            Err(SipError::Unsupported)
+        ));
+        assert!(engine.tick(500)?.datagrams.is_empty());
+    }
+    let output = engine.originate(outbound()?, 1000)?;
+    assert_eq!(output.datagrams.len(), 1);
+    Ok(())
+}
+
+#[test]
 fn incoming_direction_answers_keep_local_security_and_established_roles() -> Result<(), SipError> {
     let mut engine = Engine::new(config(true)?, [7; 32]);
     let incoming = authenticated(&mut engine, &peer_offer())?;
