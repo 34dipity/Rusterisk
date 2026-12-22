@@ -9,7 +9,7 @@ license.workspace = true
 [dependencies]
 serde.workspace = true
 toml.workspace = true
-rsipstack = { version = "=0.8.6", default-features = false, features = ["std"] }
+rsipstack = { version = "=0.8.13", default-features = false, features = ["std"] }
 url = "2.5.8"
 
 [target.'cfg(unix)'.dependencies]
