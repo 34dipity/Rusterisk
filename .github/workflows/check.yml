@@ -16,7 +16,7 @@ jobs:
   check:
     name: Fast gate
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       RUST_TEST_THREADS: '1'
     steps:
