@@ -30,10 +30,14 @@ impl Outgoing {
         config.endpoints[0].outbound_auth.push("credential".into());
         config.endpoints[0].context = "callee".into();
         config.endpoints[0].allow_transfer = allow_transfer;
-        let mut engine = Engine::new(config, [19; 32]).with_transport(protocol);
+        let engine = Engine::new(config, [19; 32]).with_transport(protocol);
+        Self::call(engine, transport, "outgoing-refer")
+    }
+
+    fn call(mut engine: Engine, transport: &'static str, id: &str) -> Result<Self, SipError> {
         let offered = engine.originate(
             Outbound {
-                id: "outgoing-refer".into(),
+                id: id.into(),
                 generation: 19,
                 endpoint: "bob".into(),
                 caller: "display-only".into(),
@@ -64,7 +68,7 @@ impl Outgoing {
         let body = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=call\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\nm=audio 10002 RTP/AVP 0 101\r\na=rtpmap:101 telephone-event/8000\r\na=sendrecv\r\n";
         let answer = format!("SIP/2.0 200 OK\r\nVia: {}\r\nFrom: {}\r\nTo: {remote_to}\r\nCall-ID: {}\r\nCSeq: {}\r\nContact: <sip:desk@127.0.0.1:5062>\r\nContent-Type: application/sdp\r\nContent-Length: {}\r\n\r\n{body}", invite.top_via_header()?.value(), invite.from_header()?.value(), invite.call_id_header()?.value(), invite.cseq_header()?.value(), body.len());
         let answered = engine.receive(answer.as_bytes(), peer, 1)?;
-        assert!(answered.events.iter().any(|event| matches!(event, SipEvent::Answered { id, generation: 19, .. } if id == "outgoing-refer")));
+        assert!(answered.events.iter().any(|event| matches!(event, SipEvent::Answered { id: answered, generation: 19, .. } if answered == id)));
         let ack = request(
             &answered
                 .datagrams
@@ -84,7 +88,9 @@ impl Outgoing {
 
     fn packet(&self, method: &str, sequence: u32, extra: &str) -> Result<Vec<u8>, SipError> {
         let target = self.invite.contact_header()?.typed()?.uri;
-        Ok(format!("{method} {target} SIP/2.0\r\nVia: SIP/2.0/{} 127.0.0.1:5062;branch=z9hG4bK-{method}-{sequence};rport\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {sequence} {method}\r\nContact: <sip:desk@127.0.0.1:5062>\r\nMax-Forwards: 70\r\n{extra}Content-Length: 0\r\n\r\n", self.transport, self.remote_to, self.invite.from_header()?.value(), self.invite.call_id_header()?.value()).into_bytes())
+        let call = self.invite.call_id_header()?.value();
+        let branch = format!("z9hG4bK-{method}-{sequence}-{}", call.replace('@', "-"));
+        Ok(format!("{method} {target} SIP/2.0\r\nVia: SIP/2.0/{} 127.0.0.1:5062;branch={branch};rport\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {call}\r\nCSeq: {sequence} {method}\r\nContact: <sip:desk@127.0.0.1:5062>\r\nMax-Forwards: 70\r\n{extra}Content-Length: 0\r\n\r\n", self.transport, self.remote_to, self.invite.from_header()?.value()).into_bytes())
     }
 
     fn receive(
@@ -104,12 +110,11 @@ impl Outgoing {
             .into_iter()
             .find_map(|event| {
                 if let SipEvent::BlindTransferRequested {
-                    id,
+                    id: _,
                     generation: 19,
                     refer,
                 } = event
                 {
-                    assert_eq!(id, "outgoing-refer");
                     Some(refer)
                 } else {
                     None
@@ -222,6 +227,32 @@ fn a_transfer_report_belongs_to_its_call_among_calls_of_one_generation() -> Resu
     let report = notifies(&trying)?.pop().ok_or(SipError::InvalidPacket)?;
     let call = fixture.invite.call_id_header()?.value();
     assert_eq!(report.call_id_header()?.value(), call);
+    Ok(())
+}
+
+#[test]
+fn a_rejected_report_ends_only_the_transfer_of_its_own_call() -> Result<(), SipError> {
+    let first = Outgoing::new(Protocol::Udp, true)?;
+    let mut fixture = Outgoing::call(first.engine, first.transport, "second")?;
+    let second = (fixture.invite.clone(), fixture.remote_to.clone());
+    let mut transfers = Vec::new();
+    for (invite, remote_to) in [(first.invite, first.remote_to), second] {
+        (fixture.invite, fixture.remote_to) = (invite, remote_to);
+        let refer = fixture.refer()?.key();
+        let trying = fixture
+            .engine
+            .refer_progress(refer, ReferProgress::Trying, 6)?;
+        let report = notifies(&trying)?.pop().ok_or(SipError::InvalidPacket)?;
+        transfers.push((refer, report));
+    }
+    for (refer, report) in transfers.into_iter().rev() {
+        let reply = receipt(&report, 481)?;
+        let rejected = fixture.engine.receive(&reply, fixture.peer, 7)?;
+        assert!(matches!(
+            rejected.events.as_slice(),
+            [SipEvent::ReferSubscriptionEnded { refer: ended }] if *ended == refer
+        ));
+    }
     Ok(())
 }
 
