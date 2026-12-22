@@ -3,7 +3,8 @@ use crate::storage::WorkerError;
 use crate::utc_timestamps::unix_millis;
 use crate::ControlError;
 use rusterisk_config::Protocol;
-use rusterisk_storage::StoredContact;
+use rusterisk_sip::{KeptContact, RegistrationUpdate};
+use rusterisk_storage::{StoredContact, StoredRegistration};
 
 const SHARE_OF_STORAGE_QUEUE: usize = 16;
 
@@ -22,6 +23,43 @@ impl Listener {
 }
 
 impl Signaling {
+    pub(crate) fn with_kept_contacts(mut self, kept: Vec<StoredRegistration>) -> Self {
+        self.kept_contacts = kept;
+        self
+    }
+
+    pub(super) async fn restore_contacts(&mut self, now: u64) -> Result<(), ControlError> {
+        let wall = unix_millis();
+        let kept = std::mem::take(&mut self.kept_contacts);
+        for index in 0..self.listeners.len() {
+            if !matches!(self.config.transports[index].protocol, Protocol::Udp) {
+                continue;
+            }
+            let listener = &mut self.listeners[index];
+            let mut updates = Vec::<RegistrationUpdate>::new();
+            for row in kept.iter().filter(|row| row.transport == listener.name) {
+                let left = row.contact.expires_at.saturating_sub(wall);
+                let contact = KeptContact {
+                    contact: row.contact.contact.clone(),
+                    peer: row.contact.peer,
+                    expires: now.saturating_add(u64::try_from(left).unwrap_or(0)),
+                    call_id: row.contact.call_id.clone(),
+                    sequence: row.contact.sequence,
+                };
+                match updates.last_mut() {
+                    Some(update) if update.address == row.address => update.contacts.push(contact),
+                    Some(_) | None => updates.push(RegistrationUpdate {
+                        address: row.address.clone(),
+                        contacts: [contact].into(),
+                    }),
+                }
+            }
+            let output = listener.engine.restore_registrations(updates, now);
+            self.output(index, output, now).await?;
+        }
+        Ok(())
+    }
+
     pub(super) fn save_contacts(&mut self, now: u64) {
         for (index, listener) in self.listeners.iter_mut().enumerate() {
             while self.contact_writes.len() < SHARE_OF_STORAGE_QUEUE {

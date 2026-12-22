@@ -45,22 +45,24 @@ async fn register(
     .await
 }
 
+async fn state(client: &Client) -> Result<Registration, ControlError> {
+    let route = client
+        .diagnose_extension("102", "101")
+        .await
+        .map_err(failure)?;
+    let [phone] = &route.destinations[..] else {
+        return Err(ControlError::Invalid("Expected one extension"));
+    };
+    let available = phone.registration == Registration::Present;
+    assert_eq!(phone.available, Some(available));
+    Ok(phone.registration)
+}
+
 async fn wait_state(client: &Client, expected: Registration) -> Result<(), ControlError> {
     Wait::Ready
         .bounded(async {
-            loop {
-                let route = client
-                    .diagnose_extension("102", "101")
-                    .await
-                    .map_err(failure)?;
-                let [phone] = &route.destinations[..] else {
-                    return Err(ControlError::Invalid("Expected one extension"));
-                };
-                if phone.registration == expected {
-                    assert_eq!(phone.available, Some(expected == Registration::Present));
-                    return Ok(());
-                }
-            }
+            while state(client).await? != expected {}
+            Ok(())
         })
         .await
         .map_err(failure)?
@@ -131,6 +133,38 @@ async fn a_registration_waits_for_a_successful_save() -> Result<(), ControlError
             .query_row(count, [], |row| row.get(0))
             .map_err(failure)?;
         assert_eq!(saved, 1);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn registrations_return_after_a_restart_until_they_expire() -> Result<(), ControlError> {
+    let data = tempfile::tempdir().map_err(failure)?;
+    let phone = UdpSocket::bind("127.0.0.1:0").await.map_err(failure)?;
+    let phone = &phone;
+    with_server(data.path(), |_, target| async move {
+        assert_eq!(register(phone, target, 1, 20).await?, 1);
+        Ok(())
+    })
+    .await?;
+    with_server(data.path(), |client, target| async move {
+        assert_eq!(state(&client).await?, Registration::Present);
+        assert_eq!(register(phone, target, 2, 0).await?, 0);
+        Ok(())
+    })
+    .await?;
+    with_server(data.path(), |client, target| async move {
+        assert_eq!(state(&client).await?, Registration::Absent);
+        assert_eq!(register(phone, target, 3, 20).await?, 1);
+        Ok(())
+    })
+    .await?;
+    let journal = rusqlite::Connection::open(data.path().join("calls.sqlite3")).map_err(failure)?;
+    let expire = "UPDATE registered_contacts SET expires_at = expires_at - 20000";
+    assert_eq!(journal.execute(expire, []).map_err(failure)?, 1);
+    with_server(data.path(), |client, _| async move {
+        assert_eq!(state(&client).await?, Registration::Absent);
         Ok(())
     })
     .await

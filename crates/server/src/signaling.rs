@@ -151,6 +151,7 @@ pub struct Signaling {
     media_serial: u64,
     refer_routes: BTreeMap<(usize, rusterisk_sip::ReferKey), refer_routes::ReferRoute>,
     storage: Option<StoragePort>,
+    kept_contacts: Vec<rusterisk_storage::StoredRegistration>,
     contact_writes: JoinSet<kept_contacts::Completion>,
     playbacks: JoinSet<PlaybackResult>,
     recordings: JoinSet<recording::Completion>,
@@ -369,6 +370,7 @@ impl Signaling {
             refer_routes: BTreeMap::new(),
 
             storage: None,
+            kept_contacts: Vec::new(),
             contact_writes: JoinSet::new(),
             playbacks: JoinSet::new(),
             recordings: JoinSet::new(),
@@ -1418,6 +1420,7 @@ impl Signaling {
         let mut overdue = crate::overdue::Overdue::every(REGISTRATION_INTERVAL_MS);
         let mut decisions = crate::overdue::Overdue::every(crate::runner::OVERDUE_RETRY_MS);
         let publication_stopped = stop.clone();
+        self.restore_contacts(clock.now_ms()?).await?;
         let mut before = self.control.wake()?;
         loop {
             if *stop.borrow() {
