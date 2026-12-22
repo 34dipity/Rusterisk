@@ -1,12 +1,30 @@
 use crate::{
-    parse_registration_contacts, ContactError, Engine, SignalingRoute, SipError, SipEvent,
+    parse_registration_contacts, request_identity::RequestIdentity, ContactError, Engine,
+    RegistrationContacts, SignalingRoute, SipError, SipEvent,
 };
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Request, Uri};
 use rusterisk_config::{Aor, Config, Endpoint};
 use rusterisk_core::ContactPresence;
+use std::collections::BTreeMap;
 mod bindings;
 mod security;
 pub(super) use bindings::{BindingIdentity, Bindings};
+
+#[derive(Default)]
+pub(super) struct Saves {
+    enabled: bool,
+    held: BTreeMap<String, RequestIdentity>,
+}
+
+impl Saves {
+    pub(super) fn holds(&self, request: &RequestIdentity) -> bool {
+        self.held.values().any(|held| held == request)
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.held.len()
+    }
+}
 
 pub(super) enum Rejection {
     Forbidden,
@@ -42,6 +60,12 @@ impl From<ContactError> for Rejection {
 }
 
 impl Engine {
+    /// Leaves every registration change unanswered and unused until the server saves it.
+    pub fn saving_registrations(mut self) -> Self {
+        self.saves.enabled = true;
+        self
+    }
+
     pub(super) fn contact_snapshot(&self) -> Vec<bool> {
         self.config
             .endpoints
@@ -71,17 +95,15 @@ impl Engine {
         &mut self,
         request: &Request,
         endpoint: &Endpoint,
+        identity: &RequestIdentity,
         route: SignalingRoute,
         now: u64,
         events: &mut Vec<SipEvent>,
-    ) -> Result<Vec<u8>, SipError> {
+    ) -> Result<Option<Vec<u8>>, SipError> {
         let to = request.to_header()?.typed()?;
         let address = match address(&self.config, endpoint, &to.uri) {
             Ok(address) => address,
-            Err(rejection) => {
-                let (code, reason) = rejection.response();
-                return self.render_response(request, code, reason, "", "");
-            }
+            Err(rejection) => return self.refuse_registration(request, rejection).map(Some),
         };
         let prepared = (|| {
             let mut expiration = None;
@@ -112,6 +134,7 @@ impl Engine {
                 expiration,
             )?;
             security::validate(request, &contacts)?;
+            let saved = self.saves.enabled && !matches!(contacts, RegistrationContacts::Query);
             let sequence = request
                 .cseq_header()
                 .map_err(|_| Rejection::Invalid)?
@@ -134,26 +157,40 @@ impl Engine {
                 contacts,
             )?;
             let extra = candidate.response(address, now)?;
-            Ok((candidate, extra))
+            Ok((candidate, extra, saved))
         })();
-        let (candidate, extra) = match prepared {
+        let (candidate, extra, saved) = match prepared {
             Ok(prepared) => prepared,
-            Err(rejection) => {
-                let (code, reason) = rejection.response();
-                return self.render_response(request, code, reason, "", "");
-            }
+            Err(rejection) => return self.refuse_registration(request, rejection).map(Some),
         };
         let reply = match self.render_response(request, 200, "OK", &extra, "") {
             Ok(reply) => reply,
             Err(SipError::Capacity) => {
-                return self.render_response(request, 503, "Service Unavailable", "", "")
+                return self
+                    .refuse_registration(request, Rejection::Capacity)
+                    .map(Some)
             }
             Err(error) => return Err(error),
         };
+        if saved {
+            self.saves
+                .held
+                .insert(address.name.clone(), identity.clone());
+            return Ok(None);
+        }
         let before = self.contact_snapshot();
         self.contacts = candidate;
         self.contact_changes(&before, events);
-        Ok(reply)
+        Ok(Some(reply))
+    }
+
+    fn refuse_registration(
+        &self,
+        request: &Request,
+        rejection: Rejection,
+    ) -> Result<Vec<u8>, SipError> {
+        let (code, reason) = rejection.response();
+        self.render_response(request, code, reason, "", "")
     }
 }
 

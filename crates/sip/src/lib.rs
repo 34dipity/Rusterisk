@@ -541,6 +541,7 @@ pub struct Engine {
     cache: BTreeMap<RequestIdentity, Cached>,
     pending: BTreeMap<String, PendingInvite>,
     contacts: registrar::Bindings,
+    saves: registrar::Saves,
     outgoing: BTreeMap<String, outgoing::Outgoing>,
     forks: outgoing::Forks,
     incoming: BTreeMap<String, incoming::Incoming>,
@@ -572,6 +573,7 @@ impl Engine {
             cache: BTreeMap::new(),
             pending: BTreeMap::new(),
             contacts: registrar::Bindings::default(),
+            saves: registrar::Saves::default(),
             outgoing: BTreeMap::new(),
             forks: outgoing::Forks::default(),
             incoming: BTreeMap::new(),
@@ -743,6 +745,12 @@ impl Engine {
                 self.render_response(&request, 481, "Call/Transaction Does Not Exist", "", "")?,
             ));
         }
+        if self.saves.holds(&key) {
+            return Ok(Output {
+                datagrams: Vec::new(),
+                events: Vec::new(),
+            });
+        }
         if self.admission == AdmissionMode::Quiesced
             && (request.method == Method::Register
                 || (request.method == Method::Invite
@@ -753,7 +761,7 @@ impl Engine {
                 self.render_response(&request, 503, "Service Unavailable", "", "")?,
             ));
         }
-        if self.cache.len() + self.refers.pending.len() >= 256 {
+        if self.cache.len() + self.refers.pending.len() + self.saves.len() >= 256 {
             return Ok(Output::response(
                 route,
                 self.render_response(&request, 503, "Service Unavailable", "", "")?,
@@ -863,7 +871,15 @@ impl Engine {
                         }
                     }
                     if request.method == Method::Register {
-                        self.register(&request, &endpoint, route, now, &mut events)?
+                        let reply =
+                            self.register(&request, &endpoint, &key, route, now, &mut events)?;
+                        let Some(reply) = reply else {
+                            return Ok(Output {
+                                datagrams: Vec::new(),
+                                events,
+                            });
+                        };
+                        reply
                     } else if self.pending.len() + self.incoming.len() >= 64 {
                         self.render_response(&request, 486, "Busy Here", "", "")?
                     } else if let Some(local) = local.or_else(|| self.listening_address(&endpoint))

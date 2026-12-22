@@ -17,6 +17,8 @@ use std::net::SocketAddr;
 mod contact_replacement;
 #[path = "registration_bindings/limits.rs"]
 mod limits;
+#[path = "registration_bindings/saved_updates.rs"]
+mod saved_updates;
 
 struct Registrar {
     engine: Engine,
