@@ -3,6 +3,7 @@ use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 
 pub(super) enum Connection {
     Numeric(IpAddr),
+    Multicast,
     DeferredIpv6,
 }
 
@@ -24,21 +25,56 @@ fn deferred_ipv6(value: &str) -> bool {
         })
 }
 
+fn split(value: &str) -> (&str, Option<&str>) {
+    value
+        .split_once('/')
+        .map_or((value, None), |(value, scope)| (value, Some(scope)))
+}
+
+fn number(value: &str) -> Option<u32> {
+    if value.bytes().all(|byte| byte.is_ascii_digit()) {
+        value.parse().ok()
+    } else {
+        None
+    }
+}
+
+/// `RFC 8866` section 9 requires a lifetime for `IP4` and allows an address count for both families.
+fn multicast_scope(address: IpAddr, scope: Option<&str>) -> bool {
+    let count = match (address, scope) {
+        (IpAddr::V4(_), None) => return false,
+        (IpAddr::V4(_), Some(scope)) => {
+            let (lifetime, count) = split(scope);
+            if number(lifetime).is_none_or(|lifetime| lifetime > 255) {
+                return false;
+            }
+            count
+        }
+        (IpAddr::V6(_), count) => count,
+    };
+    count.is_none_or(|count| number(count).is_some_and(|count| count > 0))
+}
+
 pub(super) fn parse(connection: &str) -> Result<Connection, SipError> {
-    let address = if let Some(value) = connection.strip_prefix("IN IP4 ") {
-        IpAddr::V4(value.parse()?)
+    let (address, scope) = if let Some(value) = connection.strip_prefix("IN IP4 ") {
+        let (address, scope) = split(value);
+        (IpAddr::V4(address.parse()?), scope)
     } else if let Some(value) = connection.strip_prefix("IN IP6 ") {
         if deferred_ipv6(value) {
             return Ok(Connection::DeferredIpv6);
         }
-        IpAddr::V6(value.parse()?)
+        let (address, scope) = split(value);
+        (IpAddr::V6(address.parse()?), scope)
     } else {
         return Err(SipError::Unsupported);
     };
-    if address.is_multicast() {
-        return Err(SipError::Unsupported);
+    if address.is_multicast() && multicast_scope(address, scope) {
+        Ok(Connection::Multicast)
+    } else if address.is_multicast() || scope.is_some() {
+        Err(SipError::InvalidPacket)
+    } else {
+        Ok(Connection::Numeric(address))
     }
-    Ok(Connection::Numeric(address))
 }
 
 impl Connection {
@@ -55,6 +91,7 @@ impl Connection {
                 return Err(SipError::Unsupported);
             }
             Self::Numeric(address) => address,
+            Self::Multicast => return Err(SipError::Unsupported),
             // The transport treats this internal address as a missing destination.
             Self::DeferredIpv6 => IpAddr::V6(Ipv6Addr::UNSPECIFIED),
         };

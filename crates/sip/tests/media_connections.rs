@@ -34,7 +34,13 @@ fn a_connection_must_match_its_declared_unicast_address_family() -> Result<(), S
         "c=IN IP6 192.0.2.1\r\n",
         "c=IN IP4 ::1\r\n",
         "c=IN IP4 233.252.0.1\r\n",
-        "c=IN IP6 ff02::1\r\n",
+        "c=IN IP4 233.252.0.1/\r\n",
+        "c=IN IP4 233.252.0.1/256\r\n",
+        "c=IN IP4 233.252.0.1/1/0\r\n",
+        "c=IN IP4 192.0.2.1/24\r\n",
+        "c=IN IP6 ff15::1/+3\r\n",
+        "c=IN IP6 ff15::1/3/1\r\n",
+        "c=IN IP6 2001:db8::1/64\r\n",
         "c=IN other 192.0.2.1\r\n",
         "c=other IP4 192.0.2.1\r\n",
     ] {
@@ -44,6 +50,22 @@ fn a_connection_must_match_its_declared_unicast_address_family() -> Result<(), S
     let call = parse(LOCAL, "c=IN IP6 2001:db8::1\r\n")?;
     assert_eq!(call.remote, "[2001:db8::1]:10002".parse()?);
     Ok(())
+}
+
+/// `RFC 8866` section 5.7 gives the media connection precedence over the session.
+#[test]
+fn a_media_connection_replaces_a_multicast_session_connection() {
+    for multicast in [
+        "c=IN IP4 233.252.0.1/127\r\n",
+        "c=IN IP4 233.252.0.1/0/3\r\n",
+        "c=IN IP6 ff15::1\r\n",
+        "c=IN IP6 ff15::1/3\r\n",
+    ] {
+        assert!(parse(multicast, LOCAL).is_ok_and(|call| call.remote.ip().is_loopback()));
+        for (session, media) in [(multicast, ""), (LOCAL, multicast)] {
+            assert!(matches!(parse(session, media), Err(SipError::Unsupported)));
+        }
+    }
 }
 
 #[test]
