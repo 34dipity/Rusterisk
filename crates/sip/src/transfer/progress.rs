@@ -162,8 +162,9 @@ impl Engine {
         }
         let bytes = match &pending.reply {
             PendingReply::Waiting { .. } if now < pending.wake() => return Ok(empty()),
-            PendingReply::Waiting { .. } => {
-                let bytes = response(&pending.request, 100, "Trying", "", "")?;
+            PendingReply::Waiting { received } => {
+                let bytes =
+                    crate::trying_response(&pending.request, now.saturating_sub(*received))?;
                 pending.reply = PendingReply::Trying(bytes.clone());
                 bytes
             }

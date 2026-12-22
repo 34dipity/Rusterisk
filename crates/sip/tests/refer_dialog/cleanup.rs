@@ -249,6 +249,30 @@ fn delayed_refer_replays_trying_until_a_final_reply_replaces_it() -> Result<(), 
 }
 
 #[test]
+fn late_trying_copies_the_origin_timestamp_and_replays_the_actual_delay() -> Result<(), SipError> {
+    let mut fixture = Fixture::new(true, true)?;
+    let headers = "Refer-To: <sip:200@target.invalid>\r\ntImEsTaMp: 54.012\r\n";
+    let key = refer(fixture.receive("REFER", 3, headers, 5)?)?.key();
+    for now in [3578, 4005] {
+        let reply = fixture.receive("REFER", 3, headers, now)?;
+        assert!(status(&reply, 100));
+        assert!(reply
+            .datagrams
+            .iter()
+            .any(|packet| std::str::from_utf8(&packet.bytes)
+                .is_ok_and(|text| text.contains("\r\nTimestamp: 54.012 3.573\r\n"))));
+    }
+    let final_reply = fixture
+        .engine
+        .refer_progress(key, ReferProgress::Trying, 4006)?;
+    assert!(status(&final_reply, 200));
+    for packet in &final_reply.datagrams {
+        assert!(!std::str::from_utf8(&packet.bytes)?.contains("\r\nTimestamp:"));
+    }
+    Ok(())
+}
+
+#[test]
 fn pending_deadline_and_peer_close_have_explicit_cleanup() -> Result<(), SipError> {
     let mut fixture = Fixture::new(true, true)?;
     let pending =
