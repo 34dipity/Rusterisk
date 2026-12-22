@@ -8,8 +8,10 @@ fn an_answer_needs_a_nonzero_generation() -> Result<(), SipError> {
     let (incoming, _, _) = authenticated_invite(&mut engine)?;
     let id = incoming_id(&incoming)?;
     let local = "127.0.0.1:10000".parse()?;
-    let refused = engine.answer(&id, 0, local, 2);
-    assert!(matches!(refused, Err(SipError::Capacity)));
+    for call in [id.as_str(), "unknown"] {
+        let refused = engine.answer(call, 0, local, 2);
+        assert!(matches!(refused, Err(SipError::Capacity)));
+    }
     assert_eq!(engine.answer(&id, 1, local, 2)?.datagrams.len(), 1);
     Ok(())
 }
