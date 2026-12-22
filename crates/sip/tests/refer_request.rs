@@ -78,6 +78,7 @@ fn malformed_framing_uri_components_and_decoded_controls_are_rejected() {
         "<sip:200@@target.invalid>",
         "<sip:200@[::1]junk>",
         "<sip:200@target.invalid:70000>",
+        "<sip:200@target.invalid:+80>",
         "<sip:200@target^invalid>",
         "<sip:200@target.invalid;>",
         "<sip:200@target.invalid;transport=udp;Transport=tcp>",
@@ -212,6 +213,22 @@ fn uri_and_extension_parameter_counts_have_explicit_capacity_limits() -> Result<
             assert_eq!(parsed?.extension(), "200");
         } else {
             assert!(matches!(parsed, Err(ReferError::Capacity)));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_target_host_holds_at_most_254_characters() -> Result<(), ReferError> {
+    let label = "a".repeat(63);
+    for (last, accepted) in [(61, true), (62, false)] {
+        let host = format!("{label}.{label}.{label}.{}.", "b".repeat(last));
+        assert_eq!(host.len() == 254, accepted);
+        let parsed = parse(&format!("Refer-To: <sip:200@{host}>\r\n"));
+        if accepted {
+            assert_eq!(parsed?.extension(), "200");
+        } else {
+            assert!(matches!(parsed, Err(ReferError::Invalid)));
         }
     }
     Ok(())
