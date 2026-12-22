@@ -127,9 +127,9 @@ fn selector_bytes_are_bounded_before_field_copies() -> Result<(), ReferError> {
 #[test]
 fn selector_debug_output_omits_dialog_identifiers() -> Result<(), ReferError> {
     let selector = Replaces::parse("private-dialog;to-tag=private-local;from-tag=private-remote")?;
-    let output = format!("{selector:?}");
-    for value in ["private-dialog", "private-local", "private-remote"] {
-        assert!(!output.contains(value));
-    }
+    assert_eq!(
+        format!("{selector:?}"),
+        "Replaces { early_only: false, .. }"
+    );
     Ok(())
 }

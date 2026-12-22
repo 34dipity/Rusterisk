@@ -13,6 +13,7 @@ fn fragmented_headers_and_binary_bodies_resume_at_every_byte_boundary(
     for boundary in 0..wire.len() {
         let mut decoder = SipStreamDecoder::new();
         assert_eq!(decoder.push(&wire[..boundary])?, (boundary, None));
+        assert_eq!(decoder.is_empty(), boundary == 0);
         assert_eq!(decoder.push(&[])?, (0, None));
         let (consumed, item) = decoder.push(&wire[boundary..])?;
         assert_eq!(consumed, wire.len() - boundary);
@@ -47,6 +48,59 @@ fn combined_messages_and_leading_crlf_pairs_preserve_the_consumed_offset(
     decoder.finish()?;
     assert_eq!(decoder.push(&first), Err(StreamFramingError::Closed));
     Ok(())
+}
+
+#[test]
+fn a_body_ends_at_its_declared_length_when_the_next_message_follows(
+) -> Result<(), StreamFramingError> {
+    let first = message("l: 3\r\n", b"end");
+    let bytes = [first.as_slice(), &message("l: 0\r\n", b"")].concat();
+    for boundary in [0, first.len() - 2] {
+        let mut decoder = SipStreamDecoder::new();
+        assert_eq!(decoder.push(&bytes[..boundary])?, (boundary, None));
+        assert_eq!(
+            decoder.push(&bytes[boundary..])?,
+            (
+                first.len() - boundary,
+                Some(StreamItem::Message(first.clone()))
+            )
+        );
+        assert!(decoder.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn each_framing_error_names_its_cause() {
+    for (error, text) in [
+        (
+            StreamFramingError::InvalidLine,
+            "invalid stream header line",
+        ),
+        (
+            StreamFramingError::InvalidLength,
+            "invalid stream body length",
+        ),
+        (
+            StreamFramingError::DuplicateLength,
+            "duplicate stream body length",
+        ),
+        (
+            StreamFramingError::MissingLength,
+            "missing stream body length",
+        ),
+        (
+            StreamFramingError::Capacity,
+            "stream message exceeds the packet limit",
+        ),
+        (
+            StreamFramingError::Incomplete,
+            "stream closed during a message",
+        ),
+        (StreamFramingError::Closed, "stream decoder is closed"),
+    ] {
+        assert_eq!(error.to_string(), text);
+    }
 }
 
 #[test]
@@ -149,8 +203,16 @@ fn malformed_line_endings_and_incomplete_shutdown_are_terminal() -> Result<(), S
 #[test]
 fn folded_lines_require_a_prior_header_and_decimal_lengths_use_only_spaces_and_tabs() {
     let orphan = b"OPTIONS sip:phone@localhost SIP/2.0\r\n orphan\r\nContent-Length: 0\r\n\r\n";
-    let mut decoder = SipStreamDecoder::new();
-    assert_eq!(decoder.push(orphan), Err(StreamFramingError::InvalidLine));
+    for wire in [
+        orphan.to_vec(),
+        [b" ".as_slice(), &message("Content-Length: 0\r\n", b"")].concat(),
+        [b"\t".as_slice(), &message("Content-Length: 0\r\n", b"")].concat(),
+        message("two words: 1\r\nContent-Length: 0\r\n", b""),
+        message(": 1\r\nContent-Length: 0\r\n", b""),
+    ] {
+        let mut decoder = SipStreamDecoder::new();
+        assert_eq!(decoder.push(&wire), Err(StreamFramingError::InvalidLine));
+    }
     for header in [
         "Content-Length: \u{b}0\r\n",
         "Content-Length: 0\u{c}\r\n",

@@ -193,11 +193,7 @@ impl Engine {
                 DialogTarget::from_uri(dialog.protocol, dialog.uri_security, target.uri())
             })
             .transpose()?;
-        dialog.cseq = dialog
-            .cseq
-            .checked_add(1)
-            .filter(|sequence| *sequence < 1 << 31)
-            .ok_or(SipError::Capacity)?;
+        dialog.cseq = next_sequence(dialog.cseq)?;
         let packet = related(dialog, Method::Notify, &dialog.remote_to, dialog.cseq, true)?;
         let mut request = request(std::str::from_utf8(&packet)?)?;
         if let Some(target) = &target {
@@ -430,11 +426,7 @@ fn authenticate(
             ))
         };
     }
-    let sequence = dialog
-        .cseq
-        .checked_add(1)
-        .filter(|sequence| *sequence < 1 << 31)
-        .ok_or(SipError::Capacity)?;
+    let sequence = next_sequence(dialog.cseq)?;
     let via = invite.top_via_header()?.typed()?;
     let branch = format!(
         "{}-auth-{sequence}",
@@ -461,10 +453,7 @@ fn authenticate(
         ))
     };
     invite.headers.unique_push(header);
-    let bytes = invite.to_string().into_bytes();
-    if bytes.len() > crate::MAX_MESSAGE {
-        return Err(SipError::Capacity);
-    }
+    let bytes = within_message_limit(invite.to_string().into_bytes())?;
     dialog.cseq = sequence;
     dialog.invite = invite;
     if proxy {
@@ -596,11 +585,7 @@ impl Engine {
         if !matches!(dialog.state, State::Established(_)) {
             return Err(SipError::InvalidPacket);
         }
-        dialog.cseq = dialog
-            .cseq
-            .checked_add(1)
-            .filter(|sequence| *sequence < 1 << 31)
-            .ok_or(SipError::Capacity)?;
+        dialog.cseq = next_sequence(dialog.cseq)?;
         let packet = related(dialog, Method::Info, &dialog.remote_to, dialog.cseq, true)?;
         let request = request(std::str::from_utf8(&packet)?)?;
         let bytes = crate::info::encode(request, digit, duration_ms)?;
@@ -1417,9 +1402,46 @@ impl Engine {
     }
 }
 
+pub(crate) fn within_message_limit(bytes: Vec<u8>) -> Result<Vec<u8>, SipError> {
+    if bytes.len() > crate::MAX_MESSAGE {
+        return Err(SipError::Capacity);
+    }
+    Ok(bytes)
+}
+
+pub(crate) fn next_sequence(sequence: u32) -> Result<u32, SipError> {
+    sequence
+        .checked_add(1)
+        .filter(|sequence| *sequence < 1 << 31)
+        .ok_or(SipError::Capacity)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{InviteProgress, InviteRetry, State};
+    use super::{next_sequence, within_message_limit, InviteProgress, InviteRetry, State};
+
+    #[test]
+    fn a_request_sequence_stays_below_its_protocol_limit() {
+        for (sequence, next) in [
+            (0, Some(1)),
+            ((1 << 31) - 2, Some((1 << 31) - 1)),
+            ((1 << 31) - 1, None),
+            (u32::MAX, None),
+        ] {
+            assert_eq!(next_sequence(sequence).ok(), next);
+        }
+    }
+
+    #[test]
+    fn a_message_longer_than_the_limit_is_refused() {
+        for (length, sent) in [(0, true), (16_384, true), (16_385, false), (20_000, false)] {
+            let message = within_message_limit(vec![b'x'; length]);
+            assert_eq!(
+                message.ok().map(|bytes| bytes.len()),
+                sent.then_some(length)
+            );
+        }
+    }
 
     #[test]
     fn only_a_canceled_or_finished_invitation_expires() {

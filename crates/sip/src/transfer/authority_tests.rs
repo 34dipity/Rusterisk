@@ -45,6 +45,7 @@ fn matching_authenticated_profiles_and_contexts_grant_local_replacement() -> Res
     let consulted = ReferAuthority::authenticated(&consulted, &auth);
     assert_eq!(source.replacement_authority(&consulted), Ok(()));
     assert_eq!(source.authenticated_identity(), Some("phone"));
+    assert_eq!(format!("{source:?}"), "ReferAuthority { .. }");
     Ok(())
 }
 

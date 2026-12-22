@@ -65,6 +65,25 @@ fn opus_uses_the_required_rtp_clock_and_channel_count_even_for_mono_audio() -> R
 }
 
 #[test]
+fn every_payload_number_stays_below_128() -> Result<(), SipError> {
+    let attributes =
+        |payload: u8| format!("a=rtpmap:{payload} opus/48000/2\r\na=fmtp:{payload} stereo=0\r\n");
+    let last = Session::parse(&audio("127", &attributes(127)), &[Codec::Opus])?;
+    assert_eq!(last.payload_type, 127);
+    for source in [
+        audio("0 128", ""),
+        audio("0", "a=rtpmap:128 opus/48000/2\r\n"),
+        audio("0", "a=fmtp:128 stereo=0\r\n"),
+    ] {
+        assert!(matches!(
+            Session::parse(&source, &[Codec::Pcmu]),
+            Err(SipError::InvalidPacket)
+        ));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_payload_has_at_most_one_media_mapping() {
     // RFC 8866 section 6.6 binds each payload in an audio description at most once.
     let formats = [

@@ -140,15 +140,9 @@ fn complete_request_bounds_and_subscription_validation_precede_attended_admissio
 #[test]
 fn attended_debug_omits_uri_credentials_and_dialog_identifiers() -> Result<(), ReferError> {
     let parsed = parse("sip:private-user:private-password@target.invalid?Replaces=private-dialog%3Bto-tag%3Dprivate-local%3Bfrom-tag%3Dprivate-remote")?;
-    let output = format!("{parsed:?}");
-    for value in [
-        "private-user",
-        "private-password",
-        "private-dialog",
-        "private-local",
-        "private-remote",
-    ] {
-        assert!(!output.contains(value));
-    }
+    assert_eq!(
+        format!("{parsed:?}"),
+        "AttendedRefer { subscription: Notify, .. }"
+    );
     Ok(())
 }

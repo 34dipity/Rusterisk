@@ -331,6 +331,42 @@ fn admission_times_out_before_timer_f_without_reviving_on_late_progress() -> Res
 }
 
 #[test]
+fn a_rejected_notification_closes_the_later_of_two_transfers() -> Result<(), SipError> {
+    let mut fixture = Fixture::new(true, true)?;
+    let mut transfers = Vec::new();
+    for sequence in [3, 4] {
+        let target = "Refer-To: <sip:200@target.invalid>\r\n";
+        let request = refer(fixture.receive("REFER", sequence, target, 5)?)?;
+        let progress = ReferProgress::Trying;
+        let accepted = fixture.engine.refer_progress(request.key(), progress, 6)?;
+        let notification = notifies(&accepted)?.pop().ok_or(SipError::InvalidPacket)?;
+        transfers.push((request.key(), notification));
+    }
+    let [(first, _), (second, notification)] = transfers.as_slice() else {
+        return Err(SipError::InvalidPacket);
+    };
+    let reply = receipt(notification, 481)?;
+    let rejected = fixture.engine.receive(&reply, fixture.peer, 7)?;
+    assert!(closed(&rejected, *second));
+    assert!(!closed(&rejected, *first));
+    Ok(())
+}
+
+#[test]
+fn only_a_closed_peer_ends_its_undecided_transfer() -> Result<(), SipError> {
+    let mut fixture = Fixture::new(true, true)?;
+    let pending =
+        refer(fixture.receive("REFER", 3, "Refer-To: <sip:200@target.invalid>\r\n", 5)?)?;
+    let unrelated = fixture.engine.disconnected("127.0.0.1:5062".parse()?);
+    assert!(!closed(&unrelated, pending.key()));
+    assert!(fixture.engine.refer_identity(pending.key()).is_some());
+    let disconnected = fixture.engine.disconnected(fixture.peer);
+    assert!(closed(&disconnected, pending.key()));
+    assert!(fixture.engine.refer_identity(pending.key()).is_none());
+    Ok(())
+}
+
+#[test]
 fn pending_deadline_and_peer_close_have_explicit_cleanup() -> Result<(), SipError> {
     let mut fixture = Fixture::new(true, true)?;
     let pending =
@@ -720,12 +756,13 @@ fn a_subscription_target_refresh_updates_notify_routing_and_rejects_ambiguous_co
     let packet = fixture.packet("SUBSCRIBE", 4, "Event: refer;id=3\r\nExpires: 120\r\n")?;
     let packet = std::str::from_utf8(&packet)?.replace(
         "Contact: <sip:phone@127.0.0.1:5061>",
-        "Contact: <sip:updated@127.0.0.1:5061>",
+        "Contact: <sip:updated@127.0.0.1:5061;user=phone>",
     );
     let refreshed = fixture.engine.receive(packet.as_bytes(), fixture.peer, 8)?;
     assert!(status(&refreshed, 200));
     let notification = notifies(&refreshed)?.pop().ok_or(SipError::InvalidPacket)?;
-    assert_eq!(notification.uri.to_string(), "sip:updated@127.0.0.1:5061");
+    let updated = "sip:updated@127.0.0.1:5061;user=phone";
+    assert_eq!(notification.uri.to_string(), updated);
     fixture
         .engine
         .receive(&receipt(&notification, 200)?, fixture.peer, 9)?;
@@ -778,7 +815,7 @@ fn a_subscription_target_refresh_updates_notify_routing_and_rejects_ambiguous_co
             .ok_or(SipError::InvalidPacket)?
             .uri
             .to_string(),
-        "sip:updated@127.0.0.1:5061"
+        updated
     );
     Ok(())
 }

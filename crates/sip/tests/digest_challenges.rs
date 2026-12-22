@@ -1,6 +1,6 @@
-use rsipstack::sip::{HeadersExt, Request, SipMessage};
+use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Request, SipMessage};
 pub mod profiles;
-use rusterisk_sip::{Engine, Outbound, Output, SipError, SipEvent};
+use rusterisk_sip::{Engine, Outbound, Output, ReferFailure, Replaces, SipError, SipEvent};
 use sha2::{Digest, Sha256, Sha512_256};
 #[path = "digest_challenges/identity.rs"]
 mod identity;
@@ -216,6 +216,57 @@ fn the_server_priority_is_preserved_when_more_than_one_algorithm_is_supported(
     let header = authorization(&retried, false)?;
     assert_eq!(attribute(header, "algorithm")?, "MD5");
     assert_eq!(attribute(header, "nonce")?, "preferred");
+    Ok(())
+}
+
+#[test]
+fn an_invitation_answers_at_most_four_challenges_and_none_after_its_cancellation(
+) -> Result<(), SipError> {
+    let peer = "127.0.0.1:5061".parse()?;
+    let offer = |count: u64| {
+        format!("Digest realm=\"provider.example\", nonce=\"{count}\", algorithm=SHA-512-256, qop=\"auth\", stale=true")
+    };
+    let mut engine = engine()?;
+    let mut invite = originate(&mut engine)?;
+    for count in 1..=4 {
+        let output = engine.receive(&challenge(&invite, false, &[&offer(count)])?, peer, count)?;
+        invite = authorized(&output)?.to_string().into_bytes();
+    }
+    let refused = engine.receive(&challenge(&invite, false, &[&offer(5)])?, peer, 5)?;
+    assert_eq!(refused.datagrams.len(), 1);
+    assert!(matches!(
+        refused.events.as_slice(),
+        [SipEvent::Ended { cause: 21, .. }]
+    ));
+    let mut engine = self::engine()?;
+    let invite = originate(&mut engine)?;
+    engine.cancel("authenticated-call", 1, 1)?;
+    let refused = engine.receive(&challenge(&invite, false, &[&offer(1)])?, peer, 2)?;
+    assert_eq!(refused.datagrams.len(), 1);
+    assert!(refused.datagrams[0].bytes.starts_with(b"ACK "));
+    Ok(())
+}
+
+#[test]
+fn a_transfer_cannot_replace_an_invitation_that_waits_after_a_challenge() -> Result<(), SipError> {
+    let mut engine = engine()?;
+    let invite = originate(&mut engine)?;
+    let offer = "Digest realm=\"provider.example\", nonce=\"next\", algorithm=MD5, qop=\"auth\"";
+    let peer = "127.0.0.1:5061".parse()?;
+    authorized(&engine.receive(&challenge(&invite, false, &[offer])?, peer, 1)?)?;
+    let invite = request(&invite)?;
+    let from = invite.from_header()?.typed()?;
+    let selector = Replaces::parse(&format!(
+        "{};to-tag={};from-tag=remote-challenge",
+        invite.call_id_header()?.value(),
+        from.tag().ok_or(SipError::InvalidPacket)?.value()
+    ))
+    .map_err(|_| SipError::InvalidPacket)?;
+    let replaced = engine.replacement_dialog(&selector);
+    assert!(matches!(replaced, Err(ReferFailure::Unsupported)));
+    engine.cancel("authenticated-call", 1, 2)?;
+    let replaced = engine.replacement_dialog(&selector);
+    assert!(matches!(replaced, Err(ReferFailure::Declined)));
     Ok(())
 }
 

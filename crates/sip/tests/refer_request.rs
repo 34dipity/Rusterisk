@@ -26,6 +26,7 @@ fn sip_targets_keep_the_decoded_user_as_a_local_extension() -> Result<(), ReferE
         ),
         ("<sip:+1202;ext=7@target.invalid;user=phone>", "+1202;ext=7"),
         ("sip:target.invalid", "s"),
+        ("\"Support\tdesk\" <sip:200@target.invalid>", "200"),
         ("<SIP:200@target.invalid;method=INVITE>", "200"),
     ] {
         let parsed = parse(&format!("Refer-To: {source}\r\n"))?;
@@ -34,6 +35,17 @@ fn sip_targets_keep_the_decoded_user_as_a_local_extension() -> Result<(), ReferE
     }
     assert_eq!(parse("r: <sip:200@target.invalid>\r\n")?.extension(), "200");
     Ok(())
+}
+
+#[test]
+fn each_transfer_error_names_its_cause() {
+    for (error, text) in [
+        (ReferError::Invalid, "Invalid transfer request"),
+        (ReferError::Unsupported, "Unsupported transfer request"),
+        (ReferError::Capacity, "Transfer request capacity exceeded"),
+    ] {
+        assert_eq!(error.to_string(), text);
+    }
 }
 
 #[test]
@@ -66,7 +78,12 @@ fn malformed_framing_uri_components_and_decoded_controls_are_rejected() {
         "<sip:200@@target.invalid>",
         "<sip:200@[::1]junk>",
         "<sip:200@target.invalid:70000>",
+        "<sip:200@target.invalid:+80>",
         "<sip:200@target^invalid>",
+        "<sip:200@-target.invalid>",
+        "<sip:200@target-.invalid>",
+        "<sip:200@target_1.invalid>",
+        "<sip:200@target.1nvalid>",
         "<sip:200@target.invalid;>",
         "<sip:200@target.invalid;transport=udp;Transport=tcp>",
         "<sip:200@target.invalid?Subject>",
@@ -79,6 +96,10 @@ fn malformed_framing_uri_components_and_decoded_controls_are_rejected() {
         "<sip:200%0a@target.invalid>",
         "<sip:200%0D@target.invalid>",
         "<sip:200@target.invalid?Subject=%0d%0aHeader%3Avalue>",
+        "\"Support\u{1}desk\" <sip:200@target.invalid>",
+        "sip:200@target.invalid?Subject=Help",
+        "sip:200@target.invalid;",
+        "<tel:+1202 5550100>",
     ] {
         assert!(
             matches!(
@@ -202,6 +223,53 @@ fn uri_and_extension_parameter_counts_have_explicit_capacity_limits() -> Result<
 }
 
 #[test]
+fn a_target_host_label_holds_at_most_63_characters() -> Result<(), ReferError> {
+    for (length, accepted) in [(59, true), (60, false)] {
+        let label = format!("a-1{}b", "c".repeat(length));
+        let parsed = parse(&format!("Refer-To: <sip:200@{label}.invalid>\r\n"));
+        assert_eq!(parsed.is_ok(), accepted);
+        assert!(matches!(parsed, Ok(_) | Err(ReferError::Invalid)));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_target_host_holds_at_most_254_characters() -> Result<(), ReferError> {
+    let label = "a".repeat(63);
+    for (last, accepted) in [(61, true), (62, false)] {
+        let host = format!("{label}.{label}.{label}.{}.", "b".repeat(last));
+        assert_eq!(host.len() == 254, accepted);
+        let parsed = parse(&format!("Refer-To: <sip:200@{host}>\r\n"));
+        if accepted {
+            assert_eq!(parsed?.extension(), "200");
+        } else {
+            assert!(matches!(parsed, Err(ReferError::Invalid)));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_transfer_request_can_fill_one_message_with_64_headers() -> Result<(), ReferError> {
+    let mut full = request("Refer-To: <sip:200@target.invalid>\r\n")?;
+    let present = full.headers.iter().count();
+    for index in present..64 {
+        let extra = Header::Other(format!("X-Value-{index}"), String::new());
+        full.headers.push(extra);
+    }
+    let headers = full.headers.iter();
+    let used: usize = headers
+        .map(|field| field.name().len() + field.value().len())
+        .sum();
+    full.body = [0].repeat(MAX_MESSAGE - used);
+    assert_eq!(BlindRefer::parse(&full)?.extension(), "200");
+    full.body.push(0);
+    let refused = BlindRefer::parse(&full);
+    assert!(matches!(refused, Err(ReferError::Capacity)));
+    Ok(())
+}
+
+#[test]
 fn the_checked_boundary_limits_input_and_keeps_uri_credentials_out_of_debug(
 ) -> Result<(), ReferError> {
     let mut injected = request("Refer-To: <sip:200@target.invalid>\r\n")?;
@@ -235,10 +303,10 @@ fn the_checked_boundary_limits_input_and_keeps_uri_credentials_out_of_debug(
     let parsed =
         parse("Refer-To: \"Private display\" <sip:200:private-password@target.invalid>\r\n")?;
     assert_eq!(parsed.extension(), "200");
-    let debug = format!("{parsed:?}");
-    assert!(!debug.contains("Private display"));
-    assert!(!debug.contains("private-password"));
-    assert!(!debug.contains("target.invalid"));
+    assert_eq!(
+        format!("{parsed:?}"),
+        "BlindRefer { subscription: Notify, .. }"
+    );
     let mut invite = request("Refer-To: <sip:200@target.invalid>\r\n")?;
     invite.method = rsipstack::sip::Method::Invite;
     assert!(matches!(

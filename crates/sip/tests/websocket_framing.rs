@@ -41,6 +41,9 @@ fn websocket_boundaries_reject_joined_partial_and_ambiguous_messages() {
         message("Content-Length: +0\r\n", b""),
         b"OPTIONS sip:localhost SIP/2.0\r\n orphaned\r\n\r\n".to_vec(),
         message("X-Malformed\r\n", b""),
+        message("X-Malformed: a\n b\r\n", b""),
+        message("X-Malformed: a\rb\r\n", b""),
+        message("X-Malformed: a\r\r\n", b""),
         b"\r\n".to_vec(),
         b"\r\n\r\n".to_vec(),
     ] {

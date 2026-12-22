@@ -41,6 +41,28 @@ fn a_delayed_first_provisional_starts_the_full_wait_for_a_cancelled_invitation(
     Ok(())
 }
 
+#[test]
+fn a_closed_peer_ends_an_invitation_that_the_caller_still_wants() -> Result<(), SipError> {
+    let peer = "127.0.0.1:5061".parse()?;
+    for canceled in [false, true] {
+        let (mut engine, invite) = calling()?;
+        engine.receive(&reply(&invite, "100 Trying")?, peer, 1)?;
+        if canceled {
+            let output = engine.cancel("outgoing", 7, 2)?;
+            assert!(output.datagrams[0].bytes.starts_with(b"CANCEL "));
+        }
+        let unrelated = engine.disconnected("127.0.0.1:5062".parse()?);
+        assert!(unrelated.events.is_empty());
+        let closed = engine.disconnected(peer).events;
+        let ended = matches!(
+            closed.as_slice(),
+            [SipEvent::Ended { id, generation: 7, cause: 41 }] if id == "outgoing"
+        );
+        assert_eq!((ended, closed.is_empty()), (!canceled, canceled));
+    }
+    Ok(())
+}
+
 fn preview(invite: &[u8], tag: &str, direction: &str) -> Result<String, SipError> {
     let answer = answered(invite)?;
     Ok(std::str::from_utf8(&answer)?

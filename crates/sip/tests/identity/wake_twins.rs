@@ -1,6 +1,6 @@
 use super::{
-    answered, authenticated_invite, challenge_invite, config, incoming_id, outbound, provisional,
-    request,
+    answered, authenticated_invite, challenge_invite, config, incoming_id, incoming_request,
+    outbound, provisional, request, transaction_response,
 };
 use crate::twins::Twins;
 use rsipstack::sip::{HeadersExt, SipMessage};
@@ -71,6 +71,25 @@ fn an_incoming_call_changes_only_at_its_reported_wakes() -> Result<(), SipError>
         .any(|datagram| datagram.bytes.starts_with(b"BYE ")));
     assert_eq!(twins.retained().incoming, 0);
     assert_eq!(twins.retained().transactions, 0);
+    Ok(())
+}
+
+#[test]
+fn a_confirmed_hangup_releases_an_incoming_call_at_its_reported_wake() -> Result<(), SipError> {
+    let mut twins = Twins::new(serving)?;
+    let id = invited(&mut twins)?;
+    let peer = "127.0.0.1:5061".parse()?;
+    let answer =
+        twins.apply(|engine, now| engine.answer(&id, 9, "127.0.0.1:10000".parse()?, now))?;
+    let ack = incoming_request(&answer.datagrams[0].bytes, "ACK", 2)?;
+    twins.apply(|engine, now| engine.receive(&ack, peer, now))?;
+    twins.advance(40_000)?;
+    let bye = twins.apply(|engine, now| engine.cancel(&id, 9, now))?;
+    let confirmed = transaction_response(&bye.datagrams[0].bytes, 200)?;
+    twins.apply(|engine, now| engine.receive(&confirmed, peer, now))?;
+    assert_eq!(twins.retained().incoming, 1);
+    twins.advance(80_000)?;
+    assert_eq!(twins.retained().incoming, 0);
     Ok(())
 }
 

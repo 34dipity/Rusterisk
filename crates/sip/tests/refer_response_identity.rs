@@ -1,5 +1,5 @@
 use rsipstack::sip::Method;
-use rusterisk_sip::{DatagramOrigin, ReferProgress, SipError};
+use rusterisk_sip::{DatagramOrigin, ReferProgress, SipError, MAX_MESSAGE};
 pub mod profiles;
 #[path = "refer_dialog/support.rs"]
 mod support;
@@ -50,6 +50,26 @@ fn check(branch: Option<&str>) -> Result<(), SipError> {
         .replace("Phone.Example", "PHONE.EXAMPLE")
         .into_bytes();
     assert!(identity.matches(&normalized)?);
+    let headers = std::str::from_utf8(&response.bytes)?.lines().count() - 2;
+    for (count, accepted) in [(64, true), (65, false), (70, false)] {
+        let padding = "X-Padding: 1\r\n".repeat(count - headers);
+        let mut padded = response.clone();
+        padded.bytes = std::str::from_utf8(&response.bytes)?
+            .replacen("\r\n", &format!("\r\n{padding}"), 1)
+            .into_bytes();
+        let matched = identity.matches(&padded);
+        assert_eq!(matched.is_ok_and(|matched| matched), accepted, "{count}");
+    }
+    let room = MAX_MESSAGE - response.bytes.len() - "X-Padding: \r\n".len();
+    for (length, accepted) in [(room, true), (room + 1, false)] {
+        let padding = "1".repeat(length);
+        let mut padded = response.clone();
+        padded.bytes = std::str::from_utf8(&response.bytes)?
+            .replacen("\r\n", &format!("\r\nX-Padding: {padding}\r\n"), 1)
+            .into_bytes();
+        let matched = identity.matches(&padded);
+        assert_eq!(matched.is_ok_and(|matched| matched), accepted, "{length}");
+    }
     let wrong_branch = match branch {
         Some(branch) => original.replace(&format!("branch={branch}"), "branch=z9hG4bK-other"),
         None => original.replace(";rport", ";branch=z9hG4bK-other;rport"),
@@ -63,6 +83,10 @@ fn check(branch: Option<&str>) -> Result<(), SipError> {
         assert!(rejected.events.is_empty());
         let rejected = rejected.datagrams.first().ok_or(SipError::InvalidPacket)?;
         assert!(!identity.matches(rejected)?);
+        assert_eq!(
+            fixture.engine.refer_reply_deadline(&identity)?,
+            Some(32_006)
+        );
     }
     let replay = fixture
         .engine

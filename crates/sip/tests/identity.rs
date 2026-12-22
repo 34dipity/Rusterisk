@@ -15,8 +15,12 @@ use rusterisk_sip::{Engine, Session, SipError, SipEvent};
 mod early_media;
 #[path = "identity/flow_provenance.rs"]
 mod flow_provenance;
+#[path = "identity/incoming_limits.rs"]
+mod incoming_limits;
 #[path = "identity/invite_progress.rs"]
 mod invite_progress;
+#[path = "identity/outgoing_exchange.rs"]
+mod outgoing_exchange;
 #[path = "identity/required_options.rs"]
 mod required_options;
 #[path = "identity/required_options_capacity.rs"]
@@ -135,6 +139,14 @@ fn invitation_body_headers_decide_whether_the_request_can_offer_audio() -> Resul
             "c: application/sdp\r\nContent-Disposition: session;handling=optional;handling=required\r\n",
             400,
         ),
+        (
+            "c: application/sdp\r\nContent-Disposition: session;two words=1\r\n",
+            400,
+        ),
+        (
+            "c: application/sdp\r\nContent-Disposition: session;x=\"a\u{1}b\"\r\n",
+            400,
+        ),
     ] {
         let mut engine = Engine::new(config()?, [7; 32]);
         let (output, wire, _) = authenticated_invite_with_content(&mut engine, content)?;
@@ -157,6 +169,7 @@ fn invitation_body_headers_decide_whether_the_request_can_offer_audio() -> Resul
     for content in [
         "c: Application/SDP\r\nContent-Disposition: session;handling=optional\r\n",
         "Content-Type: application / sdp ; charset=utf-8\r\n",
+        "c: application/sdp\r\nContent-Disposition: session;\thandling=required\r\n",
     ] {
         let mut engine = Engine::new(config()?, [7; 32]);
         let (offer, _, _) = authenticated_invite_with_content(&mut engine, content)?;
@@ -1090,6 +1103,10 @@ fn an_outgoing_call_accepts_peer_direction_updates_and_closes_an_unacknowledged_
             assert!(engine.tick(now + 999)?.datagrams.is_empty());
         }
     }
+    for due in [3_500, 5_500, 9_500, 13_500] {
+        assert!(engine.tick(due - 1)?.datagrams.is_empty());
+        assert_eq!(engine.tick(due)?.datagrams.len(), 1);
+    }
     let expired = engine.tick(34_000)?;
     assert!(matches!(
         &expired.events[..],
@@ -1544,6 +1561,53 @@ fn incoming_info_reports_each_valid_digit_once_and_checks_dialog_ownership() -> 
 }
 
 #[test]
+fn a_body_disposition_accepts_up_to_32_complete_parameters() -> Result<(), SipError> {
+    let numbered = |count: usize| -> String { (0..count).map(|n| format!(";x{n}=1")).collect() };
+    for (parameters, accepted) in [
+        (numbered(32), true),
+        (numbered(33), false),
+        (";x=[::1]:5060".into(), true),
+        (";x=".into(), false),
+        (";x=two words".into(), false),
+        (";x=\"open".into(), false),
+        (";x=\"closed\"more".into(), false),
+    ] {
+        let content = format!("c: application/sdp\r\nContent-Disposition: session{parameters}\r\n");
+        let mut engine = Engine::new(config()?, [7; 32]);
+        let (output, _, _) = authenticated_invite_with_content(&mut engine, &content)?;
+        assert_eq!(output.events.len(), usize::from(accepted), "{parameters}");
+        if !accepted {
+            assert!(output.datagrams[0].bytes.starts_with(b"SIP/2.0 400 "));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_keypad_message_holds_at_most_1024_octets() -> Result<(), SipError> {
+    let mut engine = Engine::new(config()?, [7; 32]);
+    let (incoming, _, _) = authenticated_invite(&mut engine)?;
+    let id = incoming_id(&incoming)?;
+    let answer = engine.answer(&id, 9, "127.0.0.1:10000".parse()?, 10)?;
+    for (sequence, length, expected) in [
+        (3, 1024, "SIP/2.0 200 "),
+        (4, 1025, "SIP/2.0 500 "),
+        (5, 2048, "SIP/2.0 500 "),
+    ] {
+        let body = format!("{:<length$}", "Signal=5\r\nDuration=100\r\nPadding=");
+        let info = incoming_request(&answer.datagrams[0].bytes, "INFO", sequence)?;
+        let info = std::str::from_utf8(&info)?.replace(
+            "Content-Length: 0\r\n\r\n",
+            &format!("c: application/dtmf-relay\r\nContent-Length: {length}\r\n\r\n{body}"),
+        );
+        let received = engine.receive(info.as_bytes(), "127.0.0.1:5061".parse()?, 11)?;
+        assert!(received.datagrams[0].bytes.starts_with(expected.as_bytes()));
+        assert_eq!(received.events.len(), usize::from(length == 1024));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_keypad_message_can_name_its_media_type_in_compact_form() -> Result<(), SipError> {
     let mut engine = Engine::new(config()?, [7; 32]);
     let (incoming, _, _) = authenticated_invite(&mut engine)?;
@@ -1624,6 +1688,15 @@ fn sending_info_uses_the_existing_dialog_and_retries_without_ending_the_call(
         engine.receive(&transaction_response(wire, 200)?, peer, 521)?;
         assert!(engine.tick(1520)?.datagrams.is_empty());
         assert!(engine.active_session(&id, generation).is_some());
+        for (duration, accepted) in [(0, false), (5000, true), (5001, false), (5002, false)] {
+            let digit = rusterisk_core::DtmfDigit::One;
+            let output = engine.send_info(&id, generation, digit, duration, 1521);
+            assert_eq!(output.is_ok(), accepted, "{duration}");
+            if let Ok(output) = output {
+                let reply = transaction_response(&output.datagrams[0].bytes, 200)?;
+                engine.receive(&reply, peer, 1521)?;
+            }
+        }
         assert!(engine
             .send_info(
                 &id,
