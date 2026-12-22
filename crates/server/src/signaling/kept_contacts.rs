@@ -68,18 +68,21 @@ impl Signaling {
                     break;
                 };
                 let wall = unix_millis();
-                let contacts = update.contacts.into_iter().map(|kept| StoredContact {
-                    contact: kept.contact,
-                    peer: kept.peer,
-                    expires_at: wall.saturating_add_unsigned(kept.expires.saturating_sub(now)),
-                    call_id: kept.call_id,
-                    sequence: kept.sequence,
+                let username = update.username;
+                let contacts = update.contacts.into_iter().map(|kept| {
+                    let contact = StoredContact {
+                        contact: kept.contact,
+                        peer: kept.peer,
+                        expires_at: wall.saturating_add_unsigned(kept.expires.saturating_sub(now)),
+                        call_id: kept.call_id,
+                        sequence: kept.sequence,
+                    };
+                    (username.clone(), contact)
                 });
-                let (address, username) = (update.address, update.username);
+                let address = update.address;
                 let storage = self.storage.as_ref().ok_or(WorkerError::Closed);
                 let queued = storage.and_then(|storage| {
-                    let contacts = contacts.collect();
-                    storage.replace_registration(&listener.name, &address, &username, contacts)
+                    storage.replace_contacts(&listener.name, &address, contacts.collect())
                 });
                 self.contact_writes.spawn(async move {
                     let result = match queued {

@@ -18,19 +18,17 @@ impl ContactsReceipt {
 }
 
 impl StoragePort {
-    /// Queues the complete contact set of an address, which replaces the stored one.
-    pub fn replace_registration(
+    /// Queues the contact set of an address, with each contact's account, to replace the stored one.
+    pub fn replace_contacts(
         &self,
         transport: &str,
         address: &str,
-        username: &str,
-        contacts: Vec<StoredContact>,
+        contacts: Vec<(String, StoredContact)>,
     ) -> Result<ContactsReceipt, WorkerError> {
         let (reply, response) = oneshot::channel();
-        self.send(Command::ReplaceRegistration {
+        self.send(Command::ReplaceContacts {
             transport: transport.into(),
             address: address.into(),
-            username: username.into(),
             contacts,
             reply,
         })?;

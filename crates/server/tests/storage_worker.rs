@@ -53,14 +53,15 @@ async fn replaced_contacts_return_from_the_next_worker_until_they_expire() -> Re
     };
     let directory = tempfile::tempdir().map_err(WorkerError::from)?;
     let (port, worker) = StorageWorker::start(directory.path().to_owned()).await?;
-    let earlier = [contact("earlier", 900)].into();
-    port.replace_registration("udp", "phone", "former", earlier)?
-        .wait()
-        .await?;
-    let current = [contact("short", 100), contact("long", 900)].into();
-    port.replace_registration("udp", "phone", "device", current)?
-        .wait()
-        .await?;
+    let earlier = [("former".into(), contact("earlier", 900))].into();
+    let earlier = port.replace_contacts("udp", "phone", earlier)?;
+    earlier.wait().await?;
+    let current = [
+        ("former".into(), contact("short", 100)),
+        ("device".into(), contact("long", 900)),
+    ];
+    let current = port.replace_contacts("udp", "phone", current.into())?;
+    current.wait().await?;
     worker.close().await?;
     let (port, worker) = StorageWorker::start(directory.path().to_owned()).await?;
     let live = port.live_contacts(100).await?;
@@ -68,6 +69,7 @@ async fn replaced_contacts_return_from_the_next_worker_until_they_expire() -> Re
     assert_eq!(live.len(), 1);
     assert_eq!(live[0].transport, "udp");
     assert_eq!(live[0].address, "phone");
+    assert_eq!(live[0].account, "device");
     assert_eq!(live[0].contact, contact("long", 900));
     Ok(())
 }
