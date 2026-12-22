@@ -4,7 +4,7 @@ use rusterisk_client::Client;
 use rusterisk_config::Config;
 use rusterisk_server::{runtime::Server, ControlError};
 use rusterisk_test_support::Wait;
-use std::net::SocketAddr;
+use std::{future::Future, net::SocketAddr, path::Path};
 use tokio::net::UdpSocket;
 
 fn failure(error: impl std::fmt::Display) -> ControlError {
@@ -66,9 +66,13 @@ async fn wait_state(client: &Client, expected: Registration) -> Result<(), Contr
         .map_err(failure)?
 }
 
-#[tokio::test]
-async fn actual_registration_removal_and_expiration_reach_route_diagnostics(
-) -> Result<(), ControlError> {
+async fn with_server<F>(
+    data: &Path,
+    scenario: impl FnOnce(Client, SocketAddr) -> F,
+) -> Result<(), ControlError>
+where
+    F: Future<Output = Result<(), ControlError>>,
+{
     let mut config = Config::from_toml(
         r#"
 sip = "127.0.0.1:0"
@@ -88,8 +92,7 @@ password = "other-password"
     config.aors[0].max_contacts = 2;
     config.aors[0].minimum_expiration = 1;
     config.aors[0].remove_existing = false;
-    let data = tempfile::tempdir().map_err(failure)?;
-    let server = Server::bind(config, 4, data.path().into()).await?;
+    let server = Server::bind(config, 4, data.into()).await?;
     let client = Client::new(
         &format!("http://{}", server.local_addr()?),
         "reader",
@@ -99,7 +102,32 @@ password = "other-password"
     let target = server.sip_listeners()?[0].1;
     let controller = server.controller();
     let task = tokio::spawn(server.run());
-    let result = async {
+    let result = scenario(client, target).await;
+    controller.shutdown();
+    task.await.map_err(failure)??;
+    result
+}
+
+#[tokio::test]
+async fn a_refused_registration_reports_its_status() -> Result<(), ControlError> {
+    let data = tempfile::tempdir().map_err(failure)?;
+    with_server(data.path(), |client, target| async move {
+        let phone = UdpSocket::bind("127.0.0.1:0").await.map_err(failure)?;
+        let local = phone.local_addr().map_err(failure)?;
+        let refused =
+            registration::register(&phone, target, local, "phone", "wrong-password", 1, 20).await;
+        let status = refused.err().map(|error| error.to_string());
+        assert!(status.is_some_and(|status| status.ends_with("REGISTER phone returned 401")));
+        wait_state(&client, Registration::Absent).await
+    })
+    .await
+}
+
+#[tokio::test]
+async fn actual_registration_removal_and_expiration_reach_route_diagnostics(
+) -> Result<(), ControlError> {
+    let data = tempfile::tempdir().map_err(failure)?;
+    with_server(data.path(), |client, target| async move {
         let phone = UdpSocket::bind("127.0.0.1:0").await.map_err(failure)?;
         let second = UdpSocket::bind("127.0.0.1:0").await.map_err(failure)?;
         wait_state(&client, Registration::Absent).await?;
@@ -113,11 +141,7 @@ password = "other-password"
         wait_state(&client, Registration::Absent).await?;
         assert_eq!(register(&phone, target, 5, 1).await?, 1);
         wait_state(&client, Registration::Present).await?;
-        wait_state(&client, Registration::Absent).await?;
-        Ok(())
-    }
-    .await;
-    controller.shutdown();
-    task.await.map_err(failure)??;
-    result
+        wait_state(&client, Registration::Absent).await
+    })
+    .await
 }

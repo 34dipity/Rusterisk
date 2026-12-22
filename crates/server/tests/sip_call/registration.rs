@@ -64,7 +64,10 @@ pub(super) async fn register(
     let registered = response(socket)
         .await
         .map_err(|error| failure(format!("REGISTER {username} response: {error}")))?;
-    assert_eq!(registered.status_code.code(), 200);
+    let status = registered.status_code.code();
+    if status != 200 {
+        return Err(failure(format!("REGISTER {username} returned {status}")));
+    }
     let contacts = parse_registration_contacts(
         registered
             .headers
