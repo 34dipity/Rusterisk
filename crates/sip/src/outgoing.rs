@@ -44,9 +44,6 @@ enum State {
         expires: u64,
     },
     Established(DialogMedia),
-    Cancelling {
-        expires: u64,
-    },
     Terminated {
         expires: u64,
     },
@@ -121,9 +118,11 @@ impl Engine {
                     UriSecurity::Sip => Eligibility::Confirmed,
                     UriSecurity::Sips => Eligibility::Unsupported,
                 },
-                State::Inviting(..) => Eligibility::Unsupported,
+                State::Inviting(progress, _) if !progress.is_cancelled() => {
+                    Eligibility::Unsupported
+                }
                 State::CancelPending { .. }
-                | State::Cancelling { .. }
+                | State::Inviting(..)
                 | State::Terminated { .. }
                 | State::RejectedTarget { .. } => Eligibility::Ended,
             };
@@ -165,7 +164,6 @@ impl Engine {
                     State::Established(_) => Usage::Active,
                     State::Inviting(..)
                     | State::CancelPending { .. }
-                    | State::Cancelling { .. }
                     | State::Terminated { .. }
                     | State::RejectedTarget { .. } => Usage::Ended,
                 },
@@ -221,13 +219,13 @@ impl Engine {
                 return true;
             }
             match dialog.state {
+                State::Inviting(progress, _) if progress.is_cancelled() => {}
                 State::Inviting(..) | State::Established(_) => events.push(SipEvent::Ended {
                     id: dialog.id.clone(),
                     generation: dialog.generation,
                     cause: 41,
                 }),
                 State::CancelPending { .. }
-                | State::Cancelling { .. }
                 | State::Terminated { .. }
                 | State::RejectedTarget { .. } => {}
             }
@@ -245,6 +243,33 @@ struct InviteAnswer {
 }
 
 impl Outgoing {
+    fn progress(&mut self, input: InviteInput, now: u64) -> Result<Output, SipError> {
+        let mut output = Output {
+            datagrams: Vec::new(),
+            events: Vec::new(),
+        };
+        let State::Inviting(progress, timers) = self.state else {
+            return Ok(output);
+        };
+        let (progress, action) = progress.update(input, now);
+        match action {
+            InviteAction::Wait => {}
+            InviteAction::Ring => output.events.push(SipEvent::Ringing {
+                id: self.id.clone(),
+                generation: self.generation,
+            }),
+            InviteAction::Cancel => {
+                let to = self.invite.to_header()?.value();
+                let cancel = related(self, Method::Cancel, to, self.cseq, false)?;
+                output
+                    .datagrams
+                    .push(Datagram::on_route(self.route, cancel));
+            }
+        }
+        self.state = State::Inviting(progress, timers);
+        Ok(output)
+    }
+
     fn answer(&mut self, source: &[u8]) -> Result<DialogMedia, SipError> {
         let session = Session::parse(std::str::from_utf8(source)?, &self.codecs)?;
         if self.offered_ipv4 != session.remote.is_ipv4()
@@ -303,7 +328,9 @@ fn authenticate(
     response: &Response,
     now: u64,
 ) -> Result<Option<Vec<u8>>, SipError> {
-    if dialog.challenges.len() >= 4 || !matches!(dialog.state, State::Inviting(..)) {
+    if dialog.challenges.len() >= 4
+        || !matches!(dialog.state, State::Inviting(progress, _) if !progress.is_cancelled())
+    {
         return Ok(None);
     }
     let proxy = match response.status_code.code() {
@@ -849,19 +876,7 @@ impl Engine {
                     events: Vec::new(),
                 });
             }
-            State::Inviting(..) => {
-                let packet = related(
-                    dialog,
-                    Method::Cancel,
-                    dialog.invite.to_header()?.value(),
-                    dialog.cseq,
-                    false,
-                )?;
-                dialog.state = State::Cancelling {
-                    expires: now.saturating_add(32_000),
-                };
-                packet
-            }
+            State::Inviting(..) => return dialog.progress(InviteInput::Cancel, now),
             State::Established(_) => {
                 dialog.cseq = dialog.cseq.checked_add(1).ok_or(SipError::Capacity)?;
                 let packet = related(dialog, Method::Bye, &dialog.remote_to, dialog.cseq, true)?;
@@ -871,7 +886,6 @@ impl Engine {
                 packet
             }
             State::CancelPending { .. }
-            | State::Cancelling { .. }
             | State::Terminated { .. }
             | State::RejectedTarget { .. } => {
                 return Ok(Output {
@@ -921,13 +935,13 @@ impl Engine {
                 State::CancelPending { retry, expires, .. } => {
                     linger(*expires).earliest(resend(*retry))
                 }
-                State::Inviting(..) => Wake::Idle,
                 State::Established(media) => media.pending.as_ref().map_or(Wake::Idle, |answer| {
                     Wake::At(answer.deadline).earliest(Wake::At(answer.retry))
                 }),
-                State::Cancelling { expires }
+                State::Inviting(InviteProgress::Cancelling { expires }, _)
                 | State::Terminated { expires }
                 | State::RejectedTarget { expires } => linger(*expires),
+                State::Inviting(..) => Wake::Idle,
             });
         }
         wake
@@ -958,7 +972,7 @@ impl Engine {
         let incoming = self.incoming_tick(now)?;
         output.datagrams.extend(incoming.datagrams);
         output.events.extend(incoming.events);
-        self.outgoing.retain(|_, dialog| !matches!(dialog.state, State::CancelPending { expires, .. } | State::Cancelling { expires } | State::Terminated { expires } | State::RejectedTarget { expires } if expires <= now) || self.refers.holds(&dialog.id, dialog.generation));
+        self.outgoing.retain(|_, dialog| !matches!(dialog.state, State::CancelPending { expires, .. } | State::Inviting(InviteProgress::Cancelling { expires }, _) | State::Terminated { expires } | State::RejectedTarget { expires } if expires <= now) || self.refers.holds(&dialog.id, dialog.generation));
         for dialog in self.outgoing.values_mut() {
             dialog
                 .challenges
@@ -1033,7 +1047,6 @@ impl Engine {
                 }
                 State::Inviting(..)
                 | State::Established(_)
-                | State::Cancelling { .. }
                 | State::Terminated { .. }
                 | State::RejectedTarget { .. } => {}
             }
@@ -1105,31 +1118,16 @@ impl Engine {
         }
         let code = response.status_code.code();
         if code < 200 {
-            if let State::CancelPending { expires, .. } = dialog.state {
-                output.datagrams.push(Datagram::on_route(
-                    route,
-                    related(
-                        dialog,
-                        Method::Cancel,
-                        dialog.invite.to_header()?.value(),
-                        dialog.cseq,
-                        false,
-                    )?,
-                ));
-                dialog.state = State::Cancelling { expires };
-                return Ok(output);
+            if let State::CancelPending {
+                retry, interval, ..
+            } = dialog.state
+            {
+                dialog.state = State::Inviting(
+                    InviteProgress::CancelPending,
+                    InviteRetry { retry, interval },
+                );
             }
-            if let State::Inviting(progress, timers) = dialog.state {
-                let (progress, action) = progress.update(InviteInput::Provisional(code), now);
-                if action == InviteAction::Ring {
-                    output.events.push(SipEvent::Ringing {
-                        id: dialog.id.clone(),
-                        generation: dialog.generation,
-                    });
-                }
-                dialog.state = State::Inviting(progress, timers);
-            }
-            return Ok(output);
+            return dialog.progress(InviteInput::Provisional(code), now);
         }
         let remote_to = response.to_header()?.value().to_owned();
         let accepted = if code < 300 {
@@ -1184,7 +1182,7 @@ impl Engine {
         });
         if code < 300 {
             match dialog.state {
-                State::Inviting(..) => {
+                State::Inviting(progress, _) if !progress.is_cancelled() => {
                     let media = match dialog.answer(&response.body) {
                         Ok(media) => media,
                         Err(_) => {
@@ -1211,7 +1209,7 @@ impl Engine {
                     });
                     dialog.state = State::Established(media);
                 }
-                State::CancelPending { .. } | State::Cancelling { .. } => {
+                State::CancelPending { .. } | State::Inviting(..) => {
                     dialog.cseq = dialog.cseq.checked_add(1).ok_or(SipError::Capacity)?;
                     output.datagrams.push(Datagram::on_route(
                         route,
@@ -1225,7 +1223,7 @@ impl Engine {
                 }
             }
         } else {
-            if matches!(dialog.state, State::Inviting(..)) {
+            if matches!(dialog.state, State::Inviting(progress, _) if !progress.is_cancelled()) {
                 output.events.push(SipEvent::Ended {
                     id: dialog.id.clone(),
                     generation: dialog.generation,
@@ -1399,7 +1397,6 @@ impl Engine {
             }),
             State::Inviting(..)
             | State::CancelPending { .. }
-            | State::Cancelling { .. }
             | State::Terminated { .. }
             | State::RejectedTarget { .. } => {}
         }

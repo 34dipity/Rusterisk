@@ -22,8 +22,8 @@ fn a_delayed_first_provisional_starts_the_full_wait_for_a_cancelled_invitation(
     let peer = "127.0.0.1:5061".parse()?;
     assert!(engine.cancel("outgoing", 7, 1)?.datagrams.is_empty());
     let trying = reply(&invite, "100 Trying")?;
-    let received = 1000;
-    let last = 31_998;
+    let received = 31_999;
+    let last = 63_997;
     let cancellation = engine.receive(&trying, peer, received)?;
     assert_eq!(cancellation.datagrams.len(), 1);
     assert!(cancellation.datagrams[0].bytes.starts_with(b"CANCEL "));
