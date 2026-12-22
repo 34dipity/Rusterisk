@@ -87,7 +87,7 @@ fn fixture(check: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
 #[test]
 fn exact_owned_profile_passes_without_opening_the_string_only_boundary() -> io::Result<()> {
     fixture(|root| {
-        assess_fixture(root, REPORT).map_err(io::Error::other)?;
+        assert!(matches!(assess_fixture(root, REPORT), Ok(())));
         let manifest = fs::read_to_string(root.join("package.json"))?;
         let lock = fs::read_to_string(root.join("package-lock.json"))?;
         assert!(matches!(
@@ -104,7 +104,7 @@ fn the_previous_parser_lock_cannot_select_the_shared_adapter() -> io::Result<()>
         let path = root.join("package-lock.json");
         let mut lock = read_json(&path)?;
         lock["packages"]["node_modules/@typescript-eslint/typescript-estree"]["version"] =
-            "8.73.0".into();
+            "8.75.0".into();
         write_json(&path, &lock)?;
         assert!(matches!(
             assess_fixture(root, REPORT),
@@ -120,7 +120,7 @@ fn the_previous_minimatch_override_is_rejected() -> io::Result<()> {
         let path = root.join("package.json");
         let mut manifest = read_json(&path)?;
         manifest["overrides"]["@typescript-eslint/typescript-estree"]["minimatch"] =
-            "11.0.10".into();
+            "11.0.12".into();
         write_json(&path, &manifest)?;
         assert!(matches!(
             assess_fixture(root, REPORT),
