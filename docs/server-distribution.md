@@ -125,8 +125,9 @@ Unpack the new package into a fresh directory.
 Copy the backed-up data into the directory.
 If the previous installation used Asterisk configuration files, recreate its numbers in `rusterisk.toml` before startup.
 Otherwise, copy the backed-up phone settings.
-Grant write access to the new data directory only to accounts running upgraded software.
-If legacy writers must stay in service, run them under separate accounts and give them separate data directories.
+Grant write access to the new data directory only to accounts running upgraded software that you trust to route calls.
+An account with write access can change the saved phone and gateway addresses, and the server calls the saved addresses after a restart.
+Run legacy writers and less trusted writers under separate accounts and give them separate data directories.
 Validate the copied configuration with `--check-config`.
 Start the new server with the copied data.
 Startup recovers active calls and unfinished recording operations before serving requests.
