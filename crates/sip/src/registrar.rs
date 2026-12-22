@@ -13,21 +13,16 @@ use bindings::Binding;
 pub use bindings::KeptContact;
 pub(super) use bindings::{BindingIdentity, Bindings};
 
-/// The contacts that an address keeps after a held change from an authenticated account.
+/// The contacts that an address keeps after a held change.
 #[derive(Debug, PartialEq, Eq)]
 pub struct RegistrationUpdate {
     pub address: String,
-    pub username: String,
     pub contacts: Vec<KeptContact>,
 }
 
 impl RegistrationUpdate {
-    pub fn new(address: String, username: String, contacts: Vec<KeptContact>) -> Self {
-        Self {
-            address,
-            username,
-            contacts,
-        }
+    pub fn new(address: String, contacts: Vec<KeptContact>) -> Self {
+        Self { address, contacts }
     }
 }
 
@@ -38,7 +33,7 @@ pub(super) struct Saves {
 }
 
 struct Held {
-    username: String,
+    account: String,
     identity: RequestIdentity,
     request: Request,
     route: SignalingRoute,
@@ -113,7 +108,6 @@ impl Engine {
         held.taken = true;
         Some(RegistrationUpdate {
             address: address.clone(),
-            username: held.username.clone(),
             contacts: held.bindings.iter().map(Binding::kept).collect(),
         })
     }
@@ -126,7 +120,7 @@ impl Engine {
         let (identity, request, route) = (held.identity, held.request, held.route);
         let mut events = Vec::new();
         let before = self.contact_snapshot();
-        let accepted = match registered(&self.config, address, &held.username) {
+        let accepted = match registered(&self.config, address, &held.account) {
             Some(address) => {
                 self.contacts.replace(&address.name, held.bindings);
                 self.contacts.expire(now);
@@ -156,9 +150,13 @@ impl Engine {
     pub fn restore_registrations(&mut self, kept: Vec<RegistrationUpdate>, now: u64) -> Output {
         let mut output = Output::default();
         let before = self.contact_snapshot();
-        for update in kept {
-            if let Some(address) = registered(&self.config, &update.address, &update.username) {
-                self.contacts.restore(address, update.contacts, now);
+        for RegistrationUpdate { address, contacts } in kept {
+            let current = contacts
+                .into_iter()
+                .filter(|kept| registered(&self.config, &address, &kept.account).is_some());
+            let mut addresses = self.config.aors.iter();
+            if let Some(address) = addresses.find(|aor| aor.name == address) {
+                self.contacts.restore(address, current.collect(), now);
             }
         }
         self.contact_changes(&before, &mut output.events);
@@ -204,6 +202,7 @@ impl Engine {
             Ok(address) => address,
             Err(rejection) => return self.refuse_registration(request, rejection).map(Some),
         };
+        let account = account(&self.config, endpoint);
         let prepared = (|| {
             let mut expiration = None;
             for header in request
@@ -250,6 +249,7 @@ impl Engine {
             let candidate = self.contacts.prepare(
                 &bindings::Update {
                     address,
+                    account: &account,
                     route,
                     now,
                     call_id,
@@ -277,7 +277,7 @@ impl Engine {
         };
         if saved {
             let held = Held {
-                username: account(&self.config, endpoint),
+                account,
                 identity: identity.clone(),
                 request: request.clone(),
                 route,

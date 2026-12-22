@@ -43,6 +43,7 @@ impl Signaling {
                     contact: row.contact.contact.clone(),
                     peer: row.contact.peer,
                     expires: now.saturating_add(u64::try_from(left).unwrap_or(0)),
+                    account: row.account.clone(),
                     call_id: row.contact.call_id.clone(),
                     sequence: row.contact.sequence,
                 };
@@ -50,7 +51,6 @@ impl Signaling {
                     Some(update) if update.address == row.address => update.contacts.push(contact),
                     Some(_) | None => updates.push(RegistrationUpdate::new(
                         row.address.clone(),
-                        row.account.clone(),
                         [contact].into(),
                     )),
                 }
@@ -68,7 +68,6 @@ impl Signaling {
                     break;
                 };
                 let wall = unix_millis();
-                let username = update.username;
                 let contacts = update.contacts.into_iter().map(|kept| {
                     let contact = StoredContact {
                         contact: kept.contact,
@@ -77,7 +76,7 @@ impl Signaling {
                         call_id: kept.call_id,
                         sequence: kept.sequence,
                     };
-                    (username.clone(), contact)
+                    (kept.account, contact)
                 });
                 let address = update.address;
                 let storage = self.storage.as_ref().ok_or(WorkerError::Closed);

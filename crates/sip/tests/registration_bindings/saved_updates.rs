@@ -1,7 +1,7 @@
 use super::{contacts, presence, response, Registrar};
 use rusterisk_config::Config;
 use rusterisk_core::ContactPresence;
-use rusterisk_sip::{KeptContact, PreparedEngineConfiguration, RegistrationUpdate, SipError};
+use rusterisk_sip::{PreparedEngineConfiguration, RegistrationUpdate, SipError};
 
 const FIRST: &str = "Contact: <sip:first@one.invalid>;expires=10;q=0.5\r\n";
 const PHONE: &str = "127.0.0.1:5061";
@@ -68,6 +68,24 @@ fn contacts_of_a_former_account_stay_away_after_a_restart() -> Result<(), SipErr
         assert!(restored.events.is_empty());
         assert_eq!(registrar.engine.registered_peer(account[0], 10), None);
     }
+    Ok(())
+}
+
+#[test]
+fn a_new_account_never_adopts_the_contact_of_a_former_one() -> Result<(), SipError> {
+    let mut registrar = saving()?;
+    registrar.request(PHONE.parse()?, "phone", FIRST, None, 0)?;
+    registrar.engine.registration_saved("phone", 10)?;
+    publish(&mut registrar, successor(SUCCESSORS[0])?)?;
+    let second = "Contact: <sip:second@two.invalid>;expires=10;q=0.1\r\n";
+    registrar.request(PHONE.parse()?, "phone", second, None, 20)?;
+    let update = taken(&mut registrar)?;
+    assert_eq!(update.contacts.len(), 2);
+    let mut registrar = Registrar::from_config(successor(SUCCESSORS[0])?);
+    registrar.engine.restore_registrations([update].into(), 30);
+    let query = registrar.request(PHONE.parse()?, "phone", "", None, 30)?;
+    let expected = [("sip:second@two.invalid".into(), 10)];
+    assert_eq!(contacts(&query)?, expected);
     Ok(())
 }
 
@@ -187,21 +205,14 @@ fn the_server_takes_each_held_change_once() -> Result<(), SipError> {
     let mut registrar = saving()?;
     assert!(registrar.engine.take_registration_update().is_none());
     registrar.request(PHONE.parse()?, "phone", FIRST, None, 0)?;
-    assert_eq!(
-        registrar.engine.take_registration_update(),
-        Some(RegistrationUpdate::new(
-            "phone".into(),
-            kept("phone", &[])?.username,
-            [KeptContact {
-                contact: "<sip:first@one.invalid>;q=0.500".into(),
-                peer: PHONE.parse()?,
-                expires: 10_001,
-                call_id: "binding-set-1".into(),
-                sequence: 2,
-            }]
-            .into(),
-        ))
-    );
+    let update = taken(&mut registrar)?;
+    assert_eq!(update.address, "phone");
+    assert_eq!(update.contacts.len(), 1);
+    let kept = &update.contacts[0];
+    assert_eq!(kept.contact, "<sip:first@one.invalid>;q=0.500");
+    assert_eq!(kept.peer, PHONE.parse()?);
+    assert_eq!(kept.expires, 10_001);
+    assert_eq!((kept.call_id.as_str(), kept.sequence), ("binding-set-1", 2));
     assert_eq!(registrar.engine.take_registration_update(), None);
     Ok(())
 }

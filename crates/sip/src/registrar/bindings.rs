@@ -9,6 +9,7 @@ pub(crate) struct Binding {
     pub(crate) contact: RegistrationContact,
     pub(crate) route: SignalingRoute,
     pub(super) expires: u64,
+    account: String,
     call_id: String,
     sequence: u32,
 }
@@ -19,6 +20,7 @@ pub struct KeptContact {
     pub contact: String,
     pub peer: SocketAddr,
     pub expires: u64,
+    pub account: String,
     pub call_id: String,
     pub sequence: u32,
 }
@@ -30,6 +32,7 @@ pub(crate) struct Bindings {
 
 pub(super) struct Update<'a> {
     pub(super) address: &'a Aor,
+    pub(super) account: &'a str,
     pub(super) route: SignalingRoute,
     pub(super) now: u64,
     pub(super) call_id: &'a str,
@@ -60,6 +63,7 @@ impl Binding {
             contact: self.entry(),
             peer: self.route.peer,
             expires: self.expires,
+            account: self.account.clone(),
             call_id: self.call_id.clone(),
             sequence: self.sequence,
         }
@@ -114,6 +118,7 @@ impl Bindings {
                     contact: contact.clone(),
                     route: SignalingRoute::legacy(kept.peer),
                     expires: kept.expires.min(latest),
+                    account: kept.account,
                     call_id: kept.call_id,
                     sequence: kept.sequence,
                 }));
@@ -279,6 +284,7 @@ impl Bindings {
                 contact: contact.clone(),
                 route: update.route,
                 expires,
+                account: update.account.into(),
                 call_id: update.call_id.into(),
                 sequence: update.sequence,
             });
