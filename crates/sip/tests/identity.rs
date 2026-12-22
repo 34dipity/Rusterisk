@@ -19,6 +19,8 @@ mod flow_provenance;
 mod incoming_limits;
 #[path = "identity/invite_progress.rs"]
 mod invite_progress;
+#[path = "identity/outgoing_exchange.rs"]
+mod outgoing_exchange;
 #[path = "identity/required_options.rs"]
 mod required_options;
 #[path = "identity/required_options_capacity.rs"]
@@ -1100,6 +1102,10 @@ fn an_outgoing_call_accepts_peer_direction_updates_and_closes_an_unacknowledged_
             )?;
             assert!(engine.tick(now + 999)?.datagrams.is_empty());
         }
+    }
+    for due in [3_500, 5_500, 9_500, 13_500] {
+        assert!(engine.tick(due - 1)?.datagrams.is_empty());
+        assert_eq!(engine.tick(due)?.datagrams.len(), 1);
     }
     let expired = engine.tick(34_000)?;
     assert!(matches!(
