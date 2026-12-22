@@ -1,4 +1,5 @@
-use super::{answered, challenge_invite, config, outbound};
+use super::{answered, challenge_invite, config, outbound, provisional, request};
+use rsipstack::sip::{HeadersExt, Method};
 use rusterisk_sip::{Engine, SipError, SipEvent};
 
 fn calling() -> Result<(Engine, Vec<u8>), SipError> {
@@ -66,5 +67,48 @@ fn an_answer_needs_each_identity_of_its_invitation() -> Result<(), SipError> {
     }
     let accepted = engine.receive(&answer, peer, 1)?;
     assert_eq!(accepted.datagrams.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_redirection_is_acknowledged_in_its_transaction_and_ends_the_call() -> Result<(), SipError> {
+    let (mut engine, invite) = calling()?;
+    let reply = std::str::from_utf8(&provisional(&invite)?)?.replacen(
+        "180 Ringing",
+        "300 Multiple Choices",
+        1,
+    );
+    let ended = engine.receive(reply.as_bytes(), "127.0.0.1:5061".parse()?, 1)?;
+    assert!(matches!(
+        ended.events.as_slice(),
+        [SipEvent::Ended { cause: 21, .. }]
+    ));
+    assert_eq!(ended.datagrams.len(), 1);
+    let ack = request(&ended.datagrams[0].bytes)?;
+    assert_eq!(ack.method, Method::Ack);
+    assert_eq!(ack.transaction_id()?, request(&invite)?.transaction_id()?);
+    Ok(())
+}
+
+#[test]
+fn only_another_accepting_peer_starts_a_second_dialog() -> Result<(), SipError> {
+    let peer = "127.0.0.1:5061".parse()?;
+    for (first, second, tag, replies) in [
+        ("200 OK", "200 OK", "other", 2),
+        ("200 OK", "202 Accepted", "callee", 0),
+        ("200 OK", "486 Busy Here", "other", 0),
+        ("486 Busy Here", "200 OK", "other", 0),
+    ] {
+        let (mut engine, invite) = calling()?;
+        let answer = answered(&invite)?;
+        let answer = std::str::from_utf8(&answer)?;
+        engine.receive(answer.replacen("200 OK", first, 1).as_bytes(), peer, 1)?;
+        let later =
+            answer
+                .replacen("200 OK", second, 1)
+                .replacen("tag=callee", &format!("tag={tag}"), 1);
+        let output = engine.receive(later.as_bytes(), peer, 2)?;
+        assert_eq!(output.datagrams.len(), replies, "{first} {second}");
+    }
     Ok(())
 }

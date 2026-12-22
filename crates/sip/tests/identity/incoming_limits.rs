@@ -1,6 +1,6 @@
 use super::{authenticated_invite, config, direction_offer, incoming_id};
 use rsipstack::sip::SipMessage;
-use rusterisk_sip::{Engine, SipError};
+use rusterisk_sip::{Engine, RejectReason, SipError};
 
 #[test]
 fn an_answer_needs_a_nonzero_generation() -> Result<(), SipError> {
@@ -11,6 +11,27 @@ fn an_answer_needs_a_nonzero_generation() -> Result<(), SipError> {
     let refused = engine.answer(&id, 0, local, 2);
     assert!(matches!(refused, Err(SipError::Capacity)));
     assert_eq!(engine.answer(&id, 1, local, 2)?.datagrams.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn an_unacknowledged_reply_doubles_its_wait_up_to_four_seconds() -> Result<(), SipError> {
+    for accepted in [true, false] {
+        let mut engine = Engine::new(config()?, [7; 32]);
+        let (incoming, _, _) = authenticated_invite(&mut engine)?;
+        let id = incoming_id(&incoming)?;
+        let reply = if accepted {
+            engine.answer(&id, 7, "127.0.0.1:10000".parse()?, 1_000)?
+        } else {
+            engine.reject(&id, RejectReason::NoRoute, 1_000)?
+        };
+        for due in [1_500, 2_500, 4_500, 8_500, 12_500] {
+            assert!(engine.tick(due - 1)?.datagrams.is_empty());
+            let repeated = engine.tick(due)?;
+            assert_eq!(repeated.datagrams.len(), 1);
+            assert_eq!(repeated.datagrams[0].bytes, reply.datagrams[0].bytes);
+        }
+    }
     Ok(())
 }
 
