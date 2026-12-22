@@ -7,6 +7,7 @@ use std::{
     io,
     path::{Path, PathBuf},
     process::Command,
+    sync::OnceLock,
     time::Duration,
 };
 pub const IMAGE: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -39,16 +40,24 @@ pub struct Fixture {
 #[path = "export.rs"]
 mod export;
 
+fn baseline() -> io::Result<&'static CapturedCoreProofs> {
+    static BASELINE: OnceLock<Result<CapturedCoreProofs, String>> = OnceLock::new();
+    BASELINE
+        .get_or_init(|| {
+            let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+            CapturedCoreProofs::read(&project).map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(|error| io::Error::other(error.as_str()))
+}
+
 fn native_result(suite: ProofSuite) -> io::Result<Vec<u8>> {
     let selected: Vec<_> = HARNESS_COVERS
         .iter()
         .copied()
         .filter(|(name, _)| suite.harnesses().contains(name))
         .collect();
-    let project = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .ok_or_else(|| io::Error::other("workspace missing"))?;
-    let baseline = CapturedCoreProofs::read(project).map_err(io::Error::other)?;
+    let baseline = baseline()?;
     let mut report = export::report(&selected);
     for (index, (name, _)) in selected.iter().enumerate() {
         let contract = baseline
@@ -281,11 +290,7 @@ pub fn using_fixture(test: impl FnOnce(&mut Fixture) -> io::Result<()>) -> io::R
         cleanups: 0,
     };
     let operation = (|| {
-        let project = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .ok_or_else(|| io::Error::other("workspace missing"))?;
-        CapturedCoreProofs::read(project)
-            .map_err(io::Error::other)?
+        baseline()?
             .write(&fixture.root)
             .map_err(io::Error::other)?;
         test(&mut fixture)
