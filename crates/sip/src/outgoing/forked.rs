@@ -1,7 +1,7 @@
-use super::{related_to, request, Outgoing};
+use super::{related_to, request, within_message_limit, Outgoing};
 use crate::{
     dialog_target::DialogTarget, route_set::RouteSet, transactions::Transactions, Datagram,
-    DatagramOrigin, Output, SignalingRoute, SipError, SipEvent, MAX_MESSAGE,
+    DatagramOrigin, Output, SignalingRoute, SipError, SipEvent,
 };
 use rsipstack::sip::{headers::untyped::ToTypedHeader, Header, HeadersExt, Method, Response};
 use sha2::{Digest, Sha256};
@@ -145,11 +145,7 @@ fn packet(
         .find(|header| header.name().eq_ignore_ascii_case("Via"))
         .ok_or(SipError::InvalidPacket)?;
     *header = Header::Via(via.with_branch(branch.into()).to_string().into());
-    let bytes = packet.to_string().into_bytes();
-    if bytes.len() > MAX_MESSAGE {
-        return Err(SipError::Capacity);
-    }
-    Ok(bytes)
+    within_message_limit(packet.to_string().into_bytes())
 }
 
 fn failed(dialog: &Outgoing, output: &mut Output, failure: ForkTeardownFailure) {

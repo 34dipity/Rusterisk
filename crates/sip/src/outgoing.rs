@@ -461,10 +461,7 @@ fn authenticate(
         ))
     };
     invite.headers.unique_push(header);
-    let bytes = invite.to_string().into_bytes();
-    if bytes.len() > crate::MAX_MESSAGE {
-        return Err(SipError::Capacity);
-    }
+    let bytes = within_message_limit(invite.to_string().into_bytes())?;
     dialog.cseq = sequence;
     dialog.invite = invite;
     if proxy {
@@ -1417,9 +1414,27 @@ impl Engine {
     }
 }
 
+pub(crate) fn within_message_limit(bytes: Vec<u8>) -> Result<Vec<u8>, SipError> {
+    if bytes.len() > crate::MAX_MESSAGE {
+        return Err(SipError::Capacity);
+    }
+    Ok(bytes)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{InviteProgress, InviteRetry, State};
+    use super::{within_message_limit, InviteProgress, InviteRetry, State};
+
+    #[test]
+    fn a_message_longer_than_the_limit_is_refused() {
+        for (length, sent) in [(0, true), (16_384, true), (16_385, false), (20_000, false)] {
+            let message = within_message_limit(vec![b'x'; length]);
+            assert_eq!(
+                message.ok().map(|bytes| bytes.len()),
+                sent.then_some(length)
+            );
+        }
+    }
 
     #[test]
     fn only_a_canceled_or_finished_invitation_expires() {

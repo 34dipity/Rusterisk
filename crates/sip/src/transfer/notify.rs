@@ -72,9 +72,5 @@ pub(crate) fn encode(
         .headers
         .unique_push(Header::Contact(Contact::new(contact)));
     request.body = body.into_bytes();
-    let bytes = request.to_string().into_bytes();
-    if bytes.len() > crate::MAX_MESSAGE {
-        return Err(SipError::Capacity);
-    }
-    Ok(bytes)
+    crate::outgoing::within_message_limit(request.to_string().into_bytes())
 }
