@@ -13,6 +13,7 @@ fn fragmented_headers_and_binary_bodies_resume_at_every_byte_boundary(
     for boundary in 0..wire.len() {
         let mut decoder = SipStreamDecoder::new();
         assert_eq!(decoder.push(&wire[..boundary])?, (boundary, None));
+        assert_eq!(decoder.is_empty(), boundary == 0);
         assert_eq!(decoder.push(&[])?, (0, None));
         let (consumed, item) = decoder.push(&wire[boundary..])?;
         assert_eq!(consumed, wire.len() - boundary);
@@ -47,6 +48,59 @@ fn combined_messages_and_leading_crlf_pairs_preserve_the_consumed_offset(
     decoder.finish()?;
     assert_eq!(decoder.push(&first), Err(StreamFramingError::Closed));
     Ok(())
+}
+
+#[test]
+fn a_body_ends_at_its_declared_length_when_the_next_message_follows(
+) -> Result<(), StreamFramingError> {
+    let first = message("l: 3\r\n", b"end");
+    let bytes = [first.as_slice(), &message("l: 0\r\n", b"")].concat();
+    for boundary in [0, first.len() - 2] {
+        let mut decoder = SipStreamDecoder::new();
+        assert_eq!(decoder.push(&bytes[..boundary])?, (boundary, None));
+        assert_eq!(
+            decoder.push(&bytes[boundary..])?,
+            (
+                first.len() - boundary,
+                Some(StreamItem::Message(first.clone()))
+            )
+        );
+        assert!(decoder.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn each_framing_error_names_its_cause() {
+    for (error, text) in [
+        (
+            StreamFramingError::InvalidLine,
+            "invalid stream header line",
+        ),
+        (
+            StreamFramingError::InvalidLength,
+            "invalid stream body length",
+        ),
+        (
+            StreamFramingError::DuplicateLength,
+            "duplicate stream body length",
+        ),
+        (
+            StreamFramingError::MissingLength,
+            "missing stream body length",
+        ),
+        (
+            StreamFramingError::Capacity,
+            "stream message exceeds the packet limit",
+        ),
+        (
+            StreamFramingError::Incomplete,
+            "stream closed during a message",
+        ),
+        (StreamFramingError::Closed, "stream decoder is closed"),
+    ] {
+        assert_eq!(error.to_string(), text);
+    }
 }
 
 #[test]

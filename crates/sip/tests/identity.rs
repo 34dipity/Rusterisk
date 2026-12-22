@@ -135,6 +135,14 @@ fn invitation_body_headers_decide_whether_the_request_can_offer_audio() -> Resul
             "c: application/sdp\r\nContent-Disposition: session;handling=optional;handling=required\r\n",
             400,
         ),
+        (
+            "c: application/sdp\r\nContent-Disposition: session;two words=1\r\n",
+            400,
+        ),
+        (
+            "c: application/sdp\r\nContent-Disposition: session;x=\"a\u{1}b\"\r\n",
+            400,
+        ),
     ] {
         let mut engine = Engine::new(config()?, [7; 32]);
         let (output, wire, _) = authenticated_invite_with_content(&mut engine, content)?;
@@ -157,6 +165,7 @@ fn invitation_body_headers_decide_whether_the_request_can_offer_audio() -> Resul
     for content in [
         "c: Application/SDP\r\nContent-Disposition: session;handling=optional\r\n",
         "Content-Type: application / sdp ; charset=utf-8\r\n",
+        "c: application/sdp\r\nContent-Disposition: session;\thandling=required\r\n",
     ] {
         let mut engine = Engine::new(config()?, [7; 32]);
         let (offer, _, _) = authenticated_invite_with_content(&mut engine, content)?;

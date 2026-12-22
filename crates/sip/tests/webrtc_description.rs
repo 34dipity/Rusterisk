@@ -24,6 +24,21 @@ fn browser_descriptions_preserve_ice_security_and_cannot_generate_plaintext_answ
 }
 
 #[test]
+fn a_description_can_list_one_effective_direction_after_its_media_lines() -> Result<(), SipError> {
+    let media = offer().replace("a=sendrecv\r\n", "a=recvonly\r\n");
+    let session = offer()
+        .replace("a=sendrecv\r\n", "")
+        .replace("t=0 0\r\n", "t=0 0\r\na=recvonly\r\n");
+    let expected: Vec<String> = media.lines().map(String::from).collect();
+    for source in [media, session] {
+        let description = WebRtcDescription::parse(&source)?;
+        let lines: Vec<&str> = description.lines_with_media_direction()?.collect();
+        assert_eq!(lines, expected);
+    }
+    Ok(())
+}
+
+#[test]
 fn missing_or_malformed_media_security_is_rejected_at_the_description_boundary() {
     for (valid, invalid) in [
         ("a=ice-ufrag:peer", "a=ice-ufrag:p"),
