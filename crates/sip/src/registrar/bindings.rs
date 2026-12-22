@@ -1,6 +1,7 @@
 use super::Rejection;
 use crate::{Disconnection, RegistrationContact, RegistrationContacts, SignalingRoute};
 use rusterisk_config::{Aor, Protocol};
+use std::net::SocketAddr;
 
 #[derive(Clone)]
 pub(crate) struct Binding {
@@ -8,8 +9,20 @@ pub(crate) struct Binding {
     pub(crate) contact: RegistrationContact,
     pub(crate) route: SignalingRoute,
     pub(super) expires: u64,
+    account: String,
     call_id: String,
     sequence: u32,
+}
+
+/// A contact as the server saves it, with its deadline on the clock of the engine's `now` values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeptContact {
+    pub contact: String,
+    pub peer: SocketAddr,
+    pub expires: u64,
+    pub account: String,
+    pub call_id: String,
+    pub sequence: u32,
 }
 
 #[derive(Clone, Default)]
@@ -19,11 +32,13 @@ pub(crate) struct Bindings {
 
 pub(super) struct Update<'a> {
     pub(super) address: &'a Aor,
+    pub(super) account: &'a str,
     pub(super) route: SignalingRoute,
     pub(super) now: u64,
     pub(super) call_id: &'a str,
     pub(super) sequence: u32,
     pub(super) protocol: Protocol,
+    pub(super) reserved: usize,
 }
 
 pub(crate) struct BindingIdentity {
@@ -33,6 +48,27 @@ pub(crate) struct BindingIdentity {
 }
 
 impl Binding {
+    fn entry(&self) -> String {
+        let quality = self.contact.preference();
+        format!(
+            "<{}>;q={}.{:03}",
+            self.contact.source_uri(),
+            quality / 1000,
+            quality % 1000
+        )
+    }
+
+    pub(super) fn kept(&self) -> KeptContact {
+        KeptContact {
+            contact: self.entry(),
+            peer: self.route.peer,
+            expires: self.expires,
+            account: self.account.clone(),
+            call_id: self.call_id.clone(),
+            sequence: self.sequence,
+        }
+    }
+
     pub(crate) fn identity(&self) -> BindingIdentity {
         BindingIdentity {
             address: self.address.clone(),
@@ -61,6 +97,41 @@ impl Bindings {
         self.values
             .iter()
             .any(|binding| addresses.contains(&binding.address))
+    }
+
+    pub(super) fn of(&self, address: &str) -> Vec<Binding> {
+        let mut bindings = self.values.clone();
+        bindings.retain(|binding| binding.address == address);
+        bindings
+    }
+
+    pub(super) fn restore(&mut self, address: &Aor, kept: Vec<KeptContact>, now: u64) {
+        let latest = now.saturating_add(u64::from(address.maximum_expiration) * 1000);
+        let mut bindings = Vec::with_capacity(kept.len());
+        for kept in kept.into_iter().filter(|kept| kept.expires > now) {
+            let entry = [kept.contact.as_str()].into_iter();
+            if let Ok(RegistrationContacts::Bindings(contacts)) =
+                crate::parse_registration_contacts(entry, None)
+            {
+                bindings.extend(contacts.as_slice().first().map(|contact| Binding {
+                    address: address.name.clone(),
+                    contact: contact.clone(),
+                    route: SignalingRoute::legacy(kept.peer),
+                    expires: kept.expires.min(latest),
+                    account: kept.account,
+                    call_id: kept.call_id,
+                    sequence: kept.sequence,
+                }));
+            }
+        }
+        let limit = usize::from(address.max_contacts).min(128_usize.saturating_sub(self.len()));
+        bindings.drain(..bindings.len().saturating_sub(limit));
+        self.replace(&address.name, bindings);
+    }
+
+    pub(super) fn replace(&mut self, address: &str, bindings: Vec<Binding>) {
+        self.values.retain(|binding| binding.address != address);
+        self.values.extend(bindings);
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -201,7 +272,7 @@ impl Bindings {
                 }
                 earlier = candidate.replace_earlier(earlier, update)?;
             }
-            if candidate.values.len() == 128 {
+            if candidate.values.len() + update.reserved >= 128 {
                 return Err(Rejection::Capacity);
             }
             let expires = update
@@ -213,6 +284,7 @@ impl Bindings {
                 contact: contact.clone(),
                 route: update.route,
                 expires,
+                account: update.account.into(),
                 call_id: update.call_id.into(),
                 sequence: update.sequence,
             });
@@ -231,15 +303,10 @@ impl Bindings {
             .filter(|binding| binding.address == address.name && binding.expires > now)
         {
             let expires = binding.expires.saturating_sub(now).div_ceil(1000);
-            let quality = binding.contact.preference();
+            let entry = binding.entry();
             append(
                 &mut output,
-                &format!(
-                    "Contact: <{}>;expires={expires};q={}.{:03}\r\n",
-                    binding.contact.source_uri(),
-                    quality / 1000,
-                    quality % 1000
-                ),
+                &format!("Contact: {entry};expires={expires}\r\n"),
             )?;
         }
         Ok(output)

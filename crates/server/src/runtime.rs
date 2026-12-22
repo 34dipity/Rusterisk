@@ -143,6 +143,11 @@ impl Server {
         let (storage_port, storage) = StorageWorker::start(data_directory)
             .await
             .map_err(failure)?;
+        let kept = storage_port.live_contacts(crate::utc_timestamps::unix_millis());
+        let kept = match kept.await {
+            Ok(kept) => kept,
+            Err(primary) => return Err(close_startup(storage, failure(primary)).await),
+        };
         config.bind_phone_realm(storage_port.phone_realm_id());
         let (controller, control, _effects) = Controller::new(config.clone(), capacity);
         let (media_port, mut media, notices) = MediaHub::new(capacity);
@@ -179,7 +184,9 @@ impl Server {
         )
         .await
         {
-            Ok(signaling) => signaling.with_storage(storage_port),
+            Ok(signaling) => signaling
+                .with_storage(storage_port)
+                .with_kept_contacts(kept),
             Err(primary) => {
                 drop(http);
                 return Err(close_startup(storage, primary).await);
