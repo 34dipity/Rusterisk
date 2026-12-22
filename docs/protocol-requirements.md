@@ -127,6 +127,7 @@ The rule for an unacceptable offer in a successful reply applies when the initia
 The supported invitation carries one unencoded `application/sdp` body with a session disposition.
 [RFC 3261 section 20.11](https://www.rfc-editor.org/rfc/rfc3261.html#section-20.11) supplies the default disposition for the Session Description Protocol (SDP).
 An early session or a body for display serves a different purpose.
+The [grammar](https://www.rfc-editor.org/rfc/rfc3261.html#section-25.1) permits spaces around the slash of a media type.
 The [header tests](../crates/sip/tests/identity.rs) exercise the full and compact field names.
 
 A nonempty request body needs a [`Content-Type` field](https://www.rfc-editor.org/rfc/rfc3261.html#section-20.15).
@@ -170,6 +171,7 @@ A repeated offer preserves any limits on the negotiated codec and keypad events.
 ### Connection addresses
 
 [RFC 8866 section 5.7](https://www.rfc-editor.org/rfc/rfc8866.html#section-5.7) gives a media connection precedence over the session connection.
+Rusterisk therefore refuses a multicast address only when the audio stream uses it.
 [RFC 6157 section 4.1](https://www.rfc-editor.org/rfc/rfc6157.html#section-4.1) requires the applicable address family to match across the offer and answer.
 The signaling socket can use a different family.
 The [address tests](../crates/sip/tests/media_connections.rs) distinguish IPv4 and IPv6 literals from multicast addresses and missing destinations.
