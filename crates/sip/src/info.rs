@@ -1,4 +1,6 @@
-use crate::{response, DialogReply, Engine, Output, SipError, SipEvent};
+use crate::{
+    response, session_body::is_application, DialogReply, Engine, Output, SipError, SipEvent,
+};
 use rsipstack::sip::{
     headers::untyped::{ContentLength, ContentType},
     Header, Request,
@@ -40,17 +42,15 @@ fn parse(request: &Request) -> Result<Option<Digit>, InfoError> {
         .find(|header| header.name().eq_ignore_ascii_case("Content-Type"))
         .ok_or(InfoError::Unsupported)?
         .value();
-    let content_type = content_type.split(';').next().unwrap_or("").trim();
-    if !content_type.eq_ignore_ascii_case("application/dtmf-relay")
-        && !content_type.eq_ignore_ascii_case("application/dtmf")
-    {
+    let symbol_only = is_application(content_type, "dtmf");
+    if !symbol_only && !is_application(content_type, "dtmf-relay") {
         return Err(InfoError::Unsupported);
     }
     if request.body.len() > 1024 {
         return Err(InfoError::Invalid);
     }
     let body = std::str::from_utf8(&request.body).map_err(|_| InfoError::Invalid)?;
-    if content_type.eq_ignore_ascii_case("application/dtmf") {
+    if symbol_only {
         return Ok(Some(Digit {
             digit: symbol(body.trim())?,
             duration_ms: 100,

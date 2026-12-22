@@ -1524,7 +1524,7 @@ fn incoming_info_reports_each_valid_digit_once_and_checks_dialog_ownership() -> 
     let id = incoming_id(&incoming)?;
     let answer = engine.answer(&id, 9, "127.0.0.1:10000".parse()?, 10)?;
     let info = incoming_request(&answer.datagrams[0].bytes, "INFO", 3)?;
-    let info = std::str::from_utf8(&info)?.replace("Content-Length: 0\r\n\r\n", "Content-Type: application/dtmf-relay\r\nContent-Length: 24\r\n\r\nSignal=5\r\nDuration=100\r\n");
+    let info = std::str::from_utf8(&info)?.replace("Content-Length: 0\r\n\r\n", "Content-Type: application / dtmf-relay\r\nContent-Length: 24\r\n\r\nSignal=5\r\nDuration=100\r\n");
     let refused = engine.receive(info.as_bytes(), "127.0.0.1:5062".parse()?, 11)?;
     assert!(refused.events.is_empty());
     assert!(refused.datagrams[0].bytes.starts_with(b"SIP/2.0 481"));
