@@ -42,6 +42,15 @@ impl Saves {
     pub(super) fn len(&self) -> usize {
         self.held.len()
     }
+
+    /// The most contacts that the held changes can add to the current ones.
+    fn additions(&self, current: &Bindings) -> usize {
+        let additions = self.held.iter().map(|(address, held)| {
+            let replaced = current.of(address).len();
+            held.bindings.len().saturating_sub(replaced)
+        });
+        additions.sum()
+    }
 }
 
 pub(super) enum Rejection {
@@ -208,6 +217,7 @@ impl Engine {
                     call_id,
                     sequence,
                     protocol: self.protocol,
+                    reserved: self.saves.additions(&self.contacts),
                 },
                 contacts,
             )?;

@@ -6,11 +6,33 @@ const FIRST: &str = "Contact: <sip:first@one.invalid>;expires=10;q=0.5\r\n";
 const PHONE: &str = "127.0.0.1:5061";
 
 fn saving() -> Result<Registrar, SipError> {
-    let Registrar { engine, serial } = Registrar::new(false)?;
-    Ok(Registrar {
+    Registrar::new(false).map(save)
+}
+
+fn save(Registrar { engine, serial }: Registrar) -> Registrar {
+    Registrar {
         engine: engine.saving_registrations(),
         serial,
-    })
+    }
+}
+
+#[test]
+fn held_changes_count_toward_the_shared_contact_limit() -> Result<(), SipError> {
+    let mut registrar = Registrar::many_addresses().map(save)?;
+    let devices = (0..16).map(|index| format!("<sip:device{index}@example.net>"));
+    let full = format!("Contact: {}\r\n", devices.collect::<Vec<_>>().join(","));
+    for index in 0..8 {
+        let address = format!("address{index}");
+        let held = registrar.request(PHONE.parse()?, &address, &full, None, index * 10)?;
+        assert_eq!(held.datagrams.len(), 0);
+    }
+    let refused = registrar.request(PHONE.parse()?, "address8", FIRST, None, 100)?;
+    assert_eq!(refused.datagrams.len(), 1);
+    assert_eq!(response(&refused)?.status_code.code(), 503);
+    registrar.engine.registration_saved("address0", 110)?;
+    let refreshed = registrar.request(PHONE.parse()?, "address0", &full, None, 120)?;
+    assert_eq!(refreshed.datagrams.len(), 0);
+    Ok(())
 }
 
 #[test]

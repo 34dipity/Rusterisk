@@ -35,6 +35,7 @@ pub(super) struct Update<'a> {
     pub(super) call_id: &'a str,
     pub(super) sequence: u32,
     pub(super) protocol: Protocol,
+    pub(super) reserved: usize,
 }
 
 pub(crate) struct BindingIdentity {
@@ -243,7 +244,7 @@ impl Bindings {
                 }
                 earlier = candidate.replace_earlier(earlier, update)?;
             }
-            if candidate.values.len() == 128 {
+            if candidate.values.len() + update.reserved >= 128 {
                 return Err(Rejection::Capacity);
             }
             let expires = update
