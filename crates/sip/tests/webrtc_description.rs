@@ -16,6 +16,7 @@ fn browser_descriptions_preserve_ice_security_and_cannot_generate_plaintext_answ
         matches!(&session.security, SessionSecurity::WebRtc(description) if description.as_str() == source)
     );
     assert!(!format!("{session:?}").contains("PrivateIcePassword"));
+    assert!(format!("{session:?}").contains("WebRtcDescription([redacted])"));
     assert!(matches!(
         session.answer("127.0.0.1:10000".parse()?, 7),
         Err(SipError::Unsupported)
