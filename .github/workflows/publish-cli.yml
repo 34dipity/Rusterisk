@@ -37,7 +37,7 @@ jobs:
   verify-auth:
     name: Verify crates.io authentication
     if: github.repository == 'P4suta/Rusterisk' && github.ref == 'refs/heads/main' && inputs.operation == 'verify-auth'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     environment: crates-io
     permissions:
@@ -50,7 +50,7 @@ jobs:
     if: >-
       github.repository == 'P4suta/Rusterisk' && github.ref == 'refs/heads/main' &&
       (inputs.operation == 'publish-cli' || inputs.operation == 'publish-release')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -82,7 +82,7 @@ jobs:
   candidate:
     name: Verify the staged release
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write # GitHub lists drafts only for callers with push access.
@@ -115,7 +115,7 @@ jobs:
   registry:
     name: Publish the verified CLI
     needs: [build, candidate]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment: crates-io
     permissions:
@@ -150,7 +150,7 @@ jobs:
     name: Publish the verified GitHub release
     needs: [build, registry]
     if: inputs.operation == 'publish-release'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment: github-release
     permissions:
