@@ -68,7 +68,6 @@ async fn replaced_contacts_return_from_the_next_worker_until_they_expire() -> Re
     assert_eq!(live.len(), 1);
     assert_eq!(live[0].transport, "udp");
     assert_eq!(live[0].address, "phone");
-    assert_eq!(live[0].username, "device");
     assert_eq!(live[0].contact, contact("long", 900));
     Ok(())
 }

@@ -75,7 +75,18 @@ async fn with_server<F>(
 where
     F: Future<Output = Result<(), ControlError>>,
 {
-    let mut config = Config::from_toml(
+    with_password(data, "test-password", scenario).await
+}
+
+async fn with_password<F>(
+    data: &Path,
+    password: &str,
+    scenario: impl FnOnce(Client, SocketAddr) -> F,
+) -> Result<(), ControlError>
+where
+    F: Future<Output = Result<(), ControlError>>,
+{
+    let mut config = Config::from_toml(&format!(
         r#"
 sip = "127.0.0.1:0"
 http = "127.0.0.1:0"
@@ -85,11 +96,11 @@ password = "read-password"
 read_only = true
 [extensions.101]
 username = "phone"
-password = "test-password"
+password = "{password}"
 [extensions.102]
 password = "other-password"
 "#,
-    )
+    ))
     .map_err(failure)?;
     config.aors[0].max_contacts = 2;
     config.aors[0].minimum_expiration = 1;
@@ -147,10 +158,7 @@ async fn a_restart_drops_the_contacts_of_a_former_account() -> Result<(), Contro
         Ok(())
     })
     .await?;
-    let journal = rusqlite::Connection::open(data.path().join("calls.sqlite3")).map_err(failure)?;
-    let reassign = "UPDATE registered_contacts SET username = 'former-' || username";
-    assert_eq!(journal.execute(reassign, []).map_err(failure)?, 1);
-    with_server(data.path(), |client, _| async move {
+    with_password(data.path(), "changed-password", |client, _| async move {
         assert_eq!(state(&client).await?, Registration::Absent);
         Ok(())
     })
