@@ -1,3 +1,4 @@
+use crate::header_parameters::{visit, ParameterError};
 use rsipstack::sip::{Header, Request};
 
 pub(super) enum Rejection {
@@ -6,19 +7,45 @@ pub(super) enum Rejection {
     OfferRequired,
 }
 
+impl From<ParameterError> for Rejection {
+    fn from(_: ParameterError) -> Self {
+        Self::Malformed
+    }
+}
+
 impl Rejection {
     pub(super) fn reply(self) -> (u16, &'static str, &'static str) {
         match self {
             Self::Malformed => (400, "Bad Request", ""),
-            Self::Unsupported => (415, "Unsupported Media Type", "Accept: application/sdp\r\n"),
+            Self::Unsupported => (
+                415,
+                "Unsupported Media Type",
+                "Accept: application/sdp\r\nAccept-Encoding: identity\r\n",
+            ),
             Self::OfferRequired => (488, "Not Acceptable Here", ""),
         }
     }
 }
 
-fn names(header: &Header, expected: &str) -> bool {
-    let kind = header.value().split(';').next().unwrap_or("").trim();
-    kind.eq_ignore_ascii_case(expected)
+fn disposition(value: &str) -> Result<(bool, bool), Rejection> {
+    let (kind, parameters) = value.split_once(';').unwrap_or((value, ""));
+    let mut optional = None;
+    visit(parameters, |name, value| {
+        if name.eq_ignore_ascii_case("handling") {
+            let value = value.ok_or(Rejection::Malformed)?;
+            if optional
+                .replace(value.eq_ignore_ascii_case("optional"))
+                .is_some()
+            {
+                return Err(Rejection::Malformed);
+            }
+        }
+        Ok(())
+    })?;
+    Ok((
+        kind.trim().eq_ignore_ascii_case("session"),
+        optional.unwrap_or(false),
+    ))
 }
 
 /// Accepts one SDP body, which `RFC 3261` section 20.11 treats as a session by default.
@@ -27,23 +54,35 @@ fn validate<'a>(headers: impl Iterator<Item = &'a Header>, body: &[u8]) -> Resul
         return Err(Rejection::OfferRequired);
     }
     let mut sdp = None;
-    let mut session = None;
+    let mut usage = None;
+    let mut identity = true;
     for header in headers {
         let name = header.name();
-        let repeated =
-            if name.eq_ignore_ascii_case("Content-Type") || name.eq_ignore_ascii_case("c") {
-                sdp.replace(names(header, "application/sdp"))
-            } else if name.eq_ignore_ascii_case("Content-Disposition") {
-                session.replace(names(header, "session"))
-            } else {
-                None
-            };
-        if repeated.is_some() {
-            return Err(Rejection::Malformed);
+        if name.eq_ignore_ascii_case("Content-Type") || name.eq_ignore_ascii_case("c") {
+            let kind = header.value().split(';').next().unwrap_or("").trim();
+            if sdp
+                .replace(kind.eq_ignore_ascii_case("application/sdp"))
+                .is_some()
+            {
+                return Err(Rejection::Malformed);
+            }
+        } else if name.eq_ignore_ascii_case("Content-Disposition") {
+            if usage.replace(disposition(header.value())?).is_some() {
+                return Err(Rejection::Malformed);
+            }
+        } else if name.eq_ignore_ascii_case("Content-Encoding") || name.eq_ignore_ascii_case("e") {
+            identity &= header
+                .value()
+                .split(',')
+                .all(|coding| coding.trim().eq_ignore_ascii_case("identity"));
         }
     }
-    if sdp.ok_or(Rejection::Malformed)? && session.unwrap_or(true) {
+    let sdp = sdp.ok_or(Rejection::Malformed)?;
+    let (session, optional) = usage.unwrap_or((sdp, false));
+    if sdp && session && identity {
         Ok(())
+    } else if optional {
+        Err(Rejection::OfferRequired)
     } else {
         Err(Rejection::Unsupported)
     }

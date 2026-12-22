@@ -118,6 +118,23 @@ fn invitation_body_headers_decide_whether_the_request_can_offer_audio() -> Resul
             "Content-Type: application/sdp\r\nc: application/sdp\r\n",
             400,
         ),
+        (
+            "Content-Type: application/sdp\r\nContent-Encoding: gzip\r\n",
+            415,
+        ),
+        ("c: application/sdp\r\ne: gzip\r\n", 415),
+        (
+            "c: application/sdp\r\nContent-Disposition: render;handling=optional\r\n",
+            488,
+        ),
+        (
+            "c: application/sdp\r\nContent-Disposition: render;x=\"a;handling=optional;b\"\r\n",
+            415,
+        ),
+        (
+            "c: application/sdp\r\nContent-Disposition: session;handling=optional;handling=required\r\n",
+            400,
+        ),
     ] {
         let mut engine = Engine::new(config()?, [7; 32]);
         let (output, wire, _) = authenticated_invite_with_content(&mut engine, content)?;
@@ -127,6 +144,10 @@ fn invitation_body_headers_decide_whether_the_request_can_offer_audio() -> Resul
         assert!(reply.starts_with(&format!("SIP/2.0 {expected} ")));
         assert_eq!(
             reply.contains("\r\nAccept: application/sdp\r\n"),
+            expected == 415
+        );
+        assert_eq!(
+            reply.contains("\r\nAccept-Encoding: identity\r\n"),
             expected == 415
         );
         let repeated = engine.receive(wire.as_bytes(), "127.0.0.1:5061".parse()?, 2)?;
