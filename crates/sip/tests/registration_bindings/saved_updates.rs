@@ -1,5 +1,5 @@
 use super::{contacts, response, Registrar};
-use rusterisk_sip::SipError;
+use rusterisk_sip::{KeptContact, RegistrationUpdate, SipError};
 
 const FIRST: &str = "Contact: <sip:first@one.invalid>;expires=10;q=0.5\r\n";
 const PHONE: &str = "127.0.0.1:5061";
@@ -38,5 +38,28 @@ fn a_competing_change_is_told_to_retry_while_another_one_is_saved() -> Result<()
         .any(|header| header.name() == "Retry-After" && header.value() == "1"));
     let other = registrar.request(PHONE.parse()?, "backup", FIRST, None, 20)?;
     assert_eq!(other.datagrams.len(), 0);
+    Ok(())
+}
+
+#[test]
+fn the_server_takes_each_held_change_once() -> Result<(), SipError> {
+    let mut registrar = saving()?;
+    assert!(registrar.engine.take_registration_update().is_none());
+    registrar.request(PHONE.parse()?, "phone", FIRST, None, 0)?;
+    assert_eq!(
+        registrar.engine.take_registration_update(),
+        Some(RegistrationUpdate {
+            address: "phone".into(),
+            contacts: [KeptContact {
+                contact: "<sip:first@one.invalid>;q=0.500".into(),
+                peer: PHONE.parse()?,
+                expires: 10_001,
+                call_id: "binding-set-1".into(),
+                sequence: 2,
+            }]
+            .into(),
+        })
+    );
+    assert_eq!(registrar.engine.take_registration_update(), None);
     Ok(())
 }

@@ -8,17 +8,31 @@ use rusterisk_core::ContactPresence;
 use std::collections::BTreeMap;
 mod bindings;
 mod security;
+pub use bindings::KeptContact;
 pub(super) use bindings::{BindingIdentity, Bindings};
+
+/// The contacts that an address keeps after a held change.
+#[derive(Debug, PartialEq, Eq)]
+pub struct RegistrationUpdate {
+    pub address: String,
+    pub contacts: Vec<KeptContact>,
+}
 
 #[derive(Default)]
 pub(super) struct Saves {
     enabled: bool,
-    held: BTreeMap<String, RequestIdentity>,
+    held: BTreeMap<String, Held>,
+}
+
+struct Held {
+    identity: RequestIdentity,
+    contacts: Vec<KeptContact>,
+    taken: bool,
 }
 
 impl Saves {
     pub(super) fn holds(&self, request: &RequestIdentity) -> bool {
-        self.held.values().any(|held| held == request)
+        self.held.values().any(|held| held.identity == *request)
     }
 
     pub(super) fn len(&self) -> usize {
@@ -65,6 +79,16 @@ impl Engine {
     pub fn saving_registrations(mut self) -> Self {
         self.saves.enabled = true;
         self
+    }
+
+    /// The next held change that the server still has to save.
+    pub fn take_registration_update(&mut self) -> Option<RegistrationUpdate> {
+        let (address, held) = self.saves.held.iter_mut().find(|(_, held)| !held.taken)?;
+        held.taken = true;
+        Some(RegistrationUpdate {
+            address: address.clone(),
+            contacts: std::mem::take(&mut held.contacts),
+        })
     }
 
     pub(super) fn contact_snapshot(&self) -> Vec<bool> {
@@ -177,9 +201,12 @@ impl Engine {
             Err(error) => return Err(error),
         };
         if saved {
-            self.saves
-                .held
-                .insert(address.name.clone(), identity.clone());
+            let held = Held {
+                identity: identity.clone(),
+                contacts: candidate.kept(&address.name),
+                taken: false,
+            };
+            self.saves.held.insert(address.name.clone(), held);
             return Ok(None);
         }
         let before = self.contact_snapshot();

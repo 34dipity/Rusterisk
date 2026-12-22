@@ -1,6 +1,7 @@
 use super::Rejection;
 use crate::{Disconnection, RegistrationContact, RegistrationContacts, SignalingRoute};
 use rusterisk_config::{Aor, Protocol};
+use std::net::SocketAddr;
 
 #[derive(Clone)]
 pub(crate) struct Binding {
@@ -10,6 +11,16 @@ pub(crate) struct Binding {
     pub(super) expires: u64,
     call_id: String,
     sequence: u32,
+}
+
+/// A contact as the server saves it, with its deadline on the clock of the engine's `now` values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeptContact {
+    pub contact: String,
+    pub peer: SocketAddr,
+    pub expires: u64,
+    pub call_id: String,
+    pub sequence: u32,
 }
 
 #[derive(Clone, Default)]
@@ -33,6 +44,16 @@ pub(crate) struct BindingIdentity {
 }
 
 impl Binding {
+    fn entry(&self) -> String {
+        let quality = self.contact.preference();
+        format!(
+            "<{}>;q={}.{:03}",
+            self.contact.source_uri(),
+            quality / 1000,
+            quality % 1000
+        )
+    }
+
     pub(crate) fn identity(&self) -> BindingIdentity {
         BindingIdentity {
             address: self.address.clone(),
@@ -61,6 +82,20 @@ impl Bindings {
         self.values
             .iter()
             .any(|binding| addresses.contains(&binding.address))
+    }
+
+    pub(super) fn kept(&self, address: &str) -> Vec<KeptContact> {
+        self.values
+            .iter()
+            .filter(|binding| binding.address == address)
+            .map(|binding| KeptContact {
+                contact: binding.entry(),
+                peer: binding.route.peer,
+                expires: binding.expires,
+                call_id: binding.call_id.clone(),
+                sequence: binding.sequence,
+            })
+            .collect()
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -231,15 +266,10 @@ impl Bindings {
             .filter(|binding| binding.address == address.name && binding.expires > now)
         {
             let expires = binding.expires.saturating_sub(now).div_ceil(1000);
-            let quality = binding.contact.preference();
+            let entry = binding.entry();
             append(
                 &mut output,
-                &format!(
-                    "Contact: <{}>;expires={expires};q={}.{:03}\r\n",
-                    binding.contact.source_uri(),
-                    quality / 1000,
-                    quality % 1000
-                ),
+                &format!("Contact: {entry};expires={expires}\r\n"),
             )?;
         }
         Ok(output)

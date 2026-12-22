@@ -46,6 +46,7 @@ pub use outgoing::{
     DialResource, ForkTeardownFailure, Outbound, OutboundProfile, PreparedOutbound,
 };
 pub use reachable_address::ReachableAddress;
+pub use registrar::{KeptContact, RegistrationUpdate};
 pub use registration_client::{
     RegistrationAuthentication, RegistrationGrant, RegistrationIdentity, RegistrationResponse,
     RegistrationRetirement, RegistrationRetirementReceipt, RegistrationRetirementStatus,
