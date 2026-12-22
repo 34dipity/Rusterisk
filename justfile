@@ -6,7 +6,7 @@ default:
 check:
     cargo run --locked --target-dir target/xtask --package xtask -- check
 
-hosted-check:
+hosted-check: browser-check
     cargo run --locked --target-dir target/xtask --package xtask -- hosted-check
 
 policy:

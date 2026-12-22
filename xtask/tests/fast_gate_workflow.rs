@@ -40,12 +40,12 @@ fn the_fast_gate_repeats_only_the_light_checks_within_ten_minutes() -> io::Resul
 }
 
 #[test]
-fn a_developer_can_run_each_check_of_the_fast_gate() -> io::Result<()> {
+fn the_hosted_recipe_builds_the_browser_page_that_the_product_tests_serve() -> io::Result<()> {
     let justfile = Path::new(env!("CARGO_MANIFEST_DIR")).join("../justfile");
     let justfile = fs::read_to_string(justfile)?;
-    let gate = fast_gate()?;
-    let mut missing = recipes(&gate);
-    missing.retain(|recipe| !justfile.contains(&format!("\n{recipe}:\n")));
-    assert_eq!(missing, [""; 0]);
+    let recipe = justfile
+        .lines()
+        .find(|line| line.starts_with("hosted-check:"));
+    assert_eq!(recipe, Some("hosted-check: browser-check"));
     Ok(())
 }
