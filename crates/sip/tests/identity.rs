@@ -1680,6 +1680,15 @@ fn sending_info_uses_the_existing_dialog_and_retries_without_ending_the_call(
         engine.receive(&transaction_response(wire, 200)?, peer, 521)?;
         assert!(engine.tick(1520)?.datagrams.is_empty());
         assert!(engine.active_session(&id, generation).is_some());
+        for (duration, accepted) in [(0, false), (5000, true), (5001, false), (5002, false)] {
+            let digit = rusterisk_core::DtmfDigit::One;
+            let output = engine.send_info(&id, generation, digit, duration, 1521);
+            assert_eq!(output.is_ok(), accepted, "{duration}");
+            if let Ok(output) = output {
+                let reply = transaction_response(&output.datagrams[0].bytes, 200)?;
+                engine.receive(&reply, peer, 1521)?;
+            }
+        }
         assert!(engine
             .send_info(
                 &id,

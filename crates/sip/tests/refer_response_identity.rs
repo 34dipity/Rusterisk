@@ -50,6 +50,16 @@ fn check(branch: Option<&str>) -> Result<(), SipError> {
         .replace("Phone.Example", "PHONE.EXAMPLE")
         .into_bytes();
     assert!(identity.matches(&normalized)?);
+    let headers = std::str::from_utf8(&response.bytes)?.lines().count() - 2;
+    for (count, accepted) in [(64, true), (65, false), (70, false)] {
+        let padding = "X-Padding: 1\r\n".repeat(count - headers);
+        let mut padded = response.clone();
+        padded.bytes = std::str::from_utf8(&response.bytes)?
+            .replacen("\r\n", &format!("\r\n{padding}"), 1)
+            .into_bytes();
+        let matched = identity.matches(&padded);
+        assert_eq!(matched.is_ok_and(|matched| matched), accepted, "{count}");
+    }
     let wrong_branch = match branch {
         Some(branch) => original.replace(&format!("branch={branch}"), "branch=z9hG4bK-other"),
         None => original.replace(";rport", ";branch=z9hG4bK-other;rport"),
