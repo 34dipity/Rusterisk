@@ -35,6 +35,13 @@
       "dependencyDashboardApproval": true
     },
     {
+      "description": "The verification images and their checks repeat these exact versions.",
+      "matchManagers": ["mise", "npm", "rust-toolchain"],
+      "matchDepNames": ["@playwright/test", "cmake", "node", "rust"],
+      "groupName": "verification toolchains",
+      "dependencyDashboardApproval": true
+    },
+    {
       "matchFileNames": ["containers/asterisk-reference/Dockerfile"],
       "matchDatasources": ["deb"],
       "registryUrls": [
