@@ -9,11 +9,13 @@ mod journal;
 mod preparation;
 mod recording_copy;
 mod recording_file;
+mod registrations;
 mod schema;
 pub use history::CallHistoryChange;
 pub use preparation::RecordingPreparation;
 pub use recording_copy::RecordingCopy;
 pub use recording_file::{RecordingChunk, StoredRecordingReader};
+pub use registrations::{StoredContact, StoredRegistration};
 pub use rusterisk_api::history::{CallOutcome, CallRecord};
 
 const MAX_RECORDING: u64 = 1024 * 1024 * 1024;

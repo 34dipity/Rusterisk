@@ -13,6 +13,10 @@ The default listener is `127.0.0.1:5060`.
 The server checks the credentials on registration and on initial calls.
 The [authenticated identity](inbound-sip-authentication.md) selects the source for routing independently of the displayed caller number.
 Each extension has one live registration.
+The server saves a UDP registration before it answers `200`, and the phone stays reachable after a restart.
+If the server can't save the change, the phone receives `500` and keeps its earlier registration.
+A phone on another transport registers again after a restart.
+A phone with a changed extension name, `username`, or `password` also registers again.
 Expiry changes where a future call can go without ending a current conversation.
 
 Phones can dial an extension or ring group directly.
@@ -54,6 +58,8 @@ Older clients and settings are incompatible.
 Database version 6 records reservations for calls placed by apps.
 Version 7 adds a [phone realm](inbound-sip-authentication.md) that stays with the database.
 Restoring a backup restores the same realm.
+Version 8 stores [phone registrations](adr/keep-phone-registrations-across-restarts.md) with their expiry.
+Asterisk 22.9.0 also keeps the contacts that can survive a restart.
 Use a separate database for each independent phone system.
 Startup marks active calls from a previous run as interrupted and [recovers unfinished recordings](recording-recovery.md).
 Use a fresh copy of the [stopped backup](server-distribution.md#upgrade-or-restore-a-backup) to roll back.

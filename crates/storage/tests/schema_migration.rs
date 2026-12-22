@@ -164,7 +164,7 @@ fn every_released_format_converges_on_the_fresh_schema_and_preserves_existing_ca
         assert_eq!(expected.get_or_insert_with(|| schema.clone()), &schema);
         assert_eq!(
             db.pragma_query_value(None, "user_version", |row| row.get::<_, u32>(0))?,
-            7
+            8
         );
         if version != 0 {
             let records = store.history_page(1, None)?.records;
@@ -334,8 +334,24 @@ fn upgrading_a_moved_store_preserves_its_recording_name_rules() -> Result<(), St
         )
     };
     let on_disk = sensitivity()?;
-    db.execute_batch("DROP TABLE phone_realm; DROP TABLE application_calls; PRAGMA user_version=5; UPDATE recording_name_comparison SET case_sensitive = 1-case_sensitive;")?;
+    db.execute_batch("DROP TABLE IF EXISTS registered_contacts; DROP TABLE phone_realm; DROP TABLE application_calls; PRAGMA user_version=5; UPDATE recording_name_comparison SET case_sensitive = 1-case_sensitive;")?;
     drop(Store::open(root.path())?);
     assert_eq!(sensitivity()?, on_disk);
+    Ok(())
+}
+
+#[test]
+fn upgrading_a_store_with_a_phone_realm_adds_an_empty_contact_table() -> Result<(), StorageError> {
+    let root = tempfile::tempdir()?;
+    let realm = Store::open(root.path())?.phone_realm_id()?;
+    let db = Connection::open(root.path().join("calls.sqlite3"))?;
+    db.execute_batch("DROP TABLE IF EXISTS registered_contacts; PRAGMA user_version=7")?;
+    assert_eq!(Store::open(root.path())?.phone_realm_id()?, realm);
+    let count = |sql: &str| db.query_row(sql, [], |row| row.get::<_, u32>(0));
+    assert_eq!(
+        count("SELECT count(*) FROM sqlite_schema WHERE name='registered_contacts'")?,
+        1
+    );
+    assert_eq!(count("SELECT count(*) FROM registered_contacts")?, 0);
     Ok(())
 }
