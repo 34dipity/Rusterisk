@@ -39,10 +39,10 @@ fn each_contact_keeps_the_account_that_registered_it_last() -> Result<(), Storag
     store.replace_registration("udp", "100", "former", &[contact("desk")])?;
     store.replace_registration("udp", "100", "device", &[contact("desk")])?;
     let db = Connection::open(root.path().join("calls.sqlite3"))?;
-    let username = db.query_row("SELECT username FROM registered_contacts", [], |row| {
+    let account = db.query_row("SELECT account FROM registered_contacts", [], |row| {
         row.get::<_, String>(0)
-    })?;
-    assert_eq!(username, "device");
+    });
+    assert_eq!(account.ok().as_deref(), Some("device"));
     Ok(())
 }
 

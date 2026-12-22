@@ -1,7 +1,7 @@
 CREATE TABLE registered_contacts (
     transport TEXT NOT NULL,
     address TEXT NOT NULL,
-    username TEXT NOT NULL,
+    account TEXT NOT NULL,
     position INTEGER NOT NULL CHECK (position >= 0),
     contact TEXT NOT NULL,
     peer TEXT NOT NULL,

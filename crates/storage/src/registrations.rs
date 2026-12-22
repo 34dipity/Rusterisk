@@ -37,7 +37,7 @@ impl Store {
         for (position, contact) in (0_u32..).zip(contacts) {
             transaction.execute(
                 "INSERT INTO registered_contacts
-                 (transport, address, username, position, contact, peer, expires_at, call_id, sequence)
+                 (transport, address, account, position, contact, peer, expires_at, call_id, sequence)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 (
                     transport,
@@ -62,7 +62,7 @@ impl Store {
             [now],
         )?;
         let mut statement = self.connection.prepare(
-            "SELECT transport, address, username, contact, peer, expires_at, call_id, sequence
+            "SELECT transport, address, account, contact, peer, expires_at, call_id, sequence
              FROM registered_contacts ORDER BY transport, address, position",
         )?;
         let mut rows = statement.query([])?;
