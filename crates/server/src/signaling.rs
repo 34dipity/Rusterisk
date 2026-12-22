@@ -21,6 +21,7 @@ use tokio::task::JoinSet;
 mod attended;
 mod cleanup;
 mod early_media;
+mod kept_contacts;
 mod media;
 use media::{AnsweredAttachment, MediaAdmission, PendingWebRtc, PreparedAnswer};
 #[cfg(test)]
@@ -150,6 +151,7 @@ pub struct Signaling {
     media_serial: u64,
     refer_routes: BTreeMap<(usize, rusterisk_sip::ReferKey), refer_routes::ReferRoute>,
     storage: Option<StoragePort>,
+    contact_writes: JoinSet<kept_contacts::Completion>,
     playbacks: JoinSet<PlaybackResult>,
     recordings: JoinSet<recording::Completion>,
 }
@@ -216,6 +218,11 @@ impl Signaling {
 
     pub fn with_storage(mut self, storage: StoragePort) -> Self {
         self.storage = Some(storage);
+        let transports = self.config.transports.iter();
+        let listeners = self.listeners.into_iter().zip(transports);
+        self.listeners = listeners
+            .map(|(listener, transport)| listener.saving(transport.protocol))
+            .collect();
         self
     }
 
@@ -362,6 +369,7 @@ impl Signaling {
             refer_routes: BTreeMap::new(),
 
             storage: None,
+            contact_writes: JoinSet::new(),
             playbacks: JoinSet::new(),
             recordings: JoinSet::new(),
         })
@@ -1418,6 +1426,7 @@ impl Signaling {
             // Every input ends with the call decisions settled and their effects applied.
             // The loop does this before it waits, so an input that continues early still has it.
             let now = clock.now_ms()?;
+            self.save_contacts(now);
             self.control.settle(now)?;
             if let Err(error) = self.apply_effects(now).await {
                 if *stop.borrow() {
@@ -1531,6 +1540,11 @@ impl Signaling {
                 room = self.media.room(), if !self.owed.is_empty() => {
                     room.map_err(failure)?;
                     self.send_owed()?;
+                },
+                result = self.contact_writes.join_next(), if !self.contact_writes.is_empty() => {
+                    let completed = result.ok_or(ControlError::Capacity)?.map_err(failure)?;
+                    let now = clock.now_ms()?;
+                    self.contacts_saved(completed, now).await?;
                 },
                 result = self.playbacks.join_next(), if !self.playbacks.is_empty() => {
                     let completed = result.ok_or(ControlError::Capacity)?.map_err(failure)?;
@@ -1656,6 +1670,7 @@ impl Signaling {
             );
             self.owed.clear();
         }
+        self.contact_writes.shutdown().await;
         let mut cleanup = self.finish_registrations().await;
         cleanup = cleanup::combine(cleanup, self.close_refer_routes(now));
         cleanup = cleanup::combine(cleanup, self.finish_native().await);

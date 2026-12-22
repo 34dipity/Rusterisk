@@ -109,6 +109,34 @@ password = "other-password"
 }
 
 #[tokio::test]
+async fn a_registration_waits_for_a_successful_save() -> Result<(), ControlError> {
+    let data = tempfile::tempdir().map_err(failure)?;
+    let path = data.path().join("calls.sqlite3");
+    with_server(data.path(), |client, target| async move {
+        let phone = UdpSocket::bind("127.0.0.1:0").await.map_err(failure)?;
+        let journal = rusqlite::Connection::open(path).map_err(failure)?;
+        let fault = "CREATE TRIGGER fault BEFORE INSERT ON registered_contacts
+                     BEGIN SELECT RAISE(ABORT, 'fault'); END";
+        journal.execute_batch(fault).map_err(failure)?;
+        let refused = register(&phone, target, 1, 20).await;
+        let status = refused.err().map(|error| error.to_string());
+        assert!(status.is_some_and(|status| status.ends_with("REGISTER phone returned 500")));
+        wait_state(&client, Registration::Absent).await?;
+        let repaired = "DROP TRIGGER fault";
+        journal.execute_batch(repaired).map_err(failure)?;
+        assert_eq!(register(&phone, target, 2, 20).await?, 1);
+        wait_state(&client, Registration::Present).await?;
+        let count = "SELECT count(*) FROM registered_contacts WHERE transport='udp'";
+        let saved: u32 = journal
+            .query_row(count, [], |row| row.get(0))
+            .map_err(failure)?;
+        assert_eq!(saved, 1);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
 async fn a_refused_registration_reports_its_status() -> Result<(), ControlError> {
     let data = tempfile::tempdir().map_err(failure)?;
     with_server(data.path(), |client, target| async move {
