@@ -313,7 +313,7 @@ fn command(
             if !reply.is_closed() {
                 respond(
                     reply,
-                    store.replace_contacts(&transport, &address, &contacts),
+                    store.replace_registration(&transport, &address, "", &contacts),
                 );
             }
         }

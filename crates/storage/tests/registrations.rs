@@ -17,10 +17,10 @@ fn a_replaced_contact_set_returns_in_order_after_the_store_reopens() -> Result<(
     let root = tempfile::tempdir()?;
     let mut store = Store::open(root.path())?;
     let kept = [contact("desk"), contact("cell")];
-    store.replace_contacts("udp", "100", &[contact("earlier")])?;
-    store.replace_contacts("udp", "100", &kept)?;
-    store.replace_contacts("udp", "200", &[contact("removed")])?;
-    store.replace_contacts("udp", "200", &[])?;
+    store.replace_registration("udp", "100", "device", &[contact("earlier")])?;
+    store.replace_registration("udp", "100", "device", &kept)?;
+    store.replace_registration("udp", "200", "device", &[contact("removed")])?;
+    store.replace_registration("udp", "200", "device", &[])?;
     drop(store);
     let found: Vec<_> = Store::open(root.path())?
         .live_contacts(1_000)?
@@ -33,17 +33,33 @@ fn a_replaced_contact_set_returns_in_order_after_the_store_reopens() -> Result<(
 }
 
 #[test]
+fn each_contact_keeps_the_account_that_registered_it_last() -> Result<(), StorageError> {
+    let root = tempfile::tempdir()?;
+    let mut store = Store::open(root.path())?;
+    store.replace_registration("udp", "100", "former", &[contact("desk")])?;
+    store.replace_registration("udp", "100", "device", &[contact("desk")])?;
+    let db = Connection::open(root.path().join("calls.sqlite3"))?;
+    let username = db.query_row("SELECT username FROM registered_contacts", [], |row| {
+        row.get::<_, String>(0)
+    })?;
+    assert_eq!(username, "device");
+    Ok(())
+}
+
+#[test]
 fn a_failed_replacement_keeps_the_earlier_contact_set() -> Result<(), StorageError> {
     let root = tempfile::tempdir()?;
     let mut store = Store::open(root.path())?;
-    store.replace_contacts("udp", "100", &[contact("desk")])?;
+    store.replace_registration("udp", "100", "device", &[contact("desk")])?;
     let db = Connection::open(root.path().join("calls.sqlite3"))?;
     db.execute_batch(
         "CREATE TRIGGER refuse BEFORE INSERT ON registered_contacts WHEN NEW.position = 1
          BEGIN SELECT RAISE(ABORT, 'refused'); END",
     )?;
     let update = [contact("cell"), contact("tablet")];
-    assert!(store.replace_contacts("udp", "100", &update).is_err());
+    assert!(store
+        .replace_registration("udp", "100", "device", &update)
+        .is_err());
     let left = store.live_contacts(1_000)?;
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].contact, contact("desk"));
@@ -57,7 +73,7 @@ fn the_contact_table_refuses_shared_positions_and_invalid_sequences() -> Result<
     let db = Connection::open(root.path().join("calls.sqlite3"))?;
     let insert = |position: i64, sequence: i64| {
         db.execute(
-            "INSERT INTO registered_contacts VALUES ('udp','100',?1,'<sip:desk@192.0.2.10>','192.0.2.10:5060',2000,'desk',?2)",
+            "INSERT INTO registered_contacts VALUES ('udp','100','device',?1,'<sip:desk@192.0.2.10>','192.0.2.10:5060',2000,'desk',?2)",
             (position, sequence),
         )
     };
@@ -79,7 +95,7 @@ fn reading_contacts_deletes_the_expired_and_skips_the_unreadable() -> Result<(),
         (2, "phone.example:5060", 9_000),
     ] {
         db.execute(
-            "INSERT INTO registered_contacts VALUES ('udp','100',?1,'<sip:desk@192.0.2.10>',?2,?3,'desk',7)",
+            "INSERT INTO registered_contacts VALUES ('udp','100','device',?1,'<sip:desk@192.0.2.10>',?2,?3,'desk',7)",
             (position, peer, expires_at),
         )?;
     }
