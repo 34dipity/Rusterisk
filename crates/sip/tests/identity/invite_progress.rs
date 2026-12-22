@@ -160,6 +160,38 @@ fn only_session_bodies_supply_a_preview() -> Result<(), SipError> {
 }
 
 #[test]
+fn a_successful_invitation_needs_a_session_answer_even_after_a_preview() -> Result<(), SipError> {
+    for early in [false, true] {
+        for headers in [
+            "",
+            "Content-Type: text/plain\r\n",
+            "Content-Type: application/sdp\r\nContent-Disposition: render\r\n",
+            "Content-Type: application/sdp\r\nContent-Type: application/sdp\r\n",
+        ] {
+            let (mut engine, invite) = calling()?;
+            let peer = "127.0.0.1:5061".parse()?;
+            if early {
+                let body = preview(&invite, "callee", "sendonly")?;
+                let output = engine.receive(body.as_bytes(), peer, 1)?;
+                assert!(output.events.is_empty());
+            }
+            let answer = answered(&invite)?;
+            let response =
+                std::str::from_utf8(&answer)?.replace("Content-Type: application/sdp\r\n", headers);
+            let output = engine.receive(response.as_bytes(), peer, 2)?;
+            assert!(matches!(
+                output.events.as_slice(),
+                [SipEvent::Ended { cause: 21, .. }]
+            ));
+            assert!(output.datagrams[0].bytes.starts_with(b"ACK "));
+            assert!(output.datagrams[1].bytes.starts_with(b"BYE "));
+            assert!(engine.active_session("outgoing", 7).is_none());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn forwarding_queuing_and_other_progress_do_not_announce_ringing() -> Result<(), SipError> {
     for status in [
         "181 Call Is Being Forwarded",

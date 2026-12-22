@@ -59,6 +59,9 @@ impl AnswerPreviews {
     }
 
     pub(super) fn select<'a>(&'a self, response: &'a Response) -> Result<&'a [u8], SipError> {
+        if !session_body(response) {
+            return Err(SipError::Unsupported);
+        }
         let remote = response.to_header()?.typed()?;
         let first = remote
             .tag()
