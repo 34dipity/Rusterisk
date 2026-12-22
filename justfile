@@ -7,7 +7,8 @@ check:
     cargo run --locked --target-dir target/xtask --package xtask -- check
 
 hosted-check:
-    cargo run --locked --package xtask -- hosted-check
+    cargo build --locked --workspace
+    target/debug/xtask hosted-check
 
 policy:
     cargo run --locked --target-dir target/xtask --package xtask -- policy
@@ -83,7 +84,8 @@ browser *arguments="--dry-run":
     cargo run --locked --target-dir target/xtask --package xtask -- browser {{ arguments }}
 
 security target="target/xtask":
-    cargo run --locked --target-dir {{ quote(target) }} --package xtask -- security
+    cargo build --locked --target-dir {{ quote(target) }} --workspace --bin xtask
+    {{ quote(target) }}/debug/xtask security
 
 vendor-check:
     cargo run --locked --target-dir target/xtask --package xtask -- vendor-check

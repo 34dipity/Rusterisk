@@ -1,4 +1,4 @@
-use std::{fs, io, path::Path};
+use std::{collections::BTreeSet, fs, io, path::Path, process::Command};
 
 const LONGEST_GATE_MINUTES: u32 = 10;
 
@@ -72,6 +72,38 @@ fn the_fast_gate_builds_small_programs_and_caches_them_for_the_current_profiles(
     Ok(())
 }
 
+fn selected_features(selection: &str) -> io::Result<BTreeSet<String>> {
+    const TREE: &str = "tree --locked --workspace --target x86_64-unknown-linux-gnu --prefix none --format {p}|{f}";
+    let output = Command::new(env!("CARGO"))
+        .args(TREE.split(' ').chain(selection.split(' ')))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()?;
+    if !output.status.success() {
+        return Err(io::Error::other("cargo tree"));
+    }
+    let packages = String::from_utf8(output.stdout).map_err(io::Error::other)?;
+    Ok(packages
+        .lines()
+        .map(|package| package.trim_end_matches(" (*)").to_owned())
+        .collect())
+}
+
+#[test]
+fn the_product_tests_reuse_the_crates_of_the_workspace_build() -> io::Result<()> {
+    const SOURCE_PARSER: [&str; 3] = ["proc-macro2", "quote", "syn"];
+    let name = |package: &str| package.split(' ').next().map(str::to_owned);
+    let built = selected_features("--edges normal,build")?;
+    let tested = selected_features("--edges normal,build,dev --exclude xtask")?;
+    let tested_names: BTreeSet<_> = tested.iter().filter_map(|package| name(package)).collect();
+    let rebuilt: Vec<_> = built
+        .difference(&tested)
+        .filter_map(|package| name(package))
+        .filter(|name| tested_names.contains(name) && !SOURCE_PARSER.contains(&name.as_str()))
+        .collect();
+    assert_eq!(rebuilt, Vec::<String>::new());
+    Ok(())
+}
+
 #[test]
 fn the_hosted_recipe_compiles_the_shared_dependencies_once() -> io::Result<()> {
     let justfile = Path::new(env!("CARGO_MANIFEST_DIR")).join("../justfile");
@@ -87,9 +119,11 @@ fn the_hosted_recipe_compiles_the_shared_dependencies_once() -> io::Result<()> {
         [recipe("hosted-check"), recipe("security")].concat(),
         [
             "hosted-check:",
-            "    cargo run --locked --package xtask -- hosted-check",
+            "    cargo build --locked --workspace",
+            "    target/debug/xtask hosted-check",
             "security target=\"target/xtask\":",
-            "    cargo run --locked --target-dir {{ quote(target) }} --package xtask -- security",
+            "    cargo build --locked --target-dir {{ quote(target) }} --workspace --bin xtask",
+            "    {{ quote(target) }}/debug/xtask security",
         ]
     );
     Ok(())
