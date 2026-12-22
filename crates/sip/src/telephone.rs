@@ -66,25 +66,48 @@ impl DtmfFormat {
         Ok(self)
     }
 
+    fn ranges(self) -> Vec<(u8, u8)> {
+        let mut ranges: Vec<(u8, u8)> = Vec::with_capacity(8);
+        for event in (0..16).filter(|event| self.events & (1 << event) != 0) {
+            match ranges.last_mut() {
+                Some((_, last)) if *last + 1 == event => *last = event,
+                Some(_) | None => ranges.push((event, event)),
+            }
+        }
+        ranges
+    }
+
     pub fn parameters(self) -> String {
-        let mut ranges = Vec::with_capacity(8);
-        let mut event = 0u8;
-        while event < 16 {
-            if self.events & (1 << event) == 0 {
-                event += 1;
-                continue;
-            }
-            let first = event;
-            while event < 15 && self.events & (1 << (event + 1)) != 0 {
-                event += 1;
-            }
-            ranges.push(if first == event {
+        let ranges = self.ranges().into_iter().map(|(first, last)| {
+            if first == last {
                 first.to_string()
             } else {
-                format!("{first}-{event}")
-            });
-            event += 1;
+                format!("{first}-{last}")
+            }
+        });
+        ranges.collect::<Vec<_>>().join(",")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DtmfFormat;
+
+    #[test]
+    fn supported_events_form_the_longest_ranges() {
+        for (events, ranges) in [
+            (0, &[][..]),
+            (1, &[(0, 0)]),
+            (0b101, &[(0, 0), (2, 2)]),
+            (0b1000_0000_0000_0110, &[(1, 2), (15, 15)]),
+            (u16::MAX, &[(0, 15)]),
+        ] {
+            let format = DtmfFormat {
+                payload_type: 101,
+                rate: 8000,
+                events,
+            };
+            assert_eq!(format.ranges(), ranges);
         }
-        ranges.join(",")
     }
 }
