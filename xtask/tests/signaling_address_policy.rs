@@ -90,11 +90,12 @@ fn permits_checked_addresses_and_peers() -> Result<(), syn::Error> {
         "fn originate(resolved_peer: Option<SocketAddr>) {}",
         "struct Session { remote: SocketAddr }",
         "enum Destination { Registered(SocketAddr) }",
+        "enum Connection { Numeric(IpAddr), DeferredIpv6 }",
         "impl Route { fn peer(&self) -> SocketAddr { self.peer } }",
         "use std::net::{IpAddr, SocketAddr};",
         "fn matches(host: &Host) -> bool { matches!(host, Host::IpAddr(_)) }",
     ] {
-        assert!(rules(source)?.is_empty(), "{source}");
+        assert_eq!(rules(source)?.len(), 0, "{source}");
     }
     Ok(())
 }

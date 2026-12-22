@@ -36,7 +36,16 @@ fn cached_acceptance_keeps_its_identity_and_expiry_after_notification_completion
         Some(32_006)
     );
     let replay = fixture.receive("REFER", 3, "Refer-To: <sip:200@target.invalid>\r\n", 10)?;
-    assert!(status(&replay, 202));
+    assert!(status(&replay, 200));
+    let reply = accepted
+        .datagrams
+        .iter()
+        .find(|packet| packet.bytes.starts_with(b"SIP/2.0 200 OK\r\n"))
+        .ok_or(SipError::InvalidPacket)?;
+    let [cached] = replay.datagrams.as_slice() else {
+        return Err(SipError::InvalidPacket);
+    };
+    assert_eq!(cached.bytes, reply.bytes);
     assert!(replay.events.is_empty());
     assert!(notifies(&replay)?.is_empty());
     assert!(identity.matches(replay.datagrams.first().ok_or(SipError::InvalidPacket)?)?);

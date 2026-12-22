@@ -34,6 +34,6 @@ Reconsider changes to provenance, cache lifetime, or the 64/256 limits.
 
 ## Confirmation
 
-Replay cached `202` after final `NOTIFY` settlement.
+Replay the cached [`200 OK`](../protocol-requirements.md#transfer-requests) after final `NOTIFY` settlement.
 Deliver through original connections and suppress replacements.
 Exercise mismatched transactions, expiry, saturation, disconnect, and shutdown without stopping unrelated calls, registrations, or target audio.

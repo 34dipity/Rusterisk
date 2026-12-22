@@ -128,7 +128,7 @@ fn outgoing_refer_uses_the_established_sequence_and_sends_after_local_bye() -> R
         let accepted = fixture
             .engine
             .refer_progress(refer.key(), ReferProgress::Trying, 6)?;
-        assert!(status(&accepted, 202));
+        assert!(status(&accepted, 200));
         let initial = notifies(&accepted)?.pop().ok_or(SipError::InvalidPacket)?;
         assert_eq!(initial.uri.to_string(), "sip:desk@127.0.0.1:5062");
         assert_eq!(

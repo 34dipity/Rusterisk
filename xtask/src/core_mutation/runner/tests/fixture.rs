@@ -10,7 +10,7 @@ use std::{
 };
 
 pub const IMAGE: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-pub const ASSURANCE_TEST_COUNT: usize = 111;
+pub const ASSURANCE_TEST_COUNT: usize = 121;
 pub const PHASES: [Phase; 6] = [
     Phase::MutationInventory,
     Phase::Mutations,
@@ -94,6 +94,10 @@ fn mutants() -> Vec<Mutant> {
         ("src/origin_admission.rs", "OriginPermit<K, R>::resolve"),
         ("src/forward_wait.rs", "ForwardWait::decide"),
         ("src/dial_fork.rs", "DialFork::answer"),
+        ("src/invite_progress.rs", "InviteProgress::is_cancelled"),
+        ("src/peer_media.rs", "PeerMediaDirection::restrict"),
+        ("src/transfer_schedule.rs", "TransferAdmission::status"),
+        ("src/transfer_schedule.rs", "TransferSchedule::advance"),
         ("src/transfer.rs", "Transfer::begin"),
         ("src/attended_transfer.rs", "AttendedTransfer::begin"),
         ("src/owned_call_pair.rs", "OwnedCallPair::new"),

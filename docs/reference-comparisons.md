@@ -59,6 +59,10 @@ Both counters can wrap.
 The Asterisk control interface configures and cleans up the reference server.
 
 The first pair of [transfer tests](blind-transfer.md) covers direct and attended transfers.
+In both tests, Rusterisk answered `REFER` with `200` and included an `id` in the `Event` field of each `NOTIFY`.
+Asterisk answered with `202` and omitted the identifier.
+The [comparison phone](protocol-requirements.md#transfer-requests) accepts either reply and checks both the transfer result and the received audio.
+
 The remaining three tests cover calls between registered extensions and both directions through a test gateway.
 The phones register, call each other by number and check received audio in both directions.
 The gateway calls `5550101` to ring Alice and Bob, cancels one call at both desks and calls again to reach each desk in turn.

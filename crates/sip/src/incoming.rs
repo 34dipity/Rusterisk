@@ -3,6 +3,7 @@ use crate::{
     PendingInvite, ReachableAddress, RequestIdentity, Session, SignalingRoute, SipError, SipEvent,
 };
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Method, Request, SipMessage};
+use rusterisk_core::PeerMediaDirection;
 
 enum State {
     AwaitingAck {
@@ -22,6 +23,7 @@ pub(super) struct LocalAnswer {
     generation: u64,
     local: ReachableAddress,
     body: String,
+    direction_limit: PeerMediaDirection,
     telephone: Option<crate::DtmfFormat>,
     security: crate::SessionSecurity,
     version: u64,
@@ -37,40 +39,53 @@ impl LocalAnswer {
         if generation == 0 {
             return Err(SipError::Capacity);
         }
-        let (body, telephone, security) = match (&invite.session.security, description) {
-            (crate::SessionSecurity::Rtp, None) => (
-                invite.session.answer(local, generation)?,
-                invite.session.telephone,
-                crate::SessionSecurity::Rtp,
-            ),
-            (crate::SessionSecurity::WebRtc(_), Some(description)) => {
-                match description.setup() {
-                    crate::DtlsSetup::Active | crate::DtlsSetup::Passive => {}
-                    crate::DtlsSetup::ActPass => return Err(SipError::Unsupported),
+        let (body, direction_limit, telephone, security) =
+            match (&invite.session.security, description) {
+                (crate::SessionSecurity::Rtp, None) => (
+                    invite.session.answer(local, generation)?,
+                    PeerMediaDirection::SendReceive,
+                    invite.session.telephone,
+                    crate::SessionSecurity::Rtp,
+                ),
+                (crate::SessionSecurity::WebRtc(_), Some(description)) => {
+                    match description.setup() {
+                        crate::DtlsSetup::Active | crate::DtlsSetup::Passive => {}
+                        crate::DtlsSetup::ActPass => return Err(SipError::Unsupported),
+                    }
+                    let local_session = Session::parse_answer(
+                        std::str::from_utf8(&invite.request.body)?,
+                        description.as_str(),
+                        &[invite.session.codec],
+                    )?;
+                    if local_session.payload_type != invite.session.payload_type
+                        || local_session.remote.is_ipv4() != invite.session.remote.is_ipv4()
+                    {
+                        return Err(SipError::Unsupported);
+                    }
+                    let direction_limit = PeerMediaDirection::from(invite.session.direction)
+                        .peer_limit_after_local_answer(local_session.direction.into())
+                        .ok_or(SipError::Unsupported)?;
+                    let security = crate::media_direction::establish(
+                        &local_session.security,
+                        &invite.session.security,
+                    )?;
+                    let body = match &security {
+                        crate::SessionSecurity::WebRtc(description) => {
+                            description.as_str().to_owned()
+                        }
+                        crate::SessionSecurity::Rtp => return Err(SipError::Unsupported),
+                    };
+                    (body, direction_limit, local_session.telephone, security)
                 }
-                let local_session = Session::parse(description.as_str(), &[invite.session.codec])?;
-                if local_session.payload_type != invite.session.payload_type {
-                    return Err(SipError::Unsupported);
-                }
-                let security = crate::media_direction::establish(
-                    &local_session.security,
-                    &invite.session.security,
-                )?;
-                let body = match &security {
-                    crate::SessionSecurity::WebRtc(description) => description.as_str().to_owned(),
-                    crate::SessionSecurity::Rtp => return Err(SipError::Unsupported),
-                };
-                (body, local_session.telephone, security)
-            }
-            (crate::SessionSecurity::Rtp, Some(_)) | (crate::SessionSecurity::WebRtc(_), None) => {
-                return Err(SipError::Unsupported)
-            }
-        };
+                (crate::SessionSecurity::Rtp, Some(_))
+                | (crate::SessionSecurity::WebRtc(_), None) => return Err(SipError::Unsupported),
+            };
         let version = crate::media_direction::version(&security, generation)?;
         let answer = Self {
             generation,
             local,
             body,
+            direction_limit,
             telephone,
             security,
             version,
@@ -116,6 +131,7 @@ pub(crate) struct Incoming {
     local_media: ReachableAddress,
     answer_version: u64,
     local_security: crate::SessionSecurity,
+    direction_limit: PeerMediaDirection,
     offer: Vec<u8>,
     remote_target: DialogTarget,
 }
@@ -550,11 +566,13 @@ impl Engine {
         let LocalAnswer {
             generation,
             local,
+            direction_limit,
             telephone,
             security: local_security,
             version: answer_version,
             ..
         } = invite.early_answer.take().unwrap_or(prepared);
+        invite.session.direction = invite.session.direction.limited_by(direction_limit);
         invite.session.telephone = telephone;
         self.update_invite_reply(&invite, &bytes, now)?;
         let mut output = Output::response(invite.route(), bytes.clone());
@@ -580,6 +598,7 @@ impl Engine {
                 local_media: local,
                 answer_version,
                 local_security,
+                direction_limit,
                 offer,
                 remote_target,
             },
@@ -686,11 +705,17 @@ impl Engine {
                     )?)));
                 }
             };
+            if let Some((code, phrase, extra)) = crate::session_body::rejection(request) {
+                return Ok(Some(DialogReply::response(crate::response(
+                    request, code, phrase, extra, "",
+                )?)));
+            }
             let updated = match crate::media_direction::update(
                 &dialog.offer,
                 &request.body,
                 &dialog.invite.session,
                 &dialog.local_security,
+                dialog.direction_limit,
             ) {
                 Ok(updated) => updated,
                 Err(_) => {

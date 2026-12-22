@@ -303,3 +303,248 @@ fn retired_legs_cannot_end_an_attended_handoff() {
     kani::cover!(missing && !succeeded);
     kani::cover!(caller == u64::MAX && target == 1 && caller_left && current == Some(peer));
 }
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn transfer_admission_and_reports_distinguish_refusal_from_failure() {
+    use crate::{
+        TransferProgress as Event, TransferReply as Reply, TransferReport as Report,
+        TransferSubscription as Subscription, TransferTracking as Tracking,
+    };
+
+    let event: Event<u16> = kani::any();
+    let subscription: Subscription = kani::any();
+    let tracking: Tracking = kani::any();
+    let reply = event.reply(subscription);
+    let report = event.report(tracking);
+
+    let subscribed = subscription == Subscription::Notify;
+    let rejected = matches!(event, Event::Rejected(_));
+    let failed = matches!(event, Event::Failed(_));
+    let trying = event == Event::Trying;
+    let handoff = event == Event::HandedOff;
+    let until_answer = tracking == Tracking::UntilAnswer;
+
+    // RFC 3515 sections 2.4.2 and 2.4.4 separate admission from the target result.
+    assert!(matches!(reply, Reply::Subscribe) == (subscribed && !rejected));
+    assert!(matches!(reply, Reply::Wait) == (!subscribed && trying));
+    assert!(matches!(reply, Reply::Refuse(_)) == (rejected || (!subscribed && failed)));
+    assert!(matches!(reply, Reply::Accept) == (!subscribed && !trying && !rejected && !failed));
+
+    assert!(matches!(report, Report::Unchanged) == (trying || (handoff && until_answer)));
+    assert!(
+        matches!(report, Report::Succeeded)
+            == (event == Event::Answered || (handoff && !until_answer))
+    );
+    assert!(matches!(report, Report::Ringing) == (event == Event::Ringing));
+    assert!(matches!(report, Report::Failed(_)) == (rejected || failed));
+    if let Event::Rejected(reason) | Event::Failed(reason) = event {
+        assert!(report == Report::Failed(reason));
+        if reply != Reply::Subscribe {
+            assert!(reply == Reply::Refuse(reason));
+        }
+    }
+
+    kani::cover!(subscribed && rejected);
+    kani::cover!(!subscribed && rejected);
+    kani::cover!(subscribed && failed);
+    kani::cover!(!subscribed && failed);
+    kani::cover!(subscribed && trying);
+    kani::cover!(!subscribed && trying);
+    kani::cover!(subscribed && handoff && until_answer);
+    kani::cover!(subscribed && handoff && !until_answer);
+    kani::cover!(!subscribed && handoff && until_answer);
+    kani::cover!(!subscribed && handoff && !until_answer);
+    kani::cover!(subscribed && event == Event::Ringing);
+    kani::cover!(!subscribed && event == Event::Ringing);
+    kani::cover!(subscribed && event == Event::Answered);
+    kani::cover!(!subscribed && event == Event::Answered);
+}
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn a_refresh_preserves_known_progress_only_within_the_live_interval() {
+    use crate::{TransferNotice, TransferProvisional, TransferReport, TransferSchedule, Wake};
+
+    let start: u64 = kani::any();
+    let seconds: u32 = kani::any();
+    let lifetime = u64::from(seconds) * 1000;
+    let schedule = TransferSchedule::start(start, seconds);
+    assert!(schedule.is_some() == (seconds != 0 && lifetime <= u64::MAX - start));
+    kani::cover!(seconds == 0 && schedule.is_none());
+    kani::cover!(seconds != 0 && schedule.is_none());
+    let Some(initial) = schedule else {
+        return;
+    };
+    let expires = start + lifetime;
+    assert!(initial.wake() == Wake::At(expires));
+    assert!(initial.current() == TransferProvisional::Trying);
+    let ringing: bool = kani::any();
+    let prior = if ringing {
+        let TransferNotice::Wait(queued) = initial.advance(start, TransferReport::<u16>::Ringing)
+        else {
+            assert!(false, "ringing must wait after the initial report");
+            return;
+        };
+        queued
+    } else {
+        initial
+    };
+    let now = kani::any::<u64>().max(start);
+    let requested: u32 = kani::any();
+    let delta = u64::from(requested) * 1000;
+    let renewed = prior.refresh(now, requested);
+    let live = now - start < lifetime;
+    assert!(prior.live(now) == live);
+    assert!(renewed.is_some() == (live && requested > 0 && delta <= u64::MAX - now));
+    kani::cover!(seconds == u32::MAX && live);
+    kani::cover!(expires == u64::MAX && now == expires);
+    kani::cover!(live && requested == 0);
+    kani::cover!(live && delta > u64::MAX - now);
+    kani::cover!(now == expires && requested > 0);
+    kani::cover!(now > expires && requested > 0);
+    let Some(next) = renewed else {
+        return;
+    };
+    assert!(next.current() == prior.current());
+    assert!((next.current() == TransferProvisional::Ringing) == ringing);
+    assert!(next.wake() == Wake::At(now + delta));
+    assert!(!next.live(now + delta));
+    assert!(next.live(now + delta - 1));
+    if ringing {
+        let duplicate = next.advance(now + delta - 1, TransferReport::<u16>::Ringing);
+        assert!(duplicate == TransferNotice::Wait(next));
+    }
+    kani::cover!(now == expires - 1 && ringing);
+    kani::cover!(now == start && !ringing);
+    kani::cover!(now + delta == u64::MAX);
+    kani::cover!(now + delta < expires);
+}
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn queued_ringing_yields_to_expiry_and_final_results() {
+    use crate::{
+        TransferNotice as Notice, TransferProvisional as Stage, TransferReport as Report,
+        TransferSchedule, Wake,
+    };
+
+    let start: u64 = kani::any();
+    let seconds: u32 = kani::any();
+    let Some(initial) = TransferSchedule::start(start, seconds) else {
+        return;
+    };
+    let expires = start + u64::from(seconds) * 1000;
+    let due = start + 1000;
+    let prior = kani::any::<u64>().max(start).min(expires - 1);
+    let known: bool = kani::any();
+    let sent = known && prior >= due;
+    let queued = known && prior < due;
+    let schedule = if known {
+        match initial.advance(prior, Report::<u16>::Ringing) {
+            Notice::Wait(schedule) => {
+                assert!(queued);
+                schedule
+            }
+            Notice::Ringing { next, remaining_ms } => {
+                assert!(sent && remaining_ms == expires - prior);
+                next
+            }
+            Notice::Succeeded | Notice::Failed(_) | Notice::Expired(_) => {
+                assert!(false, "live ringing cannot close the subscription");
+                return;
+            }
+        }
+    } else {
+        initial
+    };
+    let current = if known { Stage::Ringing } else { Stage::Trying };
+    assert!(schedule.current() == current);
+    assert!(schedule.wake() == Wake::At(if queued { due } else { expires }));
+
+    let now = kani::any::<u64>().max(prior);
+    let report: Report<u16> = kani::any();
+    let outcome = schedule.advance(now, report);
+    let ended = now >= expires;
+    let provisional = matches!(report, Report::Unchanged | Report::Ringing);
+    let pending = !sent && (queued || report == Report::Ringing);
+    let announce = !ended && provisional && pending && now >= due;
+    assert!(matches!(outcome, Notice::Ringing { .. }) == announce);
+    assert!(matches!(outcome, Notice::Wait(_)) == (!ended && provisional && !announce));
+    if ended {
+        assert!(outcome == Notice::Expired(current));
+    } else if let Report::Failed(reason) = report {
+        assert!(outcome == Notice::Failed(reason));
+    } else if report == Report::Succeeded {
+        assert!(outcome == Notice::Succeeded);
+    }
+    match outcome {
+        Notice::Ringing { next, remaining_ms } => {
+            assert!(remaining_ms == expires - now && remaining_ms > 0);
+            assert!(next.current() == Stage::Ringing && next.wake() == Wake::At(expires));
+            let again = kani::any::<u64>().max(now).min(expires - 1);
+            assert!(next.advance(again, Report::<u16>::Ringing) == Notice::Wait(next));
+        }
+        Notice::Wait(next) => {
+            assert!((next.current() == Stage::Ringing) == (sent || pending));
+            assert!(next.wake() == Wake::At(if pending { due } else { expires }));
+        }
+        Notice::Expired(_) | Notice::Failed(_) | Notice::Succeeded => {}
+    }
+    kani::cover!(queued && now == due && announce);
+    kani::cover!(queued && now == due && ended);
+    kani::cover!(queued && now == due - 1 && report == Report::Ringing);
+    kani::cover!(queued && now > due && report == Report::Unchanged && announce);
+    kani::cover!(queued && !ended && now >= due && report == Report::Succeeded);
+    kani::cover!(queued && !ended && now >= due && matches!(report, Report::Failed(_)));
+    kani::cover!(sent && !ended && report == Report::Ringing);
+    kani::cover!(!known && announce && now == expires - 1);
+    kani::cover!(!known && now == start && report == Report::Ringing);
+    kani::cover!(!known && now == expires && report == Report::Ringing);
+    kani::cover!(sent && now == expires && report == Report::Succeeded);
+    kani::cover!(queued && now > expires && matches!(report, Report::Failed(_)));
+    kani::cover!(expires == u64::MAX && announce);
+    kani::cover!(seconds == u32::MAX && ended && sent);
+}
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn a_pending_transfer_distinguishes_trying_from_the_final_reply_deadline() {
+    use crate::{AdmissionStatus, TransferAdmission};
+
+    let received: u64 = kani::any();
+    let timer = TransferAdmission::start(received);
+    assert!(TransferAdmission::TRANSACTION_MS == 32_000);
+    assert!(timer.is_some() == (u64::MAX - received >= 31_500));
+    kani::cover!(received == u64::MAX - 31_499 && timer.is_none());
+    let Some(timer) = timer else {
+        return;
+    };
+    let now: u64 = kani::any();
+    let delay_ms = now.saturating_sub(received);
+    let sent: bool = kani::any();
+    let wake = timer.wake(sent);
+    assert!(timer.wake(false) == received + 3500);
+    assert!(timer.wake(true) == received + 31_500);
+    assert!(wake - received < TransferAdmission::TRANSACTION_MS);
+    let expected = match delay_ms {
+        0..=3499 => AdmissionStatus::Waiting,
+        3500..=31_499 => AdmissionStatus::Trying { delay_ms },
+        31_500.. => AdmissionStatus::Expired,
+    };
+    assert!(timer.status(now) == expected);
+    assert!(
+        (wake <= now)
+            == (expected == AdmissionStatus::Expired
+                || (!sent && matches!(expected, AdmissionStatus::Trying { .. })))
+    );
+    kani::cover!(now < received);
+    kani::cover!(now == received);
+    kani::cover!(delay_ms == 3499 && !sent);
+    kani::cover!(delay_ms == 3500 && !sent && now == wake);
+    kani::cover!(delay_ms == 3500 && sent && now < wake);
+    kani::cover!(delay_ms == 31_499 && sent);
+    kani::cover!(delay_ms == 31_500 && sent && now == u64::MAX);
+    kani::cover!(delay_ms == 31_500 && !sent);
+    kani::cover!(delay_ms > 32_000);
+}

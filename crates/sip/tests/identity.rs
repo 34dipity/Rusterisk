@@ -15,6 +15,8 @@ use rusterisk_sip::{Engine, Session, SipError, SipEvent};
 mod early_media;
 #[path = "identity/flow_provenance.rs"]
 mod flow_provenance;
+#[path = "identity/invite_progress.rs"]
+mod invite_progress;
 #[path = "identity/required_options.rs"]
 mod required_options;
 #[path = "identity/required_options_capacity.rs"]
@@ -55,12 +57,18 @@ fn authenticated_invite_with_headers(
     engine: &mut Engine,
     headers: &str,
 ) -> Result<(rusterisk_sip::Output, String, String), SipError> {
+    authenticated_invite_with_content(
+        engine,
+        &format!("{headers}Content-Type: application/sdp\r\n"),
+    )
+}
+
+fn authenticated_invite_with_content(
+    engine: &mut Engine,
+    content: &str,
+) -> Result<(rusterisk_sip::Output, String, String), SipError> {
     let packet = |authorization, sequence| {
-        invite(authorization, sequence).replacen(
-            "Content-Type: ",
-            &format!("{headers}Content-Type: "),
-            1,
-        )
+        invite(authorization, sequence).replacen("Content-Type: application/sdp\r\n", content, 1)
     };
     let peer = "127.0.0.1:5061".parse()?;
     let challenged = engine.receive(packet("", 1).as_bytes(), peer, 0)?;
@@ -95,6 +103,69 @@ fn authenticated_invite_with_headers(
     let wire = packet(&auth, 2);
     let accepted = engine.receive(wire.as_bytes(), peer, 1)?;
     Ok((accepted, wire, auth))
+}
+
+#[test]
+fn invitation_body_headers_decide_whether_the_request_can_offer_audio() -> Result<(), SipError> {
+    for (content, expected) in [
+        ("Content-Type: text/plain\r\n", 415),
+        (
+            "Content-Type: application/sdp\r\nContent-Disposition: render\r\n",
+            415,
+        ),
+        ("", 400),
+        (
+            "Content-Type: application/sdp\r\nc: application/sdp\r\n",
+            400,
+        ),
+        (
+            "Content-Type: application/sdp\r\nContent-Encoding: gzip\r\n",
+            415,
+        ),
+        ("c: application/sdp\r\ne: gzip\r\n", 415),
+        (
+            "c: application/sdp\r\nContent-Disposition: render;handling=optional\r\n",
+            488,
+        ),
+        (
+            "c: application/sdp\r\nContent-Disposition: render;x=\"a;handling=optional;b\"\r\n",
+            415,
+        ),
+        (
+            "c: application/sdp\r\nContent-Disposition: session;handling=optional;handling=required\r\n",
+            400,
+        ),
+    ] {
+        let mut engine = Engine::new(config()?, [7; 32]);
+        let (output, wire, _) = authenticated_invite_with_content(&mut engine, content)?;
+        assert!(output.events.is_empty());
+        let packet = output.datagrams.first().ok_or(SipError::InvalidPacket)?;
+        let reply = std::str::from_utf8(&packet.bytes)?;
+        assert!(reply.starts_with(&format!("SIP/2.0 {expected} ")));
+        assert_eq!(
+            reply.contains("\r\nAccept: application/sdp\r\n"),
+            expected == 415
+        );
+        assert_eq!(
+            reply.contains("\r\nAccept-Encoding: identity\r\n"),
+            expected == 415
+        );
+        let repeated = engine.receive(wire.as_bytes(), "127.0.0.1:5061".parse()?, 2)?;
+        assert!(repeated.events.is_empty());
+        assert_eq!(repeated.datagrams[0].bytes, packet.bytes);
+    }
+    for content in [
+        "c: Application/SDP\r\nContent-Disposition: session;handling=optional\r\n",
+        "Content-Type: application / sdp ; charset=utf-8\r\n",
+    ] {
+        let mut engine = Engine::new(config()?, [7; 32]);
+        let (offer, _, _) = authenticated_invite_with_content(&mut engine, content)?;
+        assert!(matches!(
+            offer.events.as_slice(),
+            [SipEvent::Incoming { .. }]
+        ));
+    }
+    Ok(())
 }
 
 fn reauthenticate(wire: &str, count: u32) -> Result<String, SipError> {
@@ -308,10 +379,12 @@ fn direction_offer(
     direction: &str,
 ) -> Result<String, SipError> {
     let tag = response_tag(answer)?.ok_or(SipError::InvalidPacket)?;
-    let offered = tagged_invitation(wire, &tag, sequence)?
+    let invitation = tagged_invitation(wire, &tag, sequence)?;
+    let mut offered = request(invitation.as_bytes())?;
+    offered.body = std::str::from_utf8(&offered.body)?
         .replace("o=- 1 1 IN", &format!("o=- 1 {version} IN"))
-        .replace("a=sendrecv", &format!("a={direction}"));
-    let mut offered = request(offered.as_bytes())?;
+        .replace("a=sendrecv", &format!("a={direction}"))
+        .into_bytes();
     offered
         .headers
         .unique_push(rsipstack::sip::Header::ContentLength(
@@ -397,6 +470,85 @@ fn incoming_direction_updates_preserve_the_dialog_and_repeat_answers_until_ack(
     )?;
     assert!(
         matches!(&ended.events[..], [SipEvent::Ended { id: actual, generation: 7, .. }] if actual == &id)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_non_session_reoffer_preserves_incoming_audio() -> Result<(), SipError> {
+    let mut engine = Engine::new(config()?, [7; 32]);
+    let peer = "127.0.0.1:5061".parse()?;
+    let (incoming, wire, _) = authenticated_invite(&mut engine)?;
+    let id = incoming_id(&incoming)?;
+    let answer = engine.answer(&id, 7, "127.0.0.1:10000".parse()?, 3)?;
+    let original = &answer.datagrams[0].bytes;
+    engine.receive(&incoming_request(original, "ACK", 2)?, peer, 4)?;
+    let before = engine
+        .active_session(&id, 7)
+        .cloned()
+        .ok_or(SipError::InvalidPacket)?;
+    let request = direction_offer(&wire, original, 3, 2, "inactive")?
+        .replace("Content-Type: application/sdp", "Content-Type: text/plain");
+    let output = engine.receive(request.as_bytes(), peer, 5)?;
+    assert!(output.datagrams[0].bytes.starts_with(b"SIP/2.0 415 "));
+    assert!(output.events.is_empty());
+    assert_eq!(engine.active_session(&id, 7), Some(&before));
+    Ok(())
+}
+
+#[test]
+fn duplicate_direction_cannot_unhold_a_call_or_consume_the_offer_version() -> Result<(), SipError> {
+    use rusterisk_sip::Direction;
+    let mut engine = Engine::new(config()?, [7; 32]);
+    let peer = "127.0.0.1:5061".parse()?;
+    let (incoming, wire, _) = authenticated_invite(&mut engine)?;
+    let id = incoming_id(&incoming)?;
+    let answer = engine.answer(&id, 7, "127.0.0.1:10000".parse()?, 3)?;
+    let original = &answer
+        .datagrams
+        .first()
+        .ok_or(SipError::InvalidPacket)?
+        .bytes;
+    engine.receive(&incoming_request(original, "ACK", 2)?, peer, 4)?;
+    let held = direction_offer(&wire, original, 3, 2, "inactive")?;
+    let hold = engine.receive(held.as_bytes(), peer, 5)?;
+    let confirmed = &hold.datagrams.first().ok_or(SipError::InvalidPacket)?.bytes;
+    assert!(confirmed.starts_with(b"SIP/2.0 200 "));
+    engine.receive(&incoming_request(confirmed, "ACK", 3)?, peer, 6)?;
+    let invalid = direction_offer(&wire, original, 4, 3, "inactive\r\na=sendrecv")?;
+    assert!(invalid.contains("a=inactive\r\na=sendrecv\r\n"));
+    let rejection = engine.receive(invalid.as_bytes(), peer, 7)?;
+    let refused = &rejection
+        .datagrams
+        .first()
+        .ok_or(SipError::InvalidPacket)?
+        .bytes;
+    assert!(refused.starts_with(b"SIP/2.0 488 "));
+    assert!(rejection.events.is_empty());
+    assert_eq!(
+        engine
+            .active_session(&id, 7)
+            .ok_or(SipError::InvalidPacket)?
+            .direction,
+        Direction::Inactive
+    );
+    let ack = incoming_request(refused, "ACK", 4)?;
+    let ack = std::str::from_utf8(&ack)?.replace("z9hG4bK-ACK-4", "z9hG4bK-update-4");
+    engine.receive(ack.as_bytes(), peer, 8)?;
+    let valid = direction_offer(&wire, original, 5, 3, "sendrecv")?;
+    let resumed = engine.receive(valid.as_bytes(), peer, 9)?;
+    assert!(resumed
+        .datagrams
+        .first()
+        .ok_or(SipError::InvalidPacket)?
+        .bytes
+        .starts_with(b"SIP/2.0 200 "));
+    assert_eq!(
+        engine
+            .active_session(&id, 7)
+            .ok_or(SipError::InvalidPacket)?
+            .direction,
+        Direction::SendRecv
     );
     Ok(())
 }
@@ -1372,7 +1524,7 @@ fn incoming_info_reports_each_valid_digit_once_and_checks_dialog_ownership() -> 
     let id = incoming_id(&incoming)?;
     let answer = engine.answer(&id, 9, "127.0.0.1:10000".parse()?, 10)?;
     let info = incoming_request(&answer.datagrams[0].bytes, "INFO", 3)?;
-    let info = std::str::from_utf8(&info)?.replace("Content-Length: 0\r\n\r\n", "Content-Type: application/dtmf-relay\r\nContent-Length: 24\r\n\r\nSignal=5\r\nDuration=100\r\n");
+    let info = std::str::from_utf8(&info)?.replace("Content-Length: 0\r\n\r\n", "Content-Type: application / dtmf-relay\r\nContent-Length: 24\r\n\r\nSignal=5\r\nDuration=100\r\n");
     let refused = engine.receive(info.as_bytes(), "127.0.0.1:5062".parse()?, 11)?;
     assert!(refused.events.is_empty());
     assert!(refused.datagrams[0].bytes.starts_with(b"SIP/2.0 481"));
@@ -1388,6 +1540,28 @@ fn incoming_info_reports_each_valid_digit_once_and_checks_dialog_ownership() -> 
         }
     ));
     assert!(engine.receive(info.as_bytes(), peer, 13)?.events.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_keypad_message_can_name_its_media_type_in_compact_form() -> Result<(), SipError> {
+    let mut engine = Engine::new(config()?, [7; 32]);
+    let (incoming, _, _) = authenticated_invite(&mut engine)?;
+    let id = incoming_id(&incoming)?;
+    let answer = engine.answer(&id, 9, "127.0.0.1:10000".parse()?, 10)?;
+    let info = incoming_request(&answer.datagrams[0].bytes, "INFO", 3)?;
+    let info = std::str::from_utf8(&info)?.replace(
+        "Content-Length: 0\r\n\r\n",
+        "c: application/dtmf\r\nContent-Length: 1\r\n\r\n#",
+    );
+    let received = engine.receive(info.as_bytes(), "127.0.0.1:5061".parse()?, 11)?;
+    assert!(matches!(
+        received.events.as_slice(),
+        [SipEvent::DtmfReceived {
+            digit: rusterisk_core::DtmfDigit::Hash,
+            ..
+        }]
+    ));
     Ok(())
 }
 

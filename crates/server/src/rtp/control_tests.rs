@@ -177,6 +177,69 @@ fn fixture(peer: &SocketPair) -> Result<Fixture, MediaError> {
     })
 }
 
+fn unspecified_leg(peer: &SocketPair) -> Result<RtpLeg, MediaError> {
+    let sockets = SocketPair::bind(Ipv4Addr::LOCALHOST.into(), 0, 0).map_err(failure)?;
+    let port = peer.local_addr().map_err(failure)?.port();
+    RtpLeg::new(
+        sockets,
+        RtpSession {
+            remote: SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), port),
+            format: AudioFormat::Pcmu,
+            payload_type: 0,
+            telephone: Some(rusterisk_media::TelephoneFormat::new(101, 8000)?),
+        },
+        PeerMediaDirection::SendReceive,
+    )
+}
+
+#[tokio::test]
+async fn an_unspecified_destination_suppresses_speech_without_creating_a_report_source(
+) -> Result<(), MediaError> {
+    let peer = SocketPair::bind(Ipv4Addr::LOCALHOST.into(), 0, 0).map_err(failure)?;
+    let mut leg = unspecified_leg(&peer)?;
+    for direction in [
+        PeerMediaDirection::ReceiveOnly,
+        PeerMediaDirection::SendReceive,
+    ] {
+        leg.set_direction(direction);
+        leg.send(Frame::new(&[4000; 160], 8000)?)?;
+        assert_eq!(leg.measurements().local.txcount, 0);
+        assert!(leg.presentation.is_none());
+        assert!(leg.sources.is_empty());
+    }
+    let stats = leg.finish();
+    assert_eq!(stats.packets_sent, 0);
+    assert_eq!(stats.dropped, 0);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_unspecified_destination_suppresses_digit_packets_and_control_reports(
+) -> Result<(), MediaError> {
+    let peer = SocketPair::bind(Ipv4Addr::LOCALHOST.into(), 0, 0).map_err(failure)?;
+    let mut leg = unspecified_leg(&peer)?;
+    leg.queue_digits(super::RtpDigitCommand::Tone(rusterisk_core::DtmfTone {
+        digit: rusterisk_core::DtmfDigit::Hash,
+        duration_ms: 60,
+    }))?;
+    let mut tones = Vec::new();
+    let mut finished = Vec::new();
+    for _ in 0..12 {
+        assert!(leg.advance(&mut tones, &mut finished)?.is_none());
+        tokio::time::advance(Duration::from_millis(20)).await;
+    }
+    assert!(leg.digits.idle());
+    assert!(leg.commands.is_empty());
+    assert_eq!(leg.measurements().local.txcount, 0);
+    assert!(leg.sources.is_empty());
+    tokio::time::advance(Duration::from_secs(10)).await;
+    assert!(leg.advance(&mut tones, &mut finished)?.is_none());
+    let stats = leg.finish();
+    assert_eq!(stats.packets_sent, 0);
+    assert_eq!(stats.dropped, 0);
+    Ok(())
+}
+
 #[tokio::test]
 async fn fixed_audio_frames_keep_their_sample_clock_across_transport_scheduling_jitter(
 ) -> Result<(), MediaError> {

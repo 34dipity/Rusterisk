@@ -133,7 +133,7 @@ impl MediaAdmission {
         mode: AttachmentMode,
         serial: u64,
     ) -> Result<AttachmentRelease, MediaError> {
-        let direction = super::peer_direction(session.direction);
+        let direction = session.direction.into();
         match (self, &session.security) {
             (Self::Rtp(sockets), SessionSecurity::Rtp) => {
                 let format = match session.codec {

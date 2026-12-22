@@ -21,6 +21,7 @@ pub(super) enum Departure {
 }
 
 pub(super) struct ObservedTransfer {
+    pub reply: u16,
     pub event: ReferEvent,
     pub initial_before_answer: bool,
     pub server_bye_before_answer: bool,
@@ -108,7 +109,7 @@ pub(super) async fn run(
         .await
         .map_err(failure)?;
     let mut observed = TransferSignals::new(&answered, requests)?;
-    observed
+    let reply = observed
         .accepted(&alice.signal, target)
         .await
         .map_err(|error| failure(format!("REFER response: {error}")))?;
@@ -161,6 +162,7 @@ pub(super) async fn run(
     )
     .await?;
     Ok(ObservedTransfer {
+        reply,
         event: observed.event()?,
         initial_before_answer,
         server_bye_before_answer,

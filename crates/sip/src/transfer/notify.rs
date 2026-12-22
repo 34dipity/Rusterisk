@@ -5,11 +5,7 @@ use rsipstack::sip::{
     Header, Request,
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Provisional {
-    Trying,
-    Ringing,
-}
+pub(crate) use rusterisk_core::TransferProvisional as Provisional;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Status {

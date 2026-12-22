@@ -7,7 +7,9 @@ use rsipstack::sip::{
     headers::untyped::ToTypedHeader, Header, HeadersExt, Method, Request, Response, SipMessage,
 };
 use rusterisk_config::{Auth, Codec, Protocol};
+use rusterisk_core::{InviteAction, InviteInput, InviteProgress};
 use std::net::SocketAddr;
+mod answer_previews;
 mod forked;
 mod profile;
 pub use forked::ForkTeardownFailure;
@@ -29,29 +31,35 @@ struct ValidatedOutbound {
     now: u64,
 }
 
+#[derive(Clone, Copy)]
+struct InviteRetry {
+    retry: u64,
+    interval: u64,
+}
+
 enum State {
-    Calling {
-        retry: u64,
-        interval: u64,
-    },
-    CancelPending {
-        retry: u64,
-        interval: u64,
-        expires: u64,
-    },
-    Proceeding {
-        ringing: bool,
-    },
+    Inviting(InviteProgress, InviteRetry),
     Established(DialogMedia),
-    Cancelling {
-        expires: u64,
-    },
-    Terminated {
-        expires: u64,
-    },
-    RejectedTarget {
-        expires: u64,
-    },
+    Terminated { expires: u64 },
+    RejectedTarget { expires: u64 },
+}
+
+impl State {
+    fn calling(now: u64) -> Self {
+        let retry = now.saturating_add(500);
+        let interval = 500;
+        Self::Inviting(InviteProgress::Calling, InviteRetry { retry, interval })
+    }
+
+    fn expires(&self, transaction_deadline: u64) -> Option<u64> {
+        match self {
+            Self::Inviting(InviteProgress::CancelPending, _) => Some(transaction_deadline),
+            Self::Inviting(InviteProgress::Cancelling { expires }, _)
+            | Self::Terminated { expires }
+            | Self::RejectedTarget { expires } => Some(*expires),
+            Self::Inviting(..) | Self::Established(_) => None,
+        }
+    }
 }
 
 pub(crate) struct Outgoing {
@@ -76,8 +84,11 @@ pub(crate) struct Outgoing {
     proxy_encoding: crate::digest::CredentialEncoding,
     challenges: Vec<AcknowledgedResponse>,
     final_response: FinalResponse,
+    previews: answer_previews::AnswerPreviews,
     local_media: ReachableAddress,
     local_security: SessionSecurity,
+    offered_direction: crate::Direction,
+    offered_ipv4: bool,
     session_id: u64,
     authority: crate::ReferAuthority,
 }
@@ -110,11 +121,12 @@ impl Engine {
                     UriSecurity::Sip => Eligibility::Confirmed,
                     UriSecurity::Sips => Eligibility::Unsupported,
                 },
-                State::Calling { .. } | State::Proceeding { .. } => Eligibility::Unsupported,
-                State::CancelPending { .. }
-                | State::Cancelling { .. }
-                | State::Terminated { .. }
-                | State::RejectedTarget { .. } => Eligibility::Ended,
+                State::Inviting(progress, _) if !progress.is_cancelled() => {
+                    Eligibility::Unsupported
+                }
+                State::Inviting(..) | State::Terminated { .. } | State::RejectedTarget { .. } => {
+                    Eligibility::Ended
+                }
             };
             selected.include(
                 selector,
@@ -152,10 +164,7 @@ impl Engine {
                 security: dialog.uri_security,
                 usage: match dialog.state {
                     State::Established(_) => Usage::Active,
-                    State::Calling { .. }
-                    | State::Proceeding { .. }
-                    | State::CancelPending { .. }
-                    | State::Cancelling { .. }
+                    State::Inviting(..)
                     | State::Terminated { .. }
                     | State::RejectedTarget { .. } => Usage::Ended,
                 },
@@ -211,16 +220,13 @@ impl Engine {
                 return true;
             }
             match dialog.state {
-                State::Calling { .. } | State::Proceeding { .. } | State::Established(_) => events
-                    .push(SipEvent::Ended {
-                        id: dialog.id.clone(),
-                        generation: dialog.generation,
-                        cause: 41,
-                    }),
-                State::CancelPending { .. }
-                | State::Cancelling { .. }
-                | State::Terminated { .. }
-                | State::RejectedTarget { .. } => {}
+                State::Inviting(progress, _) if progress.is_cancelled() => {}
+                State::Inviting(..) | State::Established(_) => events.push(SipEvent::Ended {
+                    id: dialog.id.clone(),
+                    generation: dialog.generation,
+                    cause: 41,
+                }),
+                State::Terminated { .. } | State::RejectedTarget { .. } => {}
             }
             false
         });
@@ -236,8 +242,44 @@ struct InviteAnswer {
 }
 
 impl Outgoing {
+    fn progress(&mut self, input: InviteInput, now: u64) -> Result<Output, SipError> {
+        let mut output = Output {
+            datagrams: Vec::new(),
+            events: Vec::new(),
+        };
+        let State::Inviting(progress, timers) = self.state else {
+            return Ok(output);
+        };
+        let (progress, action) = progress.update(input, now);
+        match action {
+            InviteAction::Wait => {}
+            InviteAction::Ring => output.events.push(SipEvent::Ringing {
+                id: self.id.clone(),
+                generation: self.generation,
+            }),
+            InviteAction::Cancel => {
+                let to = self.invite.to_header()?.value();
+                let cancel = related(self, Method::Cancel, to, self.cseq, false)?;
+                output
+                    .datagrams
+                    .push(Datagram::on_route(self.route, cancel));
+            }
+        }
+        self.state = State::Inviting(progress, timers);
+        Ok(output)
+    }
+
     fn answer(&mut self, source: &[u8]) -> Result<DialogMedia, SipError> {
-        let session = Session::parse(std::str::from_utf8(source)?, &self.codecs)?;
+        let session = Session::parse_answer(
+            std::str::from_utf8(&self.invite.body)?,
+            std::str::from_utf8(source)?,
+            &self.codecs,
+        )?;
+        if self.offered_ipv4 != session.remote.is_ipv4()
+            || !self.offered_direction.allows_answer(session.direction)
+        {
+            return Err(SipError::Unsupported);
+        }
         match (&self.local_security, &session.security) {
             (SessionSecurity::Rtp, SessionSecurity::Rtp) => {}
             (SessionSecurity::WebRtc(_), SessionSecurity::WebRtc(description)) => {
@@ -290,10 +332,7 @@ fn authenticate(
     now: u64,
 ) -> Result<Option<Vec<u8>>, SipError> {
     if dialog.challenges.len() >= 4
-        || !matches!(
-            dialog.state,
-            State::Calling { .. } | State::Proceeding { .. }
-        )
+        || !matches!(dialog.state, State::Inviting(progress, _) if !progress.is_cancelled())
     {
         return Ok(None);
     }
@@ -434,10 +473,7 @@ fn authenticate(
         dialog.origin_encoding = encoding;
     }
     dialog.bytes = bytes.clone();
-    dialog.state = State::Calling {
-        retry: now.saturating_add(500),
-        interval: 500,
-    };
+    dialog.state = State::calling(now);
     dialog.transaction_deadline = now.saturating_add(32_000);
     Ok(Some(bytes))
 }
@@ -736,15 +772,25 @@ impl Engine {
         if endpoint.webrtc != sdp.is_some() {
             return Err(SipError::Unsupported);
         }
-        let local_security = if let Some(sdp) = sdp {
+        let (local_security, offered_direction, offered_ipv4) = if let Some(sdp) = sdp {
             let description = crate::WebRtcDescription::parse(sdp)?;
             if description.setup() != crate::DtlsSetup::ActPass {
                 return Err(SipError::Unsupported);
             }
-            Session::parse(description.as_str(), &endpoint.codecs)?;
-            SessionSecurity::WebRtc(description)
+            let offer = Session::parse(description.as_str(), &endpoint.codecs)?;
+            (
+                SessionSecurity::WebRtc(description),
+                offer.direction,
+                offer.remote.is_ipv4(),
+            )
+        } else if !outbound.local_rtp.has_control_port() {
+            return Err(SipError::Unsupported);
         } else {
-            SessionSecurity::Rtp
+            (
+                SessionSecurity::Rtp,
+                crate::Direction::SendRecv,
+                outbound.local_rtp.ip().is_ipv4(),
+            )
         };
         let uri = selected.uri;
         let protocol = profile.transport.protocol;
@@ -783,10 +829,7 @@ impl Engine {
             bytes: bytes.as_bytes().to_vec(),
             codecs: endpoint.codecs,
             transaction_deadline,
-            state: State::Calling {
-                retry: now.saturating_add(500),
-                interval: 500,
-            },
+            state: State::calling(now),
             cseq: 1,
             remote_cseq: None,
             credentials: profile.credentials,
@@ -794,8 +837,11 @@ impl Engine {
             origin_encoding: crate::digest::CredentialEncoding::Unspecified,
             proxy_encoding: crate::digest::CredentialEncoding::Unspecified,
             final_response: FinalResponse::Pending,
+            previews: answer_previews::AnswerPreviews::default(),
             local_media: outbound.local_rtp,
             local_security,
+            offered_direction,
+            offered_ipv4,
             session_id: self.serial,
         };
         self.outgoing.insert(call_id, dialog);
@@ -823,30 +869,7 @@ impl Engine {
             });
         };
         let packet = match dialog.state {
-            State::Calling { retry, interval } => {
-                dialog.state = State::CancelPending {
-                    retry,
-                    interval,
-                    expires: dialog.transaction_deadline,
-                };
-                return Ok(Output {
-                    datagrams: Vec::new(),
-                    events: Vec::new(),
-                });
-            }
-            State::Proceeding { .. } => {
-                let packet = related(
-                    dialog,
-                    Method::Cancel,
-                    dialog.invite.to_header()?.value(),
-                    dialog.cseq,
-                    false,
-                )?;
-                dialog.state = State::Cancelling {
-                    expires: now.saturating_add(32_000),
-                };
-                packet
-            }
+            State::Inviting(..) => return dialog.progress(InviteInput::Cancel, now),
             State::Established(_) => {
                 dialog.cseq = dialog.cseq.checked_add(1).ok_or(SipError::Capacity)?;
                 let packet = related(dialog, Method::Bye, &dialog.remote_to, dialog.cseq, true)?;
@@ -855,10 +878,7 @@ impl Engine {
                 };
                 packet
             }
-            State::CancelPending { .. }
-            | State::Cancelling { .. }
-            | State::Terminated { .. }
-            | State::RejectedTarget { .. } => {
+            State::Terminated { .. } | State::RejectedTarget { .. } => {
                 return Ok(Output {
                     datagrams: Vec::new(),
                     events: Vec::new(),
@@ -900,19 +920,19 @@ impl Engine {
                 }
             };
             wake = wake.earliest(match &dialog.state {
-                State::Calling { retry, .. } => {
-                    Wake::At(dialog.transaction_deadline).earliest(resend(*retry))
+                State::Inviting(InviteProgress::Calling, timers) => {
+                    Wake::At(dialog.transaction_deadline).earliest(resend(timers.retry))
                 }
-                State::CancelPending { retry, expires, .. } => {
-                    linger(*expires).earliest(resend(*retry))
+                State::Inviting(InviteProgress::CancelPending, timers) => {
+                    linger(dialog.transaction_deadline).earliest(resend(timers.retry))
                 }
-                State::Proceeding { .. } => Wake::Idle,
                 State::Established(media) => media.pending.as_ref().map_or(Wake::Idle, |answer| {
                     Wake::At(answer.deadline).earliest(Wake::At(answer.retry))
                 }),
-                State::Cancelling { expires }
+                State::Inviting(InviteProgress::Cancelling { expires }, _)
                 | State::Terminated { expires }
                 | State::RejectedTarget { expires } => linger(*expires),
+                State::Inviting(..) => Wake::Idle,
             });
         }
         wake
@@ -943,7 +963,11 @@ impl Engine {
         let incoming = self.incoming_tick(now)?;
         output.datagrams.extend(incoming.datagrams);
         output.events.extend(incoming.events);
-        self.outgoing.retain(|_, dialog| !matches!(dialog.state, State::CancelPending { expires, .. } | State::Cancelling { expires } | State::Terminated { expires } | State::RejectedTarget { expires } if expires <= now) || self.refers.holds(&dialog.id, dialog.generation));
+        self.outgoing.retain(|_, dialog| {
+            let expires = dialog.state.expires(dialog.transaction_deadline);
+            expires.is_none_or(|expires| expires > now)
+                || self.refers.holds(&dialog.id, dialog.generation)
+        });
         for dialog in self.outgoing.values_mut() {
             dialog
                 .challenges
@@ -984,27 +1008,19 @@ impl Engine {
                 }
             }
             match &mut dialog.state {
-                State::Calling { retry, interval } if dialog.transaction_deadline > now => {
-                    if *retry <= now && !dialog.reliable {
+                State::Inviting(
+                    InviteProgress::Calling | InviteProgress::CancelPending,
+                    timers,
+                ) if dialog.transaction_deadline > now => {
+                    if timers.retry <= now && !dialog.reliable {
                         output
                             .datagrams
                             .push(Datagram::on_route(dialog.route, dialog.bytes.clone()));
-                        *interval = (*interval * 2).min(32_000);
-                        *retry = now.saturating_add(*interval);
+                        timers.interval = (timers.interval * 2).min(32_000);
+                        timers.retry = now.saturating_add(timers.interval);
                     }
                 }
-                State::CancelPending {
-                    retry, interval, ..
-                } => {
-                    if *retry <= now && !dialog.reliable {
-                        output
-                            .datagrams
-                            .push(Datagram::on_route(dialog.route, dialog.bytes.clone()));
-                        *interval = (*interval * 2).min(32_000);
-                        *retry = now.saturating_add(*interval);
-                    }
-                }
-                State::Calling { .. } if dialog.transaction_deadline <= now => {
+                State::Inviting(InviteProgress::Calling, _) => {
                     output.events.push(SipEvent::Ended {
                         id: dialog.id.clone(),
                         generation: dialog.generation,
@@ -1014,10 +1030,8 @@ impl Engine {
                         expires: now.saturating_add(32_000),
                     };
                 }
-                State::Calling { .. }
-                | State::Proceeding { .. }
+                State::Inviting(..)
                 | State::Established(_)
-                | State::Cancelling { .. }
                 | State::Terminated { .. }
                 | State::RejectedTarget { .. } => {}
             }
@@ -1089,38 +1103,10 @@ impl Engine {
         }
         let code = response.status_code.code();
         if code < 200 {
-            if let State::CancelPending { expires, .. } = dialog.state {
-                output.datagrams.push(Datagram::on_route(
-                    route,
-                    related(
-                        dialog,
-                        Method::Cancel,
-                        dialog.invite.to_header()?.value(),
-                        dialog.cseq,
-                        false,
-                    )?,
-                ));
-                dialog.state = State::Cancelling { expires };
-                return Ok(output);
+            if matches!(dialog.state, State::Inviting(progress, _) if !progress.is_cancelled()) {
+                dialog.previews.remember(response)?;
             }
-            let announced = match dialog.state {
-                State::Calling { .. } => false,
-                State::Proceeding { ringing } => ringing,
-                State::CancelPending { .. }
-                | State::Established(_)
-                | State::Cancelling { .. }
-                | State::Terminated { .. }
-                | State::RejectedTarget { .. } => return Ok(output),
-            };
-            let ringing = announced || code >= 180;
-            if ringing && !announced {
-                output.events.push(SipEvent::Ringing {
-                    id: dialog.id.clone(),
-                    generation: dialog.generation,
-                });
-            }
-            dialog.state = State::Proceeding { ringing };
-            return Ok(output);
+            return dialog.progress(InviteInput::Provisional(code), now);
         }
         let remote_to = response.to_header()?.value().to_owned();
         let accepted = if code < 300 {
@@ -1159,6 +1145,7 @@ impl Engine {
         output
             .datagrams
             .push(Datagram::on_route(route, ack.clone()));
+        let previews = std::mem::take(&mut dialog.previews);
         if let Some(bytes) = authenticate(dialog, &response, now)? {
             dialog.challenges.push(AcknowledgedResponse {
                 response,
@@ -1175,8 +1162,11 @@ impl Engine {
         });
         if code < 300 {
             match dialog.state {
-                State::Calling { .. } | State::Proceeding { .. } => {
-                    let media = match dialog.answer(&response.body) {
+                State::Inviting(progress, _) if !progress.is_cancelled() => {
+                    let media = match previews
+                        .select(&response)
+                        .and_then(|body| dialog.answer(body))
+                    {
                         Ok(media) => media,
                         Err(_) => {
                             dialog.cseq = dialog.cseq.checked_add(1).ok_or(SipError::Capacity)?;
@@ -1202,7 +1192,7 @@ impl Engine {
                     });
                     dialog.state = State::Established(media);
                 }
-                State::CancelPending { .. } | State::Cancelling { .. } => {
+                State::Inviting(..) => {
                     dialog.cseq = dialog.cseq.checked_add(1).ok_or(SipError::Capacity)?;
                     output.datagrams.push(Datagram::on_route(
                         route,
@@ -1216,10 +1206,7 @@ impl Engine {
                 }
             }
         } else {
-            if matches!(
-                dialog.state,
-                State::Calling { .. } | State::Proceeding { .. }
-            ) {
+            if matches!(dialog.state, State::Inviting(progress, _) if !progress.is_cancelled()) {
                 output.events.push(SipEvent::Ended {
                     id: dialog.id.clone(),
                     generation: dialog.generation,
@@ -1307,11 +1294,17 @@ impl Engine {
                     "",
                 )?)));
             }
+            if let Some((code, phrase, extra)) = crate::session_body::rejection(request) {
+                return Ok(Some(DialogReply::response(crate::response(
+                    request, code, phrase, extra, "",
+                )?)));
+            }
             let updated = match crate::media_direction::update(
                 &media.peer_description,
                 &request.body,
                 &media.session,
                 &dialog.local_security,
+                dialog.offered_direction.reciprocal().into(),
             ) {
                 Ok(updated) => updated,
                 Err(_) => {
@@ -1390,12 +1383,7 @@ impl Engine {
                 generation: dialog.generation,
                 cause: 16,
             }),
-            State::Calling { .. }
-            | State::CancelPending { .. }
-            | State::Proceeding { .. }
-            | State::Cancelling { .. }
-            | State::Terminated { .. }
-            | State::RejectedTarget { .. } => {}
+            State::Inviting(..) | State::Terminated { .. } | State::RejectedTarget { .. } => {}
         }
         dialog.state = State::Terminated {
             expires: now.saturating_add(32_000),
@@ -1426,5 +1414,29 @@ impl Engine {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{InviteProgress, InviteRetry, State};
+
+    #[test]
+    fn only_a_canceled_or_finished_invitation_expires() {
+        let retry = InviteRetry {
+            retry: 1,
+            interval: 1,
+        };
+        for (progress, expires) in [
+            (InviteProgress::Calling, None),
+            (InviteProgress::Proceeding, None),
+            (InviteProgress::Ringing, None),
+            (InviteProgress::CancelPending, Some(7)),
+            (InviteProgress::Cancelling { expires: 9 }, Some(9)),
+        ] {
+            assert_eq!(State::Inviting(progress, retry).expires(7), expires);
+        }
+        assert_eq!(State::Terminated { expires: 9 }.expires(7), Some(9));
+        assert_eq!(State::RejectedTarget { expires: 9 }.expires(7), Some(9));
     }
 }

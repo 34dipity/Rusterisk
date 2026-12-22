@@ -2,6 +2,7 @@
 
 Rusterisk routes calls by number.
 Asterisk 22.9.0 serves as a reference for [phone behavior](reference-comparisons.md).
+The [protocol guide](protocol-requirements.md) explains which rules govern each endpoint and where Rusterisk makes a local choice.
 The [proposed contract](adr/route-phone-calls-without-an-application.md) replaces the former control interface and configuration language.
 A comparison covers the specified test phones, signaling, audio, and call sequence.
 It makes no general claim about a commercial handset, provider, or gateway.

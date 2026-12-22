@@ -2,6 +2,7 @@ use crate::rtp::SocketPair;
 use base64::Engine as Base64Engine;
 use rusterisk_config::Codec;
 use rusterisk_media::{AudioFormat, MediaError, TelephoneFormat};
+use rusterisk_sip::DtmfFormat;
 use std::{fmt, net::SocketAddr, time::Instant};
 use str0m::{
     change::{SdpAnswer, SdpOffer, SdpPendingOffer},
@@ -233,7 +234,12 @@ impl Engine {
         Ok(None)
     }
 
-    fn negotiated(mut self, allowed: &[Codec], source: &str) -> Result<WebRtcSession, MediaError> {
+    fn negotiated(
+        mut self,
+        allowed: &[Codec],
+        offer: &str,
+        answer: &str,
+    ) -> Result<WebRtcSession, MediaError> {
         let mid = self.mid.ok_or(MediaError::InvalidRoute)?;
         let selected = {
             let media = self.rtc.media(mid).ok_or(MediaError::InvalidRoute)?;
@@ -250,8 +256,9 @@ impl Engine {
             })
         }
         .ok_or(MediaError::Unsupported)?;
-        let telephones = rusterisk_sip::DtmfFormat::parse_all(source)
-            .map_err(negotiation_error)?
+        let offered = DtmfFormat::parse_all(offer).map_err(negotiation_error)?;
+        let answered = DtmfFormat::parse_all(answer).map_err(negotiation_error)?;
+        let telephones = DtmfFormat::negotiate(&offered, &answered)
             .into_iter()
             .filter(|format| format.payload_type() != *selected.1)
             .map(|format| {
@@ -305,7 +312,8 @@ impl WebRtcOffer {
             .accept_answer(self.pending, answer)
             .map_err(negotiation_error)?;
         self.engine.drain()?;
-        self.engine.negotiated(&self.allowed, checked.as_str())
+        self.engine
+            .negotiated(&self.allowed, &self.description, checked.as_str())
     }
 }
 
@@ -339,7 +347,10 @@ impl WebRtcSession {
         }
         engine.mid = Some(Mid::from(mid));
         engine.drain()?;
-        Ok((engine.negotiated(allowed, &answer)?, answer))
+        Ok((
+            engine.negotiated(allowed, checked.as_str(), &answer)?,
+            answer,
+        ))
     }
 
     pub fn is_connected(&self) -> bool {

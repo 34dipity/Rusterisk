@@ -23,6 +23,10 @@ const EXPECTED_FILTER: &str = concat!(
     "|CallBinding.*::media_permitted",
     "|ForwardWait::(new|required|wake|decide)",
     "|DialFork::(answer|failed|tick|cancel)",
+    "|InviteProgress::(update|is_cancelled)",
+    "|PeerMediaDirection::(reciprocal|intersection|peer_limit_after_local_answer|allows_answer|can_send|can_receive|restrict)",
+    "|TransferAdmission::(start|wake|status)",
+    "|TransferSchedule::(start|live|refresh|current|wake|advance)",
     "|Transfer::(begin|finish|recover|participant_ended)",
     "|AttendedTransfer::(begin|finish|participant_ended)",
     "|OwnedCallPair::(new|participant_ended|retire)",
@@ -335,6 +339,27 @@ fn mutants() -> Vec<serde_json::Value> {
             "DestinationWait::queue_for_closed_stream",
         ),
         ("src/destination_wait.rs", "DestinationWait::fallback_time"),
+        ("src/invite_progress.rs", "InviteProgress::update"),
+        ("src/invite_progress.rs", "InviteProgress::is_cancelled"),
+        ("src/peer_media.rs", "PeerMediaDirection::reciprocal"),
+        ("src/peer_media.rs", "PeerMediaDirection::intersection"),
+        (
+            "src/peer_media.rs",
+            "PeerMediaDirection::peer_limit_after_local_answer",
+        ),
+        ("src/peer_media.rs", "PeerMediaDirection::allows_answer"),
+        ("src/peer_media.rs", "PeerMediaDirection::can_send"),
+        ("src/peer_media.rs", "PeerMediaDirection::can_receive"),
+        ("src/peer_media.rs", "PeerMediaDirection::restrict"),
+        ("src/transfer_schedule.rs", "TransferAdmission::start"),
+        ("src/transfer_schedule.rs", "TransferAdmission::wake"),
+        ("src/transfer_schedule.rs", "TransferAdmission::status"),
+        ("src/transfer_schedule.rs", "TransferSchedule::start"),
+        ("src/transfer_schedule.rs", "TransferSchedule::live"),
+        ("src/transfer_schedule.rs", "TransferSchedule::refresh"),
+        ("src/transfer_schedule.rs", "TransferSchedule::current"),
+        ("src/transfer_schedule.rs", "TransferSchedule::wake"),
+        ("src/transfer_schedule.rs", "TransferSchedule::advance"),
     ];
     methods
         .into_iter()
@@ -348,6 +373,57 @@ fn mutants() -> Vec<serde_json::Value> {
             })
         })
         .collect()
+}
+
+#[test]
+fn transfer_notifications_cannot_substitute_for_request_deadlines() -> Result<(), AssuranceError> {
+    let mut missing = mutants();
+    missing.retain(|mutant| {
+        !mutant["function"]["function_name"]
+            .as_str()
+            .is_some_and(|name| name.starts_with("TransferAdmission::"))
+    });
+    let error =
+        validate_mutation_inventory(&serde_json::to_vec(&missing).map_err(AssuranceError::Json)?)
+            .err()
+            .ok_or(AssuranceError::Inventory)?;
+    assert!(
+        error.to_string().contains("transfer request deadlines"),
+        "{error}"
+    );
+    Ok(())
+}
+
+#[test]
+fn phone_decisions_need_distinct_mutation_scopes_and_matching_selectors(
+) -> Result<(), AssuranceError> {
+    let plan = CoreAssurancePlan::new("fixture", "/core", "/state", IMAGE)?;
+    let all = mutants();
+    for (file, label) in [
+        ("src/invite_progress.rs", "invitation progress"),
+        ("src/peer_media.rs", "media direction"),
+        ("src/transfer_schedule.rs", "transfer notification timing"),
+    ] {
+        for phase in [Phase::MutationInventory, Phase::Mutations] {
+            let args = &plan.step(phase).arguments;
+            assert!(
+                args.windows(2).any(|pair| pair == ["--file", file]),
+                "{file}"
+            );
+            assert!(args
+                .windows(2)
+                .any(|pair| pair == ["--re", EXPECTED_FILTER]));
+        }
+        let mut missing = all.clone();
+        missing.retain(|mutant| mutant["file"] != file);
+        let error = validate_mutation_inventory(
+            &serde_json::to_vec(&missing).map_err(AssuranceError::Json)?,
+        )
+        .err()
+        .ok_or(AssuranceError::Inventory)?;
+        assert!(error.to_string().contains(label), "{error}");
+    }
+    Ok(())
 }
 
 #[test]

@@ -19,6 +19,18 @@ fn response(output: &Output, code: u16) -> Result<Response, SipError> {
     Ok(response)
 }
 
+#[test]
+fn immediate_trying_copies_the_invitation_timestamp() -> Result<(), SipError> {
+    let mut engine = Engine::new(config()?, [7; 32]);
+    let (output, ..) =
+        super::authenticated_invite_with_headers(&mut engine, "Timestamp: 54.012\r\n")?;
+    let trying = response(&output, 100)?;
+    assert!(trying.headers.iter().any(
+        |header| header.name().eq_ignore_ascii_case("Timestamp") && header.value() == "54.012"
+    ));
+    Ok(())
+}
+
 fn cancellation(wire: &str) -> Result<String, SipError> {
     let invite = request(wire.as_bytes())?;
     Ok(format!(

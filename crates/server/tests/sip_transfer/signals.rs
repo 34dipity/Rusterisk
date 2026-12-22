@@ -166,9 +166,13 @@ impl TransferSignals {
                 if response.cseq_header().map_err(failure)?.value() == "3 REFER" =>
             {
                 let code = response.status_code.code();
-                if self.response.replace(code).is_some_and(|old| old != code) {
+                if (100..200).contains(&code) {
+                    return Ok(());
+                }
+                if self.response.is_some_and(|old| old != code) {
                     return Err(ControlError::Invalid("REFER changed its final response"));
                 }
+                self.response = Some(code);
             }
             SipMessage::Response(response)
                 if response.cseq_header().map_err(failure)?.value() == "4 BYE" =>
@@ -305,12 +309,12 @@ impl TransferSignals {
         &mut self,
         socket: &UdpSocket,
         target: SocketAddr,
-    ) -> Result<(), ControlError> {
+    ) -> Result<u16, ControlError> {
         self.until(socket, target, |state| state.response.is_some())
             .await?;
         match self.response {
-            Some(202) => Ok(()),
-            Some(code) => Err(failure(format!("Expected SIP 202, received {code}"))),
+            Some(code @ 200..=299) => Ok(code),
+            Some(code) => Err(failure(format!("REFER failed with SIP {code}"))),
             None => Err(ControlError::Invalid("Missing REFER response")),
         }
     }

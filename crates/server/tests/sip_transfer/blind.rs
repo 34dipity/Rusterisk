@@ -19,6 +19,7 @@ use signals::RequestRoute;
 async fn blind_transfer_waits_for_an_answer_before_releasing_the_source() -> Result<(), ControlError>
 {
     let observed = native_transfer(Departure::Server).await?;
+    assert_eq!(observed.reply, 200);
     assert!(observed.initial_before_answer);
     assert!(!observed.server_bye_before_answer);
     Ok(())
@@ -27,7 +28,8 @@ async fn blind_transfer_waits_for_an_answer_before_releasing_the_source() -> Res
 #[tokio::test]
 async fn transferor_bye_after_refer_acceptance_keeps_target_audio_and_notifications(
 ) -> Result<(), ControlError> {
-    native_transfer(Departure::Transferor).await.map(|_| ())
+    assert_eq!(native_transfer(Departure::Transferor).await?.reply, 200);
+    Ok(())
 }
 
 #[tokio::test]
@@ -35,7 +37,9 @@ async fn transferor_bye_after_refer_acceptance_keeps_target_audio_and_notificati
 async fn reference_blind_transfer_matches_native_received_audio() -> Result<(), ControlError> {
     let native = native_transfer(Departure::Transferor).await?;
     let reference = reference::compare().await?;
-    println!("Observed transfer: native event={:?}, initial_before_answer={}, server_bye_before_answer={}; Asterisk event={:?}, initial_before_answer={}, server_bye_before_answer={}", native.event, native.initial_before_answer, native.server_bye_before_answer, reference.event, reference.initial_before_answer, reference.server_bye_before_answer);
+    assert_eq!(native.reply, 200);
+    println!("Observed native transfer reply={} event={:?} initial_before_answer={} server_bye_before_answer={}", native.reply, native.event, native.initial_before_answer, native.server_bye_before_answer);
+    println!("Observed Asterisk transfer reply={} event={:?} initial_before_answer={} server_bye_before_answer={}", reference.reply, reference.event, reference.initial_before_answer, reference.server_bye_before_answer);
     Ok(())
 }
 
@@ -52,6 +56,7 @@ pub(super) async fn registered(
         RequestRoute::Direct(target),
     )
     .await?;
+    assert_eq!(observed.reply, 200);
     assert!(observed.initial_before_answer);
     assert!(!observed.server_bye_before_answer);
     Ok(())

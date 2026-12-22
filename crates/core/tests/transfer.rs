@@ -12,6 +12,146 @@ fn participant(generation: u64, bridge: u64) -> Result<Call, String> {
 }
 
 #[test]
+fn request_rejection_and_target_failure_have_different_replies() {
+    use rusterisk_core::{
+        TransferProgress as Event, TransferReply as Reply,
+        TransferSubscription::{Notify, Suppressed},
+    };
+
+    for (event, subscribed, suppressed) in [
+        (Event::Rejected(7), Reply::Refuse(7), Reply::Refuse(7)),
+        (Event::Trying, Reply::Subscribe, Reply::Wait),
+        (Event::HandedOff, Reply::Subscribe, Reply::Accept),
+        (Event::Ringing, Reply::Subscribe, Reply::Accept),
+        (Event::Answered, Reply::Subscribe, Reply::Accept),
+        (Event::Failed(9), Reply::Subscribe, Reply::Refuse(9)),
+    ] {
+        assert_eq!(event.reply(Notify), subscribed);
+        assert_eq!(event.reply(Suppressed), suppressed);
+    }
+}
+
+#[test]
+fn subscribed_progress_preserves_the_failure_and_the_handoff_policy() {
+    use rusterisk_core::{
+        TransferProgress as Event, TransferReport as Report,
+        TransferTracking::{UntilAnswer, UntilHandoff},
+    };
+    for (event, expected) in [
+        (Event::Rejected(1), Report::Failed(1)),
+        (Event::Trying, Report::Unchanged),
+        (Event::Ringing, Report::Ringing),
+        (Event::Answered, Report::Succeeded),
+        (Event::Failed(2), Report::Failed(2)),
+    ] {
+        assert_eq!(event.report(UntilAnswer), expected);
+        assert_eq!(event.report(UntilHandoff), expected);
+    }
+    let handoff = Event::<u8>::HandedOff;
+    assert_eq!(handoff.report(UntilAnswer), Report::Unchanged);
+    assert_eq!(handoff.report(UntilHandoff), Report::Succeeded);
+}
+
+#[test]
+fn transfer_admission_wakes_for_trying_then_expires_before_timer_f() -> Result<(), String> {
+    use rusterisk_core::{AdmissionStatus, TransferAdmission};
+    assert_eq!(TransferAdmission::TRANSACTION_MS, 32_000);
+    for received in [0, 42, u64::MAX - 31_500] {
+        let timer = TransferAdmission::start(received).ok_or("admission")?;
+        assert_eq!(timer.wake(false), received + 3500);
+        assert_eq!(timer.wake(true), received + 31_500);
+        assert_eq!(timer.status(received + 3499), AdmissionStatus::Waiting);
+        for delay_ms in [3500, 7000, 31_499] {
+            assert_eq!(
+                timer.status(received + delay_ms),
+                AdmissionStatus::Trying { delay_ms }
+            );
+        }
+        assert_eq!(timer.status(received + 31_500), AdmissionStatus::Expired);
+        assert_eq!(timer.status(u64::MAX), AdmissionStatus::Expired);
+    }
+    assert_eq!(TransferAdmission::start(u64::MAX - 31_499), None);
+    Ok(())
+}
+
+#[test]
+fn transfer_progress_waits_for_its_wake_and_never_extends_expiry() -> Result<(), String> {
+    use rusterisk_core::{
+        TransferNotice as Notice, TransferProvisional as Stage, TransferReport as Report,
+        TransferSchedule as Schedule, Wake,
+    };
+
+    assert!(Schedule::start(0, 0).is_none());
+    assert!(Schedule::start(u64::MAX - 999, 1).is_none());
+    let active = Schedule::start(10, 3).ok_or("missing transfer schedule")?;
+    assert_eq!(active.current(), Stage::Trying);
+    assert_eq!(active.wake(), Wake::At(3010));
+    let Notice::Wait(queued) = active.advance(11, Report::<u8>::Ringing) else {
+        return Err("early ringing escaped the rate limit".into());
+    };
+    assert_eq!(queued.current(), Stage::Ringing);
+    assert_eq!(queued.wake(), Wake::At(1010));
+    assert_eq!(
+        queued.advance(1009, Report::<u8>::Ringing),
+        Notice::Wait(queued)
+    );
+    assert_eq!(queued.advance(1010, Report::Failed(17)), Notice::Failed(17));
+    let Notice::Ringing { next, remaining_ms } = queued.advance(1010, Report::<u8>::Unchanged)
+    else {
+        return Err("ringing missed its deadline".into());
+    };
+    assert_eq!(remaining_ms, 2000);
+    assert_eq!(next.wake(), Wake::At(3010));
+    assert_eq!(
+        next.advance(2011, Report::<u8>::Ringing),
+        Notice::Wait(next)
+    );
+    assert_eq!(
+        next.advance(3009, Report::<u8>::Succeeded),
+        Notice::Succeeded
+    );
+    assert_eq!(
+        next.advance(3010, Report::<u8>::Succeeded),
+        Notice::Expired(Stage::Ringing)
+    );
+    assert_eq!(
+        active.advance(3010, Report::Failed(1)),
+        Notice::Expired(Stage::Trying)
+    );
+    Ok(())
+}
+
+#[test]
+fn refreshing_a_live_subscription_reports_pending_ringing_once() -> Result<(), String> {
+    use rusterisk_core::{
+        TransferNotice, TransferProvisional, TransferReport, TransferSchedule, Wake,
+    };
+    let start = TransferSchedule::start(10, 1).ok_or("missing schedule")?;
+    assert!(start.live(1009));
+    assert!(!start.live(1010));
+    assert!(start.refresh(11, 0).is_none());
+    assert!(start.refresh(1010, 1).is_none());
+    let TransferNotice::Wait(queued) = start.advance(11, TransferReport::<u8>::Ringing) else {
+        return Err("ringing was due too soon".into());
+    };
+    assert_eq!(
+        queued.advance(1010, TransferReport::<u8>::Unchanged),
+        TransferNotice::Expired(TransferProvisional::Ringing)
+    );
+    let renewed = queued.refresh(1009, 3).ok_or("refresh failed")?;
+    assert_eq!(renewed.current(), TransferProvisional::Ringing);
+    assert_eq!(renewed.wake(), Wake::At(4009));
+    assert_eq!(
+        renewed.advance(2009, TransferReport::<u8>::Ringing),
+        TransferNotice::Wait(renewed)
+    );
+    let end = TransferSchedule::start(u64::MAX - 1000, 1).ok_or("last full second")?;
+    assert_eq!(end.wake(), Wake::At(u64::MAX));
+    assert!(end.refresh(u64::MAX - 999, 1).is_none());
+    Ok(())
+}
+
+#[test]
 fn transfer_detaches_only_the_current_answered_pair_and_preserves_call_media() -> Result<(), String>
 {
     let transferor = participant(11, 30)?.connect_media().call();

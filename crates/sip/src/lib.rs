@@ -4,15 +4,18 @@ use rusterisk_config::{Codec, Config, Endpoint, Protocol};
 use rusterisk_core::ContactPresence;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
+mod audio_formats;
 mod configuration;
 mod contact;
 mod destination;
 mod dialog_target;
 mod digest;
+mod header_parameters;
 mod inbound_authentication;
 mod incoming;
 mod info;
+mod media_connection;
 mod media_direction;
 mod outgoing;
 mod peer_lifetime;
@@ -22,6 +25,7 @@ mod registration_client;
 mod request_identity;
 mod required_options;
 mod route_set;
+mod session_body;
 mod session_description;
 mod signaling_flow;
 mod stream_framing;
@@ -148,112 +152,86 @@ pub struct Session {
 
 impl Session {
     pub fn parse(source: &str, allowed: &[Codec]) -> Result<Self, SipError> {
-        if source.len() > MAX_MESSAGE {
-            return Err(SipError::Capacity);
+        Self::from_formats(source, allowed, audio_formats::AudioFormats::parse(source)?)
+    }
+
+    fn parse_answer(offer: &str, answer: &str, allowed: &[Codec]) -> Result<Self, SipError> {
+        let offered = audio_formats::AudioFormats::parse(offer)?;
+        let mut formats = audio_formats::AudioFormats::parse(answer)?;
+        // The transport uses one payload number for both directions.
+        formats
+            .speech
+            .retain(|binding| offered.speech.contains(binding));
+        formats.telephone = DtmfFormat::negotiate(&offered.telephone, &formats.telephone);
+        Self::from_formats(answer, allowed, formats)
+    }
+
+    fn from_formats(
+        source: &str,
+        allowed: &[Codec],
+        formats: audio_formats::AudioFormats<'_>,
+    ) -> Result<Self, SipError> {
+        let security = match formats.protocol {
+            "RTP/AVP" | "RTP/AVPF" => SessionSecurity::Rtp,
+            "UDP/TLS/RTP/SAVPF" => SessionSecurity::WebRtc(WebRtcDescription::parse(source)?),
+            _ => return Err(SipError::Unsupported),
+        };
+        let port = formats
+            .port
+            .parse::<u16>()
+            .map_err(|_| SipError::InvalidPacket)?;
+        if port == 0 {
+            return Err(SipError::InvalidPacket);
         }
-        let mut address = None;
-        let mut port = None;
-        let mut payloads: Vec<u8> = Vec::new();
-        let mut mappings = BTreeMap::new();
-        mappings.insert(0, Codec::Pcmu);
-        mappings.insert(8, Codec::Pcma);
-        let mut direction = Direction::SendRecv;
-        let mut security = SessionSecurity::Rtp;
+        let mut media = false;
+        let mut session_address = None;
+        let mut media_address = None;
+        let direction = Direction::from_description(source)?;
         for line in source.lines().map(str::trim) {
-            if let Some(connection) = line
-                .strip_prefix("c=IN IP4 ")
-                .or_else(|| line.strip_prefix("c=IN IP6 "))
-            {
-                address = Some(connection.parse::<IpAddr>()?);
-            } else if let Some(media) = line.strip_prefix("m=") {
-                if port.is_some() {
-                    return Err(SipError::Unsupported);
-                }
-                let parts: Vec<&str> = media.split_whitespace().collect();
-                let ["audio", number, protocol, formats @ ..] = parts.as_slice() else {
-                    return Err(SipError::Unsupported);
+            if let Some(connection) = line.strip_prefix("c=") {
+                let scope = if media {
+                    &mut media_address
+                } else {
+                    &mut session_address
                 };
-                security = match *protocol {
-                    "RTP/AVP" | "RTP/AVPF" => SessionSecurity::Rtp,
-                    "UDP/TLS/RTP/SAVPF" => {
-                        SessionSecurity::WebRtc(WebRtcDescription::parse(source)?)
-                    }
-                    _ => return Err(SipError::Unsupported),
-                };
-                if formats.is_empty() || formats.len() > 16 {
+                if scope
+                    .replace(media_connection::parse(connection)?)
+                    .is_some()
+                {
                     return Err(SipError::InvalidPacket);
                 }
-                port = Some(number.parse::<u16>().map_err(|_| SipError::InvalidPacket)?);
-                for format in formats {
-                    let payload = format.parse::<u8>().map_err(|_| SipError::InvalidPacket)?;
-                    if payload > 127 {
-                        return Err(SipError::InvalidPacket);
-                    }
-                    payloads.push(payload);
-                }
-            } else if let Some(mapping) = line.strip_prefix("a=rtpmap:") {
-                let (payload, format) = mapping.split_once(' ').ok_or(SipError::InvalidPacket)?;
-                let payload: u8 = payload.parse().map_err(|_| SipError::InvalidPacket)?;
-                if payload > 127 {
-                    return Err(SipError::InvalidPacket);
-                }
-                let lower = format.to_ascii_lowercase();
-                match lower.as_str() {
-                    "pcmu/8000" | "pcmu/8000/1" => {
-                        mappings.insert(payload, Codec::Pcmu);
-                    }
-                    "pcma/8000" | "pcma/8000/1" => {
-                        mappings.insert(payload, Codec::Pcma);
-                    }
-                    "opus/48000/2" | "opus/48000/1" => {
-                        mappings.insert(payload, Codec::Opus);
-                    }
-                    _ => {}
-                }
-            } else {
-                match line {
-                    "a=sendrecv" => direction = Direction::SendRecv,
-                    "a=sendonly" => direction = Direction::SendOnly,
-                    "a=recvonly" => direction = Direction::RecvOnly,
-                    "a=inactive" => direction = Direction::Inactive,
-                    _ => {}
-                }
+            } else if line.starts_with("m=") {
+                media = true;
             }
         }
-        let remote = SocketAddr::new(
-            address.ok_or(SipError::InvalidPacket)?,
-            port.filter(|port| *port != 0)
-                .ok_or(SipError::InvalidPacket)?,
-        );
-        let formats = DtmfFormat::parse_all(source)?;
+        let remote = media_address
+            .or(session_address)
+            .ok_or(SipError::InvalidPacket)?
+            .remote(port, &security)?;
         for codec in allowed {
-            if let Some(payload_type) = payloads
-                .iter()
-                .find(|payload| mappings.get(payload) == Some(codec))
+            if let Some(&(payload_type, _)) =
+                formats.speech.iter().find(|(_, offered)| offered == codec)
             {
                 let rate = match codec {
                     Codec::Pcmu | Codec::Pcma => 8000,
                     Codec::Opus => 48000,
                 };
                 let telephone = formats
+                    .telephone
                     .iter()
-                    .filter(|format| format.payload_type() != *payload_type)
                     .find(|format| format.rate() == rate)
                     .or_else(|| {
-                        formats.iter().find(|format| {
-                            format.payload_type() != *payload_type && format.rate() == 8000
-                        })
-                    })
-                    .or_else(|| {
                         formats
+                            .telephone
                             .iter()
-                            .find(|format| format.payload_type() != *payload_type)
+                            .find(|format| format.rate() == 8000)
                     })
+                    .or_else(|| formats.telephone.first())
                     .copied();
                 return Ok(Self {
                     remote,
                     codec: *codec,
-                    payload_type: *payload_type,
+                    payload_type,
                     telephone,
                     direction,
                     security,
@@ -273,7 +251,10 @@ impl Session {
         session_id: u64,
         version: u64,
     ) -> Result<String, SipError> {
-        if !matches!(&self.security, SessionSecurity::Rtp) {
+        if !matches!(&self.security, SessionSecurity::Rtp)
+            || self.remote.is_ipv4() != local.ip().is_ipv4()
+            || !local.has_control_port()
+        {
             return Err(SipError::Unsupported);
         }
         let connection = local.sdp_connection();
@@ -299,12 +280,7 @@ impl Session {
                 format.parameters()
             ));
         }
-        output.push_str(match self.direction {
-            Direction::SendRecv => "a=sendrecv\r\n",
-            Direction::SendOnly => "a=recvonly\r\n",
-            Direction::RecvOnly => "a=sendonly\r\n",
-            Direction::Inactive => "a=inactive\r\n",
-        });
+        output.push_str(self.direction.answer_attribute());
         Ok(output)
     }
 }
@@ -881,6 +857,9 @@ impl Engine {
                         reply
                     } else if self.pending.len() + self.incoming.len() >= 64 {
                         self.render_response(&request, 486, "Busy Here", "", "")?
+                    } else if let Some((code, phrase, headers)) = session_body::rejection(&request)
+                    {
+                        self.render_response(&request, code, phrase, headers, "")?
                     } else if let Some(local) = local.or_else(|| self.listening_address(&endpoint))
                     {
                         let session = match Session::parse(
@@ -953,7 +932,7 @@ impl Engine {
                                 early_answer: None,
                             },
                         );
-                        self.render_response(&request, 100, "Trying", "", "")?
+                        trying_response(&request, 0)?
                     } else {
                         self.render_response(&request, 500, "Server Internal Error", "", "")?
                     }
@@ -1070,6 +1049,24 @@ fn hexadecimal(bytes: [u8; 32]) -> Result<String, SipError> {
         pair[1] = alphabet[usize::from(byte & 15)];
     }
     String::from_utf8(encoded.to_vec()).map_err(|_| SipError::Tag)
+}
+
+fn trying_response(request: &Request, delay_ms: u64) -> Result<Vec<u8>, SipError> {
+    let timestamp = request
+        .headers
+        .iter()
+        .find(|header| header.name().eq_ignore_ascii_case("Timestamp"))
+        .and_then(|header| header.value().split_ascii_whitespace().next());
+    let extra = match timestamp {
+        None => String::new(),
+        Some(value) if delay_ms == 0 => format!("Timestamp: {value}\r\n"),
+        Some(value) => format!(
+            "Timestamp: {value} {}.{:03}\r\n",
+            delay_ms / 1000,
+            delay_ms % 1000
+        ),
+    };
+    response(request, 100, "Trying", &extra, "")
 }
 
 fn response(

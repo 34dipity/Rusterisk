@@ -1,5 +1,6 @@
 use super::ReferFailure;
 use rusterisk_config::{Auth, Endpoint};
+use rusterisk_core::TransferTracking;
 #[cfg(test)]
 #[path = "authority_tests.rs"]
 mod tests;
@@ -20,7 +21,7 @@ pub struct ReferAuthority {
     context: String,
     principal: Principal,
     pub(super) allow_transfer: bool,
-    pub(super) blind_progress: bool,
+    pub(super) tracking: TransferTracking,
 }
 
 impl std::fmt::Debug for ReferAuthority {
@@ -53,7 +54,11 @@ impl ReferAuthority {
             context: endpoint.context.clone(),
             principal,
             allow_transfer: endpoint.allow_transfer,
-            blind_progress: endpoint.refer_blind_progress,
+            tracking: if endpoint.refer_blind_progress {
+                TransferTracking::UntilAnswer
+            } else {
+                TransferTracking::UntilHandoff
+            },
         }
     }
 
