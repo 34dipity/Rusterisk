@@ -34,6 +34,7 @@ pub(super) enum Rejection {
     TooManyContacts,
     Capacity,
     StaleSequence,
+    Unsaved,
 }
 
 impl Rejection {
@@ -45,7 +46,7 @@ impl Rejection {
             Self::Unsupported => (416, "Unsupported URI Scheme"),
             Self::TooManyContacts => (403, "Forbidden"),
             Self::Capacity => (503, "Service Unavailable"),
-            Self::StaleSequence => (500, "Server Internal Error"),
+            Self::StaleSequence | Self::Unsaved => (500, "Server Internal Error"),
         }
     }
 }
@@ -135,6 +136,9 @@ impl Engine {
             )?;
             security::validate(request, &contacts)?;
             let saved = self.saves.enabled && !matches!(contacts, RegistrationContacts::Query);
+            if saved && self.saves.held.contains_key(&address.name) {
+                return Err(Rejection::Unsaved);
+            }
             let sequence = request
                 .cseq_header()
                 .map_err(|_| Rejection::Invalid)?
@@ -189,8 +193,13 @@ impl Engine {
         request: &Request,
         rejection: Rejection,
     ) -> Result<Vec<u8>, SipError> {
+        let extra = if matches!(rejection, Rejection::Unsaved) {
+            "Retry-After: 1\r\n"
+        } else {
+            ""
+        };
         let (code, reason) = rejection.response();
-        self.render_response(request, code, reason, "", "")
+        self.render_response(request, code, reason, extra, "")
     }
 }
 
