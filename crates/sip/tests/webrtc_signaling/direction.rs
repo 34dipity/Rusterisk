@@ -295,6 +295,38 @@ fn incoming_direction_answers_keep_local_security_and_established_roles() -> Res
     Ok(())
 }
 
+#[test]
+fn a_peer_reoffer_cannot_lift_a_restriction_in_the_local_offer() -> Result<(), SipError> {
+    let mut engine = Engine::new(config(true)?, [7; 32]);
+    let offer = WebRtcDescription::parse(&local_offer().replace("a=sendrecv", "a=sendonly"))?;
+    let output = engine.originate_with_sdp(outbound()?, &offer, 0)?;
+    let packet = output.datagrams.first().ok_or(SipError::InvalidPacket)?;
+    let SipMessage::Request(request) = SipMessage::try_from(packet.bytes.as_slice())? else {
+        return Err(SipError::InvalidPacket);
+    };
+    let answer = peer_offer()
+        .replace("a=sendrecv", "a=recvonly")
+        .replace("a=setup:actpass", "a=setup:passive");
+    let reply = successful_response(&request, &answer)?;
+    let accepted = engine.receive(reply.as_bytes(), packet.peer, 1)?;
+    assert!(matches!(
+        accepted.events.as_slice(),
+        [SipEvent::Answered { .. }]
+    ));
+    let offer = peer_offer().replace("o=- 1 1 IN", "o=- 1 2 IN");
+    let request = reoffer(&request, &offer, 1)?;
+    let updated = engine.receive(request.as_bytes(), packet.peer, 2)?;
+    assert!(updated.events.is_empty());
+    assert_answer(&updated, Direction::SendOnly, 10)?;
+    assert_eq!(
+        engine
+            .active_session("browser-call", 7)
+            .map(|s| s.direction),
+        Some(Direction::RecvOnly)
+    );
+    Ok(())
+}
+
 fn outgoing_dialog() -> Result<(Engine, Request, String), SipError> {
     let body = peer_offer().replace("a=setup:actpass", "a=setup:passive");
     let (engine, request) = outgoing_with_answer(&body)?;
