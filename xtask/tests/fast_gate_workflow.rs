@@ -17,6 +17,20 @@ fn recipes(gate: &str) -> Vec<&str> {
 }
 
 #[test]
+fn the_local_check_repeats_every_hosted_check() {
+    let [local, hosted] = [xtask::local_checks(), xtask::hosted_checks()];
+    assert!(hosted.iter().all(|check| local.contains(check)));
+    assert_eq!(
+        format!("{hosted:?}"),
+        "[VendoredSources, Sources, Browser, Tests]"
+    );
+    assert_eq!(
+        format!("{local:?}"),
+        "[VendoredSources, Sources, CoreMsrv, Node, Browser, Clippy, Types, Tests, FuzzClippy, FuzzTests]"
+    );
+}
+
+#[test]
 fn the_hosted_tests_leave_out_only_the_tooling() {
     assert_eq!(
         xtask::hosted_tests(),

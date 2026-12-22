@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use xtask::distribution::SdkConsumerPlan;
 use xtask::server_distribution::NativeServerBuildLimits;
+use xtask::Check;
 #[cfg(test)]
 #[path = "../tests/fixtures/directory.rs"]
 mod fixture_directory;
@@ -453,38 +454,10 @@ fn execute() -> Result<(), TaskError> {
             Ok(())
         },
         [task, scope, operation, candidate_flag, candidate, target_flag, target] if task == "distribution" && scope == "server" && operation == "export-oci" && candidate_flag == "--candidate" && target_flag == "--target" => distribution_server_oci_export(Path::new(candidate), target),
-        [task] if task == "hosted-check" => {
-            source_check()?;
-            xtask::browser::build_page(&std::env::current_dir()?).map_err(|error| TaskError::Contract(error.to_string()))?;
-            run("cargo", &xtask::hosted_tests())
-        }
-        [task] if task == "check" => {
-            xtask::vendor::check(&std::env::current_dir()?).map_err(|error| TaskError::Contract(error.to_string()))?;
-            source_check()?;
-            core_msrv()?;
-            node_check()?;
-            xtask::browser::check(&std::env::current_dir()?).map_err(|error| TaskError::Contract(error.to_string()))?;
-            run(
-                "cargo",
-                &[
-                    "clippy",
-                    "--workspace",
-                    "--all-targets",
-                    "--",
-                    "-D",
-                    "warnings",
-                ],
-            )?;
-            run(
-                "cargo",
-                &["check", "--workspace", "--all-targets", "--locked"],
-            )?;
-            run("cargo", xtask::WORKSPACE_TESTS)?;
-            run("cargo", &["clippy", "--manifest-path", "xtask/fuzz/Cargo.toml", "--target-dir", "target", "--locked", "--all-targets", "--all-features", "--", "-D", "warnings"])?;
-            run("cargo", &["test", "--manifest-path", "xtask/fuzz/Cargo.toml", "--target-dir", "target", "--locked", "--features", "signaling,media", "--tests"])
-        }
+        [task] if task == "hosted-check" => xtask::hosted_checks().iter().copied().try_for_each(hosted_check),
+        [task] if task == "check" => xtask::local_checks().iter().copied().try_for_each(local_check),
         [task] if task == "security" => {
-            xtask::vendor::check(&std::env::current_dir()?).map_err(|error| TaskError::Contract(error.to_string()))?;
+            local_check(Check::VendoredSources)?;
             security::check()?;
             run(
                 "gitleaks",
@@ -501,6 +474,36 @@ fn execute() -> Result<(), TaskError> {
         _ => Err(TaskError::Contract(
             "usage: cargo xtask <check|hosted-check|policy|core-msrv|node-check|browser-types|browser-check|distribution-check|distribution cli verify|distribution sdk <plan|build|check-content --candidate <path>|verify --candidate <path> [--consumer-jobs <jobs>]>|distribution server <<plan|build> --target <triple> [--jobs <jobs> --build-timeout-seconds <seconds>]|<plan-container|build-container> --target <triple> --image <digest>|<check-content|export-oci> --candidate <path> --target <triple>|check-startup --candidate <path> [--target <triple> [--rosetta]]|verify --candidate <path> --sdk-candidate <path> [--consumer-jobs <jobs>]|verify-oci --candidate <path> --target <triple> --archive <path> --sdk-candidate <path>>|server-footprint <--pid <pid> --seconds <seconds> [--max-switches-per-minute <rate>]|--first-call <attachment>>|security|vendor-check|(vendor-import|vendor-patch) --archive <path>|(reference-build|verification-build|core-proofs-build|browser-build) <--dry-run|--run>|interop [--dry-run]|interop browser <--dry-run|--run> --image <digest> --reference-image <sha256:image-id> [--server-target <triple> --server-candidate <path> [--reference-first]]|(core-proofs|core-miri|core-mutation|decision-mutation|browser|native-sanitizers) <--dry-run|--run> --image <name@sha256:digest|sha256:image-id>|input-fuzz <all|settings|media_controls|sip|media_packets|calls> <--dry-run|--run> --image <name@sha256:digest|sha256:image-id>>".into(),
         )),
+    }
+}
+
+fn hosted_check(check: Check) -> Result<(), TaskError> {
+    match check {
+        Check::Browser => xtask::browser::build_page(&std::env::current_dir()?)
+            .map_err(|error| TaskError::Contract(error.to_string())),
+        Check::Tests => run("cargo", &xtask::hosted_tests()),
+        complete => local_check(complete),
+    }
+}
+
+fn local_check(check: Check) -> Result<(), TaskError> {
+    const FUZZ_CLIPPY: &str = "clippy --manifest-path xtask/fuzz/Cargo.toml --target-dir target --locked --all-targets --all-features -- -D warnings";
+    const FUZZ_TESTS: &str = "test --manifest-path xtask/fuzz/Cargo.toml --target-dir target --locked --features signaling,media --tests";
+    let cargo = |line: &str| run("cargo", &line.split(' ').collect::<Vec<_>>());
+    match check {
+        Check::VendoredSources => xtask::vendor::check(&std::env::current_dir()?)
+            .map(|_| ())
+            .map_err(|error| TaskError::Contract(error.to_string())),
+        Check::Sources => source_check(),
+        Check::CoreMsrv => core_msrv(),
+        Check::Node => node_check(),
+        Check::Browser => xtask::browser::check(&std::env::current_dir()?)
+            .map_err(|error| TaskError::Contract(error.to_string())),
+        Check::Clippy => cargo("clippy --workspace --all-targets -- -D warnings"),
+        Check::Types => cargo("check --workspace --all-targets --locked"),
+        Check::Tests => run("cargo", xtask::WORKSPACE_TESTS),
+        Check::FuzzClippy => cargo(FUZZ_CLIPPY),
+        Check::FuzzTests => cargo(FUZZ_TESTS),
     }
 }
 
