@@ -57,12 +57,18 @@ fn authenticated_invite_with_headers(
     engine: &mut Engine,
     headers: &str,
 ) -> Result<(rusterisk_sip::Output, String, String), SipError> {
+    authenticated_invite_with_content(
+        engine,
+        &format!("{headers}Content-Type: application/sdp\r\n"),
+    )
+}
+
+fn authenticated_invite_with_content(
+    engine: &mut Engine,
+    content: &str,
+) -> Result<(rusterisk_sip::Output, String, String), SipError> {
     let packet = |authorization, sequence| {
-        invite(authorization, sequence).replacen(
-            "Content-Type: ",
-            &format!("{headers}Content-Type: "),
-            1,
-        )
+        invite(authorization, sequence).replacen("Content-Type: application/sdp\r\n", content, 1)
     };
     let peer = "127.0.0.1:5061".parse()?;
     let challenged = engine.receive(packet("", 1).as_bytes(), peer, 0)?;
@@ -97,6 +103,44 @@ fn authenticated_invite_with_headers(
     let wire = packet(&auth, 2);
     let accepted = engine.receive(wire.as_bytes(), peer, 1)?;
     Ok((accepted, wire, auth))
+}
+
+#[test]
+fn invitation_body_headers_decide_whether_the_request_can_offer_audio() -> Result<(), SipError> {
+    for (content, expected) in [
+        ("Content-Type: text/plain\r\n", 415),
+        (
+            "Content-Type: application/sdp\r\nContent-Disposition: render\r\n",
+            415,
+        ),
+        ("", 400),
+        (
+            "Content-Type: application/sdp\r\nc: application/sdp\r\n",
+            400,
+        ),
+    ] {
+        let mut engine = Engine::new(config()?, [7; 32]);
+        let (output, wire, _) = authenticated_invite_with_content(&mut engine, content)?;
+        assert!(output.events.is_empty());
+        let packet = output.datagrams.first().ok_or(SipError::InvalidPacket)?;
+        let reply = std::str::from_utf8(&packet.bytes)?;
+        assert!(reply.starts_with(&format!("SIP/2.0 {expected} ")));
+        assert_eq!(
+            reply.contains("\r\nAccept: application/sdp\r\n"),
+            expected == 415
+        );
+        let repeated = engine.receive(wire.as_bytes(), "127.0.0.1:5061".parse()?, 2)?;
+        assert!(repeated.events.is_empty());
+        assert_eq!(repeated.datagrams[0].bytes, packet.bytes);
+    }
+    let mut engine = Engine::new(config()?, [7; 32]);
+    let content = "c: Application/SDP\r\nContent-Disposition: session;handling=optional\r\n";
+    let (offer, _, _) = authenticated_invite_with_content(&mut engine, content)?;
+    assert!(matches!(
+        offer.events.as_slice(),
+        [SipEvent::Incoming { .. }]
+    ));
+    Ok(())
 }
 
 fn reauthenticate(wire: &str, count: u32) -> Result<String, SipError> {

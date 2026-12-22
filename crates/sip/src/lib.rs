@@ -25,6 +25,7 @@ mod registration_client;
 mod request_identity;
 mod required_options;
 mod route_set;
+mod session_body;
 mod session_description;
 mod signaling_flow;
 mod stream_framing;
@@ -856,6 +857,9 @@ impl Engine {
                         reply
                     } else if self.pending.len() + self.incoming.len() >= 64 {
                         self.render_response(&request, 486, "Busy Here", "", "")?
+                    } else if let Some((code, phrase, headers)) = session_body::rejection(&request)
+                    {
+                        self.render_response(&request, code, phrase, headers, "")?
                     } else if let Some(local) = local.or_else(|| self.listening_address(&endpoint))
                     {
                         let session = match Session::parse(
