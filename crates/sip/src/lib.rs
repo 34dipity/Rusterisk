@@ -303,12 +303,7 @@ impl Session {
                 format.parameters()
             ));
         }
-        output.push_str(match self.direction {
-            Direction::SendRecv => "a=sendrecv\r\n",
-            Direction::SendOnly => "a=recvonly\r\n",
-            Direction::RecvOnly => "a=sendonly\r\n",
-            Direction::Inactive => "a=inactive\r\n",
-        });
+        output.push_str(self.direction.answer_attribute());
         Ok(output)
     }
 }

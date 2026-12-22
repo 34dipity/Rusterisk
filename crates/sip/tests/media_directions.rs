@@ -14,6 +14,40 @@ fn parse(session: &str, media: &str) -> Result<Session, SipError> {
 }
 
 #[test]
+fn peer_permissions_and_generated_answers_use_opposite_perspectives() -> Result<(), SipError> {
+    use rusterisk_core::PeerMediaDirection;
+
+    for (offer, peer, answer) in [
+        (
+            "a=sendrecv\r\n",
+            PeerMediaDirection::SendReceive,
+            "a=sendrecv",
+        ),
+        ("a=sendonly\r\n", PeerMediaDirection::SendOnly, "a=recvonly"),
+        (
+            "a=recvonly\r\n",
+            PeerMediaDirection::ReceiveOnly,
+            "a=sendonly",
+        ),
+        ("a=inactive\r\n", PeerMediaDirection::Inactive, "a=inactive"),
+    ] {
+        let session = parse("a=sendonly\r\n", offer)?;
+        assert_eq!(session.direction.peer_permissions(), peer);
+        let body = session.answer("127.0.0.1:10004".parse()?, 5)?;
+        let directions: Vec<_> = body
+            .lines()
+            .filter(|line| {
+                ATTRIBUTES
+                    .iter()
+                    .any(|(attribute, _)| attribute.trim_end() == *line)
+            })
+            .collect();
+        assert_eq!(directions, [answer]);
+    }
+    Ok(())
+}
+
+#[test]
 fn value_attributes_cannot_disguise_a_direction_property() -> Result<(), SipError> {
     // RFC 8866 section 5.13 distinguishes properties and unknown extensions.
     for (attribute, _) in ATTRIBUTES {

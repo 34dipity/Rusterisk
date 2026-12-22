@@ -1,8 +1,33 @@
 use crate::{
     Direction, DtlsSetup, ReachableAddress, Session, SessionSecurity, SipError, WebRtcDescription,
 };
+use rusterisk_core::PeerMediaDirection;
+
+impl From<Direction> for PeerMediaDirection {
+    fn from(direction: Direction) -> Self {
+        match direction {
+            Direction::SendRecv => Self::SendReceive,
+            Direction::SendOnly => Self::SendOnly,
+            Direction::RecvOnly => Self::ReceiveOnly,
+            Direction::Inactive => Self::Inactive,
+        }
+    }
+}
 
 impl Direction {
+    pub fn peer_permissions(self) -> PeerMediaDirection {
+        self.into()
+    }
+
+    pub(super) fn answer_attribute(self) -> &'static str {
+        match PeerMediaDirection::from(self).reciprocal() {
+            PeerMediaDirection::SendReceive => "a=sendrecv\r\n",
+            PeerMediaDirection::SendOnly => "a=sendonly\r\n",
+            PeerMediaDirection::ReceiveOnly => "a=recvonly\r\n",
+            PeerMediaDirection::Inactive => "a=inactive\r\n",
+        }
+    }
+
     fn property(line: &str) -> Option<Self> {
         match line {
             "a=sendrecv" => Some(Self::SendRecv),
@@ -174,12 +199,7 @@ pub(super) fn answer(
             source.push_str("\r\n");
         }
     }
-    source.push_str(match session.direction {
-        Direction::SendRecv => "a=sendrecv\r\n",
-        Direction::SendOnly => "a=recvonly\r\n",
-        Direction::RecvOnly => "a=sendonly\r\n",
-        Direction::Inactive => "a=inactive\r\n",
-    });
+    source.push_str(session.direction.answer_attribute());
     WebRtcDescription::parse(&source)?;
     Ok(source)
 }
