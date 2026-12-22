@@ -370,6 +370,49 @@ fn the_answer_may_list_extra_codecs_but_only_a_common_format_can_carry_speech(
     Ok(())
 }
 
+fn digit_mask(output: &Output) -> Result<Option<u16>, SipError> {
+    let [SipEvent::Answered { session, .. }] = output.events.as_slice() else {
+        return Err(SipError::InvalidPacket);
+    };
+    Ok(session.telephone.map(|format| format.events()))
+}
+
+#[test]
+fn keypad_events_require_a_common_payload_clock_and_event_set_in_both_roles() -> Result<(), SipError>
+{
+    for (extra, expected) in [
+        ("a=fmtp:101 2-5\r\n", Some(0b1100)),
+        ("a=fmtp:101 4-9\r\n", None),
+        ("", Some(0b1111)),
+    ] {
+        let local = local_offer().replace("a=fmtp:101 0-15", "a=fmtp:101 0-3");
+        let peer = peer_offer().replace("a=fmtp:101 0-15\r\n", extra);
+        assert_eq!(digit_mask(&negotiate_formats(&local, &peer)?)?, expected);
+        let mut engine = Engine::new(config(true)?, [7; 32]);
+        let incoming = authenticated(&mut engine, &peer)?;
+        let [SipEvent::Incoming { id, .. }] = &incoming.events[..] else {
+            return Err(SipError::InvalidPacket);
+        };
+        let description =
+            WebRtcDescription::parse(&local.replace("a=setup:actpass", "a=setup:active"))?;
+        let answer = engine.answer_with_sdp(id, 7, "127.0.0.1:10000".parse()?, &description, 2)?;
+        assert_eq!(digit_mask(&answer)?, expected);
+    }
+    for answer in [
+        peer_offer().replace("telephone-event/8000", "telephone-event/48000"),
+        peer_offer()
+            .replace("8 101", "8 102")
+            .replace("rtpmap:101", "rtpmap:102")
+            .replace("fmtp:101", "fmtp:102"),
+    ] {
+        assert_eq!(
+            digit_mask(&negotiate_formats(&local_offer(), &answer)?)?,
+            None
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn incoming_direction_answers_keep_local_security_and_established_roles() -> Result<(), SipError> {
     let mut engine = Engine::new(config(true)?, [7; 32]);

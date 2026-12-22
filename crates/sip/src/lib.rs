@@ -160,6 +160,16 @@ impl Session {
         formats
             .speech
             .retain(|binding| offered.speech.contains(binding));
+        formats.telephone = formats
+            .telephone
+            .into_iter()
+            .filter_map(|answer| {
+                offered
+                    .telephone
+                    .iter()
+                    .find_map(|offer| offer.common(answer))
+            })
+            .collect();
         Self::from_formats(answer, allowed, formats)
     }
 

@@ -52,8 +52,11 @@ impl LocalAnswer {
                         crate::DtlsSetup::Active | crate::DtlsSetup::Passive => {}
                         crate::DtlsSetup::ActPass => return Err(SipError::Unsupported),
                     }
-                    let local_session =
-                        Session::parse(description.as_str(), &[invite.session.codec])?;
+                    let local_session = Session::parse_answer(
+                        std::str::from_utf8(&invite.request.body)?,
+                        description.as_str(),
+                        &[invite.session.codec],
+                    )?;
                     if local_session.payload_type != invite.session.payload_type
                         || local_session.remote.is_ipv4() != invite.session.remote.is_ipv4()
                     {

@@ -24,6 +24,12 @@ impl DtmfFormat {
         })
     }
 
+    pub(super) fn common(self, other: Self) -> Option<Self> {
+        let events = self.events & other.events;
+        (self.payload_type == other.payload_type && self.rate == other.rate && events != 0)
+            .then_some(Self { events, ..self })
+    }
+
     pub const fn payload_type(self) -> u8 {
         self.payload_type
     }
