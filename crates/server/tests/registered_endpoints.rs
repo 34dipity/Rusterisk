@@ -139,6 +139,25 @@ async fn a_registration_waits_for_a_successful_save() -> Result<(), ControlError
 }
 
 #[tokio::test]
+async fn a_restart_drops_the_contacts_of_a_former_account() -> Result<(), ControlError> {
+    let data = tempfile::tempdir().map_err(failure)?;
+    let phone = UdpSocket::bind("127.0.0.1:0").await.map_err(failure)?;
+    with_server(data.path(), |_, target| async move {
+        assert_eq!(register(&phone, target, 1, 20).await?, 1);
+        Ok(())
+    })
+    .await?;
+    let journal = rusqlite::Connection::open(data.path().join("calls.sqlite3")).map_err(failure)?;
+    let reassign = "UPDATE registered_contacts SET username = 'former-' || username";
+    assert_eq!(journal.execute(reassign, []).map_err(failure)?, 1);
+    with_server(data.path(), |client, _| async move {
+        assert_eq!(state(&client).await?, Registration::Absent);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
 async fn registrations_return_after_a_restart_until_they_expire() -> Result<(), ControlError> {
     let data = tempfile::tempdir().map_err(failure)?;
     let phone = UdpSocket::bind("127.0.0.1:0").await.map_err(failure)?;
