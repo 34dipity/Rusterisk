@@ -284,7 +284,11 @@ fn handshake_signatures_use_the_library_algorithms_for_both_protocol_versions(
 ) -> Result<(), ControlError> {
     let authority = authority()?;
     let verifier = verifier(authority.der())?;
-    let identity = issue(&authority, &parameters(std::iter::once(dns("localhost")?)))?;
+    let signing_key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).map_err(failure)?;
+    let cert = parameters(std::iter::once(dns("localhost")?))
+        .signed_by(&signing_key, &authority)
+        .map_err(failure)?;
+    let identity = CertifiedKey { cert, signing_key };
     let message = b"certificate verification fixture";
     let signature = identity.signing_key.sign(message).map_err(failure)?;
     let mut encoded = Vec::with_capacity(signature.len() + 4);
