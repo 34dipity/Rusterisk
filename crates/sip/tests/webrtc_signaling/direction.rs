@@ -397,6 +397,16 @@ fn keypad_events_require_a_common_payload_clock_and_event_set_in_both_roles() ->
             WebRtcDescription::parse(&local.replace("a=setup:actpass", "a=setup:active"))?;
         let answer = engine.answer_with_sdp(id, 7, "127.0.0.1:10000".parse()?, &description, 2)?;
         assert_eq!(digit_mask(&answer)?, expected);
+        let initial = response(&answer)?;
+        acknowledge(&mut engine, &initial, 2)?;
+        let output = refresh(&mut engine, &initial, &peer, 3)?;
+        let repeated = response(&output)?;
+        assert_eq!(repeated.status_code.code(), 200);
+        assert!(repeated.body == initial.body);
+        let session = engine
+            .active_session(id, 7)
+            .ok_or(SipError::InvalidPacket)?;
+        assert_eq!(session.telephone.map(|format| format.events()), expected);
     }
     for answer in [
         peer_offer().replace("telephone-event/8000", "telephone-event/48000"),

@@ -188,11 +188,11 @@ pub(super) fn update(
             .eq(offered.lines().filter(|line| unchanged(line, webrtc)))
         || updated.remote != session.remote
         || updated.codec != session.codec
-        || updated.payload_type != session.payload_type
-        || updated.telephone != session.telephone
     {
         return Err(SipError::Unsupported);
     }
+    updated.payload_type = session.payload_type;
+    updated.telephone = session.telephone;
     updated.direction = updated.direction.limited_by(direction_limit);
     Ok(updated)
 }
