@@ -26,7 +26,8 @@ Configuring the gateway as an extension would let it call phones without an inco
 
 ## Consequences
 
-The server [keeps the registration](keep-phone-registrations-across-restarts.md) across restarts until it expires.
+The server [keeps a UDP registration](keep-phone-registrations-across-restarts.md) across restarts until it expires.
+Other registrations end with their connection.
 The gateway password also controls where outside calls go.
 Reconsider if one trunk needs more than one gateway.
 

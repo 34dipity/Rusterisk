@@ -16,9 +16,9 @@ Asterisk 22.9.0 stores [contacts](https://github.com/asterisk/asterisk/blob/22.9
 
 Commit an address's UDP contacts to the call database before applying them and answering `200`.
 Answer `500` after a failed commit, and `500` with `Retry-After` to a competing update.
-Continue other signaling during the commit.
-Store the expiry as wall-clock time.
-At startup, discard expired, unconfigured, and invalid contacts, and limit the rest to `maximum_expiration`.
+Continue other signaling meanwhile.
+Store the username and the wall-clock expiry.
+At startup, discard expired, invalid, and former accounts' contacts, and limit the rest to `maximum_expiration`.
 
 ## Alternatives
 
@@ -35,5 +35,5 @@ Reconsider if commits delay registrations on a small device.
 ## Confirmation
 
 Restart a server and ring a phone that doesn't register again.
-Check that expired and removed contacts stay gone.
+Check that expired, removed, and former accounts' contacts stay gone.
 Fail a commit and check for `500`.

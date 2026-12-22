@@ -15,7 +15,7 @@ The [authenticated identity](inbound-sip-authentication.md) selects the source f
 Each extension has one live registration.
 The server saves a UDP registration before it answers `200`, and the phone stays reachable after a restart.
 If the server can't save the change, the phone receives `500` and keeps its earlier registration.
-A phone on another transport registers again after a restart.
+A phone on another transport registers again after a restart, and so does a phone with a new `username`.
 Expiry changes where a future call can go without ending a current conversation.
 
 Phones can dial an extension or ring group directly.
