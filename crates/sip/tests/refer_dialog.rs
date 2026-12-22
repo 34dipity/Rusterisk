@@ -208,6 +208,33 @@ fn a_target_timeout_is_never_a_408_reply_to_refer() -> Result<(), SipError> {
 }
 
 #[test]
+fn each_transfer_failure_reports_its_own_code_in_the_notification() -> Result<(), SipError> {
+    for (failure, code) in [
+        (ReferFailure::NotFound, 404),
+        (ReferFailure::Forbidden, 403),
+        (ReferFailure::Unsupported, 501),
+        (ReferFailure::Unavailable, 503),
+        (ReferFailure::Busy, 486),
+        (ReferFailure::Timeout, 408),
+        (ReferFailure::Cancelled, 487),
+        (ReferFailure::Declined, 603),
+        (ReferFailure::Internal, 500),
+    ] {
+        assert_eq!(failure.code(), code);
+        let mut fixture = Fixture::new(true, true)?;
+        let target = "Refer-To: <sip:200@target.invalid>\r\n";
+        let request = refer(fixture.receive("REFER", 3, target, 5)?)?;
+        let progress = ReferProgress::Failed(failure);
+        let output = fixture.engine.refer_progress(request.key(), progress, 6)?;
+        let result = notifies(&output)?.pop().ok_or(SipError::InvalidPacket)?;
+        assert!(result
+            .body
+            .starts_with(format!("SIP/2.0 {code} ").as_bytes()));
+    }
+    Ok(())
+}
+
+#[test]
 fn only_successful_suppression_advertises_a_contact_and_no_subscription() -> Result<(), SipError> {
     // RFC 3515 section 2.2 and RFC 4488 section 4 govern successful replies.
     for (progress, code) in [

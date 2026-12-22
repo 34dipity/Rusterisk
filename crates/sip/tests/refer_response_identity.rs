@@ -83,6 +83,10 @@ fn check(branch: Option<&str>) -> Result<(), SipError> {
         assert!(rejected.events.is_empty());
         let rejected = rejected.datagrams.first().ok_or(SipError::InvalidPacket)?;
         assert!(!identity.matches(rejected)?);
+        assert_eq!(
+            fixture.engine.refer_reply_deadline(&identity)?,
+            Some(32_006)
+        );
     }
     let replay = fixture
         .engine
