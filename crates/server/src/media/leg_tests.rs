@@ -304,42 +304,86 @@ async fn attaching_a_webrtc_leg_starts_no_task() -> Result<(), MediaError> {
     Ok(())
 }
 
-// A peer floods a leg, and each turn reads one reorder window of its datagrams.
 #[tokio::test]
 async fn a_leg_reads_at_most_one_window_of_datagrams_in_a_turn() -> Result<(), MediaError> {
     let (_handle, mut hub, _notices) = MediaHub::new(4);
     let flooded = key("flooded")?;
     let peer = leg(&mut hub, &flooded, None)?;
-    let local = hub
-        .legs
-        .get(&flooded)
-        .ok_or(MediaError::UnknownStream)?
-        .local_addr()?;
-    for sequence in 0..40_u16 {
+    let leg = hub.legs.get(&flooded).ok_or(MediaError::UnknownStream)?;
+    let (local, input) = (leg.local_addr()?, leg.input_observer()?);
+    flood(&peer, local, 0..40).await?;
+    let counts = turns(&mut hub, &flooded, &input, 40).await?;
+    hub.close().await?;
+    let mut previous = 0;
+    for count in &counts {
+        assert!(*count - previous <= 16, "{counts:?}");
+        previous = *count;
+    }
+    assert_eq!(previous, 40);
+    Ok(())
+}
+
+async fn flood(
+    peer: &SocketPair,
+    local: std::net::SocketAddr,
+    sequences: std::ops::Range<u16>,
+) -> Result<(), MediaError> {
+    for sequence in sequences {
         let packet = RtpPacket::new(0, sequence, u32::from(sequence) * 160, 7, &[0x55; 160])?;
         peer.data()
             .send_to(&packet.encode()?, local)
             .await
             .map_err(failure)?;
     }
-    // A loopback datagram can reach its socket after the sender returns.
-    let input = hub
-        .legs
-        .get(&flooded)
-        .ok_or(MediaError::UnknownStream)?
-        .input_observer()?;
-    Wait::Ready
-        .bounded(input.readable())
-        .await
-        .map_err(failure)?
-        .map_err(failure)?;
-    let mut counts = Vec::with_capacity(3);
-    for _ in 0..3 {
+    Ok(())
+}
+
+async fn turns(
+    hub: &mut MediaHub,
+    key: &CallKey,
+    input: &tokio::net::UdpSocket,
+    total: u64,
+) -> Result<Vec<u64>, MediaError> {
+    let mut queued = [0; MAX_PACKET + 1];
+    let mut counts = Vec::new();
+    let mut count = read(hub, key)?;
+    while count < total {
+        Wait::Ready
+            .bounded(input.peek_from(&mut queued))
+            .await
+            .map_err(failure)?
+            .map_err(failure)?;
         hub.tick()?;
-        counts.push(read(&hub, &flooded)?);
+        let next = read(hub, key)?;
+        if next == count {
+            return Err(failure("a turn left every queued datagram unread"));
+        }
+        count = next;
+        counts.push(count);
     }
+    Ok(counts)
+}
+
+#[tokio::test]
+async fn a_leg_reads_late_datagrams_in_later_turns_of_at_most_one_window() -> Result<(), MediaError>
+{
+    let (_handle, mut hub, _notices) = MediaHub::new(4);
+    let late = key("late")?;
+    let peer = leg(&mut hub, &late, None)?;
+    let leg = hub.legs.get(&late).ok_or(MediaError::UnknownStream)?;
+    let (local, input) = (leg.local_addr()?, leg.input_observer()?);
+    flood(&peer, local, 0..1).await?;
+    let first = turns(&mut hub, &late, &input, 1).await?;
+    flood(&peer, local, 1..40).await?;
+    let rest = turns(&mut hub, &late, &input, 40).await?;
     hub.close().await?;
-    assert_eq!(counts, [16, 32, 40]);
+    assert_eq!(first, [1]);
+    let mut previous = 1;
+    for count in &rest {
+        assert!(*count > previous && *count - previous <= 16, "{rest:?}");
+        previous = *count;
+    }
+    assert_eq!(previous, 40);
     Ok(())
 }
 
