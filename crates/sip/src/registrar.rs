@@ -127,6 +127,20 @@ impl Engine {
         self.cache_reply(identity, request, route, now, reply, Vec::new())
     }
 
+    /// Uses the contacts that the server kept from before a restart until their deadlines.
+    pub fn restore_registrations(&mut self, kept: Vec<RegistrationUpdate>, now: u64) -> Output {
+        let mut output = Output::default();
+        let before = self.contact_snapshot();
+        for update in kept {
+            let mut addresses = self.config.aors.iter();
+            if let Some(address) = addresses.find(|aor| aor.name == update.address) {
+                self.contacts.restore(address, update.contacts, now);
+            }
+        }
+        self.contact_changes(&before, &mut output.events);
+        output
+    }
+
     pub(super) fn contact_snapshot(&self) -> Vec<bool> {
         self.config
             .endpoints

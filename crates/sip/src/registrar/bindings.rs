@@ -101,6 +101,29 @@ impl Bindings {
         bindings
     }
 
+    pub(super) fn restore(&mut self, address: &Aor, kept: Vec<KeptContact>, now: u64) {
+        let latest = now.saturating_add(u64::from(address.maximum_expiration) * 1000);
+        let mut bindings = Vec::with_capacity(kept.len());
+        for kept in kept.into_iter().filter(|kept| kept.expires > now) {
+            let entry = [kept.contact.as_str()].into_iter();
+            if let Ok(RegistrationContacts::Bindings(contacts)) =
+                crate::parse_registration_contacts(entry, None)
+            {
+                bindings.extend(contacts.as_slice().first().map(|contact| Binding {
+                    address: address.name.clone(),
+                    contact: contact.clone(),
+                    route: SignalingRoute::legacy(kept.peer),
+                    expires: kept.expires.min(latest),
+                    call_id: kept.call_id,
+                    sequence: kept.sequence,
+                }));
+            }
+        }
+        let limit = usize::from(address.max_contacts).min(128_usize.saturating_sub(self.len()));
+        bindings.drain(..bindings.len().saturating_sub(limit));
+        self.replace(&address.name, bindings);
+    }
+
     pub(super) fn replace(&mut self, address: &str, bindings: Vec<Binding>) {
         self.values.retain(|binding| binding.address != address);
         self.values.extend(bindings);

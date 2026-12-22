@@ -16,6 +16,63 @@ fn save(Registrar { engine, serial }: Registrar) -> Registrar {
     }
 }
 
+fn kept(address: &str, contacts: &[(&str, u64)]) -> Result<RegistrationUpdate, SipError> {
+    let peer = PHONE.parse()?;
+    let contacts = contacts.iter().map(|(contact, expires)| KeptContact {
+        contact: (*contact).into(),
+        peer,
+        expires: *expires,
+        call_id: "kept-call".into(),
+        sequence: 20,
+    });
+    Ok(RegistrationUpdate {
+        address: address.into(),
+        contacts: contacts.collect(),
+    })
+}
+
+#[test]
+fn restored_contacts_keep_their_deadline_and_sequence() -> Result<(), SipError> {
+    let mut registrar = saving()?;
+    let update = kept("phone", &[("<sip:first@one.invalid>;q=0.500", 5000)])?;
+    let restored = registrar.engine.restore_registrations([update].into(), 0);
+    presence(&restored, ContactPresence::Present);
+    let peer = registrar.engine.registered_peer("phone", 10);
+    assert_eq!(peer, Some(PHONE.parse()?));
+    let identity = ("kept-call", 19);
+    let stale = registrar.request_identity(PHONE.parse()?, "phone", FIRST, identity, 20)?;
+    assert_eq!(stale.datagrams.len(), 1);
+    assert_eq!(response(&stale)?.status_code.code(), 500);
+    presence(&registrar.engine.tick(5000)?, ContactPresence::Absent);
+    Ok(())
+}
+
+#[test]
+fn unusable_kept_contacts_stay_away_after_a_restart() -> Result<(), SipError> {
+    let mut registrar = saving()?;
+    let phone = [
+        ("<sip:oldest@one.invalid>;q=0.500", 9000),
+        ("<sip:older@one.invalid>;q=0.500", 9000),
+        ("not a contact", 9000),
+        ("<sip:expired@one.invalid>;q=0.500", 100),
+        ("<sip:newest@one.invalid>;q=0.500", 900_000),
+    ];
+    let updates = [
+        kept("phone", &phone)?,
+        kept("removed", &[("<sip:gone@one.invalid>;q=0.500", 9000)])?,
+    ];
+    registrar.engine.restore_registrations(updates.into(), 100);
+    let query = registrar.request(PHONE.parse()?, "phone", "", None, 100)?;
+    assert_eq!(
+        contacts(&query)?,
+        [
+            ("sip:older@one.invalid".into(), 9),
+            ("sip:newest@one.invalid".into(), 60)
+        ]
+    );
+    Ok(())
+}
+
 #[test]
 fn held_changes_count_toward_the_shared_contact_limit() -> Result<(), SipError> {
     let mut registrar = Registrar::many_addresses().map(save)?;
