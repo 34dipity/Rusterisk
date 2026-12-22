@@ -47,6 +47,7 @@ fn trying_before_ringing_preserves_exactly_one_alert() -> Result<(), SipError> {
     let peer = "127.0.0.1:5061".parse()?;
     for (now, status, rings) in [
         (1, "100 Trying", false),
+        (2, "183 Session Progress", false),
         (3, "180 Alerting", true),
         (4, "182 Queued", false),
         (5, "180 Ringing", false),

@@ -7,6 +7,7 @@ use rsipstack::sip::{
     headers::untyped::ToTypedHeader, Header, HeadersExt, Method, Request, Response, SipMessage,
 };
 use rusterisk_config::{Auth, Codec, Protocol};
+use rusterisk_core::{InviteAction, InviteInput, InviteProgress};
 use std::net::SocketAddr;
 mod forked;
 mod profile;
@@ -29,18 +30,18 @@ struct ValidatedOutbound {
     now: u64,
 }
 
+#[derive(Clone, Copy)]
+struct InviteRetry {
+    retry: u64,
+    interval: u64,
+}
+
 enum State {
-    Calling {
-        retry: u64,
-        interval: u64,
-    },
+    Inviting(InviteProgress, InviteRetry),
     CancelPending {
         retry: u64,
         interval: u64,
         expires: u64,
-    },
-    Proceeding {
-        ringing: bool,
     },
     Established(DialogMedia),
     Cancelling {
@@ -52,6 +53,14 @@ enum State {
     RejectedTarget {
         expires: u64,
     },
+}
+
+impl State {
+    fn calling(now: u64) -> Self {
+        let retry = now.saturating_add(500);
+        let interval = 500;
+        Self::Inviting(InviteProgress::Calling, InviteRetry { retry, interval })
+    }
 }
 
 pub(crate) struct Outgoing {
@@ -112,7 +121,7 @@ impl Engine {
                     UriSecurity::Sip => Eligibility::Confirmed,
                     UriSecurity::Sips => Eligibility::Unsupported,
                 },
-                State::Calling { .. } | State::Proceeding { .. } => Eligibility::Unsupported,
+                State::Inviting(..) => Eligibility::Unsupported,
                 State::CancelPending { .. }
                 | State::Cancelling { .. }
                 | State::Terminated { .. }
@@ -154,8 +163,7 @@ impl Engine {
                 security: dialog.uri_security,
                 usage: match dialog.state {
                     State::Established(_) => Usage::Active,
-                    State::Calling { .. }
-                    | State::Proceeding { .. }
+                    State::Inviting(..)
                     | State::CancelPending { .. }
                     | State::Cancelling { .. }
                     | State::Terminated { .. }
@@ -213,12 +221,11 @@ impl Engine {
                 return true;
             }
             match dialog.state {
-                State::Calling { .. } | State::Proceeding { .. } | State::Established(_) => events
-                    .push(SipEvent::Ended {
-                        id: dialog.id.clone(),
-                        generation: dialog.generation,
-                        cause: 41,
-                    }),
+                State::Inviting(..) | State::Established(_) => events.push(SipEvent::Ended {
+                    id: dialog.id.clone(),
+                    generation: dialog.generation,
+                    cause: 41,
+                }),
                 State::CancelPending { .. }
                 | State::Cancelling { .. }
                 | State::Terminated { .. }
@@ -296,12 +303,7 @@ fn authenticate(
     response: &Response,
     now: u64,
 ) -> Result<Option<Vec<u8>>, SipError> {
-    if dialog.challenges.len() >= 4
-        || !matches!(
-            dialog.state,
-            State::Calling { .. } | State::Proceeding { .. }
-        )
-    {
+    if dialog.challenges.len() >= 4 || !matches!(dialog.state, State::Inviting(..)) {
         return Ok(None);
     }
     let proxy = match response.status_code.code() {
@@ -441,10 +443,7 @@ fn authenticate(
         dialog.origin_encoding = encoding;
     }
     dialog.bytes = bytes.clone();
-    dialog.state = State::Calling {
-        retry: now.saturating_add(500),
-        interval: 500,
-    };
+    dialog.state = State::calling(now);
     dialog.transaction_deadline = now.saturating_add(32_000);
     Ok(Some(bytes))
 }
@@ -800,10 +799,7 @@ impl Engine {
             bytes: bytes.as_bytes().to_vec(),
             codecs: endpoint.codecs,
             transaction_deadline,
-            state: State::Calling {
-                retry: now.saturating_add(500),
-                interval: 500,
-            },
+            state: State::calling(now),
             cseq: 1,
             remote_cseq: None,
             credentials: profile.credentials,
@@ -842,7 +838,7 @@ impl Engine {
             });
         };
         let packet = match dialog.state {
-            State::Calling { retry, interval } => {
+            State::Inviting(InviteProgress::Calling, InviteRetry { retry, interval }) => {
                 dialog.state = State::CancelPending {
                     retry,
                     interval,
@@ -853,7 +849,7 @@ impl Engine {
                     events: Vec::new(),
                 });
             }
-            State::Proceeding { .. } => {
+            State::Inviting(..) => {
                 let packet = related(
                     dialog,
                     Method::Cancel,
@@ -919,13 +915,13 @@ impl Engine {
                 }
             };
             wake = wake.earliest(match &dialog.state {
-                State::Calling { retry, .. } => {
-                    Wake::At(dialog.transaction_deadline).earliest(resend(*retry))
+                State::Inviting(InviteProgress::Calling, timers) => {
+                    Wake::At(dialog.transaction_deadline).earliest(resend(timers.retry))
                 }
                 State::CancelPending { retry, expires, .. } => {
                     linger(*expires).earliest(resend(*retry))
                 }
-                State::Proceeding { .. } => Wake::Idle,
+                State::Inviting(..) => Wake::Idle,
                 State::Established(media) => media.pending.as_ref().map_or(Wake::Idle, |answer| {
                     Wake::At(answer.deadline).earliest(Wake::At(answer.retry))
                 }),
@@ -1003,13 +999,15 @@ impl Engine {
                 }
             }
             match &mut dialog.state {
-                State::Calling { retry, interval } if dialog.transaction_deadline > now => {
-                    if *retry <= now && !dialog.reliable {
+                State::Inviting(InviteProgress::Calling, timers)
+                    if dialog.transaction_deadline > now =>
+                {
+                    if timers.retry <= now && !dialog.reliable {
                         output
                             .datagrams
                             .push(Datagram::on_route(dialog.route, dialog.bytes.clone()));
-                        *interval = (*interval * 2).min(32_000);
-                        *retry = now.saturating_add(*interval);
+                        timers.interval = (timers.interval * 2).min(32_000);
+                        timers.retry = now.saturating_add(timers.interval);
                     }
                 }
                 State::CancelPending {
@@ -1023,7 +1021,7 @@ impl Engine {
                         *retry = now.saturating_add(*interval);
                     }
                 }
-                State::Calling { .. } if dialog.transaction_deadline <= now => {
+                State::Inviting(InviteProgress::Calling, _) => {
                     output.events.push(SipEvent::Ended {
                         id: dialog.id.clone(),
                         generation: dialog.generation,
@@ -1033,8 +1031,7 @@ impl Engine {
                         expires: now.saturating_add(32_000),
                     };
                 }
-                State::Calling { .. }
-                | State::Proceeding { .. }
+                State::Inviting(..)
                 | State::Established(_)
                 | State::Cancelling { .. }
                 | State::Terminated { .. }
@@ -1122,23 +1119,16 @@ impl Engine {
                 dialog.state = State::Cancelling { expires };
                 return Ok(output);
             }
-            let announced = match dialog.state {
-                State::Calling { .. } => false,
-                State::Proceeding { ringing } => ringing,
-                State::CancelPending { .. }
-                | State::Established(_)
-                | State::Cancelling { .. }
-                | State::Terminated { .. }
-                | State::RejectedTarget { .. } => return Ok(output),
-            };
-            let ringing = announced || code >= 180;
-            if ringing && !announced {
-                output.events.push(SipEvent::Ringing {
-                    id: dialog.id.clone(),
-                    generation: dialog.generation,
-                });
+            if let State::Inviting(progress, timers) = dialog.state {
+                let (progress, action) = progress.update(InviteInput::Provisional(code), now);
+                if action == InviteAction::Ring {
+                    output.events.push(SipEvent::Ringing {
+                        id: dialog.id.clone(),
+                        generation: dialog.generation,
+                    });
+                }
+                dialog.state = State::Inviting(progress, timers);
             }
-            dialog.state = State::Proceeding { ringing };
             return Ok(output);
         }
         let remote_to = response.to_header()?.value().to_owned();
@@ -1194,7 +1184,7 @@ impl Engine {
         });
         if code < 300 {
             match dialog.state {
-                State::Calling { .. } | State::Proceeding { .. } => {
+                State::Inviting(..) => {
                     let media = match dialog.answer(&response.body) {
                         Ok(media) => media,
                         Err(_) => {
@@ -1235,10 +1225,7 @@ impl Engine {
                 }
             }
         } else {
-            if matches!(
-                dialog.state,
-                State::Calling { .. } | State::Proceeding { .. }
-            ) {
+            if matches!(dialog.state, State::Inviting(..)) {
                 output.events.push(SipEvent::Ended {
                     id: dialog.id.clone(),
                     generation: dialog.generation,
@@ -1410,9 +1397,8 @@ impl Engine {
                 generation: dialog.generation,
                 cause: 16,
             }),
-            State::Calling { .. }
+            State::Inviting(..)
             | State::CancelPending { .. }
-            | State::Proceeding { .. }
             | State::Cancelling { .. }
             | State::Terminated { .. }
             | State::RejectedTarget { .. } => {}
