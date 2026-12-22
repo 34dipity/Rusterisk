@@ -26,6 +26,7 @@ fn sip_targets_keep_the_decoded_user_as_a_local_extension() -> Result<(), ReferE
         ),
         ("<sip:+1202;ext=7@target.invalid;user=phone>", "+1202;ext=7"),
         ("sip:target.invalid", "s"),
+        ("\"Support\tdesk\" <sip:200@target.invalid>", "200"),
         ("<SIP:200@target.invalid;method=INVITE>", "200"),
     ] {
         let parsed = parse(&format!("Refer-To: {source}\r\n"))?;
@@ -90,6 +91,7 @@ fn malformed_framing_uri_components_and_decoded_controls_are_rejected() {
         "<sip:200%0a@target.invalid>",
         "<sip:200%0D@target.invalid>",
         "<sip:200@target.invalid?Subject=%0d%0aHeader%3Avalue>",
+        "\"Support\u{1}desk\" <sip:200@target.invalid>",
     ] {
         assert!(
             matches!(
