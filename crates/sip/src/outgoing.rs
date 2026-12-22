@@ -1317,6 +1317,7 @@ impl Engine {
                 &request.body,
                 &media.session,
                 &dialog.local_security,
+                rusterisk_core::PeerMediaDirection::SendReceive,
             ) {
                 Ok(updated) => updated,
                 Err(_) => {

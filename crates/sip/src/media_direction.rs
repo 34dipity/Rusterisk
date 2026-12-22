@@ -14,18 +14,28 @@ impl From<Direction> for PeerMediaDirection {
     }
 }
 
+impl From<PeerMediaDirection> for Direction {
+    fn from(direction: PeerMediaDirection) -> Self {
+        match direction {
+            PeerMediaDirection::SendReceive => Self::SendRecv,
+            PeerMediaDirection::SendOnly => Self::SendOnly,
+            PeerMediaDirection::ReceiveOnly => Self::RecvOnly,
+            PeerMediaDirection::Inactive => Self::Inactive,
+        }
+    }
+}
+
 impl Direction {
     pub(super) fn allows_answer(self, answer: Self) -> bool {
         PeerMediaDirection::from(self).allows_answer(answer.into())
     }
 
     pub(super) fn reciprocal(self) -> Self {
-        match PeerMediaDirection::from(self).reciprocal() {
-            PeerMediaDirection::SendReceive => Self::SendRecv,
-            PeerMediaDirection::SendOnly => Self::SendOnly,
-            PeerMediaDirection::ReceiveOnly => Self::RecvOnly,
-            PeerMediaDirection::Inactive => Self::Inactive,
-        }
+        PeerMediaDirection::from(self).reciprocal().into()
+    }
+
+    pub(super) fn limited_by(self, limit: PeerMediaDirection) -> Self {
+        PeerMediaDirection::from(self).intersection(limit).into()
     }
 
     pub(super) fn answer_attribute(self) -> &'static str {
@@ -151,10 +161,11 @@ pub(super) fn update(
     offered: &[u8],
     session: &Session,
     local: &SessionSecurity,
+    direction_limit: PeerMediaDirection,
 ) -> Result<Session, SipError> {
     let previous = std::str::from_utf8(previous)?;
     let offered = std::str::from_utf8(offered)?;
-    let updated = Session::parse(offered, &[session.codec])?;
+    let mut updated = Session::parse(offered, &[session.codec])?;
     let webrtc = match (local, &updated.security) {
         (SessionSecurity::Rtp, SessionSecurity::Rtp) => false,
         (SessionSecurity::WebRtc(local), SessionSecurity::WebRtc(peer)) => {
@@ -182,6 +193,7 @@ pub(super) fn update(
     {
         return Err(SipError::Unsupported);
     }
+    updated.direction = updated.direction.limited_by(direction_limit);
     Ok(updated)
 }
 

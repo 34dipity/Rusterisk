@@ -3,6 +3,7 @@ use crate::{
     PendingInvite, ReachableAddress, RequestIdentity, Session, SignalingRoute, SipError, SipEvent,
 };
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Method, Request, SipMessage};
+use rusterisk_core::PeerMediaDirection;
 
 enum State {
     AwaitingAck {
@@ -22,7 +23,7 @@ pub(super) struct LocalAnswer {
     generation: u64,
     local: ReachableAddress,
     body: String,
-    peer_direction: crate::Direction,
+    direction_limit: PeerMediaDirection,
     telephone: Option<crate::DtmfFormat>,
     security: crate::SessionSecurity,
     version: u64,
@@ -38,11 +39,11 @@ impl LocalAnswer {
         if generation == 0 {
             return Err(SipError::Capacity);
         }
-        let (body, peer_direction, telephone, security) =
+        let (body, direction_limit, telephone, security) =
             match (&invite.session.security, description) {
                 (crate::SessionSecurity::Rtp, None) => (
                     invite.session.answer(local, generation)?,
-                    invite.session.direction,
+                    PeerMediaDirection::SendReceive,
                     invite.session.telephone,
                     crate::SessionSecurity::Rtp,
                 ),
@@ -53,14 +54,12 @@ impl LocalAnswer {
                     }
                     let local_session =
                         Session::parse(description.as_str(), &[invite.session.codec])?;
-                    if local_session.payload_type != invite.session.payload_type
-                        || !invite
-                            .session
-                            .direction
-                            .allows_answer(local_session.direction)
-                    {
+                    if local_session.payload_type != invite.session.payload_type {
                         return Err(SipError::Unsupported);
                     }
+                    let direction_limit = PeerMediaDirection::from(invite.session.direction)
+                        .peer_limit_after_local_answer(local_session.direction.into())
+                        .ok_or(SipError::Unsupported)?;
                     let security = crate::media_direction::establish(
                         &local_session.security,
                         &invite.session.security,
@@ -71,12 +70,7 @@ impl LocalAnswer {
                         }
                         crate::SessionSecurity::Rtp => return Err(SipError::Unsupported),
                     };
-                    (
-                        body,
-                        local_session.direction.reciprocal(),
-                        local_session.telephone,
-                        security,
-                    )
+                    (body, direction_limit, local_session.telephone, security)
                 }
                 (crate::SessionSecurity::Rtp, Some(_))
                 | (crate::SessionSecurity::WebRtc(_), None) => return Err(SipError::Unsupported),
@@ -86,7 +80,7 @@ impl LocalAnswer {
             generation,
             local,
             body,
-            peer_direction,
+            direction_limit,
             telephone,
             security,
             version,
@@ -132,6 +126,7 @@ pub(crate) struct Incoming {
     local_media: ReachableAddress,
     answer_version: u64,
     local_security: crate::SessionSecurity,
+    direction_limit: PeerMediaDirection,
     offer: Vec<u8>,
     remote_target: DialogTarget,
 }
@@ -566,13 +561,13 @@ impl Engine {
         let LocalAnswer {
             generation,
             local,
-            peer_direction,
+            direction_limit,
             telephone,
             security: local_security,
             version: answer_version,
             ..
         } = invite.early_answer.take().unwrap_or(prepared);
-        invite.session.direction = peer_direction;
+        invite.session.direction = invite.session.direction.limited_by(direction_limit);
         invite.session.telephone = telephone;
         self.update_invite_reply(&invite, &bytes, now)?;
         let mut output = Output::response(invite.route(), bytes.clone());
@@ -598,6 +593,7 @@ impl Engine {
                 local_media: local,
                 answer_version,
                 local_security,
+                direction_limit,
                 offer,
                 remote_target,
             },
@@ -709,6 +705,7 @@ impl Engine {
                 &request.body,
                 &dialog.invite.session,
                 &dialog.local_security,
+                dialog.direction_limit,
             ) {
                 Ok(updated) => updated,
                 Err(_) => {

@@ -53,7 +53,11 @@ fn acknowledge(engine: &mut Engine, response: &Response, sequence: u32) -> Resul
     let contact =
         rsipstack::sip::headers::typed::Contact::parse(response.contact_header()?.value())?;
     let ack = format!("ACK {} SIP/2.0\r\nVia: SIP/2.0/UDP 127.0.0.1:5061;branch=z9hG4bK-direction-ack-{sequence};rport\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: {sequence} ACK\r\nMax-Forwards: 70\r\nContent-Length: 0\r\n\r\n", contact.uri, response.from_header()?.value(), response.to_header()?.value(), response.call_id_header()?.value());
-    engine.receive(ack.as_bytes(), "127.0.0.1:5061".parse()?, 5)?;
+    engine.receive(
+        ack.as_bytes(),
+        "127.0.0.1:5061".parse()?,
+        u64::from(sequence) + 4,
+    )?;
     Ok(())
 }
 
@@ -179,6 +183,43 @@ fn repeating_an_answer_version_preserves_the_entire_description() -> Result<(), 
         assert!(output.events.is_empty());
         assert!(repeated.body == initial.body);
         acknowledge(&mut engine, &repeated, sequence)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn peer_refresh_and_resume_cannot_lift_a_restriction_in_the_local_answer() -> Result<(), SipError> {
+    let mut engine = Engine::new(config(true)?, [7; 32]);
+    let incoming = authenticated(&mut engine, &peer_offer())?;
+    let [SipEvent::Incoming { id, .. }] = &incoming.events[..] else {
+        return Err(SipError::InvalidPacket);
+    };
+    let local = "127.0.0.1:10000".parse()?;
+    let answer = engine.answer_with_sdp(id, 7, local, &local_answer("recvonly")?, 2)?;
+    let initial = response(&answer)?;
+    acknowledge(&mut engine, &initial, 2)?;
+    for (sequence, version, offer, local, peer) in [
+        (3, 9, "sendrecv", Direction::RecvOnly, Direction::SendOnly),
+        (4, 10, "recvonly", Direction::Inactive, Direction::Inactive),
+        (5, 11, "sendrecv", Direction::RecvOnly, Direction::SendOnly),
+    ] {
+        let body = peer_offer()
+            .replace("o=- 1 1 IN", &format!("o=- 1 {} IN", sequence - 2))
+            .replace("a=sendrecv", &format!("a={offer}"));
+        let output = refresh(&mut engine, &initial, &body, sequence)?;
+        assert_eq!(
+            engine.active_session(id, 7).map(|s| s.direction),
+            Some(peer)
+        );
+        let reply = assert_answer(&output, local, version)?;
+        if sequence == 3 {
+            assert!(output.events.is_empty());
+        } else {
+            assert!(
+                matches!(output.events.as_slice(), [SipEvent::PeerDirection { direction, .. }] if *direction == peer)
+            );
+        }
+        acknowledge(&mut engine, &reply, sequence)?;
     }
     Ok(())
 }
