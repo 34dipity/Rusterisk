@@ -15,6 +15,8 @@ use rusterisk_sip::{Engine, Session, SipError, SipEvent};
 mod early_media;
 #[path = "identity/flow_provenance.rs"]
 mod flow_provenance;
+#[path = "identity/invite_progress.rs"]
+mod invite_progress;
 #[path = "identity/required_options.rs"]
 mod required_options;
 #[path = "identity/required_options_capacity.rs"]

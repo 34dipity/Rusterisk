@@ -1,0 +1,69 @@
+use super::{answered, config, outbound, provisional};
+use rusterisk_sip::{Engine, SipError, SipEvent};
+
+fn calling() -> Result<(Engine, Vec<u8>), SipError> {
+    let mut settings = config()?;
+    settings.aors[0].contact = Some("sip:phone@127.0.0.1:5061".into());
+    let mut engine = Engine::new(settings, [9; 32]);
+    let invite = engine.originate(outbound()?, 0)?.datagrams.remove(0).bytes;
+    Ok((engine, invite))
+}
+
+fn reply(invite: &[u8], status: &str) -> Result<Vec<u8>, SipError> {
+    let original = provisional(invite)?;
+    let message = std::str::from_utf8(&original)?.replacen("180 Ringing", status, 1);
+    Ok(message.into_bytes())
+}
+
+#[test]
+fn a_delayed_first_provisional_starts_the_full_wait_for_a_cancelled_invitation(
+) -> Result<(), SipError> {
+    let (mut engine, invite) = calling()?;
+    let peer = "127.0.0.1:5061".parse()?;
+    assert!(engine.cancel("outgoing", 7, 1)?.datagrams.is_empty());
+    let trying = reply(&invite, "100 Trying")?;
+    let received = 1000;
+    let last = 31_998;
+    let cancellation = engine.receive(&trying, peer, received)?;
+    assert_eq!(cancellation.datagrams.len(), 1);
+    assert!(cancellation.datagrams[0].bytes.starts_with(b"CANCEL "));
+    assert!(engine.tick(received + 1)?.events.is_empty());
+    let answered = answered(&invite)?;
+    let late = engine.receive(&answered, peer, last)?;
+    assert_eq!(late.datagrams.len(), 2);
+    assert!(late.datagrams[0].bytes.starts_with(b"ACK "));
+    assert!(late.datagrams[1].bytes.starts_with(b"BYE "));
+    assert!(late.events.is_empty());
+    let repeated = engine.receive(&answered, peer, last + 1)?;
+    assert_eq!(repeated.datagrams.len(), 1);
+    assert_eq!(repeated.datagrams[0].bytes, late.datagrams[0].bytes);
+    assert!(repeated.events.is_empty());
+    Ok(())
+}
+
+#[test]
+fn trying_before_ringing_preserves_exactly_one_alert() -> Result<(), SipError> {
+    let (mut engine, invite) = calling()?;
+    let peer = "127.0.0.1:5061".parse()?;
+    for (now, status, rings) in [
+        (1, "100 Trying", false),
+        (3, "180 Alerting", true),
+        (4, "182 Queued", false),
+        (5, "180 Ringing", false),
+    ] {
+        let output = engine.receive(&reply(&invite, status)?, peer, now)?;
+        assert!(output.datagrams.is_empty());
+        let alerts = output.events.iter().filter(
+            |event| matches!(event, SipEvent::Ringing { id, generation: 7 } if id == "outgoing"),
+        );
+        assert_eq!(alerts.count(), usize::from(rings));
+        assert_eq!(output.events.len(), usize::from(rings));
+    }
+    assert!(engine.tick(500)?.datagrams.is_empty());
+    let final_reply = engine.receive(&answered(&invite)?, peer, 600)?;
+    assert!(matches!(
+        final_reply.events.as_slice(),
+        [SipEvent::Answered { .. }]
+    ));
+    Ok(())
+}
