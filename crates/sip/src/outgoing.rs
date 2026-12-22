@@ -38,18 +38,9 @@ struct InviteRetry {
 
 enum State {
     Inviting(InviteProgress, InviteRetry),
-    CancelPending {
-        retry: u64,
-        interval: u64,
-        expires: u64,
-    },
     Established(DialogMedia),
-    Terminated {
-        expires: u64,
-    },
-    RejectedTarget {
-        expires: u64,
-    },
+    Terminated { expires: u64 },
+    RejectedTarget { expires: u64 },
 }
 
 impl State {
@@ -57,6 +48,16 @@ impl State {
         let retry = now.saturating_add(500);
         let interval = 500;
         Self::Inviting(InviteProgress::Calling, InviteRetry { retry, interval })
+    }
+
+    fn expires(&self, transaction_deadline: u64) -> Option<u64> {
+        match self {
+            Self::Inviting(InviteProgress::CancelPending, _) => Some(transaction_deadline),
+            Self::Inviting(InviteProgress::Cancelling { expires }, _)
+            | Self::Terminated { expires }
+            | Self::RejectedTarget { expires } => Some(*expires),
+            Self::Inviting(..) | Self::Established(_) => None,
+        }
     }
 }
 
@@ -121,10 +122,9 @@ impl Engine {
                 State::Inviting(progress, _) if !progress.is_cancelled() => {
                     Eligibility::Unsupported
                 }
-                State::CancelPending { .. }
-                | State::Inviting(..)
-                | State::Terminated { .. }
-                | State::RejectedTarget { .. } => Eligibility::Ended,
+                State::Inviting(..) | State::Terminated { .. } | State::RejectedTarget { .. } => {
+                    Eligibility::Ended
+                }
             };
             selected.include(
                 selector,
@@ -163,7 +163,6 @@ impl Engine {
                 usage: match dialog.state {
                     State::Established(_) => Usage::Active,
                     State::Inviting(..)
-                    | State::CancelPending { .. }
                     | State::Terminated { .. }
                     | State::RejectedTarget { .. } => Usage::Ended,
                 },
@@ -225,9 +224,7 @@ impl Engine {
                     generation: dialog.generation,
                     cause: 41,
                 }),
-                State::CancelPending { .. }
-                | State::Terminated { .. }
-                | State::RejectedTarget { .. } => {}
+                State::Terminated { .. } | State::RejectedTarget { .. } => {}
             }
             false
         });
@@ -865,17 +862,6 @@ impl Engine {
             });
         };
         let packet = match dialog.state {
-            State::Inviting(InviteProgress::Calling, InviteRetry { retry, interval }) => {
-                dialog.state = State::CancelPending {
-                    retry,
-                    interval,
-                    expires: dialog.transaction_deadline,
-                };
-                return Ok(Output {
-                    datagrams: Vec::new(),
-                    events: Vec::new(),
-                });
-            }
             State::Inviting(..) => return dialog.progress(InviteInput::Cancel, now),
             State::Established(_) => {
                 dialog.cseq = dialog.cseq.checked_add(1).ok_or(SipError::Capacity)?;
@@ -885,9 +871,7 @@ impl Engine {
                 };
                 packet
             }
-            State::CancelPending { .. }
-            | State::Terminated { .. }
-            | State::RejectedTarget { .. } => {
+            State::Terminated { .. } | State::RejectedTarget { .. } => {
                 return Ok(Output {
                     datagrams: Vec::new(),
                     events: Vec::new(),
@@ -932,8 +916,8 @@ impl Engine {
                 State::Inviting(InviteProgress::Calling, timers) => {
                     Wake::At(dialog.transaction_deadline).earliest(resend(timers.retry))
                 }
-                State::CancelPending { retry, expires, .. } => {
-                    linger(*expires).earliest(resend(*retry))
+                State::Inviting(InviteProgress::CancelPending, timers) => {
+                    linger(dialog.transaction_deadline).earliest(resend(timers.retry))
                 }
                 State::Established(media) => media.pending.as_ref().map_or(Wake::Idle, |answer| {
                     Wake::At(answer.deadline).earliest(Wake::At(answer.retry))
@@ -972,7 +956,11 @@ impl Engine {
         let incoming = self.incoming_tick(now)?;
         output.datagrams.extend(incoming.datagrams);
         output.events.extend(incoming.events);
-        self.outgoing.retain(|_, dialog| !matches!(dialog.state, State::CancelPending { expires, .. } | State::Inviting(InviteProgress::Cancelling { expires }, _) | State::Terminated { expires } | State::RejectedTarget { expires } if expires <= now) || self.refers.holds(&dialog.id, dialog.generation));
+        self.outgoing.retain(|_, dialog| {
+            let expires = dialog.state.expires(dialog.transaction_deadline);
+            expires.is_none_or(|expires| expires > now)
+                || self.refers.holds(&dialog.id, dialog.generation)
+        });
         for dialog in self.outgoing.values_mut() {
             dialog
                 .challenges
@@ -1013,26 +1001,16 @@ impl Engine {
                 }
             }
             match &mut dialog.state {
-                State::Inviting(InviteProgress::Calling, timers)
-                    if dialog.transaction_deadline > now =>
-                {
+                State::Inviting(
+                    InviteProgress::Calling | InviteProgress::CancelPending,
+                    timers,
+                ) if dialog.transaction_deadline > now => {
                     if timers.retry <= now && !dialog.reliable {
                         output
                             .datagrams
                             .push(Datagram::on_route(dialog.route, dialog.bytes.clone()));
                         timers.interval = (timers.interval * 2).min(32_000);
                         timers.retry = now.saturating_add(timers.interval);
-                    }
-                }
-                State::CancelPending {
-                    retry, interval, ..
-                } => {
-                    if *retry <= now && !dialog.reliable {
-                        output
-                            .datagrams
-                            .push(Datagram::on_route(dialog.route, dialog.bytes.clone()));
-                        *interval = (*interval * 2).min(32_000);
-                        *retry = now.saturating_add(*interval);
                     }
                 }
                 State::Inviting(InviteProgress::Calling, _) => {
@@ -1118,15 +1096,6 @@ impl Engine {
         }
         let code = response.status_code.code();
         if code < 200 {
-            if let State::CancelPending {
-                retry, interval, ..
-            } = dialog.state
-            {
-                dialog.state = State::Inviting(
-                    InviteProgress::CancelPending,
-                    InviteRetry { retry, interval },
-                );
-            }
             return dialog.progress(InviteInput::Provisional(code), now);
         }
         let remote_to = response.to_header()?.value().to_owned();
@@ -1209,7 +1178,7 @@ impl Engine {
                     });
                     dialog.state = State::Established(media);
                 }
-                State::CancelPending { .. } | State::Inviting(..) => {
+                State::Inviting(..) => {
                     dialog.cseq = dialog.cseq.checked_add(1).ok_or(SipError::Capacity)?;
                     output.datagrams.push(Datagram::on_route(
                         route,
@@ -1395,10 +1364,7 @@ impl Engine {
                 generation: dialog.generation,
                 cause: 16,
             }),
-            State::Inviting(..)
-            | State::CancelPending { .. }
-            | State::Terminated { .. }
-            | State::RejectedTarget { .. } => {}
+            State::Inviting(..) | State::Terminated { .. } | State::RejectedTarget { .. } => {}
         }
         dialog.state = State::Terminated {
             expires: now.saturating_add(32_000),
@@ -1429,5 +1395,29 @@ impl Engine {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{InviteProgress, InviteRetry, State};
+
+    #[test]
+    fn only_a_canceled_or_finished_invitation_expires() {
+        let retry = InviteRetry {
+            retry: 1,
+            interval: 1,
+        };
+        for (progress, expires) in [
+            (InviteProgress::Calling, None),
+            (InviteProgress::Proceeding, None),
+            (InviteProgress::Ringing, None),
+            (InviteProgress::CancelPending, Some(7)),
+            (InviteProgress::Cancelling { expires: 9 }, Some(9)),
+        ] {
+            assert_eq!(State::Inviting(progress, retry).expires(7), expires);
+        }
+        assert_eq!(State::Terminated { expires: 9 }.expires(7), Some(9));
+        assert_eq!(State::RejectedTarget { expires: 9 }.expires(7), Some(9));
     }
 }
