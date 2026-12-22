@@ -674,6 +674,8 @@ fn direction_updates_refuse_security_or_media_replacement_without_changing_the_s
         ("a=setup:actpass", "a=setup:active"),
         ("m=audio 9", "m=audio 10002"),
         ("a=rtpmap:0 PCMU/8000", "a=rtpmap:0 PCMA/8000"),
+        ("a=fmtp:101 0-15", "a=fmtp:101 0-7"),
+        ("telephone-event/8000", "telephone-event/48000"),
     ] {
         let (mut engine, invitation, _) = outgoing_dialog()?;
         let body = peer_offer()
