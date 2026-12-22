@@ -953,7 +953,7 @@ impl Engine {
                                 early_answer: None,
                             },
                         );
-                        self.render_response(&request, 100, "Trying", "", "")?
+                        trying_response(&request, 0)?
                     } else {
                         self.render_response(&request, 500, "Server Internal Error", "", "")?
                     }
@@ -1070,6 +1070,24 @@ fn hexadecimal(bytes: [u8; 32]) -> Result<String, SipError> {
         pair[1] = alphabet[usize::from(byte & 15)];
     }
     String::from_utf8(encoded.to_vec()).map_err(|_| SipError::Tag)
+}
+
+fn trying_response(request: &Request, delay_ms: u64) -> Result<Vec<u8>, SipError> {
+    let timestamp = request
+        .headers
+        .iter()
+        .find(|header| header.name().eq_ignore_ascii_case("Timestamp"))
+        .and_then(|header| header.value().split_ascii_whitespace().next());
+    let extra = match timestamp {
+        None => String::new(),
+        Some(value) if delay_ms == 0 => format!("Timestamp: {value}\r\n"),
+        Some(value) => format!(
+            "Timestamp: {value} {}.{:03}\r\n",
+            delay_ms / 1000,
+            delay_ms % 1000
+        ),
+    };
+    response(request, 100, "Trying", &extra, "")
 }
 
 fn response(
