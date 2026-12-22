@@ -54,6 +54,25 @@ fn the_fast_gate_repeats_only_the_light_checks_within_ten_minutes() -> io::Resul
 }
 
 #[test]
+fn the_fast_gate_builds_small_programs_and_caches_them_for_the_current_profiles() -> io::Result<()>
+{
+    let gate = fast_gate()?;
+    let settings: Vec<_> = gate
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("CARGO_") || line.starts_with("key:"))
+        .collect();
+    assert_eq!(
+        settings,
+        [
+            "CARGO_PROFILE_DEV_DEBUG: \"0\"",
+            "key: ${{ hashFiles('Cargo.toml') }}"
+        ]
+    );
+    Ok(())
+}
+
+#[test]
 fn the_hosted_recipe_compiles_the_shared_dependencies_once() -> io::Result<()> {
     let justfile = Path::new(env!("CARGO_MANIFEST_DIR")).join("../justfile");
     let justfile = fs::read_to_string(justfile)?;
