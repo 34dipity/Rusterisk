@@ -171,7 +171,7 @@ A repeated offer preserves any limits on the negotiated codec and keypad events.
 ### Connection addresses
 
 [RFC 8866 section 5.7](https://www.rfc-editor.org/rfc/rfc8866.html#section-5.7) gives a media connection precedence over the session connection.
-Rusterisk therefore refuses a multicast address only when the audio stream uses it.
+Rusterisk refuses a multicast address only when the audio stream uses it.
 [RFC 6157 section 4.1](https://www.rfc-editor.org/rfc/rfc6157.html#section-4.1) requires the applicable address family to match across the offer and answer.
 The signaling socket can use a different family.
 The [address tests](../crates/sip/tests/media_connections.rs) distinguish IPv4 and IPv6 literals from multicast addresses and missing destinations.
