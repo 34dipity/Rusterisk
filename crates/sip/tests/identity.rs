@@ -154,13 +154,17 @@ fn invitation_body_headers_decide_whether_the_request_can_offer_audio() -> Resul
         assert!(repeated.events.is_empty());
         assert_eq!(repeated.datagrams[0].bytes, packet.bytes);
     }
-    let mut engine = Engine::new(config()?, [7; 32]);
-    let content = "c: Application/SDP\r\nContent-Disposition: session;handling=optional\r\n";
-    let (offer, _, _) = authenticated_invite_with_content(&mut engine, content)?;
-    assert!(matches!(
-        offer.events.as_slice(),
-        [SipEvent::Incoming { .. }]
-    ));
+    for content in [
+        "c: Application/SDP\r\nContent-Disposition: session;handling=optional\r\n",
+        "Content-Type: application / sdp ; charset=utf-8\r\n",
+    ] {
+        let mut engine = Engine::new(config()?, [7; 32]);
+        let (offer, _, _) = authenticated_invite_with_content(&mut engine, content)?;
+        assert!(matches!(
+            offer.events.as_slice(),
+            [SipEvent::Incoming { .. }]
+        ));
+    }
     Ok(())
 }
 

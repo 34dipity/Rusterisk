@@ -48,6 +48,14 @@ fn disposition(value: &str) -> Result<(bool, bool), Rejection> {
     ))
 }
 
+/// `RFC 3261` section 25.1 allows spaces around the slash of a media type.
+pub(super) fn is_application(value: &str, subtype: &str) -> bool {
+    let media = value.split_once(';').map_or(value, |(media, _)| media);
+    media.split_once('/').is_some_and(|(kind, name)| {
+        kind.trim().eq_ignore_ascii_case("application") && name.trim().eq_ignore_ascii_case(subtype)
+    })
+}
+
 /// Accepts one SDP body, which `RFC 3261` section 20.11 treats as a session by default.
 fn validate<'a>(headers: impl Iterator<Item = &'a Header>, body: &[u8]) -> Result<(), Rejection> {
     if body.is_empty() {
@@ -59,11 +67,7 @@ fn validate<'a>(headers: impl Iterator<Item = &'a Header>, body: &[u8]) -> Resul
     for header in headers {
         let name = header.name();
         if name.eq_ignore_ascii_case("Content-Type") || name.eq_ignore_ascii_case("c") {
-            let kind = header.value().split(';').next().unwrap_or("").trim();
-            if sdp
-                .replace(kind.eq_ignore_ascii_case("application/sdp"))
-                .is_some()
-            {
+            if sdp.replace(is_application(header.value(), "sdp")).is_some() {
                 return Err(Rejection::Malformed);
             }
         } else if name.eq_ignore_ascii_case("Content-Disposition") {
