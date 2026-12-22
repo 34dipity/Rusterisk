@@ -331,6 +331,20 @@ fn admission_times_out_before_timer_f_without_reviving_on_late_progress() -> Res
 }
 
 #[test]
+fn only_a_closed_peer_ends_its_undecided_transfer() -> Result<(), SipError> {
+    let mut fixture = Fixture::new(true, true)?;
+    let pending =
+        refer(fixture.receive("REFER", 3, "Refer-To: <sip:200@target.invalid>\r\n", 5)?)?;
+    let unrelated = fixture.engine.disconnected("127.0.0.1:5062".parse()?);
+    assert!(!closed(&unrelated, pending.key()));
+    assert!(fixture.engine.refer_identity(pending.key()).is_some());
+    let disconnected = fixture.engine.disconnected(fixture.peer);
+    assert!(closed(&disconnected, pending.key()));
+    assert!(fixture.engine.refer_identity(pending.key()).is_none());
+    Ok(())
+}
+
+#[test]
 fn pending_deadline_and_peer_close_have_explicit_cleanup() -> Result<(), SipError> {
     let mut fixture = Fixture::new(true, true)?;
     let pending =
