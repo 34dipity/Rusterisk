@@ -118,9 +118,9 @@ async fn a_gateway_reaches_a_phone_by_the_name_in_its_route() -> Result<(), Cont
 async fn three_slots_carry_received_audio_after_a_group_times_out() -> Result<(), ControlError> {
     run_with_capacity(
         3,
-        Wait::Forwarding,
-        std::convert::identity,
-        async |phones, config, target| phones.unanswered(config, target).await,
+        Wait::Scenario,
+        |text| text.replace("timeout = 15", "timeout = 1"),
+        async |phones, config, target| phones.unanswered(config, target, 1).await,
     )
     .await
 }

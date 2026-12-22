@@ -300,6 +300,7 @@ destinations = ["103"]
 
 #[tokio::test]
 async fn test_calls_verify_echo_and_retire_only_the_nominated_call() -> Result<(), ControlError> {
+    let mut probes = tokio::task::JoinSet::new();
     for scenario in [
         Scenario::ReadOnly,
         Scenario::Echo,
@@ -309,7 +310,10 @@ async fn test_calls_verify_echo_and_retire_only_the_nominated_call() -> Result<(
         Scenario::Wrong,
         Scenario::Interrupt,
     ] {
-        probe(scenario).await?;
+        probes.spawn(probe(scenario));
+    }
+    while let Some(finished) = probes.join_next().await {
+        finished.map_err(failure)??;
     }
     Ok(())
 }
