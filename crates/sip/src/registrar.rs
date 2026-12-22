@@ -41,7 +41,6 @@ struct Held {
     identity: RequestIdentity,
     request: Request,
     route: SignalingRoute,
-    reply: Vec<u8>,
     bindings: Vec<Binding>,
     taken: bool,
 }
@@ -56,10 +55,11 @@ impl Saves {
     }
 
     /// The most contacts that the held changes can add to the current ones.
-    fn additions(&self, current: &Bindings) -> usize {
+    fn additions(&self, current: &Bindings, now: u64) -> usize {
         let additions = self.held.iter().map(|(address, held)| {
-            let replaced = current.of(address).len();
-            held.bindings.len().saturating_sub(replaced)
+            let mut replaced = current.of(address);
+            replaced.retain(|binding| binding.expires > now);
+            held.bindings.len().saturating_sub(replaced.len())
         });
         additions.sum()
     }
@@ -122,12 +122,23 @@ impl Engine {
         let Some(held) = self.saves.held.remove(address) else {
             return Ok(Output::default());
         };
+        let (identity, request, route) = (held.identity, held.request, held.route);
         let mut events = Vec::new();
         let before = self.contact_snapshot();
-        self.contacts.replace(address, held.bindings);
+        let accepted = match registered(&self.config, address, &held.username) {
+            Some(address) => {
+                self.contacts.replace(&address.name, held.bindings);
+                self.contacts.expire(now);
+                self.contacts.response(address, now)
+            }
+            None => Err(Rejection::Forbidden),
+        };
         self.contact_changes(&before, &mut events);
-        let (identity, request, route) = (held.identity, held.request, held.route);
-        self.cache_reply(identity, request, route, now, held.reply, events)
+        let reply = match accepted {
+            Ok(extra) => self.render_response(&request, 200, "OK", &extra, "")?,
+            Err(rejection) => self.refuse_registration(&request, rejection)?,
+        };
+        self.cache_reply(identity, request, route, now, reply, events)
     }
 
     /// Discards and answers the held change of an address that the server could not save.
@@ -145,13 +156,7 @@ impl Engine {
         let mut output = Output::default();
         let before = self.contact_snapshot();
         for update in kept {
-            let mut endpoints = self.config.endpoints.iter();
-            let registers = endpoints.any(|endpoint| {
-                endpoint.aors.contains(&update.address)
-                    && username(&self.config, endpoint) == Some(update.username.as_str())
-            });
-            let mut addresses = self.config.aors.iter();
-            if let Some(address) = addresses.find(|aor| registers && aor.name == update.address) {
+            if let Some(address) = registered(&self.config, &update.address, &update.username) {
                 self.contacts.restore(address, update.contacts, now);
             }
         }
@@ -249,7 +254,7 @@ impl Engine {
                     call_id,
                     sequence,
                     protocol: self.protocol,
-                    reserved: self.saves.additions(&self.contacts),
+                    reserved: self.saves.additions(&self.contacts, now),
                 },
                 contacts,
             )?;
@@ -275,7 +280,6 @@ impl Engine {
                 identity: identity.clone(),
                 request: request.clone(),
                 route,
-                reply,
                 bindings: candidate.of(&address.name),
                 taken: false,
             };
@@ -307,6 +311,16 @@ fn username<'a>(config: &'a Config, endpoint: &Endpoint) -> Option<&'a str> {
     let mut accounts = config.auth.iter();
     let account = accounts.find(|account| account.name == endpoint.auth)?;
     Some(&account.username)
+}
+
+fn registered<'a>(config: &'a Config, address: &str, account: &str) -> Option<&'a Aor> {
+    let mut endpoints = config.endpoints.iter();
+    let registers = endpoints.any(|endpoint| {
+        endpoint.aors.iter().any(|aor| aor == address)
+            && username(config, endpoint) == Some(account)
+    });
+    let mut addresses = config.aors.iter();
+    addresses.find(|aor| registers && aor.name == address)
 }
 
 pub(super) fn address<'a>(

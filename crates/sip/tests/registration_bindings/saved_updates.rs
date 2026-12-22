@@ -1,6 +1,6 @@
 use super::{contacts, presence, response, Registrar};
 use rusterisk_core::ContactPresence;
-use rusterisk_sip::{KeptContact, RegistrationUpdate, SipError};
+use rusterisk_sip::{KeptContact, PreparedEngineConfiguration, RegistrationUpdate, SipError};
 
 const FIRST: &str = "Contact: <sip:first@one.invalid>;expires=10;q=0.5\r\n";
 const PHONE: &str = "127.0.0.1:5061";
@@ -105,6 +105,27 @@ fn held_changes_count_toward_the_shared_contact_limit() -> Result<(), SipError> 
 }
 
 #[test]
+fn an_expired_contact_leaves_no_room_beside_a_held_change() -> Result<(), SipError> {
+    let mut registrar = Registrar::many_addresses().map(save)?;
+    let short = "Contact: <sip:device0@example.net>;expires=60\r\n";
+    registrar.request(PHONE.parse()?, "address0", short, None, 0)?;
+    registrar.engine.registration_saved("address0", 1)?;
+    let devices = (0..16).map(|index| format!("<sip:device{index}@example.net>"));
+    let full = format!("Contact: {}\r\n", devices.collect::<Vec<_>>().join(","));
+    for index in 0..8 {
+        let address = format!("address{index}");
+        registrar.request(PHONE.parse()?, &address, &full, None, 100 + index * 10)?;
+        if index > 0 {
+            registrar.engine.registration_saved(&address, 200)?;
+        }
+    }
+    let refused = registrar.request(PHONE.parse()?, "address8", FIRST, None, 70_000)?;
+    assert_eq!(refused.datagrams.len(), 1);
+    assert_eq!(response(&refused)?.status_code.code(), 503);
+    Ok(())
+}
+
+#[test]
 fn a_registration_stays_unanswered_and_unused_until_it_is_saved() -> Result<(), SipError> {
     let mut registrar = saving()?;
     let held = registrar.request(PHONE.parse()?, "phone", FIRST, None, 0)?;
@@ -177,6 +198,35 @@ fn a_saved_change_takes_effect_and_answers_once() -> Result<(), SipError> {
     assert_eq!(repeated.datagrams[0].bytes, phone.datagrams[0].bytes);
     let settled = registrar.engine.registration_saved("phone", 50)?;
     assert_eq!(settled.datagrams.len(), 0);
+    Ok(())
+}
+
+#[test]
+fn a_late_save_answers_with_the_time_that_is_left() -> Result<(), SipError> {
+    let mut registrar = saving()?;
+    registrar.request(PHONE.parse()?, "phone", FIRST, None, 0)?;
+    let saved = registrar.engine.registration_saved("phone", 4001)?;
+    assert_eq!(contacts(&saved)?, [("sip:first@one.invalid".into(), 6)]);
+    registrar.request(PHONE.parse()?, "backup", FIRST, None, 5000)?;
+    let expired = registrar.engine.registration_saved("backup", 16_000)?;
+    assert!(contacts(&expired)?.is_empty());
+    assert_eq!(registrar.engine.registered_peer("phone", 16_000), None);
+    Ok(())
+}
+
+#[test]
+fn a_save_never_serves_an_account_that_lost_its_address() -> Result<(), SipError> {
+    let mut registrar = saving()?;
+    registrar.request(PHONE.parse()?, "phone", FIRST, None, 0)?;
+    let mut config = super::registration(2, false)?;
+    config.auth[0].username = "successor".into();
+    let config = PreparedEngineConfiguration::prepare(config);
+    let config = config.map_err(|_| SipError::Unsupported)?;
+    registrar.engine.publish_configuration(config);
+    let refused = registrar.engine.registration_saved("phone", 10)?;
+    assert_eq!(response(&refused)?.status_code.code(), 403);
+    assert!(refused.events.is_empty());
+    assert_eq!(registrar.engine.registered_peer("phone", 20), None);
     Ok(())
 }
 
