@@ -147,11 +147,7 @@ impl Incoming {
     }
 
     fn request(&mut self, method: Method) -> Result<Request, SipError> {
-        self.local_cseq = self
-            .local_cseq
-            .checked_add(1)
-            .filter(|sequence| *sequence < 1 << 31)
-            .ok_or(SipError::Capacity)?;
+        self.local_cseq = crate::outgoing::next_sequence(self.local_cseq)?;
         let invite = tagged(&self.invite.request, &self.invite.local_tag)?;
         let target = self.remote_target.uri();
         let transport = crate::transport::token(self.invite.protocol);

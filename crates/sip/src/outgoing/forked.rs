@@ -1,4 +1,4 @@
-use super::{related_to, request, within_message_limit, Outgoing};
+use super::{next_sequence, related_to, request, within_message_limit, Outgoing};
 use crate::{
     dialog_target::DialogTarget, route_set::RouteSet, transactions::Transactions, Datagram,
     DatagramOrigin, Output, SignalingRoute, SipError, SipEvent,
@@ -208,13 +208,7 @@ fn acknowledge(
     }
     let bye = (|| {
         let ack = request(std::str::from_utf8(&retained.ack)?)?;
-        let sequence = ack
-            .cseq_header()?
-            .typed()?
-            .seq
-            .checked_add(1)
-            .filter(|sequence| *sequence < 1 << 31)
-            .ok_or(SipError::Capacity)?;
+        let sequence = next_sequence(ack.cseq_header()?.typed()?.seq)?;
         let target = DialogTarget::from_uri(dialog.protocol, dialog.uri_security, &ack.uri)?;
         let routes = RouteSet::from_sent(&ack.headers)?;
         packet(
