@@ -131,6 +131,10 @@ fn only_session_bodies_supply_a_preview() -> Result<(), SipError> {
     for (headers, expected) in [
         ("Content-Type: text/plain", Direction::SendRecv),
         (
+            "Content-Type: application/sdp\r\nContent-Encoding: gzip",
+            Direction::SendRecv,
+        ),
+        (
             "Content-Type: application/sdp\r\nContent-Disposition: render",
             Direction::SendRecv,
         ),
@@ -165,6 +169,7 @@ fn a_successful_invitation_needs_a_session_answer_even_after_a_preview() -> Resu
         for headers in [
             "",
             "Content-Type: text/plain\r\n",
+            "Content-Type: application/sdp\r\ne: gzip\r\n",
             "Content-Type: application/sdp\r\nContent-Disposition: render\r\n",
             "Content-Type: application/sdp\r\nContent-Type: application/sdp\r\n",
         ] {

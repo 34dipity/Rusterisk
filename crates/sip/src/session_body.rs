@@ -1,7 +1,7 @@
 use crate::header_parameters::{visit, ParameterError};
-use rsipstack::sip::{Header, Request};
+use rsipstack::sip::{Header, Request, Response};
 
-pub(super) enum Rejection {
+enum Rejection {
     Malformed,
     Unsupported,
     OfferRequired,
@@ -14,7 +14,7 @@ impl From<ParameterError> for Rejection {
 }
 
 impl Rejection {
-    pub(super) fn reply(self) -> (u16, &'static str, &'static str) {
+    fn reply(self) -> (u16, &'static str, &'static str) {
         match self {
             Self::Malformed => (400, "Bad Request", ""),
             Self::Unsupported => (
@@ -86,6 +86,10 @@ fn validate<'a>(headers: impl Iterator<Item = &'a Header>, body: &[u8]) -> Resul
     } else {
         Err(Rejection::Unsupported)
     }
+}
+
+pub(super) fn is_answer(response: &Response) -> bool {
+    validate(response.headers.iter(), &response.body).is_ok()
 }
 
 pub(super) fn rejection(request: &Request) -> Option<(u16, &'static str, &'static str)> {
