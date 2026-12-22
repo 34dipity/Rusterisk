@@ -24,6 +24,47 @@ fn browser_descriptions_preserve_ice_security_and_cannot_generate_plaintext_answ
 }
 
 #[test]
+fn a_browser_description_accepts_each_limit_and_refuses_the_next_value() {
+    let line = |length: usize| format!("a={}\r\n", "x".repeat(length - 2));
+    let filled = |length: usize| {
+        let seven = offer() + &line(2048).repeat(7);
+        let last = line(length - seven.len() - 2);
+        seven + &last
+    };
+    let lines = |count: usize| offer() + &line(3).repeat(count - offer().lines().count());
+    let candidates = |count: usize| offer() + &"a=candidate:1\r\n".repeat(count);
+    let named = |attribute: &str, length: usize| {
+        let mut source: String = offer()
+            .lines()
+            .filter(|line| !line.starts_with(attribute))
+            .map(|line| format!("{line}\r\n"))
+            .collect();
+        source.push_str(&format!("{attribute}{}\r\n", "x".repeat(length)));
+        source
+    };
+    for (accepted, refused) in [
+        (filled(16_384), filled(16_385)),
+        (lines(256), lines(257)),
+        (offer() + &line(2048), offer() + &line(2049)),
+        (candidates(32), candidates(33)),
+        (named("a=ice-ufrag:", 4), named("a=ice-ufrag:", 3)),
+        (named("a=ice-ufrag:", 256), named("a=ice-ufrag:", 257)),
+        (named("a=ice-pwd:", 22), named("a=ice-pwd:", 21)),
+        (named("a=ice-pwd:", 256), named("a=ice-pwd:", 257)),
+        (named("a=tls-id:", 20), named("a=tls-id:", 19)),
+        (named("a=tls-id:", 255), named("a=tls-id:", 256)),
+        (named("a=mid:", 16), named("a=mid:", 17)),
+    ] {
+        let parsed = WebRtcDescription::parse(&accepted);
+        assert_eq!(
+            parsed.map(|call| call.as_str() == accepted).ok(),
+            Some(true)
+        );
+        assert!(WebRtcDescription::parse(&refused).is_err(), "{refused}");
+    }
+}
+
+#[test]
 fn a_description_can_list_one_effective_direction_after_its_media_lines() -> Result<(), SipError> {
     let media = offer().replace("a=sendrecv\r\n", "a=recvonly\r\n");
     let session = offer()

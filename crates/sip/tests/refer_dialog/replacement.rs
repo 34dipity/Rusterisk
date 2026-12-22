@@ -197,18 +197,19 @@ fn outgoing_dialog_lookup_reverses_the_original_invite_tags() -> Result<(), Stri
     assert_eq!(found.id(), "consultation");
     assert_eq!(found.generation(), 17);
     assert_eq!(found.authority().authenticated_identity(), None);
-    let reversed = Replaces::parse(&format!(
-        "{};to-tag={};from-tag={}",
-        selector.call_id(),
-        selector.from_tag(),
-        selector.to_tag()
-    ))
-    .map_err(failure)?;
-    assert!(fixture
-        .engine
-        .replacement_dialog(&reversed)
-        .map_err(|error| format!("{error:?}"))?
-        .is_none());
+    let (call, local, remote) = (selector.call_id(), selector.to_tag(), selector.from_tag());
+    for other in [
+        format!("{call};to-tag={remote};from-tag={local}"),
+        format!("other-{call};to-tag={local};from-tag={remote}"),
+        format!("{call};to-tag=other;from-tag={remote}"),
+        format!("{call};to-tag={local};from-tag=other"),
+    ] {
+        assert!(fixture
+            .engine
+            .replacement_dialog(&Replaces::parse(&other).map_err(failure)?)
+            .map_err(|error| format!("{error:?}"))?
+            .is_none());
+    }
     fixture
         .engine
         .cancel("consultation", 17, 2)

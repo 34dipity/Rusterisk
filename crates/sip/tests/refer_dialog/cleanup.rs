@@ -331,6 +331,28 @@ fn admission_times_out_before_timer_f_without_reviving_on_late_progress() -> Res
 }
 
 #[test]
+fn a_rejected_notification_closes_the_later_of_two_transfers() -> Result<(), SipError> {
+    let mut fixture = Fixture::new(true, true)?;
+    let mut transfers = Vec::new();
+    for sequence in [3, 4] {
+        let target = "Refer-To: <sip:200@target.invalid>\r\n";
+        let request = refer(fixture.receive("REFER", sequence, target, 5)?)?;
+        let progress = ReferProgress::Trying;
+        let accepted = fixture.engine.refer_progress(request.key(), progress, 6)?;
+        let notification = notifies(&accepted)?.pop().ok_or(SipError::InvalidPacket)?;
+        transfers.push((request.key(), notification));
+    }
+    let [(first, _), (second, notification)] = transfers.as_slice() else {
+        return Err(SipError::InvalidPacket);
+    };
+    let reply = receipt(notification, 481)?;
+    let rejected = fixture.engine.receive(&reply, fixture.peer, 7)?;
+    assert!(closed(&rejected, *second));
+    assert!(!closed(&rejected, *first));
+    Ok(())
+}
+
+#[test]
 fn only_a_closed_peer_ends_its_undecided_transfer() -> Result<(), SipError> {
     let mut fixture = Fixture::new(true, true)?;
     let pending =
