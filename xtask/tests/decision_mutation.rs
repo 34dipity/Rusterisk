@@ -131,6 +131,16 @@ fn every_source_of_a_changed_package_is_selected_or_has_a_reason() -> std::io::R
 }
 
 #[test]
+fn every_unselected_file_names_its_survey_result() {
+    let unselected = SCOPE.unselected.iter();
+    let unsurveyed: Vec<_> = unselected
+        .filter(|entry| entry.reason.starts_with("No survey") || !entry.reason.contains("survey"))
+        .flat_map(|entry| entry.files)
+        .collect();
+    assert_eq!(unsurveyed, Vec::<&&str>::new());
+}
+
+#[test]
 fn the_campaign_changes_every_media_source() -> std::io::Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()

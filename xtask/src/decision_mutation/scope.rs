@@ -214,7 +214,7 @@ pub const SCOPE: Scope = Scope {
                 "crates/sip/src/signaling_flow.rs",
                 "crates/sip/src/wake.rs",
             ],
-            reason: "No survey has changed the call exchange yet.",
+            reason: "A survey left two changes in `related_to` unnoticed, and both keep the invitation's target and routes.",
         },
         Unselected {
             files: &[
@@ -265,7 +265,7 @@ pub const SCOPE: Scope = Scope {
                 "crates/sip/src/transfer/subscribe.rs",
                 "crates/sip/src/transfer/wire.rs",
             ],
-            reason: "No survey has changed the transfer decisions yet.",
+            reason: "A survey left ten changes unnoticed: other fields identify the cached reply, the target parser refuses the same text, and two changes keep equal values.",
         },
         Unselected {
             files: &[
@@ -282,7 +282,7 @@ pub const SCOPE: Scope = Scope {
                 "crates/sip/src/telephone.rs",
                 "crates/sip/src/websocket_framing.rs",
             ],
-            reason: "No survey has changed the description and framing decisions yet.",
+            reason: "A survey left four changes unnoticed that other comparisons cover, and three framing changes that never finish.",
         },
     ],
     equivalent: &[
