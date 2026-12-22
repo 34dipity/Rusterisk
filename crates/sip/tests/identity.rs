@@ -1544,6 +1544,28 @@ fn incoming_info_reports_each_valid_digit_once_and_checks_dialog_ownership() -> 
 }
 
 #[test]
+fn a_keypad_message_can_name_its_media_type_in_compact_form() -> Result<(), SipError> {
+    let mut engine = Engine::new(config()?, [7; 32]);
+    let (incoming, _, _) = authenticated_invite(&mut engine)?;
+    let id = incoming_id(&incoming)?;
+    let answer = engine.answer(&id, 9, "127.0.0.1:10000".parse()?, 10)?;
+    let info = incoming_request(&answer.datagrams[0].bytes, "INFO", 3)?;
+    let info = std::str::from_utf8(&info)?.replace(
+        "Content-Length: 0\r\n\r\n",
+        "c: application/dtmf\r\nContent-Length: 1\r\n\r\n#",
+    );
+    let received = engine.receive(info.as_bytes(), "127.0.0.1:5061".parse()?, 11)?;
+    assert!(matches!(
+        received.events.as_slice(),
+        [SipEvent::DtmfReceived {
+            digit: rusterisk_core::DtmfDigit::Hash,
+            ..
+        }]
+    ));
+    Ok(())
+}
+
+#[test]
 fn empty_info_is_acknowledged_without_a_body_type_and_unknown_bodies_are_refused(
 ) -> Result<(), SipError> {
     let mut engine = Engine::new(config()?, [7; 32]);

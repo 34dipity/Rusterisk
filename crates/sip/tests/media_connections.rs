@@ -112,6 +112,15 @@ fn ice_can_use_an_unspecified_default_destination_on_port_nine() -> Result<(), S
         assert_eq!(session.remote, remote.parse()?);
         assert_eq!(session.direction, Direction::SendRecv);
     }
+    let ice = descriptions::offer().replace("IP4 0.0.0.0", "IP6 ::");
+    let plain =
+        "v=0\r\no=- 1 1 IN IP6 ::1\r\ns=call\r\nc=IN IP6 ::\r\nt=0 0\r\nm=audio 9 RTP/AVP 0\r\n";
+    for refused in [ice.replace("m=audio 9 ", "m=audio 10002 "), plain.into()] {
+        assert!(matches!(
+            Session::parse(&refused, &[Codec::Pcmu]),
+            Err(SipError::Unsupported)
+        ));
+    }
     Ok(())
 }
 
