@@ -203,6 +203,29 @@ fn configured_peer_authority_does_not_claim_the_displayed_or_outbound_authentica
 }
 
 #[test]
+fn a_transfer_report_belongs_to_its_call_among_calls_of_one_generation() -> Result<(), SipError> {
+    let mut fixture = Outgoing::new(Protocol::Udp, true)?;
+    for call in 0..16 {
+        let other = Outbound {
+            id: format!("other-{call}"),
+            generation: 19,
+            endpoint: "bob".into(),
+            caller: "100".into(),
+            local_rtp: "127.0.0.1:10000".parse()?,
+        };
+        fixture.engine.originate(other, 2)?;
+    }
+    let refer = fixture.refer()?.key();
+    let trying = fixture
+        .engine
+        .refer_progress(refer, ReferProgress::Trying, 6)?;
+    let report = notifies(&trying)?.pop().ok_or(SipError::InvalidPacket)?;
+    let call = fixture.invite.call_id_header()?.value();
+    assert_eq!(report.call_id_header()?.value(), call);
+    Ok(())
+}
+
+#[test]
 fn outgoing_refer_requires_the_current_dialog_and_honors_transfer_denial() -> Result<(), SipError> {
     let mut fixture = Outgoing::new(Protocol::Udp, true)?;
     let packet = fixture.packet("REFER", 3, "Refer-To: <sip:200@target.invalid>\r\n")?;
