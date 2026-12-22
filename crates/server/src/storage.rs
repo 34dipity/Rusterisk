@@ -82,9 +82,10 @@ enum Command {
         limit: u16,
         reply: oneshot::Sender<Result<Vec<CallRecord>, StorageError>>,
     },
-    ReplaceContacts {
+    ReplaceRegistration {
         transport: String,
         address: String,
+        username: String,
         contacts: Vec<StoredContact>,
         reply: oneshot::Sender<Result<(), StorageError>>,
     },
@@ -304,16 +305,17 @@ fn command(
                 respond(reply, store.call_records(limit));
             }
         }
-        Command::ReplaceContacts {
+        Command::ReplaceRegistration {
             transport,
             address,
+            username,
             contacts,
             reply,
         } => {
             if !reply.is_closed() {
                 respond(
                     reply,
-                    store.replace_registration(&transport, &address, "", &contacts),
+                    store.replace_registration(&transport, &address, &username, &contacts),
                 );
             }
         }

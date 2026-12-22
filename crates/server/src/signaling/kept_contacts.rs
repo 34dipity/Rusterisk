@@ -48,21 +48,11 @@ impl Signaling {
                 };
                 match updates.last_mut() {
                     Some(update) if update.address == row.address => update.contacts.push(contact),
-                    Some(_) | None => {
-                        let mut endpoints = self.config.endpoints.iter();
-                        let endpoint = endpoints.find(|phone| phone.aors.contains(&row.address));
-                        let mut accounts = self.config.auth.iter();
-                        let account = accounts.find(|account| {
-                            endpoint.is_some_and(|phone| phone.auth == account.name)
-                        });
-                        updates.push(RegistrationUpdate {
-                            address: row.address.clone(),
-                            username: account
-                                .map(|account| account.username.clone())
-                                .unwrap_or_default(),
-                            contacts: [contact].into(),
-                        });
-                    }
+                    Some(_) | None => updates.push(RegistrationUpdate::new(
+                        row.address.clone(),
+                        row.username.clone(),
+                        [contact].into(),
+                    )),
                 }
             }
             let output = listener.engine.restore_registrations(updates, now);
@@ -85,10 +75,11 @@ impl Signaling {
                     call_id: kept.call_id,
                     sequence: kept.sequence,
                 });
-                let address = update.address;
+                let (address, username) = (update.address, update.username);
                 let storage = self.storage.as_ref().ok_or(WorkerError::Closed);
                 let queued = storage.and_then(|storage| {
-                    storage.replace_contacts(&listener.name, &address, contacts.collect())
+                    let contacts = contacts.collect();
+                    storage.replace_registration(&listener.name, &address, &username, contacts)
                 });
                 self.contact_writes.spawn(async move {
                     let result = match queued {
