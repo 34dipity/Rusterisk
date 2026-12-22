@@ -4,13 +4,17 @@ use super::{
     owners::{self, Pending, State, Subscription},
     request::{self, TransferTarget},
     AttendedDialogRefer, AttendedRefer, BlindRefer, DialogRefer, ReferError, ReferFailure,
-    ReferKey, ReferProgress, ReferSubscription,
+    ReferKey, ReferProgress,
 };
 use crate::{
     response, Datagram, DatagramOrigin, Engine, Output, RequestIdentity, SignalingRoute, SipError,
     SipEvent,
 };
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Request};
+use rusterisk_core::{
+    AdmissionStatus, TransferAdmission, TransferNotice, TransferReply, TransferReport,
+    TransferSchedule,
+};
 
 fn empty() -> Output {
     Output {
@@ -27,13 +31,13 @@ impl Engine {
         route: SignalingRoute,
         now: u64,
     ) -> Result<Output, SipError> {
-        if self
+        if let Some((&key, _)) = self
             .refers
             .pending
-            .values()
-            .any(|pending| pending.identity == identity)
+            .iter()
+            .find(|(_, pending)| pending.identity == identity)
         {
-            return Ok(empty());
+            return self.pending_refer_reply(key, now);
         }
         let context = match self.incoming_refer_dialog(&request, route) {
             Err(MatchError::Missing) => self.outgoing_refer_dialog(&request, route),
@@ -88,9 +92,8 @@ impl Engine {
             let bytes = response(&request, 501, "Not Implemented", "", "")?;
             return self.cache_reply(identity, request, route, now, bytes, Vec::new());
         }
-        let Some(deadline) = now
-            .checked_add(owners::TRANSACTION)
-            .filter(|_| self.refers.len() < owners::CAPACITY)
+        let Some(admission) =
+            TransferAdmission::start(now).filter(|_| self.refers.len() < owners::CAPACITY)
         else {
             let bytes = response(&request, 503, "Service Unavailable", "", "")?;
             return self.cache_reply(identity, request, route, now, bytes, Vec::new());
@@ -138,10 +141,49 @@ impl Engine {
                 identity,
                 subscription,
                 sequence,
-                deadline,
+                admission,
+                trying: None,
             },
         );
         Ok(output)
+    }
+
+    fn pending_refer_reply(&mut self, key: ReferKey, now: u64) -> Result<Output, SipError> {
+        let pending = self
+            .refers
+            .pending
+            .get_mut(&key)
+            .ok_or(SipError::InvalidPacket)?;
+        match pending.admission.status(now) {
+            AdmissionStatus::Expired => self.refer_progress_inner(
+                key,
+                ReferProgress::Rejected(ReferFailure::Unavailable),
+                now,
+            ),
+            AdmissionStatus::Waiting => Ok(empty()),
+            AdmissionStatus::Trying { delay_ms } => Self::pending_trying(key, pending, delay_ms),
+        }
+    }
+
+    fn pending_trying(
+        key: ReferKey,
+        pending: &mut Pending,
+        delay_ms: u64,
+    ) -> Result<Output, SipError> {
+        let bytes = match &pending.trying {
+            None => {
+                let bytes = crate::trying_response(&pending.request, delay_ms)?;
+                pending.trying = Some(bytes.clone());
+                bytes
+            }
+            Some(bytes) => bytes.clone(),
+        };
+        let mut packet = Datagram::on_route(pending.dialog.route, bytes);
+        packet.origin = DatagramOrigin::Refer(key);
+        Ok(Output {
+            datagrams: [packet].into_iter().collect(),
+            events: Vec::new(),
+        })
     }
 
     pub fn refer_progress(
@@ -186,43 +228,48 @@ impl Engine {
         now: u64,
     ) -> Result<Output, SipError> {
         let mut output = empty();
-        if let Some(pending) = self.refers.pending.remove(&key) {
-            if pending.subscription == ReferSubscription::Suppressed
-                && progress == ReferProgress::Trying
-            {
-                self.refers.pending.insert(key, pending);
-                return Ok(output);
-            }
-            let rejection = match progress {
-                ReferProgress::Rejected(failure) => Some(failure),
-                ReferProgress::Trying
-                | ReferProgress::HandedOff
-                | ReferProgress::Ringing
-                | ReferProgress::Answered
-                | ReferProgress::Failed(_) => None,
+        if let Some(mut pending) = self.refers.pending.remove(&key) {
+            let status = pending.admission.status(now);
+            let reply = if status == AdmissionStatus::Expired {
+                TransferReply::Refuse(ReferFailure::Unavailable)
+            } else {
+                progress.reply(pending.subscription)
             };
-            if let Some(failure) = rejection {
-                return self.complete_pending(key, pending, failure.response(), "", now);
+            match reply {
+                TransferReply::Wait => {
+                    let reply = match status {
+                        AdmissionStatus::Trying { delay_ms } if pending.trying.is_none() => {
+                            Self::pending_trying(key, &mut pending, delay_ms)
+                        }
+                        AdmissionStatus::Trying { .. }
+                        | AdmissionStatus::Waiting
+                        | AdmissionStatus::Expired => Ok(output),
+                    };
+                    self.refers.pending.insert(key, pending);
+                    return reply;
+                }
+                TransferReply::Refuse(failure) => {
+                    return self.complete_pending(key, pending, failure.refer_response(), "", now);
+                }
+                TransferReply::Accept => {
+                    let extra = format!(
+                        "Contact: {}\r\nRefer-Sub: false\r\n",
+                        pending.dialog.contact
+                    );
+                    return self.complete_pending(key, pending, (200, "OK"), &extra, now);
+                }
+                TransferReply::Subscribe => {}
             }
-            if pending.subscription == ReferSubscription::Suppressed {
-                let status = match progress {
-                    ReferProgress::Failed(failure) => failure.response(),
-                    ReferProgress::Trying
-                    | ReferProgress::HandedOff
-                    | ReferProgress::Ringing
-                    | ReferProgress::Answered
-                    | ReferProgress::Rejected(_) => (200, "OK"),
-                };
-                return self.complete_pending(key, pending, status, "Refer-Sub: false\r\n", now);
-            }
-            let Some(expires) = now.checked_add(owners::LIFETIME) else {
+            let Some(schedule) = TransferSchedule::start(now, owners::LIFETIME_SECONDS) else {
                 self.refers.pending.insert(key, pending);
                 return Err(SipError::Capacity);
             };
             let notification = Notification {
                 refer_sequence: pending.sequence,
                 status: Status::Provisional(Provisional::Trying),
-                state: notify::State::Active { remaining: 600 },
+                state: notify::State::Active {
+                    remaining: owners::LIFETIME_SECONDS,
+                },
             };
             let packet = match self.refer_notification(key, &pending.dialog, notification) {
                 Ok(packet) => packet,
@@ -233,20 +280,15 @@ impl Engine {
             };
             let bytes = response(
                 &pending.request,
-                202,
-                "Accepted",
+                200,
+                "OK",
                 &format!("Contact: {}\r\n", pending.dialog.contact),
                 "",
             )?;
             let owner = Subscription {
                 dialog: pending.dialog,
                 sequence: pending.sequence,
-                expires,
-                state: State::Active {
-                    last: Provisional::Trying,
-                    sent: now,
-                    pending: None,
-                },
+                state: State::Active(schedule),
             };
             output = self.cache_reply(
                 pending.identity,
@@ -262,7 +304,8 @@ impl Engine {
         let Some(mut owner) = self.refers.subscriptions.remove(&key) else {
             return Ok(output);
         };
-        let updated = self.update_refer(key, &mut owner, progress, now);
+        let report = progress.report(owner.dialog.authority.tracking);
+        let updated = self.update_refer(key, &mut owner, report, now);
         self.refers.subscriptions.insert(key, owner);
         output.datagrams.extend(updated?);
         Ok(output)
@@ -331,71 +374,53 @@ impl Engine {
         &mut self,
         key: ReferKey,
         owner: &mut Subscription,
-        progress: ReferProgress,
+        report: TransferReport<ReferFailure>,
         now: u64,
-    ) -> Result<Vec<Datagram>, SipError> {
-        let State::Active {
-            last,
-            sent,
-            pending,
-        } = &mut owner.state
-        else {
-            return Ok(Vec::new());
+    ) -> Result<Option<Datagram>, SipError> {
+        let State::Active(schedule) = owner.state else {
+            return Ok(None);
         };
-        let final_status = match progress {
-            ReferProgress::Trying => return Ok(Vec::new()),
-            ReferProgress::HandedOff if owner.dialog.authority.blind_progress => {
-                return Ok(Vec::new())
+        let status = match schedule.advance(now, report) {
+            TransferNotice::Wait(next) => {
+                owner.state = State::Active(next);
+                return Ok(None);
             }
-            ReferProgress::HandedOff | ReferProgress::Answered => Some(Status::Succeeded),
-            ReferProgress::Rejected(failure) | ReferProgress::Failed(failure) => {
-                Some(Status::Failed(failure))
+            TransferNotice::Ringing { next, remaining_ms } => {
+                let remaining = remaining_ms
+                    .div_ceil(1000)
+                    .try_into()
+                    .map_err(|_| SipError::Capacity)?;
+                let packet = self.refer_notification(
+                    key,
+                    &owner.dialog,
+                    Notification {
+                        refer_sequence: owner.sequence,
+                        status: Status::Provisional(Provisional::Ringing),
+                        state: notify::State::Active { remaining },
+                    },
+                )?;
+                owner.state = State::Active(next);
+                return Ok(Some(packet));
             }
-            ReferProgress::Ringing => None,
+            TransferNotice::Succeeded => Status::Succeeded,
+            TransferNotice::Failed(failure) => Status::Failed(failure),
+            TransferNotice::Expired(current) => Status::Provisional(current),
         };
-        if let Some(status) = final_status {
-            let deadline = now
-                .checked_add(owners::TRANSACTION)
-                .ok_or(SipError::Capacity)?;
-            let packet = self.refer_notification(
-                key,
-                &owner.dialog,
-                Notification {
-                    refer_sequence: owner.sequence,
-                    status,
-                    state: notify::State::Terminated,
-                },
-            )?;
-            let sequence = notification_sequence(&packet)?;
-            owner.state = State::Terminal { deadline, sequence };
-            return Ok([packet].into_iter().collect());
-        }
-        if *last == Provisional::Ringing {
-            return Ok(Vec::new());
-        }
-        if now.saturating_sub(*sent) < owners::RINGING_INTERVAL {
-            *pending = Some(Provisional::Ringing);
-            return Ok(Vec::new());
-        }
-        let remaining = owner
-            .expires
-            .saturating_sub(now)
-            .div_ceil(1000)
-            .try_into()
-            .map_err(|_| SipError::Capacity)?;
+        let deadline = now
+            .checked_add(owners::TRANSACTION)
+            .ok_or(SipError::Capacity)?;
         let packet = self.refer_notification(
             key,
             &owner.dialog,
             Notification {
                 refer_sequence: owner.sequence,
-                status: Status::Provisional(Provisional::Ringing),
-                state: notify::State::Active { remaining },
+                status,
+                state: notify::State::Terminated,
             },
         )?;
-        *last = Provisional::Ringing;
-        *sent = now;
-        *pending = None;
-        Ok([packet].into_iter().collect())
+        let sequence = notification_sequence(&packet)?;
+        owner.state = State::Terminal { deadline, sequence };
+        Ok(Some(packet))
     }
 
     pub(crate) fn refer_tick(&mut self, now: u64) -> Result<Output, SipError> {
@@ -404,62 +429,27 @@ impl Engine {
             .refers
             .pending
             .iter()
-            .filter_map(|(key, owner)| (owner.deadline <= now).then_some(*key))
+            .filter_map(|(key, owner)| (owner.wake() <= now).then_some(*key))
             .collect();
         for key in pending {
-            let expired = self.refer_progress_inner(
-                key,
-                ReferProgress::Rejected(ReferFailure::Unavailable),
-                now,
-            )?;
-            output.datagrams.extend(expired.datagrams);
-            output.events.extend(expired.events);
+            let reply = self.pending_refer_reply(key, now)?;
+            output.datagrams.extend(reply.datagrams);
+            output.events.extend(reply.events);
         }
         let keys: Vec<_> = self.refers.subscriptions.keys().copied().collect();
         for key in keys {
             let Some(mut owner) = self.refers.subscriptions.remove(&key) else {
                 continue;
             };
-            match owner.state {
-                State::Terminal { deadline, .. } if deadline <= now => {
-                    output
-                        .events
-                        .push(SipEvent::ReferSubscriptionEnded { refer: key });
-                    continue;
-                }
-                State::Active { last, .. } if owner.expires <= now => {
-                    let deadline = now
-                        .checked_add(owners::TRANSACTION)
-                        .ok_or(SipError::Capacity)?;
-                    let packet = self.refer_notification(
-                        key,
-                        &owner.dialog,
-                        Notification {
-                            refer_sequence: owner.sequence,
-                            status: Status::Provisional(last),
-                            state: notify::State::Terminated,
-                        },
-                    )?;
-                    let sequence = notification_sequence(&packet)?;
-                    output.datagrams.push(packet);
-                    owner.state = State::Terminal { deadline, sequence };
-                }
-                State::Active {
-                    pending: Some(Provisional::Ringing),
-                    ..
-                } => output.datagrams.extend(self.update_refer(
-                    key,
-                    &mut owner,
-                    ReferProgress::Ringing,
-                    now,
-                )?),
-                State::Active {
-                    pending: None | Some(Provisional::Trying),
-                    ..
-                }
-                | State::Terminal { .. } => {}
+            if matches!(owner.state, State::Terminal { deadline, .. } if deadline <= now) {
+                output
+                    .events
+                    .push(SipEvent::ReferSubscriptionEnded { refer: key });
+                continue;
             }
+            let updated = self.update_refer(key, &mut owner, TransferReport::Unchanged, now);
             self.refers.subscriptions.insert(key, owner);
+            output.datagrams.extend(updated?);
         }
         Ok(output)
     }

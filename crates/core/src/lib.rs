@@ -13,6 +13,7 @@ mod digit_admission;
 mod digit_sequence;
 mod digits;
 mod forward_wait;
+mod invite_progress;
 mod media_tasks;
 mod origin_admission;
 mod owned_call_pair;
@@ -27,6 +28,8 @@ mod recording_silence;
 mod recording_stop_keys;
 mod settings_lifetimes;
 mod transfer;
+mod transfer_progress;
+mod transfer_schedule;
 mod wake;
 pub use attended_transfer::{AttendedStart, AttendedTransfer};
 pub use dial_failure::DialFailure;
@@ -37,6 +40,7 @@ pub use digit_admission::{DtmfCommand, DtmfOutbox, DtmfToken};
 pub use digit_sequence::{DtmfError, DtmfSequence, DtmfTiming, DtmfTone};
 pub use digits::DtmfDigit;
 pub use forward_wait::{ForwardAction, ForwardWait};
+pub use invite_progress::{InviteAction, InviteInput, InviteProgress};
 pub use media_tasks::{MediaTaskError, MediaTaskKind, MediaTaskState, MediaTaskToken, MediaTasks};
 pub use origin_admission::{OriginAction, OriginPermit, OriginRecord, OriginReservation};
 pub use owned_call_pair::{CallPairDecision, CallPairError, CallPairState, OwnedCallPair};
@@ -54,6 +58,12 @@ pub use settings_lifetimes::{
 pub use transfer::{
     Transfer, TransferDecision, TransferError, TransferOutcome, TransferStart, TransferState,
     TransferToken,
+};
+pub use transfer_progress::{
+    TransferProgress, TransferReply, TransferReport, TransferSubscription, TransferTracking,
+};
+pub use transfer_schedule::{
+    AdmissionStatus, TransferAdmission, TransferNotice, TransferProvisional, TransferSchedule,
 };
 pub use wake::Wake;
 

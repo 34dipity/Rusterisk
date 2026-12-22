@@ -66,6 +66,41 @@ fn each_call_sequence_runs_with_every_declared_outcome() -> Result<(), ProofErro
     let sequences = [
         (
             ProofSuite::Phone,
+            "proofs::transfer::a_pending_transfer_distinguishes_trying_from_the_final_reply_deadline",
+            10,
+        ),
+        (
+            ProofSuite::Phone,
+            "proofs::calls::only_a_first_alert_rings_and_cancellation_waits_for_progress",
+            16,
+        ),
+        (
+            ProofSuite::Phone,
+            "proofs::audio::peer_reoffers_preserve_local_limits_and_allow_resume",
+            12,
+        ),
+        (
+            ProofSuite::Phone,
+            "proofs::audio::answers_obey_the_unicast_direction_rules_and_local_mute",
+            16,
+        ),
+        (
+            ProofSuite::Phone,
+            "proofs::transfer::queued_ringing_yields_to_expiry_and_final_results",
+            14,
+        ),
+        (
+            ProofSuite::Phone,
+            "proofs::transfer::a_refresh_preserves_known_progress_only_within_the_live_interval",
+            12,
+        ),
+        (
+            ProofSuite::Phone,
+            "proofs::transfer::transfer_admission_and_reports_distinguish_refusal_from_failure",
+            14,
+        ),
+        (
+            ProofSuite::Phone,
             "proofs::transfer::failed_transfers_keep_audio_controls_through_resume",
             10,
         ),

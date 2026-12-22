@@ -42,7 +42,7 @@ fn check(branch: Option<&str>) -> Result<(), SipError> {
     let response = accepted
         .datagrams
         .iter()
-        .find(|packet| packet.bytes.starts_with(b"SIP/2.0 202 "))
+        .find(|packet| packet.bytes.starts_with(b"SIP/2.0 200 "))
         .ok_or(SipError::InvalidPacket)?;
     assert!(identity.matches(response)?);
     let mut normalized = response.clone();
@@ -67,7 +67,7 @@ fn check(branch: Option<&str>) -> Result<(), SipError> {
     let replay = fixture
         .engine
         .receive(original.as_bytes(), fixture.peer, 9)?;
-    assert!(status(&replay, 202));
+    assert!(status(&replay, 200));
     assert!(notifies(&replay)?.is_empty());
     assert!(identity.matches(replay.datagrams.first().ok_or(SipError::InvalidPacket)?)?);
     let ended = fixture.engine.cancel(&fixture.id, 7, 10)?;
@@ -110,7 +110,7 @@ fn legacy_request_uri_changes_cannot_inherit_an_earlier_reply_route() -> Result<
         let accepted = fixture
             .engine
             .refer_progress(requested.key(), ReferProgress::Trying, 6)?;
-        assert!(status(&accepted, 202));
+        assert!(status(&accepted, 200));
         let changed = original.replacen(
             "REFER sip:100@localhost SIP/2.0",
             "REFER sip:another@localhost SIP/2.0",
@@ -154,7 +154,7 @@ fn engine_provenance_survives_cached_replies_and_notification_retries() -> Resul
     }
     assert_eq!(references, 1);
     let replay = fixture.receive("REFER", 3, "Refer-To: <sip:200@target.invalid>\r\n", 507)?;
-    assert!(status(&replay, 202));
+    assert!(status(&replay, 200));
     assert_eq!(
         replay
             .datagrams

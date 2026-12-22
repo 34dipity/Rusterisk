@@ -318,6 +318,34 @@ pub const HARNESS_COVERS: &[(&str, usize)] = &[
         11,
     ),
     (
+        "proofs::transfer::transfer_admission_and_reports_distinguish_refusal_from_failure",
+        14,
+    ),
+    (
+        "proofs::transfer::a_refresh_preserves_known_progress_only_within_the_live_interval",
+        12,
+    ),
+    (
+        "proofs::transfer::queued_ringing_yields_to_expiry_and_final_results",
+        14,
+    ),
+    (
+        "proofs::audio::answers_obey_the_unicast_direction_rules_and_local_mute",
+        16,
+    ),
+    (
+        "proofs::audio::peer_reoffers_preserve_local_limits_and_allow_resume",
+        12,
+    ),
+    (
+        "proofs::calls::only_a_first_alert_rings_and_cancellation_waits_for_progress",
+        16,
+    ),
+    (
+        "proofs::transfer::a_pending_transfer_distinguishes_trying_from_the_final_reply_deadline",
+        10,
+    ),
+    (
         "proofs::recording::only_nonempty_voice_resets_a_live_silence_interval",
         11,
     ),

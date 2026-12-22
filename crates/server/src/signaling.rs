@@ -194,15 +194,6 @@ fn key(id: String, generation: u64) -> Result<CallKey, ControlError> {
     })
 }
 
-pub(super) fn peer_direction(direction: rusterisk_sip::Direction) -> PeerMediaDirection {
-    match direction {
-        rusterisk_sip::Direction::SendRecv => PeerMediaDirection::SendReceive,
-        rusterisk_sip::Direction::SendOnly => PeerMediaDirection::SendOnly,
-        rusterisk_sip::Direction::RecvOnly => PeerMediaDirection::ReceiveOnly,
-        rusterisk_sip::Direction::Inactive => PeerMediaDirection::Inactive,
-    }
-}
-
 fn audio_gate(gate: AudioGate) -> Gate {
     match gate {
         AudioGate::Open => Gate::Open,
@@ -455,7 +446,7 @@ impl Signaling {
                         return Err(ControlError::Conflict("Media negotiation already pending"));
                     }
                     call.direction_reply = Some(DirectionReply {
-                        direction: peer_direction(*direction),
+                        direction: (*direction).into(),
                         transmission: self.network.defer(listener, datagram)?,
                     });
                 }
@@ -583,7 +574,7 @@ impl Signaling {
                     generation,
                     direction,
                 } => {
-                    let direction = peer_direction(direction);
+                    let direction = PeerMediaDirection::from(direction);
                     self.notify(Signal::PeerDirection {
                         key: key(id, generation)?,
                         direction,
@@ -621,7 +612,7 @@ impl Signaling {
                     session,
                 } => {
                     let key = key(id, generation)?;
-                    let direction = peer_direction(session.direction);
+                    let direction = PeerMediaDirection::from(session.direction);
                     let events = session.telephone.map(|format| format.events());
                     match self.queue_answered_attachment(&key, &session) {
                         Ok(AnsweredAttachment::Existing) => {
@@ -745,7 +736,7 @@ impl Signaling {
             &self.native_profiles,
         )?;
         let dtmf = profile.dtmf;
-        let direction = peer_direction(
+        let direction = PeerMediaDirection::from(
             self.listeners[listener]
                 .engine
                 .pending(incoming.id.as_str())

@@ -54,6 +54,10 @@ name = "forward_wait"
 path = "../tests/forward_wait.rs"
 
 [[test]]
+name = "invite_progress"
+path = "../tests/invite_progress.rs"
+
+[[test]]
 name = "media_tasks"
 path = "../tests/media_tasks.rs"
 

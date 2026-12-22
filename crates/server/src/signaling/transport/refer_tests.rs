@@ -36,7 +36,7 @@ fn accepted(packets: &mut tokio::sync::mpsc::Receiver<Vec<u8>>) -> Result<Reques
         let bytes = packets.try_recv().map_err(failure)?;
         match SipMessage::try_from(bytes.as_slice()).map_err(failure)? {
             SipMessage::Response(received) => {
-                if response || received.status_code.code() != 202 {
+                if response || received.status_code.code() != 200 {
                     return Err(ControlError::Invalid("Expected one REFER acceptance"));
                 }
                 response = true;
@@ -152,7 +152,7 @@ async fn cached_reply_flow(usage: Usage) -> Result<(), ControlError> {
         match original.packets.try_recv() {
             Err(TryRecvError::Empty) => {}
             Ok(bytes) => {
-                status(&bytes, 202)?;
+                status(&bytes, 200)?;
                 return Err(ControlError::Invalid(
                     "REFER replied before Controller admission",
                 ));
@@ -205,7 +205,7 @@ async fn cached_reply_flow(usage: Usage) -> Result<(), ControlError> {
             .receive(&packet, peer, 10)
             .map_err(failure)?;
         signaling.output(0, replay, 10).await?;
-        status(&original.packets.try_recv().map_err(failure)?, 202)?;
+        status(&original.packets.try_recv().map_err(failure)?, 200)?;
         signaling.network.ports.remove(&original.key);
         let mut replacement = signaling.network.reserve(0, peer)?;
         let target = "unrelated-target";

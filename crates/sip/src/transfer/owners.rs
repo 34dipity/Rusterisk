@@ -1,12 +1,12 @@
-use super::{dialog::Dialog, notify::Provisional, ReferKey, ReferSubscription};
+use super::{dialog::Dialog, ReferKey, ReferSubscription};
 use crate::{Disconnection, RequestIdentity, SipEvent};
 use rsipstack::sip::Request;
+use rusterisk_core::{TransferAdmission, TransferSchedule};
 use std::collections::BTreeMap;
 
 pub(crate) const CAPACITY: usize = 64;
-pub(crate) const LIFETIME: u64 = 600_000;
-pub(crate) const TRANSACTION: u64 = 32_000;
-pub(crate) const RINGING_INTERVAL: u64 = 1000;
+pub(crate) const LIFETIME_SECONDS: u32 = 600;
+pub(crate) const TRANSACTION: u64 = TransferAdmission::TRANSACTION_MS;
 
 pub(crate) struct Pending {
     pub dialog: Dialog,
@@ -14,26 +14,25 @@ pub(crate) struct Pending {
     pub identity: RequestIdentity,
     pub subscription: ReferSubscription,
     pub sequence: u32,
-    pub deadline: u64,
+    pub admission: TransferAdmission,
+    pub trying: Option<Vec<u8>>,
+}
+
+impl Pending {
+    pub fn wake(&self) -> u64 {
+        self.admission.wake(self.trying.is_some())
+    }
 }
 
 pub(crate) struct Subscription {
     pub dialog: Dialog,
     pub sequence: u32,
-    pub expires: u64,
     pub state: State,
 }
 
 pub(crate) enum State {
-    Active {
-        last: Provisional,
-        sent: u64,
-        pending: Option<Provisional>,
-    },
-    Terminal {
-        deadline: u64,
-        sequence: u32,
-    },
+    Active(TransferSchedule),
+    Terminal { deadline: u64, sequence: u32 },
 }
 
 #[derive(Default)]
@@ -50,18 +49,12 @@ impl Owners {
     pub fn wake(&self) -> rusterisk_core::Wake {
         use rusterisk_core::Wake;
         let pending = self.pending.values().fold(Wake::Idle, |wake, owner| {
-            wake.earliest(Wake::At(owner.deadline))
+            wake.earliest(Wake::At(owner.wake()))
         });
         self.subscriptions.values().fold(pending, |wake, owner| {
             wake.earliest(match owner.state {
                 State::Terminal { deadline, .. } => Wake::At(deadline),
-                State::Active {
-                    sent,
-                    pending: Some(Provisional::Ringing),
-                    ..
-                } => Wake::At(owner.expires)
-                    .earliest(Wake::At(sent.saturating_add(RINGING_INTERVAL))),
-                State::Active { .. } => Wake::At(owner.expires),
+                State::Active(schedule) => schedule.wake(),
             })
         })
     }

@@ -17,6 +17,73 @@ fn permissions(gate: AudioGate) -> (bool, bool) {
 }
 
 #[test]
+fn each_reoffer_respects_the_local_limit_in_the_peers_frame_of_reference() {
+    for (offered, sends, receives) in DIRECTIONS {
+        for (limit, may_send, may_receive) in DIRECTIONS {
+            let agreed = offered.intersection(limit);
+            assert_eq!(agreed.can_send(), sends && may_send);
+            assert_eq!(agreed.can_receive(), receives && may_receive);
+            assert!(offered.allows_answer(agreed.reciprocal()));
+            assert_eq!(agreed, limit.intersection(offered));
+        }
+    }
+}
+
+#[test]
+fn only_a_locally_restricted_answer_limits_future_peer_offers() {
+    use PeerMediaDirection::{Inactive, ReceiveOnly, SendOnly, SendReceive};
+
+    for (offer, _, _) in DIRECTIONS {
+        for (answer, _, _) in DIRECTIONS {
+            let expected = match (offer, answer) {
+                (SendReceive, SendReceive)
+                | (SendOnly, ReceiveOnly)
+                | (ReceiveOnly, SendOnly)
+                | (Inactive, Inactive) => Some(SendReceive),
+                (SendReceive, SendOnly) => Some(ReceiveOnly),
+                (SendReceive, ReceiveOnly) => Some(SendOnly),
+                (SendReceive | SendOnly | ReceiveOnly, Inactive) => Some(Inactive),
+                (SendOnly, SendOnly | SendReceive)
+                | (ReceiveOnly, ReceiveOnly | SendReceive)
+                | (Inactive, SendReceive | SendOnly | ReceiveOnly) => None,
+            };
+            assert_eq!(offer.peer_limit_after_local_answer(answer), expected);
+        }
+    }
+}
+
+#[test]
+fn permitted_answers_include_every_restriction_of_the_reciprocal_direction() {
+    use PeerMediaDirection::{Inactive, ReceiveOnly, SendOnly, SendReceive};
+
+    // RFC 3264 section 6.1 gives the answerer's permitted choices for each offer.
+    let choices: [(
+        PeerMediaDirection,
+        PeerMediaDirection,
+        &[PeerMediaDirection],
+    ); 4] = [
+        (
+            SendReceive,
+            SendReceive,
+            &[SendReceive, SendOnly, ReceiveOnly, Inactive],
+        ),
+        (SendOnly, ReceiveOnly, &[ReceiveOnly, Inactive]),
+        (ReceiveOnly, SendOnly, &[SendOnly, Inactive]),
+        (Inactive, Inactive, &[Inactive]),
+    ];
+    for (offer, full, allowed) in choices {
+        assert_eq!(offer.reciprocal(), full);
+        for (answer, _, _) in DIRECTIONS {
+            assert_eq!(
+                offer.allows_answer(answer),
+                allowed.contains(&answer),
+                "offer {offer:?} and answer {answer:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn peer_media_permissions_intersect_local_controls_without_replacing_them() -> Result<(), CoreError>
 {
     let answered = Call::incoming(7).apply(CallEvent::Answer).call();

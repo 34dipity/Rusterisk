@@ -6,7 +6,7 @@ use super::{
     wire,
 };
 use crate::{response, Engine, Output, RequestIdentity, SignalingRoute, SipError};
-use rsipstack::sip::Request;
+use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Request};
 
 fn expiration(request: &Request) -> Result<u32, SipError> {
     let mut values = request
@@ -14,7 +14,7 @@ fn expiration(request: &Request) -> Result<u32, SipError> {
         .iter()
         .filter(|header| header.name().eq_ignore_ascii_case("Expires"));
     let Some(value) = values.next() else {
-        return Ok(600);
+        return Ok(owners::LIFETIME_SECONDS);
     };
     if values.next().is_some() {
         return Err(SipError::InvalidPacket);
@@ -26,7 +26,7 @@ fn expiration(request: &Request) -> Result<u32, SipError> {
     Ok(value
         .parse::<u32>()
         .map_err(|_| SipError::InvalidPacket)?
-        .min(600))
+        .min(owners::LIFETIME_SECONDS))
 }
 
 impl Engine {
@@ -42,7 +42,8 @@ impl Engine {
             context => context,
         };
         let dialog = match context {
-            Ok(dialog) => dialog,
+            Ok(dialog) => Some(dialog),
+            Err(MatchError::Missing) if request.to_header()?.typed()?.tag().is_none() => None,
             Err(MatchError::Missing) => {
                 return Ok(Output::response(
                     route,
@@ -57,18 +58,15 @@ impl Engine {
             }
             Err(MatchError::Packet(error)) => return Err(error),
         };
-        let sequence = match wire::event(&request) {
-            Ok(wire::Event::Refer(Some(sequence))) => sequence,
-            Ok(wire::Event::Unsupported) => {
-                let bytes = response(&request, 489, "Bad Event", "", "")?;
-                return self.cache_reply(identity, request, route, now, bytes, Vec::new());
-            }
-            Ok(wire::Event::Refer(None)) => {
-                let bytes = response(&request, 481, "Call/Transaction Does Not Exist", "", "")?;
-                return self.cache_reply(identity, request, route, now, bytes, Vec::new());
-            }
-            Err(_) => {
-                let bytes = response(&request, 400, "Bad Request", "", "")?;
+        let (dialog, sequence) = match (dialog, wire::event(&request)) {
+            (Some(dialog), Ok(wire::Event::Refer(Some(sequence)))) => (dialog, sequence),
+            (_, event) => {
+                let (code, phrase) = match event {
+                    Ok(wire::Event::Refer(_)) => (403, "Forbidden"),
+                    Ok(wire::Event::Unsupported) => (489, "Bad Event"),
+                    Err(_) => (400, "Bad Request"),
+                };
+                let bytes = self.render_response(&request, code, phrase, "", "")?;
                 return self.cache_reply(identity, request, route, now, bytes, Vec::new());
             }
         };
@@ -76,11 +74,11 @@ impl Engine {
             (owner.dialog.route == route
                 && owner.dialog.wire == dialog.wire
                 && owner.sequence == sequence
-                && matches!(owner.state, State::Active { .. }))
+                && matches!(owner.state, State::Active(schedule) if schedule.live(now)))
             .then_some(*key)
         });
         let Some(key) = key else {
-            let bytes = response(&request, 481, "Call/Transaction Does Not Exist", "", "")?;
+            let bytes = response(&request, 403, "Forbidden", "", "")?;
             return self.cache_reply(identity, request, route, now, bytes, Vec::new());
         };
         let duration = match expiration(&request) {
@@ -107,47 +105,40 @@ impl Engine {
             .subscriptions
             .remove(&key)
             .ok_or(SipError::InvalidPacket)?;
-        let State::Active { last, pending, .. } = owner.state else {
+        let State::Active(schedule) = owner.state else {
             return Err(SipError::InvalidPacket);
         };
-        let current = pending.unwrap_or(last);
         let updated: Result<crate::Datagram, SipError> = (|| {
-            let expires = now
-                .checked_add(u64::from(duration) * 1000)
-                .ok_or(SipError::Capacity)?;
-            let state = if duration == 0 {
-                super::notify::State::Terminated
+            let (state, renewed) = if duration == 0 {
+                (super::notify::State::Terminated, None)
             } else {
-                super::notify::State::Active {
-                    remaining: duration,
-                }
+                let next = schedule.refresh(now, duration).ok_or(SipError::Capacity)?;
+                (
+                    super::notify::State::Active {
+                        remaining: duration,
+                    },
+                    Some(next),
+                )
             };
             let packet = self.refer_notification_to(
                 key,
                 &owner.dialog,
                 Notification {
                     refer_sequence: owner.sequence,
-                    status: Status::Provisional(current),
+                    status: Status::Provisional(schedule.current()),
                     state,
                 },
                 Some(&target),
             )?;
-            let notification_sequence = notification_sequence(&packet)?;
-            owner.state = if duration == 0 {
-                State::Terminal {
+            owner.state = match renewed {
+                Some(next) => State::Active(next),
+                None => State::Terminal {
                     deadline: now
                         .checked_add(owners::TRANSACTION)
                         .ok_or(SipError::Capacity)?,
-                    sequence: notification_sequence,
-                }
-            } else {
-                State::Active {
-                    last: current,
-                    sent: now,
-                    pending: None,
-                }
+                    sequence: notification_sequence(&packet)?,
+                },
             };
-            owner.expires = expires;
             Ok(packet)
         })();
         self.refers.subscriptions.insert(key, owner);

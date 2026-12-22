@@ -125,9 +125,9 @@ fn every_source_of_a_changed_package_is_selected_or_has_a_reason() -> std::io::R
             sources(root, &directory, &mut found)?;
         }
     }
-    SCOPE
-        .check(found.iter().map(PathBuf::as_path))
-        .map_err(std::io::Error::other)
+    let checked = SCOPE.check(found.iter().map(PathBuf::as_path));
+    assert_eq!(checked.map_err(|error| error.to_string()), Ok(()));
+    Ok(())
 }
 
 #[test]

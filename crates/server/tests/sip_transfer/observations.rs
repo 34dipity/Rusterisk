@@ -8,6 +8,7 @@ use tokio::net::UdpSocket;
 
 #[derive(Clone, Copy)]
 enum Notice {
+    Reply(&'static str),
     Trying,
     Completed,
     Bye,
@@ -41,12 +42,15 @@ async fn observed(notices: &[Notice]) -> Result<Observation, ControlError> {
             server_bye: false,
             transferor_bye_response: false,
         });
-        let accepted = format!("SIP/2.0 202 Accepted\r\nVia: SIP/2.0/UDP {local};branch=z9hG4bK-refer\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: 3 REFER\r\nContent-Length: 0\r\n\r\n", answer.from_header().map_err(failure)?.value(), answer.to_header().map_err(failure)?.value(), answer.call_id_header().map_err(failure)?.value());
-        server.send_to(accepted.as_bytes(), local).await.map_err(failure)?;
-        signals.receive(&client, target).await?;
         let mut bytes = [0; 16385];
         for notice in notices {
             let (method, sequence, extra, body) = match notice {
+                Notice::Reply(status) => {
+                    let reply = format!("SIP/2.0 {status}\r\nVia: SIP/2.0/UDP {local};branch=z9hG4bK-refer\r\nFrom: {}\r\nTo: {}\r\nCall-ID: {}\r\nCSeq: 3 REFER\r\nContent-Length: 0\r\n\r\n", answer.from_header().map_err(failure)?.value(), answer.to_header().map_err(failure)?.value(), answer.call_id_header().map_err(failure)?.value());
+                    server.send_to(reply.as_bytes(), local).await.map_err(failure)?;
+                    signals.receive(&client, target).await?;
+                    continue;
+                }
                 Notice::Trying => ("NOTIFY", 1, "Event: refer\r\nSubscription-State: active;expires=60\r\nContent-Type: message/sipfrag\r\n", "SIP/2.0 100 Trying\r\n"),
                 Notice::Completed => ("NOTIFY", 2, "Event: refer\r\nSubscription-State: terminated;reason=noresource\r\nContent-Type: message/sipfrag\r\n", "SIP/2.0 200 OK\r\n"),
                 Notice::Bye => ("BYE", 3, "", ""),
@@ -64,6 +68,8 @@ async fn observed(notices: &[Notice]) -> Result<Observation, ControlError> {
             assert_eq!(response.cseq_header().map_err(failure)?.value(), format!("{sequence} {method}"));
             assert_eq!(response.call_id_header().map_err(failure)?.value(), "private-dialog");
         }
+        let response = signals.accepted(&client, target).await?;
+        assert_eq!(signals.observed().refer_response, Some(response));
         Ok(signals.observed())
     }).await.map_err(failure).and_then(|result| result);
     drop(client);
@@ -72,8 +78,59 @@ async fn observed(notices: &[Notice]) -> Result<Observation, ControlError> {
 }
 
 #[tokio::test]
+async fn refer_acceptance_preserves_the_wire_code_without_implying_a_transfer(
+) -> Result<(), ControlError> {
+    // RFC 3515 section 2.4.2 defines acceptance by class.
+    // RFC 7647 section 5 preserves the meaning of a received 202.
+    for (status, code) in [("200 OK", 200), ("202 Accepted", 202), ("299 Other", 299)] {
+        assert_eq!(
+            observed(&[Notice::Reply(status)]).await?,
+            Observation {
+                refer_response: Some(code),
+                event: None,
+                initial_notify: false,
+                final_notify: false,
+                server_bye: false,
+                transferor_bye_response: false,
+            }
+        );
+    }
+    for refusal in ["300 Multiple Choices", "403 Forbidden", "603 Decline"] {
+        assert!(observed(&[Notice::Reply(refusal)]).await.is_err());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn progress_can_precede_the_final_refer_response() -> Result<(), ControlError> {
+    // RFC 3515 section 2.4.4 allows NOTIFY before the REFER transaction completes.
+    let observation = observed(&[
+        Notice::Reply("100 Trying"),
+        Notice::Trying,
+        Notice::Completed,
+        Notice::Reply("200 OK"),
+        Notice::Reply("200 OK"),
+    ])
+    .await?;
+    assert_eq!(observation.refer_response, Some(200));
+    assert!(observation.initial_notify && observation.final_notify);
+    assert!(!observation.server_bye);
+    assert!(
+        observed(&[Notice::Reply("200 OK"), Notice::Reply("403 Forbidden")])
+            .await
+            .is_err()
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn completed_notifications_do_not_imply_a_received_bye() -> Result<(), ControlError> {
-    let observation = observed(&[Notice::Trying, Notice::Completed]).await?;
+    let observation = observed(&[
+        Notice::Reply("202 Accepted"),
+        Notice::Trying,
+        Notice::Completed,
+    ])
+    .await?;
     assert_eq!(
         observation,
         Observation {
@@ -95,7 +152,7 @@ async fn completed_notifications_do_not_imply_a_received_bye() -> Result<(), Con
 #[tokio::test]
 async fn notify_and_bye_observations_preserve_every_arrival_order() -> Result<(), ControlError> {
     use Notice::{Bye, Completed, Trying};
-    for notices in [
+    for [first, second, third] in [
         [Trying, Completed, Bye],
         [Trying, Bye, Completed],
         [Completed, Trying, Bye],
@@ -104,7 +161,7 @@ async fn notify_and_bye_observations_preserve_every_arrival_order() -> Result<()
         [Bye, Completed, Trying],
     ] {
         assert_eq!(
-            observed(&notices).await?,
+            observed(&[Notice::Reply("202 Accepted"), first, second, third]).await?,
             Observation {
                 refer_response: Some(202),
                 event: Some(ReferEvent::Bare),

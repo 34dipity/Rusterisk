@@ -35,7 +35,7 @@ pub(super) async fn request_transfer(
     send_transfer(desk, target, ack, number, 2).await?;
     let call_id = ack.call_id_header().map_err(failure)?.value();
     let reply = final_response(&desk.signal).await?;
-    assert_eq!(reply.status_code.code(), 202);
+    assert_eq!(reply.status_code.code(), 200);
     assert_eq!(reply.call_id_header().map_err(failure)?.value(), call_id);
     Ok(call_id.to_string())
 }

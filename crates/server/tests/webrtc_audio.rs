@@ -200,6 +200,46 @@ fn inherited_description(source: &str) -> Result<String, MediaError> {
 }
 
 #[tokio::test]
+async fn answers_use_the_effective_audio_direction() -> Result<(), MediaError> {
+    let first = SocketPair::bind(Ipv4Addr::LOCALHOST.into(), 0, 0).map_err(failure)?;
+    let local = first.local_addr().map_err(failure)?;
+    let offer = WebRtcOffer::new(first, local, &[Codec::Pcmu], Instant::now())?;
+    let base = offer.description().replace("a=sendrecv\r\n", "");
+    for (session, media, expected) in [
+        ("", "", "sendrecv"),
+        ("a=sendonly\r\n", "", "recvonly"),
+        ("a=recvonly\r\n", "", "sendonly"),
+        ("a=inactive\r\n", "", "inactive"),
+        ("a=inactive\r\n", "a=sendrecv\r\n", "sendrecv"),
+        ("a=recvonly\r\n", "a=sendonly\r\n", "recvonly"),
+        ("a=sendonly\r\n", "a=recvonly\r\n", "sendonly"),
+        ("a=sendrecv\r\n", "a=inactive\r\n", "inactive"),
+    ] {
+        let source = base.replacen("m=audio", &format!("{session}m=audio"), 1) + media;
+        let second = SocketPair::bind(Ipv4Addr::LOCALHOST.into(), 0, 0).map_err(failure)?;
+        let local = second.local_addr().map_err(failure)?;
+        let (_, answer) =
+            WebRtcSession::answer(second, local, &source, &[Codec::Pcmu], Instant::now())
+                .map_err(|error| failure(format!("{session:?} {media:?} {error}")))?;
+        let directions: Vec<_> = answer
+            .lines()
+            .filter(|line| {
+                matches!(
+                    *line,
+                    "a=sendrecv" | "a=sendonly" | "a=recvonly" | "a=inactive"
+                )
+            })
+            .collect();
+        assert_eq!(
+            directions,
+            [format!("a={expected}")],
+            "{session:?} {media:?}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn media_security_overrides_shadowed_session_attributes() -> Result<(), MediaError> {
     duplex(Codec::Pcmu, shadowed_description).await
 }
