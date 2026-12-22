@@ -243,6 +243,36 @@ fn a_plain_media_address_without_a_control_port_never_creates_an_outgoing_call(
 }
 
 #[test]
+fn browser_answers_match_the_offer_connection_instead_of_the_signaling_socket(
+) -> Result<(), SipError> {
+    for (offer, answer, accepted) in [
+        ("IP4 0.0.0.0", "IP6 ::", false),
+        ("IP6 ::", "IP4 0.0.0.0", false),
+        ("IP6 ::", "IP6 ::", true),
+    ] {
+        let mut engine = Engine::new(config(true)?, [7; 32]);
+        let body = peer_offer().replace("IP4 0.0.0.0", offer);
+        let incoming = authenticated(&mut engine, &body)?;
+        let [SipEvent::Incoming { id, .. }] = &incoming.events[..] else {
+            return Err(SipError::InvalidPacket);
+        };
+        let description = WebRtcDescription::parse(
+            &local_answer("sendrecv")?
+                .as_str()
+                .replace("IP4 0.0.0.0", answer),
+        )?;
+        let result = engine.answer_with_sdp(id, 7, "127.0.0.1:10000".parse()?, &description, 2);
+        if accepted {
+            assert_eq!(response(&result?)?.status_code.code(), 200);
+        } else {
+            assert!(matches!(result, Err(SipError::Unsupported)));
+            assert!(engine.pending(id).is_some());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn incoming_direction_answers_keep_local_security_and_established_roles() -> Result<(), SipError> {
     let mut engine = Engine::new(config(true)?, [7; 32]);
     let incoming = authenticated(&mut engine, &peer_offer())?;

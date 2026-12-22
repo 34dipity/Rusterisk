@@ -54,7 +54,9 @@ impl LocalAnswer {
                     }
                     let local_session =
                         Session::parse(description.as_str(), &[invite.session.codec])?;
-                    if local_session.payload_type != invite.session.payload_type {
+                    if local_session.payload_type != invite.session.payload_type
+                        || local_session.remote.is_ipv4() != invite.session.remote.is_ipv4()
+                    {
                         return Err(SipError::Unsupported);
                     }
                     let direction_limit = PeerMediaDirection::from(invite.session.direction)
