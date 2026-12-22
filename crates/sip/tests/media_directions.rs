@@ -32,7 +32,7 @@ fn peer_permissions_and_generated_answers_use_opposite_perspectives() -> Result<
         ("a=inactive\r\n", PeerMediaDirection::Inactive, "a=inactive"),
     ] {
         let session = parse("a=sendonly\r\n", offer)?;
-        assert_eq!(session.direction.peer_permissions(), peer);
+        assert_eq!(PeerMediaDirection::from(session.direction), peer);
         let body = session.answer("127.0.0.1:10004".parse()?, 5)?;
         let directions: Vec<_> = body
             .lines()
