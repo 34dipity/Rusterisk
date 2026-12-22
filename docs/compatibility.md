@@ -16,7 +16,7 @@ Each extension has one live registration.
 The server saves a UDP registration before it answers `200`, and the phone stays reachable after a restart.
 If the server can't save the change, the phone receives `500` and keeps its earlier registration.
 A phone on another transport registers again after a restart.
-So does a phone whose extension name, `username`, or `password` changed.
+A phone with a changed extension name, `username`, or `password` also registers again.
 Expiry changes where a future call can go without ending a current conversation.
 
 Phones can dial an extension or ring group directly.
