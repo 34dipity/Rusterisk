@@ -5,6 +5,7 @@ use crate::{
 use rsipstack::sip::{headers::untyped::ToTypedHeader, HeadersExt, Request, Uri};
 use rusterisk_config::{Aor, Config, Endpoint};
 use rusterisk_core::ContactPresence;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 mod bindings;
 mod security;
@@ -276,7 +277,7 @@ impl Engine {
         };
         if saved {
             let held = Held {
-                username: username(&self.config, endpoint).unwrap_or_default().into(),
+                username: account(&self.config, endpoint),
                 identity: identity.clone(),
                 request: request.clone(),
                 route,
@@ -307,17 +308,24 @@ impl Engine {
     }
 }
 
-fn username<'a>(config: &'a Config, endpoint: &Endpoint) -> Option<&'a str> {
+/// Identifies an endpoint and its credentials by a digest that no phone can log in with.
+fn account(config: &Config, endpoint: &Endpoint) -> String {
+    let mut digest = Sha256::new_with_prefix("rusterisk contact account");
+    digest.update(Sha256::digest(&endpoint.name));
     let mut accounts = config.auth.iter();
-    let account = accounts.find(|account| account.name == endpoint.auth)?;
-    Some(&account.username)
+    if let Some(auth) = accounts.find(|auth| auth.name == endpoint.auth) {
+        for part in [&auth.username, auth.inbound_realm(), auth.password.expose()] {
+            digest.update(Sha256::digest(part));
+        }
+    }
+    let bytes = <[u8; 32]>::from(digest.finalize());
+    bytes.map(|byte| format!("{byte:02x}")).concat()
 }
 
-fn registered<'a>(config: &'a Config, address: &str, account: &str) -> Option<&'a Aor> {
+fn registered<'a>(config: &'a Config, address: &str, owner: &str) -> Option<&'a Aor> {
     let mut endpoints = config.endpoints.iter();
     let registers = endpoints.any(|endpoint| {
-        endpoint.aors.iter().any(|aor| aor == address)
-            && username(config, endpoint) == Some(account)
+        endpoint.aors.iter().any(|aor| aor == address) && account(config, endpoint) == owner
     });
     let mut addresses = config.aors.iter();
     addresses.find(|aor| registers && aor.name == address)

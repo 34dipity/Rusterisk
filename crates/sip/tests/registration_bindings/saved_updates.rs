@@ -1,4 +1,5 @@
 use super::{contacts, presence, response, Registrar};
+use rusterisk_config::Config;
 use rusterisk_core::ContactPresence;
 use rusterisk_sip::{KeptContact, PreparedEngineConfiguration, RegistrationUpdate, SipError};
 
@@ -16,30 +17,57 @@ fn save(Registrar { engine, serial }: Registrar) -> Registrar {
     }
 }
 
+fn taken(registrar: &mut Registrar) -> Result<RegistrationUpdate, SipError> {
+    let update = registrar.engine.take_registration_update();
+    update.ok_or(SipError::InvalidPacket)
+}
+
 fn kept(address: &str, contacts: &[(&str, u64)]) -> Result<RegistrationUpdate, SipError> {
-    let peer = PHONE.parse()?;
-    let contacts = contacts.iter().map(|(contact, expires)| KeptContact {
-        contact: (*contact).into(),
-        peer,
-        expires: *expires,
-        call_id: "kept-call".into(),
-        sequence: 20,
+    let mut registrar = saving()?;
+    registrar.request(PHONE.parse()?, "phone", FIRST, None, 0)?;
+    let mut update = taken(&mut registrar)?;
+    let contacts = contacts.iter().map(|(contact, expires)| {
+        let mut kept = update.contacts[0].clone();
+        kept.contact = (*contact).into();
+        kept.expires = *expires;
+        kept.call_id = "kept-call".into();
+        kept.sequence = 20;
+        kept
     });
-    Ok(RegistrationUpdate::new(
-        address.into(),
-        "device".into(),
-        contacts.collect(),
-    ))
+    update.contacts = contacts.collect();
+    update.address = address.into();
+    Ok(update)
+}
+
+fn publish(registrar: &mut Registrar, config: Config) -> Result<(), SipError> {
+    let prepared = PreparedEngineConfiguration::prepare(config);
+    let prepared = prepared.map_err(|_| SipError::Unsupported)?;
+    registrar.engine.publish_configuration(prepared);
+    Ok(())
+}
+
+const SUCCESSORS: [[&str; 3]; 3] = [
+    ["successor", "device", "sample"],
+    ["phone", "successor", "sample"],
+    ["phone", "device", "changed"],
+];
+
+fn successor([name, username, password]: [&str; 3]) -> Result<Config, SipError> {
+    let mut config = super::registration(2, false)?;
+    config.endpoints[0].name = name.into();
+    config.auth = super::profiles::phone(name, "credential", "phone", username, password)?.auth;
+    Ok(config)
 }
 
 #[test]
 fn contacts_of_a_former_account_stay_away_after_a_restart() -> Result<(), SipError> {
-    let mut registrar = saving()?;
-    let contacts = kept("phone", &[("<sip:first@one.invalid>;q=0.500", 5000)])?.contacts;
-    let former = RegistrationUpdate::new("phone".into(), "former".into(), contacts);
-    let restored = registrar.engine.restore_registrations([former].into(), 0);
-    assert!(restored.events.is_empty());
-    assert_eq!(registrar.engine.registered_peer("phone", 10), None);
+    for account in SUCCESSORS {
+        let former = kept("phone", &[("<sip:first@one.invalid>;q=0.500", 5000)])?;
+        let mut registrar = Registrar::from_config(successor(account)?);
+        let restored = registrar.engine.restore_registrations([former].into(), 0);
+        assert!(restored.events.is_empty());
+        assert_eq!(registrar.engine.registered_peer(account[0], 10), None);
+    }
     Ok(())
 }
 
@@ -163,7 +191,7 @@ fn the_server_takes_each_held_change_once() -> Result<(), SipError> {
         registrar.engine.take_registration_update(),
         Some(RegistrationUpdate::new(
             "phone".into(),
-            "device".into(),
+            kept("phone", &[])?.username,
             [KeptContact {
                 contact: "<sip:first@one.invalid>;q=0.500".into(),
                 peer: PHONE.parse()?,
@@ -216,17 +244,15 @@ fn a_late_save_answers_with_the_time_that_is_left() -> Result<(), SipError> {
 
 #[test]
 fn a_save_never_serves_an_account_that_lost_its_address() -> Result<(), SipError> {
-    let mut registrar = saving()?;
-    registrar.request(PHONE.parse()?, "phone", FIRST, None, 0)?;
-    let mut config = super::registration(2, false)?;
-    config.auth[0].username = "successor".into();
-    let config = PreparedEngineConfiguration::prepare(config);
-    let config = config.map_err(|_| SipError::Unsupported)?;
-    registrar.engine.publish_configuration(config);
-    let refused = registrar.engine.registration_saved("phone", 10)?;
-    assert_eq!(response(&refused)?.status_code.code(), 403);
-    assert!(refused.events.is_empty());
-    assert_eq!(registrar.engine.registered_peer("phone", 20), None);
+    for account in SUCCESSORS {
+        let mut registrar = saving()?;
+        registrar.request(PHONE.parse()?, "phone", FIRST, None, 0)?;
+        publish(&mut registrar, successor(account)?)?;
+        let refused = registrar.engine.registration_saved("phone", 10)?;
+        assert_eq!(response(&refused)?.status_code.code(), 403);
+        assert!(refused.events.is_empty());
+        assert_eq!(registrar.engine.registered_peer(account[0], 20), None);
+    }
     Ok(())
 }
 
