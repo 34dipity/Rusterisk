@@ -192,7 +192,7 @@ The [mapping tests](../crates/sip/tests/rtp_mappings.rs) include the [Opus rule]
 Even mono speech uses `opus/48000/2` in SDP.
 
 A two-way answer can list formats outside the offer under [RFC 3264 section 6.1](https://www.rfc-editor.org/rfc/rfc3264.html#section-6.1).
-Rusterisk [chooses speech](../crates/sip/tests/webrtc_signaling/negotiation.rs) from the formats common to both descriptions.
+Rusterisk [chooses speech](../crates/sip/tests/webrtc_signaling/direction.rs) from the formats common to both descriptions.
 The transport uses one payload number per format in both directions.
 The protocol also permits different payload numbers by direction.
 An answer with only asymmetric mappings falls outside the supported profile.
