@@ -78,33 +78,52 @@ pub fn check_with(
         std::time::Duration,
     ) -> Result<(), crate::process::ProcessError>,
 ) -> Result<(), BrowserError> {
-    let directory = root.join("examples/browser");
-    let npm = if cfg!(windows) { "npm.cmd" } else { "npm" };
-    let mut command = std::process::Command::new(npm);
-    command
-        .current_dir(&directory)
-        .args(["ci", "--ignore-scripts", "--no-audit", "--no-fund"]);
-    println!("browser check: installing locked dependencies without scripts");
-    execute(&mut command, std::time::Duration::from_secs(120))?;
+    npm(root, INSTALL, &mut execute)?;
     prepare_types(root)?;
-    for arguments in [
-        ["run", "check"].as_slice(),
-        ["test"].as_slice(),
-        ["run", "build"].as_slice(),
-    ] {
-        println!("browser check: npm {}", arguments.join(" "));
-        execute(
-            std::process::Command::new(npm)
-                .current_dir(&directory)
-                .args(arguments),
-            std::time::Duration::from_secs(120),
-        )?;
-    }
-    Ok(())
+    npm(root, &["run", "check"], &mut execute)?;
+    npm(root, &["test"], &mut execute)?;
+    npm(root, BUNDLE, execute)
 }
 
 pub fn check(root: &Path) -> Result<(), BrowserError> {
     check_with(root, crate::process::run)
+}
+
+pub fn build_page_with(
+    root: &Path,
+    mut execute: impl FnMut(
+        &mut std::process::Command,
+        std::time::Duration,
+    ) -> Result<(), crate::process::ProcessError>,
+) -> Result<(), BrowserError> {
+    npm(root, INSTALL, &mut execute)?;
+    npm(root, BUNDLE, execute)
+}
+
+pub fn build_page(root: &Path) -> Result<(), BrowserError> {
+    build_page_with(root, crate::process::run)
+}
+
+const INSTALL: &[&str] = &["ci", "--ignore-scripts", "--no-audit", "--no-fund"];
+const BUNDLE: &[&str] = &["run", "build"];
+
+fn npm(
+    root: &Path,
+    arguments: &[&str],
+    mut execute: impl FnMut(
+        &mut std::process::Command,
+        std::time::Duration,
+    ) -> Result<(), crate::process::ProcessError>,
+) -> Result<(), BrowserError> {
+    println!("browser: npm {}", arguments.join(" "));
+    let program = if cfg!(windows) { "npm.cmd" } else { "npm" };
+    execute(
+        std::process::Command::new(program)
+            .current_dir(root.join("examples/browser"))
+            .args(arguments),
+        std::time::Duration::from_secs(120),
+    )?;
+    Ok(())
 }
 
 #[derive(Clone, Copy)]

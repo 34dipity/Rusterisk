@@ -455,6 +455,7 @@ fn execute() -> Result<(), TaskError> {
         [task, scope, operation, candidate_flag, candidate, target_flag, target] if task == "distribution" && scope == "server" && operation == "export-oci" && candidate_flag == "--candidate" && target_flag == "--target" => distribution_server_oci_export(Path::new(candidate), target),
         [task] if task == "hosted-check" => {
             source_check()?;
+            xtask::browser::build_page(&std::env::current_dir()?).map_err(|error| TaskError::Contract(error.to_string()))?;
             run("cargo", &xtask::hosted_tests())
         }
         [task] if task == "check" => {

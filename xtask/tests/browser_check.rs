@@ -93,3 +93,25 @@ fn browser_bootstrap_completes_type_preparation_and_every_owned_script() -> Resu
     );
     Ok(())
 }
+
+#[test]
+fn the_page_for_the_hosted_tests_needs_only_the_locked_packages_and_the_bundle(
+) -> Result<(), BrowserError> {
+    let mut phases = Vec::new();
+    xtask::browser::build_page_with(Path::new("."), |command: &mut Command, budget: Duration| {
+        assert!(budget.as_secs() <= 120);
+        phases.push(
+            command
+                .get_args()
+                .map(|value| value.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
+        Ok(())
+    })?;
+    assert_eq!(
+        phases,
+        ["ci --ignore-scripts --no-audit --no-fund", "run build"]
+    );
+    Ok(())
+}
