@@ -15,6 +15,7 @@ const SQL: &[&str] = &[
     include_str!("migrations/remember-recording-name-comparison.sql"),
     include_str!("migrations/reserve-application-call-ids.sql"),
     include_str!("migrations/assign-phone-realm.sql"),
+    include_str!("migrations/keep-registered-contacts.sql"),
 ];
 
 const EMPTY_HISTORY: &str =

@@ -130,6 +130,10 @@ If legacy writers must stay in service, run them under separate accounts and giv
 Validate the copied configuration with `--check-config`.
 Start the new server with the copied data.
 Startup recovers active calls and unfinished recording operations before serving requests.
+Phones and gateways stay reachable until their saved UDP registration expires.
+Version 0.2.0 and earlier saved no registrations, so after an upgrade from them every phone and gateway must register once more.
+Keep the clock accurate, because the server compares the stored expiry with the current time.
+An earlier server refuses a database that a later version upgraded.
 The first upgrade imports legacy recording stages.
 Upgrade every standalone writer before letting it open the migrated directory.
 Older writers can leave unfinished recordings outside the recovery journal.
