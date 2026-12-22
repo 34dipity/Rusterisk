@@ -42,6 +42,27 @@ fn a_delayed_first_provisional_starts_the_full_wait_for_a_cancelled_invitation(
 }
 
 #[test]
+fn forwarding_queuing_and_other_progress_do_not_announce_ringing() -> Result<(), SipError> {
+    for status in [
+        "181 Call Is Being Forwarded",
+        "182 Queued",
+        "183 Session Progress",
+        "188 Ringing",
+    ] {
+        let (mut engine, invite) = calling()?;
+        let peer = "127.0.0.1:5061".parse()?;
+        let output = engine.receive(&reply(&invite, status)?, peer, 1)?;
+        assert!(output.events.is_empty(), "{status}");
+        let cancelled = engine.cancel("outgoing", 7, 2)?;
+        assert!(cancelled.datagrams[0].bytes.starts_with(b"CANCEL "));
+        let late = engine.receive(&provisional(&invite)?, peer, 3)?;
+        assert!(late.events.is_empty());
+        assert!(late.datagrams.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
 fn trying_before_ringing_preserves_exactly_one_alert() -> Result<(), SipError> {
     let (mut engine, invite) = calling()?;
     let peer = "127.0.0.1:5061".parse()?;
