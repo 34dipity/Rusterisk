@@ -83,6 +83,42 @@ fn a_captured_profile_limits_each_setting_to_4096_octets() -> Result<(), SipErro
 }
 
 #[test]
+fn a_profile_accepts_the_address_that_its_listener_received() -> Result<(), SipError> {
+    for (requested, bound, accepted) in [
+        ("0.0.0.0:0", "192.0.2.1:5060", true),
+        ("0.0.0.0:5060", "192.0.2.1:5060", true),
+        ("192.0.2.1:0", "192.0.2.1:5060", true),
+        ("192.0.2.1:5060", "192.0.2.1:5060", true),
+        ("0.0.0.0:0", "192.0.2.1:0", false),
+        ("0.0.0.0:0", "233.252.0.1:5060", false),
+        ("0.0.0.0:0", "[2001:db8::1]:5060", false),
+        ("192.0.2.1:0", "192.0.2.2:5060", false),
+        ("0.0.0.0:5060", "192.0.2.1:5061", false),
+    ] {
+        let mut config = config()?;
+        config.transports[0].bind = requested.parse()?;
+        let profile = OutboundProfile::capture(&config, "phone")?;
+        let other = profile
+            .clone()
+            .bind_address("192.0.2.9:9".parse()?, bound.parse()?);
+        assert!(other.is_err());
+        let result = profile.bind_address(requested.parse()?, bound.parse()?);
+        assert_eq!(result.is_ok(), accepted, "{requested} {bound}");
+    }
+    Ok(())
+}
+
+#[test]
+fn debug_output_names_the_profile_without_its_credentials() -> Result<(), SipError> {
+    let profile = OutboundProfile::capture(&config()?, "phone")?;
+    assert_eq!(
+        format!("{profile:?}"),
+        r#"OutboundProfile { endpoint: "phone", transport: "stream", .. }"#
+    );
+    Ok(())
+}
+
+#[test]
 fn a_captured_profile_limits_the_number_of_references() -> Result<(), SipError> {
     for (count, accepted) in [(LONGEST, true), (LONGEST + 1, false)] {
         let mut codecs = config()?;
