@@ -42,6 +42,20 @@
       "dependencyDashboardApproval": true
     },
     {
+      "description": "The repository settings permit only the listed commit of each action.",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["action"],
+      "groupName": "permitted actions",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "The source policy repeats the exact manifest of the Windows Job accounting crate.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["windows-sys"],
+      "groupName": "Windows Job accounting",
+      "dependencyDashboardApproval": true
+    },
+    {
       "matchFileNames": ["containers/asterisk-reference/Dockerfile"],
       "matchDatasources": ["deb"],
       "registryUrls": [
