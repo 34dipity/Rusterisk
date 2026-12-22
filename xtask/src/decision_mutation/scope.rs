@@ -208,6 +208,7 @@ pub const SCOPE: Scope = Scope {
                 "crates/sip/src/incoming.rs",
                 "crates/sip/src/info.rs",
                 "crates/sip/src/outgoing.rs",
+                "crates/sip/src/outgoing/answer_previews.rs",
                 "crates/sip/src/outgoing/forked.rs",
                 "crates/sip/src/outgoing/profile.rs",
                 "crates/sip/src/signaling_flow.rs",
@@ -268,9 +269,13 @@ pub const SCOPE: Scope = Scope {
         },
         Unselected {
             files: &[
+                "crates/sip/src/audio_formats.rs",
                 "crates/sip/src/configuration.rs",
+                "crates/sip/src/header_parameters.rs",
+                "crates/sip/src/media_connection.rs",
                 "crates/sip/src/media_direction.rs",
                 "crates/sip/src/required_options.rs",
+                "crates/sip/src/session_body.rs",
                 "crates/sip/src/session_description.rs",
                 "crates/sip/src/session_description/fingerprints.rs",
                 "crates/sip/src/stream_framing.rs",
