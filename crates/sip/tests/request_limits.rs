@@ -17,6 +17,11 @@ fn options(forwards: &str) -> String {
 }
 
 #[test]
+fn an_engine_reserves_no_room_for_calls_that_it_has_not_received() {
+    assert!(std::mem::size_of::<Engine>() <= 2 * 1024);
+}
+
+#[test]
 fn a_request_has_at_most_64_headers_and_one_message() -> Result<(), SipError> {
     let peer: SocketAddr = PEER.parse()?;
     let request = options("70");

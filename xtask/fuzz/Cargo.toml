@@ -64,6 +64,12 @@ required-features = ["fuzz", "signaling"]
 
 [workspace]
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package.proc-macro2]
+opt-level = 3
+
 [patch.crates-io]
 str0m = { path = "../../vendor/str0m" }
 

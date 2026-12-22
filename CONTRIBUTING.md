@@ -11,7 +11,8 @@ mise install
 mise x -- cargo build --locked --package rusterisk-server --package rusterisk-cli
 ```
 
-Run the same fast checks used by GitHub Actions.
+Run the complete fast checks before each push.
+GitHub Actions repeats the product tests on Linux and leaves the other checks to your machine.
 
 ```sh
 mise x -- just check

@@ -8,7 +8,10 @@ use rusterisk_server::{
     webrtc::WebRtcSession,
 };
 use rusterisk_test_support::Wait;
-use std::{net::Ipv4Addr, time::Duration, time::Instant};
+use std::{
+    net::{Ipv4Addr, SocketAddr},
+    time::{Duration, Instant},
+};
 use tokio::{
     net::UdpSocket,
     sync::{mpsc, watch},
@@ -82,10 +85,21 @@ fn eight_khz_only(source: &str) -> String {
     output
 }
 
-pub(super) async fn answer(signal: &UdpSocket, clock: Clock) -> Result<WebRtcSession, MediaError> {
+pub(super) async fn answer(
+    signal: &UdpSocket,
+    server: SocketAddr,
+    clock: Clock,
+) -> Result<WebRtcSession, MediaError> {
     let mut bytes = [0; 16385];
-    let (size, server) = Wait::Ready
-        .bounded(signal.recv_from(&mut bytes))
+    let size = Wait::Ready
+        .bounded(async {
+            loop {
+                let (size, source) = signal.recv_from(&mut bytes).await?;
+                if source == server {
+                    return Ok::<_, std::io::Error>(size);
+                }
+            }
+        })
         .await
         .map_err(failure)?
         .map_err(failure)?;

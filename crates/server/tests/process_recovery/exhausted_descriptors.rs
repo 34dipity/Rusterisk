@@ -23,14 +23,14 @@ async fn request(server: SocketAddr) -> Result<TcpStream, ControlError> {
     Ok(client)
 }
 
-async fn exercise(server: SocketAddr) -> Result<(), ControlError> {
+async fn exercise(server: SocketAddr, first: TcpStream) -> Result<(), ControlError> {
     let mut served = Vec::with_capacity(64);
     // Linux keeps the refused client waiting, and macOS resets its connection.
     while let Ok(Ok(client)) = Wait::Quiet.bounded(request(server)).await {
         served.push(client);
     }
-    assert!((1..64).contains(&served.len()));
-    drop(served);
+    assert!(served.len() < 64);
+    drop((first, served));
     Wait::Ready
         .bounded(request(server))
         .await
@@ -56,7 +56,15 @@ async fn a_server_without_free_descriptors_serves_the_next_client_after_a_releas
     )
     .await?;
     let address = server.address();
-    server.supervise(exercise(address)).await?;
+    server
+        .supervise(async {
+            let first = Wait::Ready
+                .bounded(request(address))
+                .await
+                .map_err(failure)??;
+            exercise(address, first).await
+        })
+        .await?;
     root.close().map_err(failure)
 }
 

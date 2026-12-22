@@ -48,6 +48,18 @@ unwrap_used = "deny"
 expect_used = "deny"
 wildcard_enum_match_arm = "deny"
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."syn@3"]
+opt-level = 3
+
+[profile.dev.package.proc-macro2]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 strip = "symbols"
