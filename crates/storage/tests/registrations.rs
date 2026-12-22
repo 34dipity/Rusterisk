@@ -1,5 +1,54 @@
 use rusqlite::Connection;
-use rusterisk_storage::{StorageError, Store};
+use rusterisk_storage::{StorageError, Store, StoredContact};
+use std::net::{Ipv4Addr, SocketAddr};
+
+fn contact(user: &str) -> StoredContact {
+    StoredContact {
+        contact: format!("<sip:{user}@192.0.2.10:5062>;q=0.500"),
+        peer: SocketAddr::from((Ipv4Addr::new(192, 0, 2, 10), 5062)),
+        expires_at: 2_000,
+        call_id: format!("{user}-registration"),
+        sequence: 7,
+    }
+}
+
+#[test]
+fn a_replaced_contact_set_returns_in_order_after_the_store_reopens() -> Result<(), StorageError> {
+    let root = tempfile::tempdir()?;
+    let mut store = Store::open(root.path())?;
+    let kept = [contact("desk"), contact("cell")];
+    store.replace_contacts("udp", "100", &[contact("earlier")])?;
+    store.replace_contacts("udp", "100", &kept)?;
+    store.replace_contacts("udp", "200", &[contact("removed")])?;
+    store.replace_contacts("udp", "200", &[])?;
+    drop(store);
+    let found: Vec<_> = Store::open(root.path())?
+        .live_contacts(1_000)?
+        .into_iter()
+        .map(|row| (row.transport, row.address, row.contact))
+        .collect();
+    let expected = kept.map(|contact| ("udp".to_owned(), "100".to_owned(), contact));
+    assert_eq!(found, expected);
+    Ok(())
+}
+
+#[test]
+fn a_failed_replacement_keeps_the_earlier_contact_set() -> Result<(), StorageError> {
+    let root = tempfile::tempdir()?;
+    let mut store = Store::open(root.path())?;
+    store.replace_contacts("udp", "100", &[contact("desk")])?;
+    let db = Connection::open(root.path().join("calls.sqlite3"))?;
+    db.execute_batch(
+        "CREATE TRIGGER refuse BEFORE INSERT ON registered_contacts WHEN NEW.position = 1
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )?;
+    let update = [contact("cell"), contact("tablet")];
+    assert!(store.replace_contacts("udp", "100", &update).is_err());
+    let left = store.live_contacts(1_000)?;
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].contact, contact("desk"));
+    Ok(())
+}
 
 #[test]
 fn the_contact_table_refuses_shared_positions_and_invalid_sequences() -> Result<(), StorageError> {

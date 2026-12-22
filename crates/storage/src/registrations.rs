@@ -19,6 +19,38 @@ pub struct StoredRegistration {
 }
 
 impl Store {
+    /// Replaces the complete contact set of an address in one transaction.
+    pub fn replace_contacts(
+        &mut self,
+        transport: &str,
+        address: &str,
+        contacts: &[StoredContact],
+    ) -> Result<(), StorageError> {
+        let transaction = self.connection.transaction()?;
+        transaction.execute(
+            "DELETE FROM registered_contacts WHERE transport=?1 AND address=?2",
+            [transport, address],
+        )?;
+        for (position, contact) in (0_u32..).zip(contacts) {
+            transaction.execute(
+                "INSERT INTO registered_contacts
+                 (transport, address, position, contact, peer, expires_at, call_id, sequence)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                (
+                    transport,
+                    address,
+                    position,
+                    &contact.contact,
+                    contact.peer.to_string(),
+                    contact.expires_at,
+                    &contact.call_id,
+                    contact.sequence,
+                ),
+            )?;
+        }
+        Ok(transaction.commit()?)
+    }
+
     /// Deletes the expired contacts and returns the others in the order of their registration.
     pub fn live_contacts(&mut self, now: i64) -> Result<Vec<StoredRegistration>, StorageError> {
         self.connection.execute(
