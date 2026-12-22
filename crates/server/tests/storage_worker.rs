@@ -1,6 +1,6 @@
 use rusterisk_api::ChannelId;
 use rusterisk_server::storage::{CallOutcome, StorageWorker, WorkerError};
-use rusterisk_storage::{StoredContact, StoredRegistration};
+use rusterisk_storage::StoredContact;
 
 fn id(value: &str) -> Result<ChannelId, WorkerError> {
     ChannelId::try_from(value.to_owned()).map_err(|_| WorkerError::Invalid)
@@ -65,14 +65,10 @@ async fn replaced_contacts_return_from_the_next_worker_until_they_expire() -> Re
     let (port, worker) = StorageWorker::start(directory.path().to_owned()).await?;
     let live = port.live_contacts(100).await?;
     worker.close().await?;
-    assert_eq!(
-        live,
-        [StoredRegistration {
-            transport: "udp".into(),
-            address: "phone".into(),
-            contact: contact("long", 900),
-        }]
-    );
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0].transport, "udp");
+    assert_eq!(live[0].address, "phone");
+    assert_eq!(live[0].contact, contact("long", 900));
     Ok(())
 }
 
