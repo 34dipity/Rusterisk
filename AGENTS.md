@@ -9,7 +9,9 @@ Use Red, Green, Refactor for behavior, adapters, settings, clients, examples, an
 Observe the intended test failure before adding production behavior.
 Use `mise x -- just check` for formatting, the source policy, strict Clippy, types, and workspace tests.
 Use `mise x -- just security` for dependency, license, and secret checks.
-The fast gate checks the locked JavaScript fixture's types, source rules, formatting, and tests.
+Run both commands before every push, because the hosted job repeats only `just hosted-check` and `just security`.
+Keep the hosted job under five minutes on a cold runner by shortening its work instead of raising its timeout.
+The local check covers the locked JavaScript fixture's types, source rules, formatting, and tests.
 Use `mise x -- just node-check` to run those checks directly.
 Inspect the diff, affected workflows, and maintained commands before completion and every push.
 Run applicable checks and repair failures before reporting success.
@@ -17,7 +19,7 @@ Keep integration and release checks at their declared stages.
 
 Keep call transitions, ownership, cancellation, and terminal cleanup in the dependency-free `no_std` core.
 Use Rust 1.89-compatible language features in that crate and Rust 1.100.0 for development.
-The fast gate runs the core tests with the pinned Rust 1.89.0 toolchain.
+The local check runs the core tests with the pinned Rust 1.89.0 toolchain.
 Use `mise x -- just core-msrv` to run the Rust 1.89.0 core tests directly.
 Keep network, clock, filesystem, and persistence effects in adapters.
 Compose signaling and call decisions in one task, and receive network and media events between its turns.

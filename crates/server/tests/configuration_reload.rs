@@ -16,6 +16,8 @@ use wire::response;
 mod phones;
 #[path = "sip_call/registration.rs"]
 mod registration;
+#[path = "sip_call/released_addresses.rs"]
+mod released_addresses;
 
 const RELOAD: &str = "/rusterisk/configuration/reload";
 const RUNTIME: &str = "/rusterisk/diagnostics/runtime";
@@ -542,10 +544,7 @@ async fn directory_reload_checks_current_access_and_preserves_connections_and_ca
             .bounded(fixture.controller.wait_until_idle())
             .await
             .map_err(failure)??;
-        for address in ports {
-            let _free = std::net::UdpSocket::bind(address).map_err(failure)?;
-        }
-        Ok(())
+        released_addresses::rebind(ports).await
     }
     .await;
     fixture.finish(primary).await

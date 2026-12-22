@@ -630,7 +630,7 @@ contact_user = "line+1"
             workers.spawn(async move { phones.crossed_answers(&snapshot, target).await })
         }
         NativeTrial::Unanswered => {
-            workers.spawn(async move { phones.unanswered(&snapshot, target).await })
+            workers.spawn(async move { phones.unanswered(&snapshot, target, 15).await })
         }
         NativeTrial::Recovery(recovery) => {
             workers.spawn(async move { recovery.exercise(&phones, &snapshot, target).await })

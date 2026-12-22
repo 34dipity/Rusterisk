@@ -65,9 +65,13 @@ async fn exchange(clock: Clock) -> Result<Observed, MediaError> {
         .bounded(async {
             let mut events = phones.client.events().await.map_err(failure)?;
             assert!(matches!(events.next().await.map_err(failure)?,Some(CallEvent::Snapshot{calls}) if calls.is_empty()));
+            let stranger = UdpSocket::bind("127.0.0.1:0").await.map_err(failure)?;
+            for peer in &peers {
+                stranger.send_to(&[0x80; 12], peer.local_addr().map_err(failure)?).await.map_err(failure)?;
+            }
             let id=phones.dial().await.map_err(failure)?;
             for peer in &peers {
-                let session = peer::answer(peer, clock).await?;
+                let session = peer::answer(peer, phones.target, clock).await?;
                 let (channels, application) = peer::channels();
                 jobs.push(tokio::spawn(webrtc_driver::run(session, channels)));
                 applications.push(application);
@@ -212,7 +216,7 @@ async fn verify(clock: Clock) -> Result<(), MediaError> {
 }
 
 #[tokio::test]
-async fn controller_digits_and_received_events_cross_the_owned_webrtc_media_hub(
+async fn controller_digits_and_received_events_cross_the_webrtc_media_hub_despite_foreign_packets(
 ) -> Result<(), MediaError> {
     verify(Clock::Matching).await
 }

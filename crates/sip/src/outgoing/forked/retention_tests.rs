@@ -47,7 +47,7 @@ fn refused(
 
 #[test]
 fn shared_teardown_metadata_stays_within_its_engine_memory_budget() {
-    assert!(std::mem::size_of::<Forks>() <= 16 * 1024);
+    assert!(CAPACITY * std::mem::size_of::<super::RetainedAck>() <= 16 * 1024);
 }
 
 #[test]
@@ -61,7 +61,7 @@ fn retained_buffers_charge_spare_capacity_and_refuse_an_oversized_allocation(
     let ack = refused(&mut forks, [1; 32], 10, oversized)?;
     assert_eq!(ack.capacity(), capacity);
     assert_eq!(forks.retained_bytes, 0);
-    assert!(forks.entries.iter().all(Option::is_none));
+    assert_eq!(forks.len(), 0);
     Ok(())
 }
 
@@ -92,7 +92,7 @@ fn aggregate_buffer_refusal_preserves_entries_and_expiry_returns_their_capacity(
     assert_eq!(forks.retained_bytes, second_capacity + third_capacity);
     forks.expire(20)?;
     assert_eq!(forks.retained_bytes, 0);
-    assert!(forks.entries.iter().all(Option::is_none));
+    assert_eq!(forks.len(), 0);
     Ok(())
 }
 

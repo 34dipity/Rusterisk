@@ -6,6 +6,9 @@ default:
 check:
     cargo run --locked --target-dir target/xtask --package xtask -- check
 
+hosted-check:
+    cargo run --locked --package xtask -- hosted-check
+
 policy:
     cargo run --locked --target-dir target/xtask --package xtask -- policy
 
@@ -79,8 +82,8 @@ browser-example port="3000": browser-check
 browser *arguments="--dry-run":
     cargo run --locked --target-dir target/xtask --package xtask -- browser {{ arguments }}
 
-security:
-    cargo run --locked --target-dir target/xtask --package xtask -- security
+security target="target/xtask":
+    cargo run --locked --target-dir {{ quote(target) }} --package xtask -- security
 
 vendor-check:
     cargo run --locked --target-dir target/xtask --package xtask -- vendor-check

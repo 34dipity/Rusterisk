@@ -165,6 +165,7 @@ impl Phones {
         &self,
         config: &Config,
         target: SocketAddr,
+        seconds: u64,
     ) -> Result<(), ControlError> {
         let ip = Ipv4Addr::LOCALHOST.into();
         let third = Peer::bind(ip, ip).await?;
@@ -185,7 +186,7 @@ impl Phones {
                 account(config, "gateway")?,
                 "5550100",
                 (&third, "charlie"),
-                15,
+                seconds,
                 async |_| Ok(())
             )
         )?;

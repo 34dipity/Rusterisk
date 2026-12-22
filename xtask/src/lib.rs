@@ -3,6 +3,8 @@ use syn::visit::{self, Visit};
 pub mod browser;
 mod call_turn_policy;
 pub use call_turn_policy::inspect_call_turn;
+mod checks;
+pub use checks::{hosted_checks, local_checks, Check, HostedCheck};
 pub mod core_assurance;
 pub mod core_miri;
 pub mod core_mutation;
@@ -30,6 +32,10 @@ pub mod timer_policy;
 #[path = "../tests/fixtures/together.rs"]
 mod together;
 pub const WORKSPACE_FORMAT_CHECK: &[&str] = &["fmt", "--", "--check"];
+pub const WORKSPACE_TESTS: &[&str] = &["test", "--workspace", "--locked"];
+pub fn hosted_tests() -> Vec<&'static str> {
+    [WORKSPACE_TESTS, &["--exclude", "xtask"]].concat()
+}
 mod sip_domain_policy;
 mod tls_client_policy;
 mod unsafe_policy;
