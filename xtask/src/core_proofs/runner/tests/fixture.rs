@@ -290,9 +290,7 @@ pub fn using_fixture(test: impl FnOnce(&mut Fixture) -> io::Result<()>) -> io::R
         cleanups: 0,
     };
     let operation = (|| {
-        baseline()?
-            .write(&fixture.root)
-            .map_err(io::Error::other)?;
+        baseline()?.write(&fixture.root).map_err(io::Error::other)?;
         test(&mut fixture)
     })();
     match (operation, fixture.close()) {
