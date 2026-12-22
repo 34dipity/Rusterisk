@@ -15,6 +15,26 @@
       "allowedVersions": "<=6.0.2"
     },
     {
+      "description": "typescript-eslint 8.77.0 accepts TypeScript versions below 6.1.0.",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["tests/interop/node-calls/package.json"],
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<6.1.0"
+    },
+    {
+      "description": "rusqlite_migration 2.9.0 accepts rusqlite 0.43.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["rusqlite"],
+      "allowedVersions": "<0.44.0"
+    },
+    {
+      "description": "A new str0m version needs new sources in vendor/str0m.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["str0m"],
+      "groupName": "vendored str0m",
+      "dependencyDashboardApproval": true
+    },
+    {
       "matchFileNames": ["containers/asterisk-reference/Dockerfile"],
       "matchDatasources": ["deb"],
       "registryUrls": [
