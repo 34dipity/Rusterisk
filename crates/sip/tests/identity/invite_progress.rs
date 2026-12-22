@@ -41,6 +41,54 @@ fn a_delayed_first_provisional_starts_the_full_wait_for_a_cancelled_invitation(
     Ok(())
 }
 
+fn preview(invite: &[u8], tag: &str, direction: &str) -> Result<String, SipError> {
+    let answer = answered(invite)?;
+    Ok(std::str::from_utf8(&answer)?
+        .replacen("200 OK", "183 Session Progress", 1)
+        .replace("tag=callee", &format!("tag={tag}"))
+        .replace("a=sendrecv", &format!("a={direction}")))
+}
+
+#[test]
+fn only_the_first_session_description_on_the_selected_dialog_controls_media() -> Result<(), SipError>
+{
+    use rusterisk_sip::Direction;
+
+    for (winner, expected) in [
+        ("left", Direction::SendOnly),
+        ("right", Direction::RecvOnly),
+        ("third", Direction::SendRecv),
+    ] {
+        let (mut engine, invite) = calling()?;
+        let peer = "127.0.0.1:5061".parse()?;
+        for (now, tag, direction) in [
+            (1, "left", "sendonly"),
+            (2, "right", "recvonly"),
+            (3, "left", "sendrecv"),
+            (4, "right", "sendonly"),
+        ] {
+            let body = preview(&invite, tag, direction)?;
+            let output = engine.receive(body.as_bytes(), peer, now)?;
+            assert!(output.events.is_empty());
+            assert!(output.datagrams.is_empty());
+            assert!(engine.active_session("outgoing", 7).is_none());
+        }
+        let answer = answered(&invite)?;
+        let final_reply =
+            std::str::from_utf8(&answer)?.replace("tag=callee", &format!("tag={winner}"));
+        let output = engine.receive(final_reply.as_bytes(), peer, 5)?;
+        let [SipEvent::Answered { session, .. }] = output.events.as_slice() else {
+            return Err(SipError::InvalidPacket);
+        };
+        assert_eq!(session.direction, expected);
+        assert_eq!(engine.active_session("outgoing", 7), Some(session));
+        let repeated = engine.receive(final_reply.as_bytes(), peer, 6)?;
+        assert!(repeated.events.is_empty());
+        assert_eq!(repeated.datagrams[0].bytes, output.datagrams[0].bytes);
+    }
+    Ok(())
+}
+
 #[test]
 fn forwarding_queuing_and_other_progress_do_not_announce_ringing() -> Result<(), SipError> {
     for status in [

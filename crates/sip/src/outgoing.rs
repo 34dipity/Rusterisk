@@ -9,6 +9,7 @@ use rsipstack::sip::{
 use rusterisk_config::{Auth, Codec, Protocol};
 use rusterisk_core::{InviteAction, InviteInput, InviteProgress};
 use std::net::SocketAddr;
+mod answer_previews;
 mod forked;
 mod profile;
 pub use forked::ForkTeardownFailure;
@@ -83,6 +84,7 @@ pub(crate) struct Outgoing {
     proxy_encoding: crate::digest::CredentialEncoding,
     challenges: Vec<AcknowledgedResponse>,
     final_response: FinalResponse,
+    previews: answer_previews::AnswerPreviews,
     local_media: ReachableAddress,
     local_security: SessionSecurity,
     offered_direction: crate::Direction,
@@ -835,6 +837,7 @@ impl Engine {
             origin_encoding: crate::digest::CredentialEncoding::Unspecified,
             proxy_encoding: crate::digest::CredentialEncoding::Unspecified,
             final_response: FinalResponse::Pending,
+            previews: answer_previews::AnswerPreviews::default(),
             local_media: outbound.local_rtp,
             local_security,
             offered_direction,
@@ -1100,6 +1103,9 @@ impl Engine {
         }
         let code = response.status_code.code();
         if code < 200 {
+            if matches!(dialog.state, State::Inviting(progress, _) if !progress.is_cancelled()) {
+                dialog.previews.remember(response)?;
+            }
             return dialog.progress(InviteInput::Provisional(code), now);
         }
         let remote_to = response.to_header()?.value().to_owned();
@@ -1139,6 +1145,7 @@ impl Engine {
         output
             .datagrams
             .push(Datagram::on_route(route, ack.clone()));
+        let previews = std::mem::take(&mut dialog.previews);
         if let Some(bytes) = authenticate(dialog, &response, now)? {
             dialog.challenges.push(AcknowledgedResponse {
                 response,
@@ -1156,7 +1163,10 @@ impl Engine {
         if code < 300 {
             match dialog.state {
                 State::Inviting(progress, _) if !progress.is_cancelled() => {
-                    let media = match dialog.answer(&response.body) {
+                    let media = match previews
+                        .select(&response)
+                        .and_then(|body| dialog.answer(body))
+                    {
                         Ok(media) => media,
                         Err(_) => {
                             dialog.cseq = dialog.cseq.checked_add(1).ok_or(SipError::Capacity)?;
