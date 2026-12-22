@@ -90,6 +90,41 @@ fn only_the_first_session_description_on_the_selected_dialog_controls_media() ->
 }
 
 #[test]
+fn preview_capacity_preserves_known_branches_and_closes_an_unknown_winner() -> Result<(), SipError>
+{
+    use rusterisk_sip::Direction;
+
+    for winner in [0, 15, 16] {
+        let (mut engine, invite) = calling()?;
+        let peer = "127.0.0.1:5061".parse()?;
+        for branch in 0..=16 {
+            let body = preview(&invite, &branch.to_string(), "recvonly")?;
+            let output = engine.receive(body.as_bytes(), peer, branch + 1)?;
+            assert!(output.events.is_empty());
+        }
+        let answer = answered(&invite)?;
+        let final_reply =
+            std::str::from_utf8(&answer)?.replace("tag=callee", &format!("tag={winner}"));
+        let output = engine.receive(final_reply.as_bytes(), peer, 20)?;
+        assert!(output.datagrams[0].bytes.starts_with(b"ACK "));
+        if winner == 16 {
+            assert!(matches!(
+                output.events.as_slice(),
+                [SipEvent::Ended { cause: 21, .. }]
+            ));
+            assert!(output.datagrams[1].bytes.starts_with(b"BYE "));
+            assert!(engine.active_session("outgoing", 7).is_none());
+        } else {
+            let [SipEvent::Answered { session, .. }] = output.events.as_slice() else {
+                return Err(SipError::InvalidPacket);
+            };
+            assert_eq!(session.direction, Direction::RecvOnly);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn forwarding_queuing_and_other_progress_do_not_announce_ringing() -> Result<(), SipError> {
     for status in [
         "181 Call Is Being Forwarded",
