@@ -213,6 +213,26 @@ fn uri_and_extension_parameter_counts_have_explicit_capacity_limits() -> Result<
 }
 
 #[test]
+fn a_transfer_request_can_fill_one_message_with_64_headers() -> Result<(), ReferError> {
+    let mut full = request("Refer-To: <sip:200@target.invalid>\r\n")?;
+    let present = full.headers.iter().count();
+    for index in present..64 {
+        let extra = Header::Other(format!("X-Value-{index}"), String::new());
+        full.headers.push(extra);
+    }
+    let headers = full.headers.iter();
+    let used: usize = headers
+        .map(|field| field.name().len() + field.value().len())
+        .sum();
+    full.body = [0].repeat(MAX_MESSAGE - used);
+    assert_eq!(BlindRefer::parse(&full)?.extension(), "200");
+    full.body.push(0);
+    let refused = BlindRefer::parse(&full);
+    assert!(matches!(refused, Err(ReferError::Capacity)));
+    Ok(())
+}
+
+#[test]
 fn the_checked_boundary_limits_input_and_keeps_uri_credentials_out_of_debug(
 ) -> Result<(), ReferError> {
     let mut injected = request("Refer-To: <sip:200@target.invalid>\r\n")?;
