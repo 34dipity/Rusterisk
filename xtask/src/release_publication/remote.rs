@@ -12,7 +12,7 @@ use std::{
     process::Command,
 };
 
-pub(super) const REPO: &str = "P4suta/Rusterisk";
+pub(super) const REPO: &str = "34dipity/Rusterisk";
 
 fn gh(args: &[&str]) -> io::Result<Vec<u8>> {
     gh_with_token(args, None)

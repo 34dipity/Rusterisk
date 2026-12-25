@@ -75,7 +75,7 @@ fn fast_gate_rejects_missing_package_documentation_before_external_checks(
 ) -> Result<(), std::io::Error> {
     let root = directory::reserve("distribution-cli")?;
     let operation = (|| {
-        std::fs::write(root.join("Cargo.toml"), "[workspace.package]\nversion = '0.1.0'\nlicense = 'MIT OR Apache-2.0'\nrepository = 'https://github.com/P4suta/Rusterisk'\n")?;
+        std::fs::write(root.join("Cargo.toml"), "[workspace.package]\nversion = '0.1.0'\nlicense = 'MIT OR Apache-2.0'\nrepository = 'https://github.com/34dipity/Rusterisk'\n")?;
         std::fs::write(root.join("LICENSE-MIT"), "MIT fixture\n")?;
         std::fs::write(root.join("LICENSE-APACHE"), "Apache fixture\n")?;
         let run = |task| {

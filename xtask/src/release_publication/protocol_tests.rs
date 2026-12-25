@@ -80,7 +80,7 @@ fn only_a_verified_annotated_tag_can_select_the_supplied_commit() -> io::Result<
 fn registry_receipts_bind_the_immutable_version_bytes_and_github_publisher() -> io::Result<()> {
     let release = Release::new("0.2.0", SOURCE)?;
     let sum = candidate::sha256(b"crate");
-    let record = serde_json::json!({"version":{"crate":"rusterisk-cli","num":"0.2.0","checksum":sum,"yanked":false,"trustpub_data":{"provider":"github","repository":"P4suta/Rusterisk","run_id":"123","sha":SOURCE}}});
+    let record = serde_json::json!({"version":{"crate":"rusterisk-cli","num":"0.2.0","checksum":sum,"yanked":false,"trustpub_data":{"provider":"github","repository":"34dipity/Rusterisk","run_id":"123","sha":SOURCE}}});
     assert!(registry::verify_receipt(&release, &sum, &record).is_ok());
     for (path, bad) in [
         ("/version/crate", serde_json::json!("rusterisk")),

@@ -36,7 +36,7 @@ env:
 jobs:
   verify-auth:
     name: Verify crates.io authentication
-    if: github.repository == 'P4suta/Rusterisk' && github.ref == 'refs/heads/main' && inputs.operation == 'verify-auth'
+    if: github.repository_id == '1463806875' && github.ref == 'refs/heads/main' && inputs.operation == 'verify-auth'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     environment: crates-io
@@ -48,7 +48,7 @@ jobs:
   build:
     name: Build the release controller
     if: >-
-      github.repository == 'P4suta/Rusterisk' && github.ref == 'refs/heads/main' &&
+      github.repository_id == '1463806875' && github.ref == 'refs/heads/main' &&
       (inputs.operation == 'publish-cli' || inputs.operation == 'publish-release')
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -186,7 +186,7 @@ jobs:
         with:
           client-id: ${{ steps.credentials.outputs.GITHUB_APP_CLIENT_ID }}
           private-key: ${{ steps.credentials.outputs.GITHUB_APP_PRIVATE_KEY }}
-          owner: P4suta
+          owner: ${{ github.repository_owner }}
           repositories: Rusterisk
           permission-administration: read
       - env:

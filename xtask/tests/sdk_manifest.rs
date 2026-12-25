@@ -6,7 +6,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/P4suta/Rusterisk"
+repository = "https://github.com/34dipity/Rusterisk"
 [workspace.dependencies]
 serde = { version = "1.0.228", features = ["derive"] }
 tokio = { version = "1.50.0", features = ["rt-multi-thread", "macros"] }
@@ -44,7 +44,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/P4suta/Rusterisk"
+repository = "https://github.com/34dipity/Rusterisk"
 description = "Typed SDK fixture"
 readme = "rust-sdk.md"
 exclude = ["tests/**", "examples/**"]

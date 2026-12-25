@@ -195,7 +195,7 @@ pub(super) fn configuration(
     for (key, value) in [
         (
             "org.opencontainers.image.source",
-            "https://github.com/P4suta/Rusterisk",
+            "https://github.com/34dipity/Rusterisk",
         ),
         ("org.opencontainers.image.licenses", "MIT OR Apache-2.0"),
         ("org.opencontainers.image.version", profile.version()),

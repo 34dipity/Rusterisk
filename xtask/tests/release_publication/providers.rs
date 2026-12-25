@@ -144,7 +144,7 @@ impl Provider {
         )?;
         let archive = &files["rusterisk-cli-0.2.0.crate"];
         fs::write(dir.join("archive"), archive)?;
-        let receipt = json!({"version":{"crate":"rusterisk-cli","num":VERSION,"checksum":fixture::digest(archive),"yanked":false,"trustpub_data":{"provider":"github","repository":"P4suta/Rusterisk"}}});
+        let receipt = json!({"version":{"crate":"rusterisk-cli","num":VERSION,"checksum":fixture::digest(archive),"yanked":false,"trustpub_data":{"provider":"github","repository":"34dipity/Rusterisk"}}});
         fs::write(dir.join("match"), serde_json::to_vec(&receipt)?)?;
         fs::write(dir.join("writes"), "")?;
         Ok(Self {

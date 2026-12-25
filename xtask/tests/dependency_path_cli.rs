@@ -5,7 +5,7 @@ mod directory;
 
 fn fixture() -> BTreeMap<String, String> {
     let mut files = BTreeMap::from([
-        ("Cargo.toml".to_owned(), "[workspace]\nmembers = ['crates/core', 'crates/api', 'crates/client']\n[workspace.package]\nversion = '0.1.0'\nlicense = 'MIT OR Apache-2.0'\nrepository = 'https://github.com/P4suta/Rusterisk'\n[workspace.dependencies]\nforbidden = { path = 'private' }\n".to_owned()),
+        ("Cargo.toml".to_owned(), "[workspace]\nmembers = ['crates/core', 'crates/api', 'crates/client']\n[workspace.package]\nversion = '0.1.0'\nlicense = 'MIT OR Apache-2.0'\nrepository = 'https://github.com/34dipity/Rusterisk'\n[workspace.dependencies]\nforbidden = { path = 'private' }\n".to_owned()),
         ("docs/rust-sdk.md".to_owned(), "# Rust libraries\n".to_owned()),
         ("LICENSE-MIT".to_owned(), "MIT fixture\n".to_owned()),
         ("LICENSE-APACHE".to_owned(), "Apache fixture\n".to_owned()),

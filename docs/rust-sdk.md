@@ -51,5 +51,5 @@ An invalid setting preserves the previous configuration and reports the file, li
 Existing calls keep their starting settings and listener changes require a restart.
 A transport failure leaves the outcome uncertain.
 
-See the [Rusterisk repository](https://github.com/P4suta/Rusterisk) for phone settings, examples, and integration tests.
+See the [Rusterisk repository](https://github.com/34dipity/Rusterisk) for phone settings, examples, and integration tests.
 The packages use `MIT OR Apache-2.0` and include both licenses.

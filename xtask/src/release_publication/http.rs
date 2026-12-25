@@ -32,7 +32,7 @@ fn request(url: &str, upload: Option<(&Path, &str)>) -> io::Result<Response> {
             "--max-time",
             "45",
             "--user-agent",
-            "Rusterisk release workflow (https://github.com/P4suta/Rusterisk)",
+            "Rusterisk release workflow (https://github.com/34dipity/Rusterisk)",
             "--header",
             "Accept: application/json",
             "--header",

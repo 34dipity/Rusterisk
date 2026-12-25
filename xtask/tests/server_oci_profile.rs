@@ -49,6 +49,12 @@ fn runtime_profiles_copy_payloads_into_an_unprivileged_signal_receiving_process(
         ] {
             assert!(source.contains(required), "{required}");
         }
+        assert_eq!(
+            source.lines().find(|line| line.starts_with("LABEL ")),
+            Some(
+                r#"LABEL org.opencontainers.image.source="https://github.com/34dipity/Rusterisk" \"#
+            )
+        );
         assert!(!source.contains("RUN "));
         assert!(!source.contains("cargo "));
         assert!(
