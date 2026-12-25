@@ -1,4 +1,4 @@
-use super::{invalid, Release};
+use super::{invalid, remote::REPO, Release};
 use serde_json::{json, Value};
 use std::io;
 
@@ -14,7 +14,7 @@ pub(super) fn verify_receipt(
         || version["checksum"] != checksum
         || version["yanked"] != false
         || publisher["provider"] != "github"
-        || publisher["repository"] != "P4suta/Rusterisk"
+        || publisher["repository"] != REPO
     {
         return Err(invalid(
             "crates.io version, checksum or trusted publisher differs from the release",
