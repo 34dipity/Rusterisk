@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0](https://github.com/34dipity/Rusterisk/compare/v0.2.0...v0.3.0) - 2026-12-25
+
+### Added
+
+- *(pbx)* [**breaking**] route phone calls by number without a control app ([#129](https://github.com/34dipity/Rusterisk/pull/129))
+- *(storage)* keep calls available as saved recordings accumulate ([#122](https://github.com/34dipity/Rusterisk/pull/122))
+
+### Other
+
+- *(deps)* update all non-major dependencies ([#190](https://github.com/34dipity/Rusterisk/pull/190))
+
 ## [0.2.0](https://github.com/P4suta/Rusterisk/compare/v0.1.0...v0.2.0) - 2026-11-27
 
 ### Calls and upgrades
