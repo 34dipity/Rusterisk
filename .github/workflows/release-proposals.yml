@@ -24,7 +24,7 @@ jobs:
   proposal:
     name: Release proposal
     if: >-
-      github.repository == 'P4suta/Rusterisk' &&
+      github.repository_id == '1463806875' &&
       github.ref == 'refs/heads/main' &&
       (inputs.operation == 'verify-auth' || vars.RELEASE_PLZ_PROPOSALS == 'enabled')
     runs-on: ubuntu-26.04
@@ -65,7 +65,7 @@ jobs:
         with:
           client-id: ${{ steps.credentials.outputs.GITHUB_APP_CLIENT_ID }}
           private-key: ${{ steps.credentials.outputs.GITHUB_APP_PRIVATE_KEY }}
-          owner: P4suta
+          owner: ${{ github.repository_owner }}
           repositories: Rusterisk
           permission-contents: ${{ inputs.operation == 'verify-auth' && 'read' || 'write' }}
           permission-pull-requests: ${{ inputs.operation == 'verify-auth' && 'read' || 'write' }}
@@ -73,7 +73,7 @@ jobs:
         if: inputs.operation == 'verify-auth'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-        run: gh api repos/P4suta/Rusterisk/branches/main --silent
+        run: gh api "repos/$GITHUB_REPOSITORY/branches/main" --silent
       - name: Open or refresh a draft release proposal
         if: inputs.operation != 'verify-auth'
         env:
