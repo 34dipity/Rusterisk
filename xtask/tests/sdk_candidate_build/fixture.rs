@@ -42,7 +42,7 @@ members = ["crates/core", "crates/api", "crates/client", "xtask"]
 [workspace.package]
 version = "0.1.0"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/P4suta/Rusterisk"
+repository = "https://github.com/34dipity/Rusterisk"
 "#,
     )?;
     for path in [

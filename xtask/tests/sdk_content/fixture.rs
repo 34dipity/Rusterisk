@@ -26,7 +26,7 @@ impl Fixture {
             "[package]\nname='{name}'\nversion.workspace=true\nedition.workspace=true\nrust-version='{rust_version}'\nlicense.workspace=true\nrepository.workspace=true\ndescription='SDK fixture'\nreadme='../../docs/rust-sdk.md'\n"
         );
         let mut published = format!(
-            "[package]\nname='{name}'\nversion='0.1.0'\nedition='2021'\nrust-version='{rust_version}'\nlicense='MIT OR Apache-2.0'\nrepository='https://github.com/P4suta/Rusterisk'\ndescription='SDK fixture'\nreadme='rust-sdk.md'\nbuild=false\nautolib=false\nautobins=false\nautoexamples=false\nautotests=false\nautobenches=false\n"
+            "[package]\nname='{name}'\nversion='0.1.0'\nedition='2021'\nrust-version='{rust_version}'\nlicense='MIT OR Apache-2.0'\nrepository='https://github.com/34dipity/Rusterisk'\ndescription='SDK fixture'\nreadme='rust-sdk.md'\nbuild=false\nautolib=false\nautobins=false\nautoexamples=false\nautotests=false\nautobenches=false\n"
         );
         if package == SdkPackage::Client {
             original.push_str("exclude=['tests/**','examples/**']\n");
@@ -46,7 +46,7 @@ impl Fixture {
             published.push_str("[dependencies.rusterisk-api]\nversion='0.1.0'\n[dependencies.rusterisk-core]\nversion='0.1.0'\n");
         }
         let mut source = BTreeMap::from([
-            (PathBuf::from("Cargo.toml"), b"[workspace.package]\nversion='0.1.0'\nedition='2021'\nrust-version='1.99'\nlicense='MIT OR Apache-2.0'\nrepository='https://github.com/P4suta/Rusterisk'\n[workspace.lints.rust]\nunsafe_code='forbid'\n".to_vec()),
+            (PathBuf::from("Cargo.toml"), b"[workspace.package]\nversion='0.1.0'\nedition='2021'\nrust-version='1.99'\nlicense='MIT OR Apache-2.0'\nrepository='https://github.com/34dipity/Rusterisk'\n[workspace.lints.rust]\nunsafe_code='forbid'\n".to_vec()),
             (PathBuf::from("LICENSE-MIT"), b"MIT fixture\n".to_vec()),
             (PathBuf::from("LICENSE-APACHE"), b"Apache fixture\n".to_vec()),
             (PathBuf::from("docs/rust-sdk.md"), b"SDK fixture documentation.\n".to_vec()),
