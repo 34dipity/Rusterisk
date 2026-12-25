@@ -15,7 +15,7 @@ fn fixture() -> BTreeMap<String, Vec<u8>> {
     let mut files = BTreeMap::from([
         (
             "Cargo.toml".to_owned(),
-            b"[workspace.package]\nlicense = 'MIT OR Apache-2.0'\nrepository = 'https://github.com/P4suta/Rusterisk'\n".to_vec(),
+            b"[workspace.package]\nlicense = 'MIT OR Apache-2.0'\nrepository = 'https://github.com/34dipity/Rusterisk'\n".to_vec(),
         ),
         ("LICENSE-MIT".to_owned(), b"MIT text\n".to_vec()),
         ("LICENSE-APACHE".to_owned(), b"Apache text\n".to_vec()),

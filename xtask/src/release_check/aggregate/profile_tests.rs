@@ -67,15 +67,15 @@ fn each_string_image_role_rejects_mutable_empty_and_malformed_selections() -> io
     let baseline = format!("sha256:{}", "a".repeat(64));
     let invalid = [
         String::new(),
-        "ghcr.io/p4suta/rusterisk:latest".into(),
-        "ghcr.io/p4suta/rusterisk".into(),
+        "ghcr.io/34dipity/rusterisk:latest".into(),
+        "ghcr.io/34dipity/rusterisk".into(),
         "sha256:".into(),
         "sha256:short".into(),
         format!("sha256:{}", "a".repeat(63)),
         format!("sha256:{}", "a".repeat(65)),
         format!("sha256:{}", "g".repeat(64)),
         format!("sha512:{}", "a".repeat(128)),
-        format!("ghcr.io/p4suta/rusterisk@sha256:{}", "g".repeat(64)),
+        format!("ghcr.io/34dipity/rusterisk@sha256:{}", "g".repeat(64)),
         format!("sha256:{}\n", "a".repeat(64)),
     ];
     for role in ImageRole::ALL {
@@ -99,8 +99,8 @@ fn each_string_image_role_accepts_canonical_immutable_ids_and_references() -> io
     let baseline = format!("sha256:{}", "a".repeat(64));
     let valid = [
         format!("sha256:{}", "b".repeat(64)),
-        format!("ghcr.io/p4suta/rusterisk@sha256:{}", "c".repeat(64)),
-        format!("ghcr.io/p4suta/rusterisk:0.1.0@sha256:{}", "d".repeat(64)),
+        format!("ghcr.io/34dipity/rusterisk@sha256:{}", "c".repeat(64)),
+        format!("ghcr.io/34dipity/rusterisk:0.1.0@sha256:{}", "d".repeat(64)),
     ];
     for role in ImageRole::ALL {
         for value in &valid {
