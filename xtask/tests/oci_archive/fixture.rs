@@ -175,7 +175,7 @@ impl Image {
             "rootfs": {"type": "layers", "diff_ids": diff_ids},
             "config": {"User": "65532:65532", "Entrypoint": entrypoint, "Cmd": cmd, "WorkingDir": "/opt/rusterisk", "StopSignal": "SIGTERM",
                 "ExposedPorts": {"8088/tcp":{}, "5060/udp":{}},
-                "Labels": {"org.opencontainers.image.source": "https://github.com/P4suta/Rusterisk", "org.opencontainers.image.licenses": "MIT OR Apache-2.0", "org.opencontainers.image.version": self.profile.version(), "io.rusterisk.source.sha256": self.profile.source_digest()}}
+                "Labels": {"org.opencontainers.image.source": "https://github.com/34dipity/Rusterisk", "org.opencontainers.image.licenses": "MIT OR Apache-2.0", "org.opencontainers.image.version": self.profile.version(), "io.rusterisk.source.sha256": self.profile.source_digest()}}
         });
         if let Some(patch) = self.config_patch {
             patch(&mut config);
