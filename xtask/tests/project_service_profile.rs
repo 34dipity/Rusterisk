@@ -120,7 +120,7 @@ fn the_previous_minimatch_override_is_rejected() -> io::Result<()> {
         let path = root.join("package.json");
         let mut manifest = read_json(&path)?;
         manifest["overrides"]["@typescript-eslint/typescript-estree"]["minimatch"] =
-            "11.0.12".into();
+            "11.0.19".into();
         write_json(&path, &manifest)?;
         assert!(matches!(
             assess_fixture(root, REPORT),
