@@ -19,7 +19,7 @@
 	},
 	"overrides": {
 		"@typescript-eslint/typescript-estree": {
-			"minimatch": "11.0.19",
+			"minimatch": "11.0.25",
 			"tinyglobby": "file:../../../../../tests/interop/node-calls/project-service-only"
 		}
 	},
